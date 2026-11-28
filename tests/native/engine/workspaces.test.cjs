@@ -33,6 +33,7 @@ function home(context) {
     context.after(() => {
         for (const [key, value] of Object.entries(saved)) { if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; } }
         spawnSync(POSIX ? "chmod" : "cmd", POSIX ? ["-R", "u+rwx", made] : ["/c", "echo"]);
+        spawnSync("cmd", ["/c", "rd", "/s", "/q", made]);
         fs.rmSync(made, { recursive: true, force: true });
     });
     return made;
