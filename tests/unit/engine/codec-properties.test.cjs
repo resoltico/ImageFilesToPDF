@@ -16,7 +16,9 @@ const { ordinaryWindowsPath, windowsToolPath, windowsOutputName, isDriveAbsolute
 test("a helper request survives encoding, and the ASCII form is ASCII", () => {
     fc.assert(fc.property(fc.jsonValue({ noUnicodeString: false }), fc.boolean(), (request, ascii) => {
         const line = encodeHelperRequest(request, ascii);
-        if (ascii) { assert.match(line, /^[\x20-\x7e]*$/u); }
+        // The macOS helper rebuilds each character from one byte and ends a request at a newline, so the
+        // ASCII form holds only bytes below 0x80 and no line break; JSON already escapes the other controls.
+        if (ascii) { assert.match(line, /^[\x20-\x7f]*$/u); }
         assert.deepEqual(readHelperReply(line), JSON.parse(JSON.stringify(request)));
     }));
 });
