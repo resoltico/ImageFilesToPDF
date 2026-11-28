@@ -303,9 +303,12 @@ receipt open.
 The release workflow attests and attaches the tarball and lists it in
 `SHA256SUMS`. Its npm job stages the tarball with `npm stage publish` through
 trusted publishing when the repository variable `NPM_TRUSTED_PUBLISHING` is
-`enabled`. That path is unverified until the first staged release; staging
-from a tarball argument and npm's rendering of the README's relative links are
-first observed then.
+`enabled`. The npm trusted publisher for the package is this workflow, with
+stage-publish permission only. Staging is unverified until the first staged
+release. Version 5.0.0 was published from its attested release tarball with
+the owner's two-factor approval; the registry's copy has the same SHA-1, an
+install from the registry ran a conversion on macOS, and npm renders the
+README's relative links as links to the GitHub repository.
 
 ## Live Shortcuts acceptance
 
