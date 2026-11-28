@@ -32,7 +32,8 @@ function home(context) {
     Object.assign(process.env, { HOME: made, XDG_STATE_HOME: path.join(made, "state"), LOCALAPPDATA: path.join(made, "local") });
     context.after(() => {
         for (const [key, value] of Object.entries(saved)) { if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; } }
-        spawnSync(POSIX ? "chmod" : "cmd", POSIX ? ["-R", "u+rwx", made] : ["/c", "echo"]);
+        // Tests remove permissions from folders inside; give them back so the folder can be removed.
+        if (POSIX) { spawnSync("chmod", ["-R", "u+rwx", made]); }
         fs.rmSync(made, { recursive: true, force: true });
     });
     return made;
