@@ -13,6 +13,11 @@ Update with `npm install -g image-files-to-pdf@latest` and remove with
 global install, follow npm's guide to
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
+Each release also attaches `Image-Files-to-PDF.cjs`, the file npm installs as
+the command. It runs as `node Image-Files-to-PDF.cjs` wherever the tools are
+installed, but npm is the supported install: it puts the command on `PATH`,
+adds the Windows launchers, and handles updates and removal.
+
 Tested platforms are listed in [the platform matrix](QA.md#native-platform-matrix).
 Other platforms that Node.js supports are expected to work where libvips and
 pdfcpu are installed.

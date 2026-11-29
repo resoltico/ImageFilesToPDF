@@ -199,6 +199,9 @@ shasum --check --ignore-missing SHA256SUMS
 The checksum verifies the downloaded file, not a copy pasted into Shortcuts. The
 script's header and completion details state its version.
 
+Verify the command-line file `Image-Files-to-PDF.cjs` the same way; it is the
+command npm installs, described in [HEADLESS.md](HEADLESS.md).
+
 ## Development and license
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, source layout and releases.
