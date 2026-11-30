@@ -231,3 +231,15 @@ test("a missing name-group capability refuses setup without a raw property fault
     assert.equal(result.state, "setup-failed");
     assert.match(result.issues[0].message, /Required filesystem/u);
 });
+
+test("inspection refusals replace admission candidates in an empty outcome", async () => {
+    const { app, caps } = fixture({ bands: 0 });
+    app.bands = 0;
+    const result = await run(app, { inputItems: ["/source.png"], settings }, {
+        interaction: { kind: "unattended" }, capabilities: caps
+    });
+    assert.deepEqual(result.documents, []);
+    assert.equal(result.issues[0].code, "no-images");
+    assert.deepEqual(result.rejected.map(({ path, stage }) => [path, stage]), [["/source.png", "inspection"]]);
+    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+});

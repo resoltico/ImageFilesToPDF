@@ -43,8 +43,6 @@ function rowsFor(kind) {
         .map((key) => ({ key, control: CONTROLS[key] }));
 }
 const CHOICE_ROWS = rowsFor("choice");
-const [COLOR_ROW] = rowsFor("color");
-const COLOR_HINT = COLOR_ROW.control.hint;
 const NUMBER_ROWS = rowsFor("integer");
 
 // Every answer is text, as a form holds it; only the numbers are not already.
@@ -66,17 +64,16 @@ function formRows(answers, invalid) {
         options: control.choices.map((choice) => ({ ...choice }))
     }));
 
+    const { field, label, hint, choices: presets } = BACKGROUND;
     const color = {
-        key: COLOR_ROW.key,
+        key: field,
         kind: "color",
-        label: COLOR_ROW.control.label,
-        hint: COLOR_HINT,
-        value: String(answers[COLOR_ROW.key]),
-        invalid: invalid.has(COLOR_ROW.key),
+        label,
+        hint,
+        value: String(answers[field]),
+        invalid: invalid.has(field),
         // Named preset captions retain their canonical RGB values.
-        options: COLOR_ROW.control.choices.map((choice) => ({
-            label: choice.label, value: choice.value
-        }))
+        options: presets.map((choice) => ({ ...choice }))
     };
 
     const numbers = NUMBER_ROWS.map(({ key, control }) => ({

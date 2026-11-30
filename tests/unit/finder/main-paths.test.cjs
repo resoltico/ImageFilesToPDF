@@ -241,3 +241,10 @@ test("the Finder saves only an explicit acceptance and retains the previous subm
     runQuickAction(["/input.png"], fixture);
     assert.deepEqual(persisted, [final]);
 });
+
+test("a canceled run with an independent transport issue reports the failure", () => {
+    const issue = { code: "protocol", stage: "transport", message: "The connection was lost." };
+    const fixture = ports({ runEngine: () => ({ ...completeRun(), state: "canceled", issues: [issue] }) });
+    runQuickAction(["/input.png"], fixture);
+    assert.deepEqual(fixture.events, ["close", ["result", "canceled"]]);
+});

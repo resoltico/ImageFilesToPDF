@@ -82,3 +82,10 @@ test("an engine folder that cannot be listed leaves older engines alone", () => 
     assert.equal(withFoundation(foundation, () => materializeEngine(BUNDLE, HOME)), FILE);
     assert.deepEqual(foundation.state.removed, []);
 });
+
+test("an owned regular file cannot serve as the cache directory", () => {
+    const foundation = createFoundation({ files: { [FOLDER]: { content: "not a directory", owner: 501 } } });
+    assert.throws(() => withFoundation(foundation, () => materializeEngine(BUNDLE, HOME)),
+        (error) => error.message === message("engineCacheUnavailable"));
+    assert.equal(foundation.state.files.get(FOLDER).content, "not a directory");
+});

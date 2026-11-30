@@ -236,3 +236,18 @@ test("the stepwise retry shows the refusal and retains the draft", () => {
         assert.equal(dialogs[0][0], "Engine quality refusal.");
     }
 });
+
+test("the preference refusal alert names the app and never writes when canceled", () => {
+    const { createFakeObjC } = require("../ports/fake-objc.cjs");
+    const { objc, ns, state } = createFakeObjC({ responses: [1001] });
+    const stored = memoryHolding("{corrupt");
+    assert.throws(() => chooseSettings(acceptingHost(), previewContext(1), {
+        bridge: { objc, ns }, openMemory: stored.open, present: () => assert.fail("The preference notice was canceled.")
+    }), /User canceled/u);
+    const [alert] = state.alerts;
+    assert.equal(alert.messageText, "Image Files to PDF");
+    assert.equal(alert.informativeText, "The saved PDF settings could not be used. Use the current defaults?");
+    assert.equal(alert.accessoryView.documentView.string, "");
+    assert.deepEqual(alert.buttons, ["Use Defaults", "Cancel"]);
+    assert.deepEqual(stored.state.wrote, []);
+});

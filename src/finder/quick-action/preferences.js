@@ -63,9 +63,7 @@ function memoryOn(objc, ns, suite) {
 }
 
 const FORGETFUL = Object.freeze({
-    recall() {
-        return undefined;
-    },
+    recall: () => undefined,
     remember: () => undefined
 });
 

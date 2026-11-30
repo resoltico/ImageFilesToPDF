@@ -134,3 +134,12 @@ test("progress distinguishes image detail, operation counts and malformed mixtur
         assert.throws(() => validateMessage("engine", { ...event, detail }), /message fields are invalid/u);
     }
 });
+
+test("acceptance is an engine-only frame with complete valid settings", () => {
+    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+    const accepted = { type: "settings-accepted", values: DEFAULT_SETTINGS };
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", accepted)), accepted);
+    assert.throws(() => validateMessage("client", accepted), /message type is invalid/u);
+    assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, quality: 101 } }),
+        /message fields are invalid/u);
+});

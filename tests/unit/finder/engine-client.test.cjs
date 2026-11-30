@@ -188,7 +188,8 @@ test("an engine that ends badly fails the session, keeping what it said", () => 
         scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)], status: 1 }),
         scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)], inputBroken: true })
     ]) {
-        assert.throws(session(engine, hooks()).run, (error) => error.message === message("engineSessionFailed") && assert.deepEqual(error.outcome, RECEIPT) === undefined);
+        assert.throws(session(engine, hooks()).run, (error) => error.message === message("engineSessionFailed") && error.diagnostic.message === message("engineSessionFailed") &&
+            assert.deepEqual(error.outcome, RECEIPT) === undefined);
     }
     const unfinished = scriptedChild({ output: [line(HELLO)] });
     assert.throws(session(unfinished, hooks()).run, (error) => error.message === message("engineSessionFailed") && error.outcome === undefined);
