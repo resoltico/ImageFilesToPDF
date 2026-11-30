@@ -1,4 +1,6 @@
 "use strict";
+const { documentPreview } = require("./document-plan.js");
+const { PDF_MODE } = require("./settings.js");
 const { basename } = require("./paths.js");
 const { isSupportedImage, supportedFormatList } = require("./formats.js");
 
@@ -36,7 +38,7 @@ function selectionContext(selection) {
     return {
         count: selection.images.length,
         selectedFolders: selection.selectedFolders ?? 0,
-        folders: [...new Set(selection.images.map((image) => image.folder))],
+        previews: Object.fromEntries(Object.values(PDF_MODE).map((mode) => [mode, documentPreview(mode, selection.images)])),
         rejected: selection.rejected ?? []
     };
 }

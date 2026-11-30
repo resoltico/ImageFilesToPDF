@@ -56,7 +56,7 @@ async function buildHarness(entry, bundle) {
                     killed = true;
                 }
                 const progress = { diagnostics: [], close() {}, pause() {},
-                    progress(event) { if (mode === "progress" && event.type === "phase" && event.phase === "Preparing") pending = true; },
+                    progress(event) { if (mode === "progress" && event.type === "progress" && event.phase === "progressPreparing") pending = true; },
                     stopped() { if (pending && !killed && $.NSFileManager.defaultManager.fileExistsAtPath(running)) { killEngine(); return true; } return false; } };
                 runQuickAction([[image, refused], {}], {
                     application: () => app, openProgress: () => progress, collect: collectInvocation,

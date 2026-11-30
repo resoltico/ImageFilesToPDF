@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { publishPdf } = require("../../../src/application/publish.js");
 const { message } = require("../../../src/core/messages.js");
-const { IssueError } = require("../../../src/core/errors.js");
+const { IssueError, OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { fixture, staged, target } = require("../ports/publication-fixture.cjs");
 
 const DOWNLOADS = "/Downloads/result.pdf";
@@ -101,8 +101,9 @@ test("an unconfirmed claim while the original changed names the claim as the can
         return facts(path);
     };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        const { candidate } = error.issues[0].diagnostic;
+        const { candidate, ...observed } = error.issues[0].diagnostic;
         assert.deepEqual([candidate.path, candidate.size], [target, 1024]);
+        assert.equal(Object.hasOwn(observed, "detail"), false);
         return true;
     });
 });
@@ -167,4 +168,185 @@ test("a Downloads copy that fails while the original changes names its staging f
         assert.match(error.issues[0].diagnostic.candidate.folder, /^\/Downloads\//u);
         return true;
     });
+});
+
+test("work committed at a native Stop stays saved even if latching Stop fails", async () => {
+    const { app, job } = fixture();
+    const { link } = app.publication;
+    app.publication.link = (from, to) => {
+        assert.equal(to, target);
+        assert.equal(link(from, to).state, "created");
+        throw new UserCanceled();
+    };
+    const stored = "/out/Result.pdf";
+    app.publication.actualPath = (file) => {
+        assert.equal(file, target);
+        app.files.set(stored, app.files.get(file));
+        return stored;
+    };
+    job.progress.requestStop = () => { throw new Error("Stop observer failed."); };
+    const saved = await publishPdf(job, staged, target);
+    assert.equal(saved.path, stored);
+    assert.ok(app.files.has(stored));
+    assert.deepEqual(saved.issues.map(({ stage, message: detail }) => [stage, detail]), [["cleanup", "Stop observer failed."]]);
+});
+
+function stoppedDocument(original) {
+    const { fixture: documentFixture } = require("./fixture-documents.cjs");
+    const sample = documentFixture(2, { mode: "separate" });
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    const privatePath = "/work/0.pdf";
+    const denied = Object.assign(new Error("Destination observation denied."), { code: "EACCES" });
+    app.files.set(privatePath, facts(staged));
+    job.artifacts = sample.artifacts;
+    sample.plans[0].destination = target;
+    sample.ports.publish = (file, output) => publishPdf(job, file, output);
+    const observations = [];
+    let stopping = false;
+    job.progress.phase = () => {
+        stopping = true;
+        if (original === "missing") { app.files.delete(privatePath); }
+        throw new UserCanceled();
+    };
+    app.publication.facts = (file) => {
+        observations.push(file);
+        if (file === target) { throw denied; }
+        if (stopping && original === "unreadable") { throw new Error("Private observation denied."); }
+        return facts(file);
+    };
+    app.publication.link = () => assert.fail("Stop before a claim must not write another output.");
+    return { sample, privatePath, observations };
+}
+
+for (const original of ["present", "missing", "unreadable"]) {
+    test(`Stop with an unreadable destination reports only a verified original (${original})`, async () => {
+        const { executeDocuments } = require("../../../src/application/documents.js");
+        const { sample, privatePath, observations } = stoppedDocument(original);
+        const [record, next] = await executeDocuments(sample.ports, sample.plans);
+        assert.deepEqual(observations, [privatePath, target, privatePath]);
+        assert.ok(record.issues.some(({ code }) => code === "canceled"));
+        assert.match(JSON.stringify(record.issues), /EACCES.*Destination observation denied|Destination observation denied.*EACCES/u);
+        assert.equal(next.state, "not-started");
+        if (original === "present") {
+            assert.equal(record.state, "recovered");
+            assert.equal(record.recovery, privatePath);
+        } else {
+            assert.equal(record.state, "failed");
+            assert.equal(record.fatal, true);
+            assert.equal(Object.hasOwn(record, "recovery"), false);
+            assert.ok(record.issues.some(({ message: detail }) => /no trustworthy recovery path/u.test(detail)));
+        }
+    });
+}
+
+test("an absent destination after Stop preserves the cancellation when the original was also lost", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    let reads = 0;
+    app.publication.facts = (file) => { if (file === staged) { reads += 1; } return facts(file); };
+    job.progress.phase = () => { app.files.delete(staged); throw new UserCanceled(); };
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, null);
+        assert.match(error.message, /no trustworthy recovery path/u);
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        return true;
+    });
+    assert.equal(reads, 2);
+});
+
+test("Stop at the saving checkpoint cannot claim a pre-existing hard link", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    app.files.set(target, facts(staged));
+    job.storage.downloads = null;
+    job.progress.phase = () => { throw new UserCanceled(); };
+    app.publication.link = () => assert.fail("The checkpoint stopped before the claim.");
+    app.publication.actualPath = () => assert.fail("The pre-existing link was never claimed.");
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, staged);
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        return true;
+    });
+    assert.deepEqual(app.files.get(target), app.files.get(staged));
+});
+
+test("a new checkpoint after a collision cannot claim a matching pre-existing link", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    const next = "/out/result 2.pdf";
+    app.files.set(next, facts(staged));
+    job.storage.downloads = null;
+    let checkpoints = 0;
+    job.progress.phase = () => {
+        checkpoints += 1;
+        if (checkpoints === 2) { throw new UserCanceled(); }
+    };
+    job.publication.link = (file, output) => {
+        assert.equal(output, target);
+        return { state: "exists" };
+    };
+    let nameLookups = 0;
+    app.publication.actualPath = () => { nameLookups += 1; return next; };
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged);
+    assert.equal(checkpoints, 2);
+    assert.equal(nameLookups, 0);
+});
+
+test("a missing destination observation after a native Stop still verifies the private copy", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    job.publication.link = (file, output) => {
+        if (output === target) { throw new UserCanceled(); }
+        assert.equal(output, DOWNLOADS);
+        throw new OperationError("Downloads refused the claim.");
+    };
+    app.publication.facts = (file) => file === target ? null : facts(file);
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, staged);
+        assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["canceled", "publication"], ["recovery", "recovery"]]);
+        return true;
+    });
+});
+
+test("an absent private observation after Stop cannot be advertised as recovery", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    let stopped = false;
+    job.progress.phase = () => { stopped = true; throw new UserCanceled(); };
+    app.publication.facts = (file) => {
+        if (!stopped) { return facts(file); }
+        if (file === staged) { return null; }
+        // eslint-disable-next-line no-throw-literal -- A native bridge may fail without an Error object.
+        throw null;
+    };
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, null);
+        assert.match(error.message, /no trustworthy recovery path/u);
+        assert.equal(error.issues[0].diagnostic.observed, null);
+        assert.equal(error.issues[0].diagnostic.detail.message, "Unknown error");
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        return true;
+    });
+});
+
+test("a new fault while handling Stop preserves Stop without inferring a recovery path", async () => {
+    const { executeDocuments } = require("../../../src/application/documents.js");
+    const { fixture: documentFixture } = require("./fixture-documents.cjs");
+    const sample = documentFixture(2, { mode: "separate" });
+    const { app, job } = fixture({ faults: { copyBeside: new UserCanceled() } });
+    app.files.set("/work/0.pdf", app.publication.facts(staged));
+    job.artifacts = sample.artifacts;
+    sample.ports.publish = (file, output) => publishPdf(job, file, output);
+    app.publication.link = () => ({ state: "cross-device" });
+    const prototype = Object.assign(new Error("Staging cleanup failed unexpectedly."), { recovery: "/unverified.pdf" });
+    job.operations.closeStaging = () => { throw Object.create(prototype); };
+    const [record, next] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "failed");
+    assert.equal(next.state, "not-started");
+    assert.equal(Object.hasOwn(record, "recovery"), false);
+    assert.deepEqual(record.issues.map(({ code, stage }) => [code, stage]),
+        [["fault", "publication"], ["canceled", "publication"], ["fault", "publication"]]);
+    assert.equal(record.issues[0].message, "Staging cleanup failed unexpectedly.");
+    assert.equal(record.issues[2].message, message("publicationOriginalUnknown"));
 });

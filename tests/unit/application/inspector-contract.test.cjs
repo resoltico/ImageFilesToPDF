@@ -4,9 +4,9 @@ const assert = require("node:assert/strict");
 const { inspectCandidates, inspectCaptured } = require("../../../src/application/source-inspection.js");
 const { issuesOf } = require("../../../src/core/outcomes.js");
 const { validatePdf } = require("../../../src/application/staging.js");
-const { createProgress } = require("../../../src/application/progress.js");
+const { createProgress } = require("../ports/fake-progress.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
-const { makeJob } = require("../ports/fake-job.cjs");
+const { makeJob, conversionOperations } = require("../ports/fake-job.cjs");
 const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\n";
 
 test("captured inspection preserves original identity and authoritative oriented facts", async () => {
@@ -63,7 +63,7 @@ test("ordinary candidates are inspected in bounded batches before producing admi
     const host = createConversionFixture({ files: ["/a.png", "/b.png"] });
     const job = makeJob(host);
     const selection = { images: ["/a.png", "/b.png"].map((path) => ({ path, originalName: path.slice(1), folder: "/" })), rejected: [], selectedFolders: 0 };
-    const result = (await inspectCandidates(host.operations, selection, { tools: job.tools, sources: job.sources, progress: createProgress([]) }));
+    const result = (await inspectCandidates(conversionOperations(host.operations, job.tools), selection, { sources: job.sources, progress: createProgress([]) }));
     assert.equal(result.images.length, 2);
     assert.equal(result.images[0].admission.identity, "/a.png");
     assert.ok(host.commands.some((command) => command.slice(1).join(" ") === "-a /a.png /b.png"));

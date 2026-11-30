@@ -1,14 +1,10 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const { registerArtifact } = require("../core/artifacts.js");
-const { buildPdfcpuMergeArgv } = require("../backend/pdfcpu.js");
-const { mergeGroups } = require("../backend/merging.js");
 const { removeOwned, requireReleasedResources } = require("./owned-cleanup.js");
 
 async function mergeParts(job, output, inputs) {
-    const { toolPath } = job.operations;
-    await job.operations.run(buildPdfcpuMergeArgv(job.tools.pdfcpu, toolPath(output), inputs.map(toolPath)), message("operationAssemblingPdf"));
-    job.operations.verifyFile(output, message("artifactAssembledPdf"));
+    await job.conversion.merge(output, inputs);
     for (const input of inputs) {
         removeOwned(job, input);
         requireReleasedResources(job);
@@ -21,9 +17,9 @@ async function assemblePdf(job, staged) {
     let parts = job.parts.get(staged);
     let level = 0;
     while (parts.length > 0) {
-        job.progress.phase(message("progressAssemblingPdf"));
+        job.progress.phase("progressAssemblingPdf");
         const prefix = `${staged}.merge-${level}`;
-        const groups = mergeGroups(job.tools.pdfcpu, `${prefix}-${parts.length}.pdf`, parts, job.operations);
+        const groups = job.conversion.mergeGroups(`${prefix}-${parts.length}.pdf`, parts);
         if (groups.length === 1) {
             await mergeParts(job, staged, parts);
             job.parts.delete(staged);

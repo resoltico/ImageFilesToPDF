@@ -163,6 +163,7 @@ const MESSAGES = Object.freeze({
     engineMessageFieldsInvalid: "The engine message fields are invalid.",
     engineInvalidUtf8: "The engine sent invalid UTF-8.",
     engineLaunchFailed: "The conversion engine could not be started.",
+    settingsPreferenceRefused: "The saved PDF settings could not be used. Use the current defaults?",
     engineVersionMismatch: "The conversion engine did not report the expected version.",
     engineSessionFailed: "The conversion engine did not complete the session.",
     setupFailed: "Setup failed.",

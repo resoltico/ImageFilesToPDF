@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { keep } = require("../../../src/application/recovery.js");
-const { requireOriginal, actualPublicationPath } = require("../../../src/application/publication-name.js");
+const { requireOriginal, confirmClaim } = require("../../../src/application/publication-name.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
 const staged = "/private/staged.pdf";
@@ -33,12 +33,7 @@ function recoveryPort(options = {}) {
             actualPath(file, expected) { assert.deepEqual(expected, original); return file; }
         },
         operations: {
-            removeFile(file) { events.push(["remove file", file]); files.delete(file); return { state: "removed" }; },
-            setAside(file, publication, request) {
-                events.push(["set aside", file, request]);
-                if (options.losePrivate) { files.delete(file); }
-                return { state: "retained", path: file, issues: [] };
-            }
+            removeFile(file) { events.push(["remove file", file]); files.delete(file); return { state: "removed" }; }
         }
     };
     const paths = { staged, intended: destination, original };
@@ -71,11 +66,18 @@ test("when Downloads refuses the claim, the verified original gains no second pu
     assert.deepEqual(error.issues, [publicationIssue, recoveryIssue()]);
     assert.equal(artifact.state, "validated");
     assert.deepEqual([...files.keys()], [staged]);
-    assert.deepEqual(events, [["set aside", staged, { intendedName: "photo.pdf", original }]]);
+    assert.deepEqual(events, []);
 });
 
 test("an original missing after recovery cannot be reported as a trustworthy location", async () => {
-    const { job, paths } = recoveryPort({ deny: true, losePrivate: true });
+    const { job, paths, files } = recoveryPort({ deny: true });
+    const { facts } = job.publication;
+    let reads = 0;
+    job.publication.facts = (file) => {
+        reads += Number(file === staged);
+        if (file === staged && reads === 4) { files.delete(staged); }
+        return facts(file);
+    };
     await assert.rejects(() => keep(job, paths, { reasons: ["Destination denied."] }), (error) => {
         assert.equal(error.recovery, null);
         assert.equal(error.issues[0].stage, "publication");
@@ -96,7 +98,7 @@ test("a lost stored-name acknowledgement preserves secondary cleanup issues and 
         { code: "operation", stage: "publication", message: "The exact entry was unavailable." }, cleanup
     ] });
     const operations = { facts: () => original, actualPath() { throw refusal; } };
-    assert.throws(() => actualPublicationPath(operations, { staged, original, path: destination, claimed: original }), (error) => {
+    assert.throws(() => confirmClaim({ job: { publication: operations }, paths: { staged, final: destination }, facts: original, claimed: original }), (error) => {
         assert.equal(error.recovery, staged);
         assert.equal(error.cause, refusal);
         assert.equal(error.issues.length, 2);
@@ -137,5 +139,85 @@ test("without Downloads, recovery reports the verified private PDF without a Dow
     assert.deepEqual(files.get(staged), original);
     assert.equal(error.recovery, staged);
     assert.deepEqual(error.issues, [publicationIssue]);
-    assert.deepEqual(events, [["set aside", staged, { intendedName: "photo.pdf", original }]]);
+    assert.deepEqual(events, []);
+});
+
+test("a throw during private cleanup still reports the already confirmed Downloads PDF", async () => {
+    const { job, files } = recoveryPort();
+    job.operations.removeFile = () => { throw new Error("Could not release the private copy."); };
+    const failure = await keep(job, { staged, intended: destination, original }, { reasons: ["Destination denied."] });
+    assert.equal(failure.recovery, download);
+    assert.deepEqual(files.get(staged), original);
+    assert.deepEqual(files.get(download), original);
+    assert.ok(failure.issues.some(({ stage, message }) => stage === "cleanup" && message === "Could not release the private copy."));
+});
+
+test("a real Downloads hard link remains authoritative if closing the claim removes the private name", async () => {
+    const { mkdtempDisposableSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, linkSync, statSync } = require("node:fs");
+    const { tmpdir } = require("node:os");
+    const { join } = require("node:path");
+    using work = mkdtempDisposableSync(join(tmpdir(), "iftp-closed-claim-"));
+    const output = join(work.path, "downloads");
+    mkdirSync(output);
+    const privatePath = join(work.path, "staged.pdf");
+    const recovered = join(output, "photo.pdf");
+    const bytes = "%PDF-1.7\nSynthetic publication fixture.\n";
+    writeFileSync(privatePath, bytes);
+    const facts = (file) => {
+        const stat = statSync(file, { throwIfNoEntry: false });
+        return stat ? { identity: `${stat.dev}:${stat.ino}`, size: stat.size } : { identity: "", size: 0 };
+    };
+    const expected = facts(privatePath);
+    const events = [];
+    const { job, artifact } = recoveryPort();
+    job.artifacts = new Map([[privatePath, { ...artifact, path: privatePath }]]);
+    job.storage.downloads = `${output}/`;
+    job.publication = {
+        facts,
+        link(from, to) {
+            linkSync(from, to);
+            events.push("linked");
+            return { state: "created", close() { events.push("closed"); unlinkSync(from); } };
+        },
+        actualPath(file, claimed) {
+            assert.deepEqual(facts(file), claimed);
+            events.push("confirmed");
+            return file;
+        }
+    };
+    job.operations.removeFile = () => assert.fail("An unverified private name must not be removed.");
+    const failure = await keep(job, { staged: privatePath, intended: destination, original: expected }, { reasons: ["Destination denied."] });
+    assert.deepEqual(events, ["linked", "confirmed", "closed"]);
+    assert.equal(failure.recovery, recovered);
+    assert.equal(readFileSync(recovered, "utf8"), bytes);
+    assert.equal(job.artifacts.get(privatePath).state, "validated");
+    assert.deepEqual(failure.issues.map(({ stage }) => stage), ["publication", "cleanup"]);
+    assert.equal(failure.issues[1].diagnostic.path, privatePath);
+});
+
+test("cross-volume recovery preserves a confirmed Downloads path and includes staging cleanup issues", async () => {
+    const { job, paths, files } = recoveryPort();
+    const copied = { identity: "different-volume:inode", size: original.size };
+    const area = { directory: "/downloads/.stage", file: "/downloads/.stage/ready.pdf" };
+    const issue = { code: "cleanup", stage: "cleanup", message: "A staging directory could not be removed." };
+    let cleanups = 0;
+    job.publication.link = (from, to) => {
+        if (from === staged) { return { state: "cross-device" }; }
+        assert.equal(from, area.file);
+        files.set(to, copied);
+        return { state: "created" };
+    };
+    job.publication.actualPath = (file, expected) => {
+        assert.deepEqual(expected, copied);
+        return file;
+    };
+    Object.assign(job.operations, {
+        stagingArea: () => area, openStaging: () => undefined,
+        copyBeside(from, to) { assert.equal(from, staged); files.set(to, copied); },
+        closeStaging() { cleanups += 1; return [issue]; }
+    });
+    const result = await keep(job, paths, { reasons: ["Destination denied."] });
+    assert.equal(result.recovery, download);
+    assert.deepEqual(result.issues, [publicationIssue, issue]);
+    assert.equal(cleanups, 1);
 });

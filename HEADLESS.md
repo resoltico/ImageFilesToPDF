@@ -182,7 +182,9 @@ Output and recovery basenames are read back as literal directory-entry names aft
 `Could not convert:` lists failed PDFs only. `Saved elsewhere:` lists each actual
 recovery path with a one-line cause. `Other issues:` keeps run-level or cleanup
 problems separate from failed conversions. `Temporary work:` names actual retained, unreadable or reclaimed workspaces when startup finds them; ordinary runs omit it. Its
-counts line lists only non-zero counts, as in `1 saved; 1 not included.`, and is
+counts line lists only non-zero counts, as in `1 saved; 1 not included.`. A run
+with omitted items reports `Finished with issues.` even when every planned PDF
+was saved. The counts line is
 left out when all are zero. `Elapsed: …` ends the processing report when known; a transport-failure line can follow. An
 invalid request reports `The request is invalid.` and each problem.
 
@@ -216,7 +218,8 @@ filename that looks like a URI scheme, such as `photo:one.jpg`, use `./photo:one
 Every issue and every `rejected` entry carries a `code`, a `stage` and a message:
 `message` for issues, `reason` for rejected entries, which also carry `path` and
 `name`. An issue carries named message parameters in `params` and may include `field`,
-`source` and `diagnostic`. Commands and native errors appear in `diagnostic`. Receipts omit every structured `stack` key,
+`source` and `diagnostic`. Commands and native errors appear in `diagnostic`. The [CLI receipt schema](src/cli/receipt.schema.json) describes the public fields.
+Receipts omit every structured `stack` key,
 including nested diagnostic objects; user text containing the word “stack” is
 unchanged. Technical diagnostic records carry `code` and `message`, with optional
 `stage` and varying JSON details. An `unsupported-content`
@@ -299,7 +302,8 @@ lookup uses absolute `PATH` directories in order. Windows uses `.exe` files.
 The built-in capability probe includes a Unicode-named PNG. Some libvips builds omit optional codecs. The pinned
 Windows `all` distribution includes AVIF decoding and omits HEVC. HEIC photos
 need a libvips build with an HEVC decoder. Linux Ultra HDR also requires a build
-with the corresponding codec. [libvips Windows build variants](https://github.com/libvips/build-win64-mxe/tree/v8.18.7#heic-support) The CLI checks PNG/APNG structure to detect additional
+with the corresponding codec. [libvips Windows HEVC dependencies](https://github.com/libvips/build-win64-mxe/tree/v8.18.8#hevc-related-dependencies)
+The CLI checks PNG/APNG structure to detect additional
 images, including an APNG with a separate default image. Malformed or
 unverifiable image-count metadata is refused.
 

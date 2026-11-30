@@ -1,6 +1,5 @@
 "use strict";
 
-const { message } = require("../core/messages.js");
 const { isUserCanceled, UserCanceled } = require("../core/errors.js");
 
 /*
@@ -56,22 +55,22 @@ function announce(state, say, requiredStop) {
 }
 
 function reporting(state, say, requiredStop) {
-    const headline = (text, detail = "") => {
-        state.description = text;
+    const headline = (text, detail = undefined) => {
+        state.phase = text;
         state.detail = detail;
         announce(state, say, requiredStop);
     };
 
     return {
-        checking(done, images, description = message("progressCheckingImages")) {
+        checking(done, images, description = "progressCheckingImages") {
             state.done = done;
-            headline(description, message("progressCount", { done, total: images }));
+            headline(description, { done, total: images });
         },
         beginning(index, originalName) {
             // A name is a line of the description, so it is kept to one.
             const name = String(originalName).replace(/\s+/gu, " ");
 
-            headline(message("progressPreparing"), message("progressImage", { index, total: state.images, name }));
+            headline("progressPreparing", { index, total: state.images, name });
         },
 
         phase: headline,
@@ -80,8 +79,8 @@ function reporting(state, say, requiredStop) {
         // unwinding past finished work throws away the account of it.
         finished(text) {
             state.done += 1;
-            state.description = text;
-            state.detail = "";
+            state.phase = text;
+            state.detail = undefined;
             say();
         }
     };
@@ -127,7 +126,8 @@ function createProgress(sinks, requiredStop) {
         { images: 0, done: 0, stopped: false, closed: false, diagnostics: [] };
     const each = broadcast(sinks, state);
     const say = () => each(
-        (sink) => sink.report(state.done, state.description, state.detail)
+        (sink) => sink.report({ done: state.done, images: state.images, phase: state.phase,
+            ...(state.detail ? { detail: state.detail } : {}) })
     );
 
     return { ...reporting(state, say, requiredStop), ...lifecycle(state, each), diagnostics: state.diagnostics, requestStop() { state.stopped = true; } };

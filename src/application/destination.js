@@ -1,6 +1,7 @@
 "use strict";
 const { message } = require("../core/messages.js");
-const { requireOriginal, unconfirmedClaim } = require("./publication-name.js");
+const { requireOriginal, unconfirmedClaim, confirmClaim } = require("./publication-name.js");
+const { issuesOf } = require("../core/outcomes.js");
 const { OperationError } = require("../core/errors.js");
 const { collisionPath, MAXIMUM_SUFFIX } = require("../core/naming.js");
 const needsStaging = (state) => ["cross-device", "unsupported"].includes(state);
@@ -45,15 +46,21 @@ async function claim(context) {
 }
 
 /** Atomic claims share collision policy; callers own confirmation, release and checkpoints. */
-async function claimAvailable(context, destination, created, checkpoint) {
+async function claimAvailable(context, destination, checkpoint) {
     for (let attempt = 1; attempt < MAXIMUM_SUFFIX; attempt += 1) {
-        checkpoint();
         context.paths.final = collisionPath(destination, attempt);
+        context.attempted = false;
+        checkpoint();
+        context.attempted = true;
         const outcome = await claim(context);
         if (outcome.state === "created") {
             if (outcome.claimed) { Object.assign(context, { claimed: outcome.claimed }); }
-            try { return created(context); }
-            finally { outcome.close?.(); }
+            try { confirmClaim(context); }
+            finally {
+                try { outcome.close?.(); }
+                catch (error) { context.job.cleanupIssues.push(...issuesOf(error, "cleanup")); }
+            }
+            return;
         }
         if (outcome.state === "unknown") {
             throw unconfirmedClaim(context.job.publication, { staged: context.paths.staged, original: context.facts,

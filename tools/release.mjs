@@ -36,17 +36,26 @@ export function assertSourceDiscovery(files, inputs) {
     }
 }
 
-export async function renderArtifacts() {
+export function digestOf(release) {
+    return createHash("sha256").update(release).digest("hex");
+}
+
+export async function renderArtifacts(base = root) {
+    const files = await sourceFiles("src", base);
+    // The pairing identity covers the source tree before either bundle embeds it.
+    const identity = digestOf(JSON.stringify(await Promise.all(files.map(async (file) =>
+        [file, await readFile(path.join(base, file), "utf8")]))));
+    const definitions = { "globalThis.iftpWireIdentity": JSON.stringify(identity) };
     const [meta, node, engine] = await Promise.all([
-        readMetadata((relative) => readFile(path.join(root, relative), "utf8"), MINIMUM_MACOS),
-        nodeBundle("src/cli/entry.js", root, product.MINIMUM_NODE_VERSION),
-        nodeBundle("src/serve/entry.js", root, product.MINIMUM_NODE_VERSION)
+        readMetadata((relative) => readFile(path.join(base, relative), "utf8"), MINIMUM_MACOS),
+        nodeBundle("src/cli/entry.js", base, product.MINIMUM_NODE_VERSION),
+        nodeBundle("src/serve/entry.js", base, product.MINIMUM_NODE_VERSION, definitions)
     ]);
-    const engineBundle = { filename: `engine-${meta.version}-${createHash("sha256").update(engine.source).digest("hex").slice(0, HASH_PREFIX_LENGTH)}.cjs`, source: engine.source };
-    const jxa = await scopedBundle("src/entry.js", root, { [ENGINE_DEFINE]: JSON.stringify(engineBundle) });
+    const engineBundle = { filename: `engine-${meta.version}-${createHash("sha256").update(engine.source).digest("hex").slice(0, HASH_PREFIX_LENGTH)}.cjs`, source: engine.source, identity };
+    const jxa = await scopedBundle("src/entry.js", base, { [ENGINE_DEFINE]: JSON.stringify(engineBundle) });
     checkCompiledDependencies(jxa.edges, `<define:${ENGINE_DEFINE}>`);
     checkCompiledDependencies([...node.edges, ...engine.edges]);
-    assertSourceDiscovery(await sourceFiles(), [...jxa.inputs, ...node.inputs, ...engine.inputs]);
+    assertSourceDiscovery(files, [...jxa.inputs, ...node.inputs, ...engine.inputs]);
     if (jxa.inputs.some((file) => !file.startsWith("src/core/") && !file.startsWith("src/finder/") && file !== "src/entry.js" && file !== MANIFEST && file !== `<define:${ENGINE_DEFINE}>`) ||
         [...node.inputs, ...engine.inputs].some((file) => file.startsWith("src/finder/") || file === "src/entry.js") ||
         node.inputs.some((file) => file.startsWith("src/serve/")) || engine.inputs.includes("src/cli/entry.js")) {
@@ -60,10 +69,6 @@ export async function renderArtifacts() {
 }
 
 export async function renderRelease() { return (await renderArtifacts())[artifactName]; }
-
-export function digestOf(release) {
-    return createHash("sha256").update(release).digest("hex");
-}
 
 export function renderManifest(artifacts) {
     return Object.entries(artifacts).map(([name, source]) => `${digestOf(source)}  ${name}\n`).join("");

@@ -7,10 +7,14 @@
 
 const { calculatePageGeometry } = require("../../../src/core/geometry.js");
 const { beginPagePreparation } = require("../../../src/application/pages.js");
+const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
+const { conversionOperations } = require("../../../src/backend/conversion.js");
+const { createJob: createApplicationJob, runJob: runApplicationJob } = require("../../../src/application/job.js");
+const { runOutcome } = require("../../../src/core/outcomes.js");
 const { createProgress } = require("../../../src/application/progress.js");
 
 
-const geometry = calculatePageGeometry({
+const geometry = () => calculatePageGeometry({
     paperSize: "A4",
     orientation: "Portrait",
     resolutionLimit: 72,
@@ -19,10 +23,12 @@ const geometry = calculatePageGeometry({
     background: "#FFFFFF"
 });
 
+const tools = { vips: "/v/vips", vipsheader: "/v/vipsheader", pdfcpu: "/v/pdfcpu" };
+
 function makeJob(app) {
     return {
         operations: app.operations,
-        geometry,
+        geometry: geometry(),
         settings: { quality: 85, background: "#FFFFFF" },
         timestamp: "20260904_010203",
         workspace: "/tmp/ImageFilesToPDF.X",
@@ -34,7 +40,8 @@ function makeJob(app) {
         progress: createProgress([]),
         publication: app.publication,
         sources: app.sources,
-        tools: { vips: "/v/vips", vipsheader: "/v/vipsheader", pdfcpu: "/v/pdfcpu" }
+        tools,
+        conversion: conversionOperations(app.operations, tools)
     };
 }
 
@@ -58,4 +65,16 @@ async function preparePage(job, source, index) {
     finally { work.close(); }
 }
 
-module.exports = { geometry, makeJob, imageOf, preparePage };
+function createJob(operations, settings, timestamp, { tools: executables, ...environment }) {
+    return createApplicationJob(operations, settings, timestamp, {
+        ...environment, progress: createProgress([]), conversion: conversionOperations(operations, executables)
+    });
+}
+
+async function runJob(job, sources) {
+    const documents = [], issues = [];
+    await runApplicationJob(job, sources, { documents, issues });
+    return runOutcome(documents, [], issues, job.progress.diagnostics);
+}
+
+module.exports = { makeJob, imageOf, preparePage, createJob, runJob, conversionOperations, checkRequiredTools };

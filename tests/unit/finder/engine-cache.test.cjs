@@ -3,7 +3,7 @@
 /*
  * Materializing the embedded engine in the user's Application Support: the
  * file is written once, a different file is replaced and never run, and only
- * this user's older engine files are removed.
+ * other engine identities stay available.
  */
 
 const assert = require("node:assert/strict");
@@ -13,7 +13,7 @@ const { materializeEngine } = require("../../../src/finder/quick-action/engine-c
 const { message } = require("../../../src/core/messages.js");
 
 const HOME = "/Users/test";
-const FOLDER = `${HOME}/Library/Application Support/Image Files to PDF/Engine`;
+const FOLDER = `${HOME}/Library/Application Support/Image Files to PDF/Engine/Builds`;
 const BUNDLE = { filename: "engine-5.0.0-abc.cjs", source: "console.log(1);\n" };
 const FILE = `${FOLDER}/${BUNDLE.filename}`;
 
@@ -41,7 +41,7 @@ test("an engine with the right bytes is still replaced when it is not this user'
     }
 });
 
-test("a changed engine file is replaced, and only this user's older engines are removed", () => {
+test("a changed engine file is replaced, and other engine identities remain available", () => {
     const foundation = createFoundation({ directories: [FOLDER], files: {
         [FILE]: "tampered", [`${FOLDER}/engine-4.0.0-old.cjs`]: "old",
         [`${FOLDER}/engine-3.0.0-other.cjs`]: { content: "x", owner: 0 },
@@ -50,7 +50,8 @@ test("a changed engine file is replaced, and only this user's older engines are 
     } });
     withFoundation(foundation, () => materializeEngine(BUNDLE, HOME));
     assert.equal(foundation.state.files.get(FILE).content, BUNDLE.source);
-    assert.deepEqual(foundation.state.removed, [`${FOLDER}/engine-4.0.0-old.cjs`]);
+    assert.deepEqual(foundation.state.removed, []);
+    assert.equal(foundation.state.files.get(`${FOLDER}/engine-4.0.0-old.cjs`).content, "old");
     assert.ok(![...foundation.state.files.keys()].some((path) => path.endsWith(".tmp")));
 });
 
@@ -80,4 +81,11 @@ test("an engine folder that cannot be listed leaves older engines alone", () => 
     foundation.$.NSFileManager.defaultManager.contentsOfDirectoryAtPathError = () => null;
     assert.equal(withFoundation(foundation, () => materializeEngine(BUNDLE, HOME)), FILE);
     assert.deepEqual(foundation.state.removed, []);
+});
+
+test("an owned regular file cannot serve as the cache directory", () => {
+    const foundation = createFoundation({ files: { [FOLDER]: { content: "not a directory", owner: 501 } } });
+    assert.throws(() => withFoundation(foundation, () => materializeEngine(BUNDLE, HOME)),
+        (error) => error.message === message("engineCacheUnavailable"));
+    assert.equal(foundation.state.files.get(FOLDER).content, "not a directory");
 });

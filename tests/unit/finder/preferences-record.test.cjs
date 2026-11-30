@@ -12,9 +12,9 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { encode, rememberedAnswers } = require("../../../src/finder/quick-action/preferences.js");
-const { DOMAIN, KEY } = inspectModule(require.resolve("../../../src/finder/quick-action/preferences.js"), ["DOMAIN", "KEY"]);
-const { readAnswers } = require("../../../src/finder/quick-action/settings-model.js");
+const { encode } = require("../../../src/finder/quick-action/preferences.js");
+const { DOMAIN, KEY, decodePreference } = inspectModule(require.resolve("../../../src/finder/quick-action/preferences.js"), ["DOMAIN", "KEY", "decodePreference"]);
+const { answersFromSettings } = require("../../../src/finder/quick-action/settings-model.js");
 const { normalizeSettings } = require("../../../src/core/settings.js");
 
 const PAPERS = ["A4", "Letter"];
@@ -56,11 +56,11 @@ test("a remembered run comes back as the settings it was", () => {
     assert.equal(all.length, 192, "every combination of these values, not one of them");
 
     for (const settings of all) {
-        const answers = rememberedAnswers(encode(settings));
+        const decoded = decodePreference(encode(settings));
 
-        assert.ok(answers, `nothing came back for ${JSON.stringify(settings)}`);
+        assert.equal(decoded.state, "valid", `nothing came back for ${JSON.stringify(settings)}`);
         assert.deepEqual(
-            normalizeSettings(readAnswers(answers).settings),
+            decoded.settings,
             settings,
             `did not survive the round: ${JSON.stringify(settings)}`
         );
@@ -77,7 +77,7 @@ test("what comes back is answers the form could have been given", () => {
         quality: 80
     });
 
-    assert.deepEqual(rememberedAnswers(encode(settings)), {
+    assert.deepEqual(answersFromSettings(decodePreference(encode(settings)).settings), {
         paperSize: "Letter",
         orientation: "Landscape",
         mode: "separate",
@@ -87,7 +87,7 @@ test("what comes back is answers the form could have been given", () => {
     });
 });
 
-test("anything that is not a record this version can read is no answer", () => {
+test("corrupt and incompatible settings are visibly distinguishable from absence", () => {
     // It has been on disk, where anything can edit it. A run opens on the
     // compiled defaults rather than on whatever was found there.
     const settings = normalizeSettings({
@@ -111,7 +111,7 @@ test("anything that is not a record this version can read is no answer", () => {
         JSON.stringify({ ...settings, background: "puce" }),
         JSON.stringify({ ...settings, paperSize: "Legal" })
     ]) {
-        assert.equal(rememberedAnswers(refused), undefined, refused);
+        assert.deepEqual(decodePreference(refused), { state: "refused" }, refused);
     }
 });
 

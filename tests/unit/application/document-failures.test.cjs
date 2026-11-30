@@ -2,7 +2,8 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {executeDocuments}=require("../../../src/application/documents.js");
-const {OperationError,UserCanceled}=require("../../../src/core/errors.js");
+const {IssueError,OperationError,UserCanceled}=require("../../../src/core/errors.js");
+const {message}=require("../../../src/core/messages.js");
 const {runOutcome}=require("../../../src/core/outcomes.js");
 const {fixture}=require("./fixture-documents.cjs");
 
@@ -11,10 +12,12 @@ for (const thrown of [null, undefined, new TypeError("publication fault")]) {
         const sample = fixture(3, {mode:"separate"}); const {publish} = sample.ports;
         sample.ports.publish = (path, destination) => { if (path === "/work/1.pdf") { throw thrown; } return publish(path, destination); };
         const records = (await executeDocuments(sample.ports, sample.plans));
-        assert.deepEqual(records.map(record => record.state), ["saved", "recovered", "not-started"]);
+        assert.deepEqual(records.map(record => record.state), ["saved", "failed", "not-started"]);
         assert.equal(records[0].output, "/out/0.pdf.actual");
-        assert.equal(records[1].recovery, "/work/1.pdf");
-        assert.deepEqual([records[1].issues[0].stage,records[1].issues.length],["publication",1]);
+        assert.equal(Object.hasOwn(records[1], "recovery"), false);
+        assert.deepEqual([records[1].issues[0].stage,records[1].issues.length],["publication",2]);
+        assert.deepEqual([records[1].issues[1].code,records[1].issues[1].stage,records[1].issues[1].message],
+            ["fault","publication",message("publicationOriginalUnknown")]);
         assert.ok(!sample.events.some(([kind, path]) => kind === "remove" && path === "/work/1.pdf"));
     });
 }
@@ -36,10 +39,28 @@ for (const stage of ["recovery", "issues", "cause"]) {
         const sample=fixture(3,{mode:"separate"});const {publish} = sample.ports;
         sample.ports.publish=(path,destination)=>{if(path==="/work/1.pdf"){throw error;}return publish(path,destination);};
         const records=(await executeDocuments(sample.ports,sample.plans));
-        assert.deepEqual(records.map(record=>record.state),["saved","recovered","not-started"]);
-        assert.equal(records[1].recovery,"/work/1.pdf");assert.equal(records[1].fatal,true);
+        assert.deepEqual(records.map(record=>record.state),["saved","failed","not-started"]);
+        assert.equal(Object.hasOwn(records[1], "recovery"), false);
+        assert.equal(sample.artifacts.get("/work/1.pdf").state, "validated");
+        assert.equal(records[1].fatal, true);
+        assert.deepEqual([records[1].issues.at(-1).stage,records[1].issues.at(-1).message],
+            ["publication",message("publicationOriginalUnknown")]);
     });
 }
+
+test("failure reporting retains a verified recovery even if an issue becomes unreadable", async () => {
+    let codeReads = 0;
+    const issue = { get code() {
+        codeReads += 1;
+        if (codeReads === 2) { throw new Error("Issue became unreadable."); }
+        return "publication";
+    } };
+    const error = new IssueError("save failed", { recovery: "/verified.pdf", issues: [issue] });
+    const sample = fixture(2, { mode: "separate", ports: { publish: () => { throw error; } } });
+    const [record, next] = await executeDocuments(sample.ports, sample.plans);
+    assert.deepEqual([record.state, record.recovery, record.fatal, next.state], ["recovered", "/verified.pdf", true, "not-started"]);
+    assert.equal(record.issues.at(-1).stage, "failure-reporting");
+});
 
 test("all disposable pages receive cleanup attempts without masking the import failure",async ()=>{
     const sample=fixture(3);sample.ports.import=()=>{throw new OperationError("import disk full");};
@@ -144,9 +165,11 @@ for(const mode of ["combined","separate"]) {
     test(`${mode} post-validation transition fault retains registered bytes and prior commits`,async ()=>{
         const sample=fixture(3,{mode});failValidatedTransition(sample,mode==="combined"?0:1);
         const records=(await executeDocuments(sample.ports,sample.plans));const current=records[mode==="combined"?0:1];
-        assert.equal(current.state,"recovered");assert.equal(current.issues[0].message,"validation transition fault");
-        assert.ok(sample.owned.has(current.recovery));assert.equal(sample.artifacts.get(current.recovery).state,"validating");
-        if(mode==="separate"){assert.deepEqual(records.map(record=>record.state),["saved","recovered","not-started"]);}
+        assert.equal(current.state, "failed"); assert.equal(current.issues[0].message, "validation transition fault");
+        assert.equal(Object.hasOwn(current, "recovery"), false);
+        const retained = mode === "combined" ? "/work/0.pdf" : "/work/1.pdf";
+        assert.ok(sample.owned.has(retained)); assert.equal(sample.artifacts.get(retained).state, "validating");
+        if(mode==="separate"){assert.deepEqual(records.map(record=>record.state),["saved","failed","not-started"]);}
     });
 }
 
@@ -180,7 +203,6 @@ test("a malformed post-commit issue result cannot reclassify a confirmed saved d
 
 test("a validation failure mixing a fault with an operation issue keeps the candidate and says where it is", async () => {
     const sample = fixture(1);
-    const {IssueError} = require("../../../src/core/errors.js");
     sample.ports.validate = () => { throw new IssueError("mixed", { issues: [
         { code: "operation", stage: "validation", message: "pdfcpu refused the file." },
         { code: "fault", stage: "validation", message: "Validator crashed." }] }); };

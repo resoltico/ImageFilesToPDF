@@ -33,7 +33,7 @@ function throwing(error) {
 function willing(said) {
     return {
         start: () => said.push("start"),
-        report: (done, description) => said.push(description),
+        report: ({ phase }) => said.push(phase),
         pause: () => undefined,
         close: () => undefined
     };

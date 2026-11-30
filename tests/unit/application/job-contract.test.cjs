@@ -2,10 +2,11 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {Buffer}=require("node:buffer");
-const {createJob,runJob,unitsOf}=require("../../../src/application/job.js");
+const { createJob, runJob } = require("../ports/fake-job.cjs");
+const { unitsOf } = require("../../../src/application/job.js");
 const {createConversionFixture}=require("../ports/fake-conversion.cjs");
 const {imageOf}=require("../ports/fake-job.cjs");
-const {createProgress}=require("../../../src/application/progress.js");
+const {createProgress}=require("../ports/fake-progress.cjs");
 const settings={paperSize:"A4",orientation:"Portrait",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
 const tools={vips:"/v/vips",vipsheader:"/v/vipsheader",pdfcpu:"/v/pdfcpu"};
 const stamp="20261029_070000";
@@ -24,7 +25,7 @@ async function jobFixture(mode="combined",faults={}) {
 
 test("job carries validated settings, exact geometry, ownership and explicit progress units",async ()=>{
     const {job}=(await jobFixture());
-    assert.equal(job.timestamp,stamp);assert.equal(job.tools,tools);
+    assert.equal(job.timestamp,stamp);assert.equal(typeof job.conversion.importPages, "function");
     assert.deepEqual(job.settings,settings);
     assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898,resolutionLimit:72});
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
@@ -62,7 +63,7 @@ test("unconfirmed validated work keeps the workspace even after unexpected publi
     assert.ok(!app.events.some(([event]) => event === "removeWorkspace"));
 });
 
-test("a default job has an inert progress capability, not a malformed sink",async ()=>{
+test("a job accepts an explicitly supplied inert progress capability",async ()=>{
     const app=createConversionFixture();
     const job=(await createJob(app.operations,settings,stamp,{tools,storage:app.storage,destinationNames:app.destinationNames}));
     job.progress.phase("Checking");assert.deepEqual(job.progress.diagnostics,[]);
@@ -97,8 +98,9 @@ test("job accumulator outlives executor and workspace teardown faults",async ()=
     }}, {filename:jobPath});
     const {job}=(await jobFixture("combined"));
     job.operations.removeWorkspace = () => { throw new Error("workspace teardown bug"); };
-    const result=await module.exports.runJob(job,[imageOf("/a/1.png")]);
-    assert.deepEqual([result.documents[0].output,Array.from(result.issues,issue=>issue.stage),result.state], ["/saved.pdf",["execution","cleanup"],"incomplete"]);
+    const result = { documents: [], issues: [] };
+    await module.exports.runJob(job, [imageOf("/a/1.png")], result);
+    assert.deepEqual([result.documents[0].output,Array.from(result.issues,issue=>issue.stage)], ["/saved.pdf",["execution","cleanup"]]);
 });
 
 
@@ -173,16 +175,16 @@ test("capture and ordered encoding each have a Stop checkpoint and truthful prog
 test("the initial setup reports prior workspace observations before showing a selection", async () => {
     const { execute } = require("../../../src/application/workflow.js");
     const { treeOf } = require("../ports/fake-tree.cjs");
-    const { noImagesOutcome } = require("../../../src/core/outcomes.js");
+    const { conversionOperations } = require("../ports/fake-job.cjs");
     const host = createConversionFixture(), progress = createProgress([]);
     const observation = { code: "workspace-reclaimed", stage: "workspace", message: "A stale workspace was reclaimed." };
     const options = {
-        operations: host.operations, checkTools: () => tools,
-        capabilities: { tree: treeOf({}), sources: host.sources, publication: host.publication, storage: host.storage, destinationNames: host.destinationNames },
+        operations: host.operations, progress, conversion: () => conversionOperations(host.operations, tools), close: () => undefined,
+        capabilities: () => ({ tree: treeOf({}), sources: host.sources, publication: host.publication, storage: host.storage, destinationNames: host.destinationNames }),
         reclaim: () => [observation], now: () => new Date(),
-        interaction: { progress, collect: () => ({ inputItems: [] }), noImages: noImagesOutcome }
+        interaction: { kind: "unattended" }
     };
-    (await execute(null, options));
+    (await execute({ inputItems: [] }, options));
     assert.deepEqual(progress.diagnostics, [observation]);
 });
 

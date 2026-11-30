@@ -37,7 +37,9 @@ hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
 Only an observed existing entry triggers a suffix retry. The requested
 destination must be readable and searchable so the tool can confirm the stored
-basename, size and identity before releasing the verified original. A possibly
+basename, size and identity in the claimed parent directory. Ordinary saves and
+Downloads recovery use the same confirmation, and a native claim handle stays
+open through verification. Cleanup issues are reported with confirmed paths. A possibly
 successful but unconfirmed claim leaves the public entry and private original in
 place. If even the original cannot be verified, the result reports uncertainty
 without supplying a recovery path. An unavailable exclusive route tries
@@ -63,7 +65,8 @@ other image is re-encoded without its metadata. Ultra HDR JPEGs are normalized t
 their SDR base image; the gain map is excluded from pass-through and from the PDF.
 
 Finder preferences under `com.resoltico.ImageFilesToPDF` hold page settings and
-the executable locations chosen by the user.
+the executable locations chosen by the user. Invalid or unreadable settings
+require an explicit choice to use defaults. Cancel leaves the record in place.
 
 ## Commands and trust
 
@@ -93,7 +96,11 @@ installation instructions and license are attestation subjects.
 
 Finder verifies the discovered or chosen Node runtime and checks the embedded
 engine's bytes in its private Application Support directory before launching it.
-Cleanup of older engine files is restricted to owned regular files.
+The client requires the build's private pairing identity before sending the
+selection. Engine cache entries remain available across build identities so one
+invocation can launch while another materializes its own engine. Paired builds
+store their files in the Builds subdirectory of the engine cache. Older releases
+only clean engine files in its parent directory.
 
 [README.md](README.md#verify-a-download) describes download verification.
 Checksums and attestations do not verify a copy pasted into Shortcuts; replace it

@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 
 /*
  * The Finder controller's own decisions, with every port a stand-in: what a
@@ -137,9 +138,9 @@ test("settings asked again without a context keep the last one", () => {
     runQuickAction(["/a.png"], ports({
         settings: (app, context, { problems }) => { asked.push([context.count, problems]); return {}; },
         runEngine(items, hooks) {
-            hooks.settings({ count: 2 });
+            hooks.settings(previewContext(2));
             hooks.settings(undefined, ["bad"]);
-            hooks.review({ count: 2 });
+            hooks.review(previewContext(2));
             return completeRun();
         }
     }));
@@ -186,7 +187,7 @@ test("the progress panel's own failures are recorded once, and Stop from it is h
         pause() { throw new Error("unreachable"); },
         close() { closed += 1; throw new Error("close failed"); }
     }));
-    faulty.progress({ type: "progress", done: 0, total: 1 });
+    faulty.progress({ type: "progress", phase: "Reading", done: 0, total: 1 });
     faulty.pause();
     faulty.close();
     assert.equal(closed, 1);
@@ -204,16 +205,58 @@ test("nothing is drawn before the first progress, nor once Stop is asked", () =>
     let stopping = false;
     const observer = progressObserver(() => ({
         start: () => undefined,
-        report(...fields) { reports.push(fields); if (stopping) { throw new UserCanceled(); } }
+        report: (...fields) => reports.push(fields),
+        poll() { if (stopping) { throw new UserCanceled(); } }
     }));
     observer.stopped();
-    observer.progress({ type: "progress", done: 0, total: 2 });
-    observer.stopped();
-    assert.deepEqual(reports, [], "a progress without a phase has nothing to say");
-    observer.progress({ type: "phase", phase: "Reading" });
-    observer.progress({ type: "progress", done: 1, total: 2 });
+    assert.deepEqual(reports, [], "there is no progress to render yet");
+    observer.progress({ type: "progress", phase: "Reading", done: 1, total: 2 });
     stopping = true;
     assert.equal(observer.stopped(), true);
+    observer.progress({ type: "progress", phase: "Reading", done: 2, total: 2 });
     assert.equal(observer.stopped(), true);
     assert.deepEqual(reports, [[1, "Reading", ""]]);
+});
+
+
+test("the Finder saves only an explicit acceptance and retains the previous submission across retries", () => {
+    const first = { quality: 61 };
+    const final = { quality: 83 };
+    const persisted = [];
+    const fixture = ports({
+        runEngine(items, hooks) {
+            assert.equal(hooks.settings({ count: 2 }), first);
+            assert.deepEqual(persisted, []);
+            assert.equal(hooks.settings(undefined, [{ field: "quality" }]), final);
+            assert.deepEqual(persisted, []);
+            hooks.acceptSettings(final);
+            return completeRun();
+        },
+        settings(app, context, { previous, problems, onAccept }) {
+            assert.equal(context.count, 2);
+            if (problems) { assert.equal(previous, first); return final; }
+            assert.equal(previous, null);
+            onAccept((accepted) => persisted.push(accepted));
+            return first;
+        }
+    });
+    runQuickAction(["/input.png"], fixture);
+    assert.deepEqual(persisted, [final]);
+});
+
+test("a canceled run with an independent transport issue reports the failure", () => {
+    const issue = { code: "protocol", stage: "transport", message: "The connection was lost." };
+    const fixture = ports({ runEngine: () => ({ ...completeRun(), state: "canceled", issues: [issue] }) });
+    runQuickAction(["/input.png"], fixture);
+    assert.deepEqual(fixture.events, ["close", ["result", "canceled"]]);
+});
+
+test("an acceptance has no preference effect when a settings view supplies no save callback", () => {
+    const fixture = ports({ runEngine(items, hooks) {
+        hooks.settings({ count: 1 });
+        hooks.acceptSettings({ quality: 80 });
+        return completeRun();
+    } });
+    runQuickAction(["/input.png"], fixture);
+    assert.deepEqual(fixture.events.at(-1), ["result", "complete"]);
 });

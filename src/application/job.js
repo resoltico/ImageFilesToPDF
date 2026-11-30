@@ -5,23 +5,16 @@ const { OperationError } = require("../core/errors.js");
 const { calculatePageGeometry } = require("../core/geometry.js");
 const { isSeparateMode } = require("../core/settings.js");
 const { retainCandidate, clearRetention } = require("./workspace.js");
-const { createProgress } = require("./progress.js");
 const { executeDocuments } = require("./documents.js");
 const { documentPlan } = require("../core/document-plan.js");
-const { runOutcome, issuesOf } = require("../core/outcomes.js");
+const { issuesOf } = require("../core/outcomes.js");
 const { registerArtifact, hasRetainedArtifacts } = require("../core/artifacts.js");
 const { stagedPdfPath } = require("../core/naming.js");
 const { beginPagePreparation } = require("./pages.js");
 const { removeOwned, requireReleasedResources } = require("./owned-cleanup.js");
-const { partPdfPath, importBatch, validatePdf } = require("./staging.js");
+const { partPdfPath, importBatch, validatePdf, importSettings } = require("./staging.js");
 const { assemblePdf } = require("./assembly.js");
 const { publishPdf } = require("./publish.js");
-const { buildPdfcpuImportArgv } = require("../backend/pdfcpu.js");
-
-/*
- * Assembling a run and carrying it out, which is a separate job from deciding
- * what to run and reporting it: main.js does that.
- */
 
 /*
  * What this run has to finish. Separate mode publishes one PDF per image, so
@@ -37,12 +30,12 @@ function unitsOf(settings, images) {
  * The invariants of a run, gathered once and passed as a unit.
  */
 async function createJob(operations, settings, timestamp, environment) {
-    const { tools, storage, destinationNames } = environment;
+    const { storage, destinationNames, conversion, progress, publication, sources } = environment;
     return {
         operations,
         settings,
         timestamp,
-        tools,
+        conversion,
         geometry: calculatePageGeometry(settings),
         workspace: await operations.createWorkspace(storage),
         storage,
@@ -51,16 +44,13 @@ async function createJob(operations, settings, timestamp, environment) {
         artifacts: new Map(),
         parts: new Map(),
         cleanupIssues: [],
-        // Reports nowhere until the composition root supplies run progress.
-        progress: createProgress([]),
-        // Native publication operations come from the composition root.
-        // Their bridge belongs to the run rather than to the job's shape.
-        publication: null
+        progress,
+        publication,
+        sources
     };
 }
 
 function documentPorts(job) {
-    const { toolPath } = job.operations;
     return {
         allocate(index) {
             const artifact = registerArtifact(job.artifacts, stagedPdfPath(job.workspace, index));
@@ -68,7 +58,7 @@ function documentPorts(job) {
             return artifact;
         },
         beginning: (source, index, documentIndex) => job.progress.beginning(documentIndex + index + 1, source.originalName),
-        capturing: () => job.progress.phase(message("progressCapturing")),
+        capturing: () => job.progress.phase("progressCapturing"),
         parallelism: job.operations.preparationConcurrency,
         capture(source, index) {
             job.operations.checkpoint();
@@ -84,9 +74,10 @@ function documentPorts(job) {
             if (size <= 0) { removeOwned(job, path); throw new OperationError(message("pageSizeUnknown")); }
             return { ...page, size, group: page.placement.relativeScale };
         },
-        fits: (staged, pages, placement) => job.operations.fits(buildPdfcpuImportArgv(job.tools.pdfcpu, toolPath(partPdfPath(staged, job.parts.get(staged).length)), pages.map(toolPath), { geometry: job.geometry, placement, background: job.settings.background })),
+        fits: (staged, pages, placement) => job.conversion.pagesFit(
+            partPdfPath(staged, job.parts.get(staged).length), pages, importSettings(job, placement)),
         import(staged, pages, placement) {
-            job.progress.phase(message("progressCreatingPdf"));
+            job.progress.phase("progressCreatingPdf");
             return importBatch(job, staged, pages, placement);
         },
         assemble: (staged) => assemblePdf(job, staged),
@@ -97,8 +88,8 @@ function documentPorts(job) {
         },
         publish: (staged, destination) => publishPdf(job, staged, destination),
         remove: (path) => removeOwned(job, path),
-        prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.finished(message("progressPrepared")); } },
-        completed: (record) => job.progress.finished(record.state === "saved" ? message("progressSaved") : message("progressFinished"))
+        prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.finished("progressPrepared"); } },
+        completed: (record) => job.progress.finished(record.state === "saved" ? "progressSaved" : "progressFinished")
     };
  }
 
@@ -113,17 +104,15 @@ function cleanupJob(job, issues) {
     } catch (error) { issues.push(...issuesOf(error, "cleanup")); }
 }
 
-async function runJob(job, imageFiles) {
-    const issues = [], records = [];
+async function runJob(job, imageFiles, { documents, issues }) {
     try {
         // Combined documents take no name groups.
         const groups = isSeparateMode(job.settings) ? job.destinationNames.groups(imageFiles, job.workspace) : null;
         const plans = documentPlan(job.settings, imageFiles, job.timestamp, { nameGroups: groups, separateName: job.operations.outputName });
-        await executeDocuments(documentPorts(job), plans, records);
+        await executeDocuments(documentPorts(job), plans, documents);
     }
     catch (error) { issues.push(...issuesOf(error, "execution")); }
     finally { cleanupJob(job, issues); }
-    return runOutcome(records, [], issues, job.progress.diagnostics);
 }
 
 module.exports = { unitsOf, createJob, runJob };

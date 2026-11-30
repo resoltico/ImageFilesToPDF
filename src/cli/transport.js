@@ -1,29 +1,18 @@
 "use strict";
 const { Buffer } = require("node:buffer");
-const { stdout, stderr, platform } = require("node:process");
+const { stdout, stderr } = require("node:process");
 const { reportText } = require("../core/run-report.js");
 const { exitCode } = require("./exit-code.js");
-const { nativeWindowsPath } = require("./paths.js");
-
-const PATH_FIELDS = new Set(["source", "path", "folder", "output", "recovery"]);
-const displayPath = platform === "win32" ? nativeWindowsPath : (path) => path;
+const { receiptText, displayPath } = require("./receipt.js");
 
 function write(stream, text) {
     return new Promise((resolve) => {
         // Node emits stream errors after the callback. Keep the listener for the invocation.
-        // A write reports its failure there; given a Buffer, it does not throw.
+        // Keep stream failures local so neither prose nor a failed receipt triggers a second receipt.
         stream.on("error", () => resolve(false));
-        stream.write(Buffer.from(text, "utf8"), (error) => resolve(!error));
+        try { stream.write(Buffer.from(text, "utf8"), (error) => resolve(!error)); }
+        catch { resolve(false); }
     });
-}
-
-function receiptText(result, renderPath = displayPath) {
-    return `${JSON.stringify(result, (key, value) => {
-        if (key === "stack") { return undefined; }
-        if (key === "sources" && Array.isArray(value)) { return value.map(renderPath); }
-        if (PATH_FIELDS.has(key) && typeof value === "string") { return renderPath(value); }
-        return value;
-    })}\n`;
 }
 
 async function report(result, output = stdout, errors = stderr) {

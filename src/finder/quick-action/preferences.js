@@ -1,7 +1,6 @@
 "use strict";
 
 const { normalizeSettings } = require("../../core/settings.js");
-const { answersFromSettings } = require("./settings-model.js");
 
 const { PREFERENCES_DOMAIN: DOMAIN } = require("../../core/data-locations.js");
 const KEY = "lastSettings.v1";
@@ -10,14 +9,21 @@ function encode(settings) {
     return JSON.stringify(settings);
 }
 
-// Settings that cannot be read back are no settings: the form opens on its defaults.
-function rememberedAnswers(text) {
-    let settings = null;
-    try { settings = normalizeSettings(JSON.parse(String(text))); }
-    catch {
-        // Nothing usable was remembered.
+function decodePreference(text) {
+    if (text === undefined) { return { state: "absent" }; }
+    try {
+        return { state: "valid", settings: normalizeSettings(JSON.parse(text)) };
+    } catch {
+        return { state: "refused" };
     }
-    return settings ? answersFromSettings(settings) : undefined;
+}
+
+function recallSettings(memory) {
+    const text = memory.recall();
+    if (memory.state === "unavailable" || memory.diagnostics?.some(({ code }) => code === "preferences-read")) {
+        return { state: "unreadable" };
+    }
+    return decodePreference(text);
 }
 
 function present(value) {
@@ -32,17 +38,14 @@ function memoryOn(objc, ns, suite) {
     const diagnostics = [];
     return {
         state: "available", diagnostics,
-        // Nothing there and nothing readable are the same answer -- and on a
-        // first run there is nothing there, which comes back as a wrapped nil
-        // rather than as a missing value.
         recall(key = KEY) {
             try {
-                const held = suite.stringForKey(ns(key));
+                const held = suite.objectForKey(ns(key));
 
-                return present(held) ? String(objc.unwrap(held)) : "";
+                return present(held) ? objc.unwrap(held) : undefined;
             } catch (error) {
                 diagnostics.push({ code: "preferences-read", message: String(error) });
-                return "";
+                return undefined;
             }
         },
 
@@ -60,9 +63,7 @@ function memoryOn(objc, ns, suite) {
 }
 
 const FORGETFUL = Object.freeze({
-    recall() {
-        return "";
-    },
+    recall: () => undefined,
     remember: () => undefined
 });
 
@@ -82,4 +83,4 @@ function createMemory(objc, ns, domain = DOMAIN) {
     }
 }
 
-module.exports = { encode, rememberedAnswers, createMemory };
+module.exports = { encode, recallSettings, createMemory };

@@ -2,6 +2,8 @@
 const { message } = require("./messages.js");
 const { supportsNode } = require("./runtime.js");
 const { RUN_OUTCOME } = require("./outcomes.js");
+const { PDF_MODE, validateSettings } = require("./settings.js");
+const { isPhase } = require("./progress.js");
 const { TOOL_NAMES } = require("./executable-search.js");
 
 const text = (value) => typeof value === "string";
@@ -41,14 +43,21 @@ function document(value) {
 }
 
 const documents = (value) => Array.isArray(value) && value.every(document);
+const preview = (value) => fields(value, { required: { documents: count, pages: count, folders: strings } });
+const previews = (value) => fields(value, { required: Object.fromEntries(Object.values(PDF_MODE).map((mode) => [mode, preview])) });
 const context = (value) => fields(value, {
-    required: { count, selectedFolders: count, folders: strings, rejected: refusals },
+    required: { count, selectedFolders: count, previews, rejected: refusals },
     optional: { diagnostics: records }
 });
 const receipt = (value) => fields(value, {
     required: { state, documents, rejected: refusals, issues, diagnostics: records },
-    optional: { elapsed: text }
+    optional: { elapsedMs: count, reviewed: boolean }
 });
+
+function progressDetail(value) {
+    return fields(value, { required: { done: count, total: count } }) ||
+        fields(value, { required: { index: count, total: count, name: text } });
+}
 
 const MESSAGES = {
     client: {
@@ -57,10 +66,12 @@ const MESSAGES = {
         }) } }, continue: {}, cancel: {}, settings: { required: { values: record } }, stop: {}
     },
     engine: {
-        hello: { required: { version: text, runtime: text } }, phase: { required: { phase: text } },
-        progress: { required: { done: count, total: count }, optional: { current: text } },
+        hello: { required: { version: text, runtime: text, identity: text } },
+        progress: { required: { done: count, total: count, images: count, phase: isPhase }, optional: { detail: progressDetail } },
         review: { required: { context } }, "settings-needed": { required: { context } },
-        "settings-invalid": { required: { issues } }, outcome: { required: { receipt } }
+        "settings-invalid": { required: { issues } },
+        "settings-accepted": { required: { values: (value) => Boolean(validateSettings(value).settings) } },
+        outcome: { required: { receipt } }
     }
 };
 
@@ -87,8 +98,8 @@ function decodeMessage(sender, line) {
     return validateMessage(sender, parsedLine(line));
 }
 
-function requireHello(event, version) {
-    if (event?.type !== "hello" || event.version !== version || !supportsNode(event.runtime)) { throw new Error(message("engineVersionMismatch")); }
+function requireHello(event, version, identity) {
+    if (event?.type !== "hello" || event.version !== version || event.identity !== identity || !supportsNode(event.runtime)) { throw new Error(message("engineVersionMismatch")); }
 }
 
 module.exports = { encodeMessage, decodeMessage, requireHello };

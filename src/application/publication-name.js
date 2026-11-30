@@ -2,6 +2,7 @@
 const { message } = require("../core/messages.js");
 const { IssueError, errorMessage } = require("../core/errors.js");
 const { ISSUE, failureIssues } = require("../core/outcomes.js");
+const { isPublished } = require("../core/artifacts.js");
 const { dirname } = require("../core/paths.js");
 
 function originalObservation(publication, staged) {
@@ -12,7 +13,7 @@ function originalObservation(publication, staged) {
 function requireOriginal(publication, { staged, expected, cause, candidate = null }) {
     const observed = originalObservation(publication, staged);
     // An original that could not be measured (expected null) is never confirmed.
-    if (expected?.identity && expected.size > 0 && observed.identity === expected.identity && observed.size === expected.size) { return; }
+    if (expected?.identity && expected.size > 0 && observed?.identity === expected.identity && observed.size === expected.size) { return; }
     const wording = message("publicationOriginalUnknown");
     throw new IssueError(wording, { cause, recovery: null, issues: [{ code: "fault", stage: "publication", params: {}, message: wording,
         diagnostic: { path: staged, expected, observed, ...(candidate ? { candidate } : {}) } }] });
@@ -21,7 +22,10 @@ function requireOriginal(publication, { staged, expected, cause, candidate = nul
 function unconfirmedClaim(publication, { staged, original, path, claimed, diagnostic = null }) {
     const wording = message("publicationClaimUnverified");
     try { requireOriginal(publication, { staged, expected: original, cause: null, candidate: { path, ...claimed } }); }
-    catch (error) { return error; }
+    catch (error) {
+        if (diagnostic !== null) { error.issues[0].diagnostic.detail = diagnostic; }
+        return error;
+    }
     return new IssueError(wording, { recovery: staged, issues: [{ code: ISSUE.publication, stage: "publication", params: {}, message: wording,
         diagnostic: { path, claimed, detail: diagnostic } }] });
 }
@@ -44,4 +48,27 @@ function actualPublicationPath(publication, { staged, original, path, claimed })
                     ...(originalFailure ? originalFailure.issues[0].diagnostic : {}) } }, ...underlying.filter((unused, index) => index !== primary)] });
     }
 }
-module.exports = { actualPublicationPath, requireOriginal, unconfirmedClaim };
+function claimTarget({ paths, facts, claimed }) {
+    return { staged: paths.staged, original: facts, path: paths.final, claimed };
+}
+
+function observeClaim(context) {
+    const { publication } = context.job;
+    const target = claimTarget(context);
+    try { return publication.facts(target.path); }
+    catch (error) {
+        throw unconfirmedClaim(publication, { ...target,
+            diagnostic: { message: errorMessage(error), code: error?.code } });
+    }
+}
+
+function confirmClaim(context, observed = observeClaim(context)) {
+    const { job, paths, claimed } = context;
+    const target = claimTarget(context);
+    if (!isPublished(observed, { claimedIdentity: claimed.identity, claimedSize: claimed.size })) {
+        throw unconfirmedClaim(job.publication, target);
+    }
+    paths.final = actualPublicationPath(job.publication, target);
+}
+
+module.exports = { confirmClaim, observeClaim, requireOriginal, unconfirmedClaim };

@@ -6,7 +6,7 @@ const { encodeMessage, decodeMessage, requireHello } = require("../../../src/cor
 const { validateMessage } = inspectModule(require.resolve("../../../src/core/protocol.js"), ["validateMessage"]);
 
 const settings = { mode: "combined" };
-const context = { count: 1, selectedFolders: 0, folders: ["/photos"], rejected: [] };
+const context = { count: 1, selectedFolders: 0, previews: { combined: { pages: 1, documents: 1, folders: ["/photos"] }, separate: { pages: 1, documents: 1, folders: ["/photos"] } }, rejected: [] };
 const issue = { code: "tool-missing", stage: "setup", params: {}, message: "A required tool is missing.", diagnostic: { stack: "private", detail: true } };
 const receipt = { state: "setup-failed", documents: [], rejected: [], issues: [issue], diagnostics: [] };
 const client = [
@@ -14,12 +14,12 @@ const client = [
     { type: "continue" }, { type: "cancel" }, { type: "settings", values: settings }, { type: "stop" }
 ];
 const engine = [
-    { type: "hello", version: "4.0.0", runtime: "26.13.1" },
-    { type: "phase", phase: "Preparing" },
-    { type: "progress", done: 0, total: 2 }, { type: "progress", done: 1, total: 2, current: "one.png" },
+    { type: "hello", version: "4.0.0", runtime: "26.13.1", identity: "paired" },
+    { type: "progress", phase: "progressPreparing", images: 2, done: 0, total: 2 },
+    { type: "progress", phase: "progressPreparing", images: 2, done: 1, total: 2, detail: { index: 1, total: 2, name: "one.png" } },
     { type: "review", context: { ...context, diagnostics: [] } },
     { type: "settings-needed", context }, { type: "settings-invalid", issues: [issue] },
-    { type: "outcome", receipt }, { type: "outcome", receipt: { ...receipt, elapsed: "1 second" } }
+    { type: "outcome", receipt }, { type: "outcome", receipt: { ...receipt, elapsedMs: 1000 } }
 ];
 
 test("each declared message is accepted only from its sender", () => {
@@ -45,8 +45,8 @@ test("required and optional wire values are separately validated", () => {
         assert.throws(() => validateMessage("client", value), /message fields are invalid/u);
     }
     for (const value of [
-        { type: "hello", version: "4" }, { type: "hello", version: 4, runtime: "26.13.1" },
-        { type: "phase", phase: null }, { type: "progress", done: -1, total: 2 },
+        { type: "hello", version: "4" }, { type: "hello", version: 4, runtime: "26.13.1", identity: "paired" },
+        { type: "progress", phase: null }, { type: "progress", done: -1, total: 2 },
         { type: "progress", done: 0, total: 2.5 }, { type: "progress", done: 1, total: 2, current: false },
         { type: "review", context: { ...context, folders: [2] } }, { type: "review", context: { ...context, diagnostics: false } },
         { type: "settings-needed", context: null }, { type: "settings-invalid", issues: ["bad"] },
@@ -72,10 +72,10 @@ test("UTF-8 JSON lines preserve input text and omit receipt stack fields at ever
 });
 
 test("the client refuses a mismatched engine version or runtime before starting", () => {
-    const hello = { type: "hello", version: "4.0.0", runtime: "26.13.1" };
-    assert.doesNotThrow(() => requireHello(hello, "4.0.0"));
-    for (const mismatch of [null, { type: "phase" }, { ...hello, version: "3.0.0" }, { ...hello, runtime: "26.0.0" }]) {
-        assert.throws(() => requireHello(mismatch, "4.0.0"), /expected version/u);
+    const hello = { type: "hello", version: "4.0.0", runtime: "26.13.1", identity: "paired" };
+    assert.doesNotThrow(() => requireHello(hello, "4.0.0", "paired"));
+    for (const mismatch of [null, { type: "phase" }, { ...hello, version: "3.0.0" }, { ...hello, runtime: "26.0.0" }, { ...hello, identity: "another" }]) {
+        assert.throws(() => requireHello(mismatch, "4.0.0", "paired"), /expected version/u);
     }
 });
 
@@ -113,4 +113,33 @@ test("every list entry, every document state and the output rule are checked", (
     assert.equal(decodeMessage("engine", outcome([document("saved", { output: "/a.pdf" })])).type, "outcome");
     assert.throws(() => decodeMessage("engine", outcome([document("saved")])), /fields are invalid/u);
     assert.throws(() => decodeMessage("engine", outcome([document("failed", { output: "/a.pdf" })])), /fields are invalid/u);
+});
+
+test("a selection preview carries complete paths and counts for both modes", () => {
+    for (const previews of [null, {}, { combined: context.previews.combined },
+        { ...context.previews, separate: { ...context.previews.separate, documents: -1 } },
+        { ...context.previews, combined: { ...context.previews.combined, folders: [true] } }]) {
+        assert.throws(() => validateMessage("engine", { type: "review", context: { ...context, previews } }),
+            /message fields are invalid/u);
+    }
+});
+
+test("progress distinguishes image detail, operation counts and malformed mixtures", () => {
+    const event = { type: "progress", phase: "progressCheckingImages", done: 1, total: 3, images: 3 };
+    for (const detail of [{ done: 1, total: 3 }, { index: 1, total: 3, name: "photo.png" }]) {
+        assert.deepEqual(decodeMessage("engine", encodeMessage("engine", { ...event, detail })), { ...event, detail });
+    }
+    for (const detail of [{}, { done: 1 }, { done: 1, total: 3, name: "extra" },
+        { index: 1, total: -1, name: "bad" }, { index: 1, total: 3, name: 99 }]) {
+        assert.throws(() => validateMessage("engine", { ...event, detail }), /message fields are invalid/u);
+    }
+});
+
+test("acceptance is an engine-only frame with complete valid settings", () => {
+    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+    const accepted = { type: "settings-accepted", values: DEFAULT_SETTINGS };
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", accepted)), accepted);
+    assert.throws(() => validateMessage("client", accepted), /message type is invalid/u);
+    assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, quality: 101 } }),
+        /message fields are invalid/u);
 });

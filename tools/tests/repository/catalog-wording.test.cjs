@@ -44,10 +44,18 @@ function progressArgument(node) {
     return ["phase", "finished"].includes(method) ? node.arguments[0] : undefined;
 }
 
+const { isPhase } = require("../../../src/core/progress.js");
+
+function declaredPhase(argument) {
+    if (argument.type === "ConditionalExpression") {
+        return declaredPhase(argument.consequent) && declaredPhase(argument.alternate);
+    }
+    return argument.type === "Literal" && isPhase(argument.value);
+}
+
 function uncatalogedProgress(source) {
     const nodes = [...syntaxNodes(parseScript(source, "latest"))];
-    const bindings = nodes.filter((node) => node.type === "VariableDeclarator");
-    return nodes.map(progressArgument).filter((argument) => argument && !usesCatalog(argument, bindings))
+    return nodes.map(progressArgument).filter((argument) => argument && !declaredPhase(argument))
         .map((argument) => source.slice(argument.start, argument.end));
 }
 
@@ -77,5 +85,5 @@ test("progress controls detect inline, assembled and indirectly supplied wording
     assert.equal(uncatalogedProgress('progress.phase("Finding images");').length, 1);
     assert.equal(uncatalogedProgress('job.progress.finished("Saved " + label);').length, 1);
     assert.equal(uncatalogedProgress('const title = "Checking"; progress.checking(0, 3, title);').length, 1);
-    assert.deepEqual(uncatalogedProgress('progress.phase(message("progressFindingImages")); progress.checking(0, 3);'), []);
+    assert.deepEqual(uncatalogedProgress('progress.phase("progressFindingImages"); progress.checking(0, 3);'), []);
 });

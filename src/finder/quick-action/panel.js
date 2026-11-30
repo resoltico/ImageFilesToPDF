@@ -277,6 +277,12 @@ function panelSink(view, ns, now, restore) {
     let total = 0;
     let armedAt = now();
 
+    function present() {
+        if (now() - armedAt < APPEARANCE_DELAY) { return false; }
+        show(view.panel);
+        return true;
+    }
+
     return {
         start(units) {
             total = units;
@@ -289,11 +295,13 @@ function panelSink(view, ns, now, restore) {
             view.detail.stringValue = detail;
             setFrame(ns, view.fill, fillRect(done, total));
 
-            if (now() - armedAt < APPEARANCE_DELAY) {
-                return;
-            }
+            // Each accepted event updates the panel. A brief phase may pass
+            // between screen refreshes without making conversion wait.
+            if (present()) { perform(view.panel, "display"); }
+        },
 
-            show(view.panel);
+        poll() {
+            if (!present()) { return; }
             paint(ns, view.panel);
             if (!view.stop.enabled) { throw new UserCanceled(); }
         },

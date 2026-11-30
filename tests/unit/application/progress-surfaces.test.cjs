@@ -4,7 +4,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { createProgress } = require("../../../src/application/progress.js");
+const { createProgress } = require("../ports/fake-progress.cjs");
 
 function recorder() {
     const said = [];

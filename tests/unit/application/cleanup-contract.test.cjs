@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createJob,runJob}=require("../../../src/application/job.js");
+const { createJob, runJob } = require("../ports/fake-job.cjs");
 const {createConversionFixture}=require("../ports/fake-conversion.cjs");
 const {imageOf}=require("../ports/fake-job.cjs");
 const {UserCanceled}=require("../../../src/core/errors.js");

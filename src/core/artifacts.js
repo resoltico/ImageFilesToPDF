@@ -28,7 +28,7 @@ function releaseArtifact(artifacts, path) {
 }
 
 function isPublished(published, outcome) {
-    return Boolean(published.identity) && published.identity === outcome.claimedIdentity && published.size === outcome.claimedSize;
+    return Boolean(published?.identity) && published.identity === outcome.claimedIdentity && published.size === outcome.claimedSize;
 }
 
 function recoveryDestination(downloads, intended, workspacePdf) {

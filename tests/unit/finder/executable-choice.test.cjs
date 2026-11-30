@@ -11,7 +11,7 @@ const { chooseExecutable, executableMemory } = require("../../../src/finder/quic
 const { runOutcome } = require("../../../src/core/outcomes.js");
 const { setupToolProblem } = require("../../../src/core/setup.js");
 
-const RECEIPT = runOutcome([], [], [setupToolProblem("tool-missing", "vips")]);
+const receipt = () => runOutcome([], [], [setupToolProblem("tool-missing", "vips")]);
 
 function app({ button, chosen }) {
     return {
@@ -27,14 +27,14 @@ function hostCancel() {
 }
 
 test("a person who skips chooses nothing", () => {
-    assert.equal(chooseExecutable(app({ button: "skip", chosen: "/opt/x/vips" }), "vips", RECEIPT), undefined);
+    assert.equal(chooseExecutable(app({ button: "skip", chosen: "/opt/x/vips" }), "vips", receipt()), undefined);
 });
 
 test("a chosen absolute file is returned, and anything else is not", () => {
-    assert.equal(chooseExecutable(app({ button: "choose", chosen: "/opt/x/vips" }), "vips", RECEIPT), "/opt/x/vips");
-    assert.equal(chooseExecutable(app({ button: "choose", chosen: "relative/vips" }), "vips", RECEIPT), undefined);
-    assert.equal(chooseExecutable(app({ button: "choose", chosen: hostCancel() }), "vips", RECEIPT), undefined);
-    assert.throws(() => chooseExecutable(app({ button: "choose", chosen: new Error("chooser broke") }), "vips", RECEIPT), /chooser broke/u);
+    assert.equal(chooseExecutable(app({ button: "choose", chosen: "/opt/x/vips" }), "vips", receipt()), "/opt/x/vips");
+    assert.equal(chooseExecutable(app({ button: "choose", chosen: "relative/vips" }), "vips", receipt()), undefined);
+    assert.equal(chooseExecutable(app({ button: "choose", chosen: hostCancel() }), "vips", receipt()), undefined);
+    assert.throws(() => chooseExecutable(app({ button: "choose", chosen: new Error("chooser broke") }), "vips", receipt()), /chooser broke/u);
 });
 
 test("chosen executables are remembered per name and only known names are recalled", () => {
@@ -57,13 +57,13 @@ test("the setup report and the choice are shown natively, and the chooser shows 
     const host = { ObjC: globalThis.ObjC, $: globalThis.$ };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
     try {
-        const path = chooseExecutable({ chooseFile: (options) => { chosen.push(options); return "/opt/x/vips"; } }, "vips", RECEIPT);
+        const path = chooseExecutable({ chooseFile: (options) => { chosen.push(options); return "/opt/x/vips"; } }, "vips", receipt());
         assert.equal(path, "/opt/x/vips");
     } finally { Object.assign(globalThis, host); }
     const [alert] = bridge.state.alerts;
     assert.equal(alert.messageText, "Image Files to PDF");
     assert.equal(alert.informativeText, `${message("setupFailed")} Choose a location for vips.`);
-    assert.equal(alert.accessoryView.documentView.string, reportText(RECEIPT, false));
+    assert.equal(alert.accessoryView.documentView.string, reportText(receipt(), false));
     assert.deepEqual(alert.buttons.map((button) => button.title ?? button), ["Skip", "Choose…"]);
     assert.deepEqual(chosen, [{ withPrompt: "Choose the vips executable.", invisibles: true }]);
 });
@@ -72,9 +72,9 @@ test("without the native alert, the full report pages end with the choice", () =
     const { reportText } = require("../../../src/core/run-report.js");
     const seen = [];
     const paged = { displayDialog(text, options) { seen.push({ text, buttons: options.buttons }); return { buttonReturned: "Skip" }; } };
-    assert.equal(chooseExecutable(paged, "vips", RECEIPT), undefined);
+    assert.equal(chooseExecutable(paged, "vips", receipt()), undefined);
     const text = seen.map((page) => page.text).join("\n");
-    assert.ok(text.startsWith(reportText(RECEIPT).slice(0, 40)));
+    assert.ok(text.startsWith(reportText(receipt()).slice(0, 40)));
     assert.ok(text.endsWith("\n\nChoose a location for vips."));
     assert.deepEqual(seen.at(-1).buttons, ["Choose…", "Skip"]);
 });

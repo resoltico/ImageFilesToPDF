@@ -10,7 +10,7 @@ const saved = { state: "saved", sources: ["/photos/a.jpg"], pages: 1, issues: []
 const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, issues: [], recovery: "/Downloads/b.pdf" };
 
 test("saved, recovered and failed report sections are literal shared text", () => {
-    assert.equal(reportText({ ...runOutcome([saved]), elapsed: "1 second" }),
+    assert.equal(reportText({ ...runOutcome([saved]), elapsedMs: 1000 }),
         "Created 1 PDF.\n\n1 saved.\n\nSaved to:\n/photos/\na.pdf\n\nElapsed: 1 second");
     assert.equal(reportText(runOutcome([recovered])),
         "Finished with issues.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
@@ -90,7 +90,7 @@ test("recovery prefers the actual publication failure and keeps every other issu
     const result = runOutcome([{ ...recovered, issues: [cleanup, canceled, publication, trailing] }], [], [{ code: "fault", stage: "cleanup", message: "Run-level problem." }]);
     assert.equal(summarizeRun(result).recoveries[0].cause, publication);
     assert.deepEqual(summarizeRun(result).failures, []);
-    assert.equal(reportText({ ...result, elapsed: "2 seconds" }),
+    assert.equal(reportText({ ...result, elapsedMs: 2000 }),
         "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nPermission denied. Cannot create output.\n\nOther issues:\n/cleanup/owned.v: Earlier cleanup failed.\n/photos/b.jpg: Later cleanup failed.\nRun-level problem.\n\nElapsed: 2 seconds");
     const stopped = runOutcome([{ ...recovered, issues: [cleanup, canceled, trailing] }]);
     assert.equal(summarizeRun(stopped).recoveries[0].cause, canceled);
@@ -102,7 +102,7 @@ test("only meaningful diagnostics for actual retained, reclaimed or unreadable w
     const path = "/tmp/run-A12345";
     for (const code of ["workspace-retained", "workspace-reclaimed", "workspace-unreadable"]) {
         const note = { code, stage: "workspace", message: "Workspace note.", diagnostic: { path } };
-        assert.equal(reportText({ ...runOutcome([saved], [], [], [note]), elapsed: "1 second" }),
+        assert.equal(reportText({ ...runOutcome([saved], [], [], [note]), elapsedMs: 1000 }),
             `Created 1 PDF.\n\n1 saved.\n\nSaved to:\n/photos/\na.pdf\n\nTemporary work:\nWorkspace note.\n${path}\n\nElapsed: 1 second`);
         for (const invalid of [{ ...note, stage: "execution" }, { ...note, code: "observer-fault" }, { ...note, message: " " }, { ...note, message: null },
             { ...note, diagnostic: { path: "/tmp" } }, { ...note, diagnostic: { path: null } }, { ...note, diagnostic: null }]) {

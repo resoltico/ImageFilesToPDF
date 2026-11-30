@@ -1,8 +1,8 @@
 "use strict";
-const { PDF_MODE } = require("../../core/settings.js");
+const { PDF_MODE } = require("./settings.js");
 
-const { basename } = require("../../core/paths.js");
-const { plural } = require("../../core/formatting.js");
+const { basename } = require("./paths.js");
+const { plural } = require("./formatting.js");
 
 /*
  * What will be created, said before anything is.
@@ -32,14 +32,16 @@ function selectionSummary({ count = 0, selectedFolders = 0 } = {}) {
         : `You have selected ${plural(count, "image")}.`;
 }
 
-function outputSummary(mode, count) {
+function outputSummary(mode, context) {
+    const { documents, pages } = context.previews[mode];
     return mode === PDF_MODE.combined
-        ? `1 PDF with ${plural(count, "page")}`
-        : plural(count, "single-page PDF");
+        ? `${plural(documents, "PDF")} with ${plural(pages, "page")}`
+        : plural(documents, "single-page PDF");
 }
 
 // The stepwise mode prompt presents both possible outcomes before a choice.
-function outputAlternatives(count = 0) {
+function outputAlternatives(context) {
+    const count = context.count ?? 0;
     if (count === 0) {
         return "Save one PDF with a page for each image, or a single-page PDF per image.";
     }
@@ -48,8 +50,8 @@ function outputAlternatives(count = 0) {
         return "Either option creates the same PDF with 1 page, named after the image.";
     }
 
-    return `For this selection: ${outputSummary(PDF_MODE.combined, count)}, or ` +
-        `${outputSummary(PDF_MODE.separate, count)}.`;
+    return `For this selection: ${outputSummary(PDF_MODE.combined, context)}, or ` +
+        `${outputSummary(PDF_MODE.separate, context)}.`;
 }
 
 const PAGE_LAYOUT_NOTE = "Each image gets its own page, centered without " +
@@ -59,12 +61,13 @@ const PAGE_LAYOUT_NOTE = "Each image gets its own page, centered without " +
  * PDFs follow their sources: into the folder that was selected when an image
  * was found inside one, beside the image when it was selected itself.
  */
-function destinationSummary({ folders = [] }, mode) {
+function destinationSummary(context, mode) {
+    const folders = context.previews?.[mode].folders ?? [];
     if (folders.length === 0) {
         return "";
     }
 
-    if (folders.length === 1 || mode === PDF_MODE.combined) {
+    if (folders.length === 1) {
         return `Save to: ${folders[0]}`;
     }
 
@@ -72,12 +75,14 @@ function destinationSummary({ folders = [] }, mode) {
         `beside each image you selected: ${plural(folders.length, "folder")}.`;
 }
 
-function formSummary({ count = 0, folders = [] }, mode) {
+function formSummary(context, mode) {
+    const { count = 0 } = context;
     if (count === 0) { return "Choose the PDF settings."; }
+    const { folders } = context.previews[mode];
     let destination = "the source folder";
-    if (folders.length > 1 && mode === PDF_MODE.separate) { destination = plural(folders.length, "folder"); }
+    if (folders.length > 1) { destination = plural(folders.length, "folder"); }
     else if (folders.length > 0) { const name = basename(folders[0]); destination = name ? `${name}/` : "/"; }
-    return `${plural(count, "image")} → ${outputSummary(mode, count)}, saved in ${destination}`;
+    return `${plural(count, "image")} → ${outputSummary(mode, context)}, saved in ${destination}`;
 }
 
 module.exports = {

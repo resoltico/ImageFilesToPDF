@@ -1,7 +1,6 @@
 "use strict";
 
 const { Transform } = require("node:stream");
-const { createInterface } = require("node:readline");
 const { TextDecoder } = require("node:util");
 const { message } = require("../core/messages.js");
 const { encodeMessage } = require("../core/protocol.js");
@@ -20,25 +19,38 @@ function lineWriter(output) {
 
 function utf8Lines(input) {
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    let buffered = "";
+    function lines(chunk, stream) {
+        buffered += chunk;
+        let newline = buffered.indexOf("\n");
+        while (newline !== -1) {
+            stream.push(buffered.slice(0, newline));
+            buffered = buffered.slice(newline + 1);
+            newline = buffered.indexOf("\n");
+        }
+    }
     const decoded = new Transform({
+        readableObjectMode: true,
         transform(chunk, encoding, next) {
-            try { next(null, decoder.decode(chunk, { stream: true })); }
+            try { lines(decoder.decode(chunk, { stream: true }), this); next(); }
             catch { next(new Error(message("engineInvalidUtf8"))); }
         },
         flush(next) {
-            try { next(null, decoder.decode()); }
-            catch { next(new Error(message("engineInvalidUtf8"))); }
+            try { lines(decoder.decode(), this); }
+            catch { next(new Error(message("engineInvalidUtf8"))); return; }
+            next(buffered ? new Error(message("engineMessageIncomplete")) : undefined);
         }
     });
+    const inputError = (error) => decoded.destroy(error);
+    input.on("error", inputError);
     input.pipe(decoded);
-    const reader = createInterface({ input: decoded, crlfDelay: Infinity });
     let broken = false;
     decoded.on("error", () => { broken = true; });
     return {
-        messages: reader[Symbol.asyncIterator](),
+        messages: decoded[Symbol.asyncIterator](),
         close() {
-            reader.close();
             input.unpipe(decoded);
+            input.off("error", inputError);
             input.pause();
             decoded.destroy();
             // Input that broke the session is not read again, and is let go so the

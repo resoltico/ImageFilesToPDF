@@ -197,7 +197,7 @@ function dataClasses(state) {
             state.defaults[domain.js] ??= {};
             const values = state.defaults[domain.js];
             return { isNil: () => false,
-                stringForKey: (key) => (Object.hasOwn(values, key.js) ? wrapped(values[key.js]) : NIL),
+                objectForKey: (key) => (Object.hasOwn(values, key.js) ? wrapped(values[key.js]) : NIL),
                 setObjectForKey(value, key) { values[key.js] = value.js; } };
         } } }
     };

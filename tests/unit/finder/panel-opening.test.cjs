@@ -45,7 +45,7 @@ test("a host that can be reached is a panel, and may show a window", () => {
 
     assert.deepEqual(
         Object.keys(sink).sort(),
-        ["close", "pause", "report", "start"]
+        ["close", "pause", "poll", "report", "start"]
     );
     assert.deepEqual(
         state.policies,

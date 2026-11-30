@@ -7,7 +7,7 @@ const saved = (output = "/out/a.pdf") => ({ state: "saved", sources: ["/a.png"],
 
 test("consented refusals do not change a fully saved GUI headline", () => {
     const rejected = [{ path: "/bad.gif", reason: "unsupported" }];
-    const outcome = runOutcome([saved(), saved("/out/b.pdf"), saved("/other/c.pdf")], rejected);
+    const outcome = { ...runOutcome([saved(), saved("/out/b.pdf"), saved("/other/c.pdf")], rejected), reviewed: true };
     const summary = summarizeRun(outcome);
     assert.equal(outcome.state, "incomplete");
     assert.equal(summary.kind, "all-saved");

@@ -10,7 +10,7 @@ const test = require("node:test");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 
-const { scalarFacts, parsedHeader } = inspectModule(require.resolve("../../../src/application/source-inspection.js"), ["scalarFacts", "parsedHeader"]);
+const { scalarFacts, parsedHeader } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["scalarFacts", "parsedHeader"]);
 
 const absentField = (field) => new OperationError("vipsheader failed", { diagnostic: { message: `vipsheader: vips_image_get: field "${field}" not found` } });
 

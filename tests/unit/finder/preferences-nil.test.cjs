@@ -17,7 +17,7 @@ const { KEY } = inspectModule(require.resolve("../../../src/finder/quick-action/
 
 function suiteFor(state, settings) {
     return {
-        stringForKey(key) {
+        objectForKey(key) {
             state.readKey = key.boxed;
 
             if (settings.readThrows) {
@@ -104,7 +104,7 @@ test("a wrapped object that is not nil is one to use", () => {
  */
 function forgetful(memory) {
     assert.ok(memory, "there is always something to ask");
-    assert.equal(memory.recall(), "", "which remembers nothing");
+    assert.equal(memory.recall(), undefined, "which remembers nothing");
     assert.doesNotThrow(() => memory.remember("{}"), "and keeps nothing");
 }
 
@@ -149,10 +149,10 @@ test("a write that will not stick does not fail the run", () => {
 });
 
 test("a missing value or a missing suite is no memory, and not a fault", () => {
-    const ns = Object.assign((value) => ({ js: value }), { NSUserDefaults: { alloc: { initWithSuiteName: () => ({ stringForKey: () => null }) } } });
+    const ns = Object.assign((value) => ({ js: value }), { NSUserDefaults: { alloc: { initWithSuiteName: () => ({ objectForKey: () => null }) } } });
     const objc = { import: () => undefined, unwrap: (value) => value?.js };
     const memory = createMemory(objc, ns, "test.domain");
-    assert.equal(memory.recall(), "");
+    assert.equal(memory.recall(), undefined);
     assert.deepEqual(memory.diagnostics, []);
     const none = Object.assign((value) => ({ js: value }), { NSUserDefaults: { alloc: { initWithSuiteName: () => null } } });
     const absent = createMemory(objc, none, "test.domain");

@@ -16,7 +16,7 @@ const { chooseRequired, askUntil, promptInteger } = require("./prompts.js");
 const { APP_NAME } = require("../../core/product.js");
 const { CONTROLS, BACKGROUND, labelsOf, valueOfLabel } = require("./settings-model.js");
 const { defaultAnswers } = require("./settings-model.js");
-const { selectionSummary, outputAlternatives } = require("./output-description.js");
+const { selectionSummary, outputAlternatives } = require("../../core/output-description.js");
 const { confirmSettings } = require("./settings-review.js");
 
 const CUSTOM_COLOR = "Custom color...";
@@ -72,7 +72,7 @@ function dialogSetting(app, field, answers, context) {
     if (kind === "color") { return chooseColor(app, answers[field]); }
     if (kind === "integer") { return promptInteger(app, control, answers[field]); }
     const prompt = field === "mode"
-        ? { ...control, prompt: [selectionSummary(context), outputAlternatives(context.count), control.prompt].join("\n") } : control;
+        ? { ...control, prompt: [selectionSummary(context), outputAlternatives(context), control.prompt].join("\n") } : control;
     return chooseRequired(app, prompt, answers[field]);
 }
 

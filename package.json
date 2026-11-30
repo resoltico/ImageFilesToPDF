@@ -12,7 +12,7 @@
   "author": "Ervins Strauhmanis",
   "engines": {
     "node": ">=26.13.1",
-    "npm": ">=12.2.2"
+    "npm": ">=12.2.3"
   },
   "scripts": {
     "build": "node tools/build.mjs",
@@ -36,14 +36,14 @@
     "acorn": "8.19.0",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
-    "eslint": "10.15.0",
-    "fast-check": "4.10.2"
+    "eslint": "10.16.0",
+    "fast-check": "4.11.0"
   },
   "overrides": {
     "qs": "6.17.1",
-    "minimatch": "11.0.8",
-    "glob": "14.0.6"
+    "minimatch": "11.0.9",
+    "glob": "15.0.0"
   },
   "copyright": "2026 Ervins Strauhmanis",
-  "packageManager": "npm@12.2.2"
+  "packageManager": "npm@12.2.3"
 }

@@ -7,6 +7,7 @@
  */
 
 const fs = require("node:fs");
+const { setImmediate } = require("node:timers");
 
 const FAULTS = {
     // A process that cannot install its signal handlers.
@@ -20,6 +21,28 @@ const FAULTS = {
     // Standard input that cannot be read from at all.
     "stdin-unreadable"() {
         process.stdin.pipe = () => { throw new Error("Injected: standard input is unavailable."); };
+    },
+    "stdin-read-error"() {
+        const { pipe: nativePipe } = process.stdin;
+        process.stdin.pipe = function pipe(target, options) {
+            const result = nativePipe.call(this, target, options);
+            setImmediate(() => this.destroy(new Error("Injected: standard input read failed.")));
+            return result;
+        };
+    },
+    "stdout-write-throws"() {
+        process.stdout.write = () => { throw new Error("Injected: standard output write threw."); };
+    },
+    "settings-question-write-fails"() {
+        const { write: nativeWrite } = process.stdout;
+        process.stdout.write = function write(line, encoding, done) {
+            if (JSON.parse(line).type === "settings-needed") {
+                process.stderr.write("Injected: the settings question could not be written.\n");
+                process.nextTick(() => done(new Error("Injected: settings question write failed.")));
+                return false;
+            }
+            return nativeWrite.call(this, line, encoding, done);
+        };
     },
     // The settings file is replaced by something else between its stat and its open.
     "settings-replaced"() {

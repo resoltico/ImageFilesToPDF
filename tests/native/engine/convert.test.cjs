@@ -71,9 +71,11 @@ test("cleaning up what cannot be removed, or while a tool may still write, is re
         const { storage } = await ports.capabilities();
         const workspace = await storage.create();
         fs.writeFileSync(path.join(workspace, "command-in-flight"), "");
-        const guarded = ports.operations.removeFile(path.join(workspace, "page.png"));
+        const owned = path.join(workspace, "page.png");
+        fs.writeFileSync(owned, "work in progress");
+        const guarded = ports.operations.removeFile(owned);
         assert.equal(guarded.issue.message, message("workspaceWriterMayBeActive"));
-        assert.deepEqual(ports.operations.setAside("/kept.pdf"), { state: "retained", path: "/kept.pdf", issues: [] });
+        assert.equal(fs.readFileSync(owned, "utf8"), "work in progress");
         fs.rmSync(path.join(workspace, "command-in-flight"));
         await storage.removeWorkspace(workspace);
     } finally {

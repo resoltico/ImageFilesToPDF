@@ -1,4 +1,5 @@
 "use strict";
+const { selectionContext } = require("../../src/core/selection-policy.js");
 const { formSpec, defaultAnswers } = require("../../src/finder/quick-action/settings-model.js");
 const { readAnswers } = require("../../src/finder/quick-action/settings-model.js");
 const { buildForm } = require("../../src/finder/quick-action/appkit.js");
@@ -110,15 +111,18 @@ function scenariosFor(longPath) {
     const answers = defaultAnswers();
     const invalid = { ...answers, resolutionLimit: "1018", quality: "101", background: "purple" };
     const {problems} = readAnswers(invalid);
-    const common = { answers, problems: [], context: { count: 12, folders: ["/Pictures/"] } };
+    const preview = (count, folders) => selectionContext({
+        images: Array.from({ length: count }, (ignored, index) => ({ folder: folders[index % folders.length] }))
+    });
+    const common = { answers, problems: [], context: preview(12, ["/Pictures/"]) };
     return [
-        { ...common, name: "one-image", context: { count: 1, folders: ["/Pictures/"] } },
+        { ...common, name: "one-image", context: preview(1, ["/Pictures/"]) },
         { ...common, name: "combined" },
         { ...common, name: "all-invalid-controls", problems: Object.keys(answers).map((key) => ({ key, message: `Correct ${key}.` })) },
         { ...common, name: "separate", answers: { ...answers, mode: "separate", paperSize: "Letter" } },
         { ...common, name: "corrections", answers: invalid, problems },
-        { ...common, name: "deep-path-errors", answers: invalid, problems, context: { count: 12, folders: [longPath] } },
-        { ...common, name: "many-destinations", context: { count: 12, folders: Array.from({ length: 12 }, (ignored, index) => `/Volumes/Photos${index}/`) } },
+        { ...common, name: "deep-path-errors", answers: invalid, problems, context: preview(12, [longPath]) },
+        { ...common, name: "many-destinations", context: preview(12, Array.from({ length: 12 }, (ignored, index) => `/Volumes/Photos${index}/`)) },
         ...["setup", "confirmation", "rejection", "completion"].map((name) => ({ name, title: "Image Files to PDF", summary: "Review full details.",
             detail: Array.from({ length: 100 }, (ignored, index) => `${index}: ${longPath}`).join("\n"), buttons: ["Continue", "Cancel"] }))
     ];

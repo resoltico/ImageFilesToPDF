@@ -39,19 +39,19 @@ function runOutcome(documents = [], rejected = [], issues = [], diagnostics = []
     if (undone || documents.some((document) => document.issues.length > 0) || rejected.length > 0 || issues.length > 0 || documents.length === 0) { state = RUN_OUTCOME.incomplete; }
     if (stopped && (undone || documents.length === 0)) { state = RUN_OUTCOME.canceled; }
     if (documents.length === 0) {
-        if (issues.some((issue) => ["settings", "request"].includes(issue.stage))) { state = RUN_OUTCOME.invalidRequest; }
+        if (issues.some((issue) => issue.code !== ISSUE.canceled && ["settings", "request"].includes(issue.stage))) { state = RUN_OUTCOME.invalidRequest; }
         else if (!stopped && issues.some((issue) => issue.stage === "setup")) { state = RUN_OUTCOME.setupFailed; }
     }
     return { state, documents, rejected, issues, diagnostics };
 }
-function noImagesOutcome(rejected) {
-    return runOutcome([], rejected, [issueMessage("no-images", "selection", "noImagesAdmitted")]);
+function noImagesIssue() {
+    return issueMessage("no-images", "selection", "noImagesAdmitted");
 }
 
 function failedRun(error, outcome = null) {
     if (outcome && isUserCanceled(error)) { return outcome; }
-    return runOutcome(outcome?.documents ?? [], outcome?.rejected ?? [],
-        [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []);
+    return { ...outcome, ...runOutcome(outcome?.documents ?? [], outcome?.rejected ?? [],
+        [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []) };
 }
 
-module.exports = { failureIssues, ISSUE, RUN_OUTCOME, issuesOf, runOutcome, noImagesOutcome, failedRun };
+module.exports = { failureIssues, ISSUE, RUN_OUTCOME, issuesOf, runOutcome, noImagesIssue, failedRun };

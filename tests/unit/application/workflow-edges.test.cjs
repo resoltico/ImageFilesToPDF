@@ -5,11 +5,12 @@ const { assemblePdf } = require("../../../src/application/assembly.js");
 const { collectImageFiles } = require("../../../src/application/admission.js");
 const { selectedItems } = require("../../../src/application/selection.js");
 const { executeDocuments } = require("../../../src/application/documents.js");
+const { conversionOperations } = require("../ports/fake-job.cjs");
 const { inspectCandidates } = require("../../../src/application/source-inspection.js");
 const { publishPdf } = require("../../../src/application/publish.js");
 const { keep } = require("../../../src/application/recovery.js");
 const { unconfirmedClaim } = require("../../../src/application/publication-name.js");
-const { createProgress } = require("../../../src/application/progress.js");
+const { createProgress } = require("../ports/fake-progress.cjs");
 const { OperationError } = require("../../../src/core/errors.js");
 const { treeOf } = require("../ports/fake-tree.cjs");
 const { fixture } = require("../application/fixture-documents.cjs");
@@ -87,7 +88,7 @@ test("PNG count faults and damaged headers remain visible on the original source
     const selection = { images: [source], rejected: [] };
     for (const error of [new OperationError("Cannot count"), new OperationError("Bad PNG", { issues: [{ code: "damaged", message: "Bad PNG", diagnostic: { detail: "test" } }] })]) {
         const sources = { ...host.sources, pngCount() { throw error; } };
-        const result = (await inspectCandidates(host.operations, selection, { tools, sources, progress }));
+        const result = (await inspectCandidates(conversionOperations(host.operations, tools), selection, { sources, progress }));
         assert.equal(result.rejected[0].code, "damaged");
         assert.equal(result.rejected[0].path, source.path);
     }
@@ -116,7 +117,7 @@ test("measurement errors after a claim preserve the confirmed private path", asy
         if (file === target) { throw new Error("Lost acknowledgement"); }
         return facts(file);
     };
-    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged && error.issues[0].diagnostic.detail === "Lost acknowledgement");
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged && error.issues[0].diagnostic.detail.message === "Lost acknowledgement");
     assert.ok(host.files.has(staged));
     assert.ok(host.files.has(target));
 });
@@ -142,8 +143,8 @@ test("ambiguous batched vips headers are confirmed individually", async () => {
         return run(argv, label);
     };
     const { tools } = makeJob(host);
-    const result = (await inspectCandidates(operations, { images: files.map(imageOf), rejected: [] },
-        { tools, sources: host.sources, progress: createProgress([]) }));
+    const result = (await inspectCandidates(conversionOperations(operations, tools), { images: files.map(imageOf), rejected: [] },
+        { sources: host.sources, progress: createProgress([]) }));
     assert.deepEqual(result.images.map((image) => image.path), files);
     assert.equal(host.commands.filter((command) => command.includes("-a")).length, 2);
 });
@@ -182,15 +183,15 @@ test("missing an individual native operation fails before reclamation or selecti
     const invocation = { inputItems: ["/source.png"] };
     const progress = createProgress([]);
     const capabilities = { tree, storage, publication, sources, destinationNames };
-    const interaction = { progress, collect: () => invocation };
+    const interaction = { kind: "unattended" };
     const { tools } = makeJob(host);
     let reclaimed = false;
-    const run = (ports) => execute(invocation, { interaction, capabilities: ports, operations: host.operations, checkTools: () => tools, reclaim() { reclaimed = true; return []; } });
+    const run = (ports) => execute(invocation, { interaction, progress, now: () => new Date(), close: () => undefined, capabilities: () => ports, operations: host.operations, conversion: () => conversionOperations(host.operations, tools), reclaim() { reclaimed = true; return []; } });
     for (const field of ["facts", "readable", "capture", "prefix", "pngCount"]) {
         const incomplete = { ...capabilities, sources: { ...sources, [field]: undefined } };
-        await assert.rejects(() => run(incomplete), /Required filesystem\/source capabilities/u);
+        assert.match((await run(incomplete)).issues[0].message, /Required filesystem\/source capabilities/u);
     }
-    await assert.rejects(() => run({ ...capabilities, destinationNames: {} }),
+    assert.match((await run({ ...capabilities, destinationNames: {} })).issues[0].message,
         /Required filesystem\/source capabilities/u);
     assert.equal(reclaimed, false);
 });

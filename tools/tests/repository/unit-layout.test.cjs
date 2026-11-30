@@ -32,7 +32,7 @@ test("test placement recognizes mixed contracts and misplaced adapters", () => {
     assert.equal(testedLayer('require("../../../src/core/settings.js")', file), "core");
     assert.equal(testedLayer('require("../../../src/core/settings.js"); require("../../../src/finder/input.js")', file), "finder");
     assert.equal(testedLayer('require("../../../src/backend/commands.js"); require("../../../src/core/settings.js")', file), "backend");
-    assert.equal(testedLayer('require("../../../src/application/run.js"); require("../../../src/backend/commands.js")', file), "application");
+    assert.equal(testedLayer('require("../../../src/application/workflow.js"); require("../../../src/backend/commands.js")', file), "application");
     assert.equal(testedLayer('require("../../../src/core/settings.js"); await import("../../../src/finder/input.js")', file), "finder");
     assert.equal(testedLayer("import ( '../../../src/backend/commands.js' )", file), "backend");
     assert.equal(testedLayer('require("../../../src/core/errors.js"); require.resolve("../../../src/finder/main.js")', file), "finder");

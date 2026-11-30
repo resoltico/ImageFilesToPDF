@@ -1,8 +1,9 @@
 "use strict";
 const { VERSION } = require("../../core/product.js");
 const { supportsNode, runtimeUnavailableIssue } = require("../../core/runtime.js");
-const { OperationError, isUserCanceled } = require("../../core/errors.js");
+const { OperationError, errorMessage, isUserCanceled } = require("../../core/errors.js");
 const { message } = require("../../core/messages.js");
+const { conversation } = require("../../core/session.js");
 const { encodeMessage, decodeMessage, requireHello } = require("../../core/protocol.js");
 const { startChild } = require("./engine-child.js");
 const { materializeEngine } = require("./engine-cache.js");
@@ -50,8 +51,10 @@ function wire(child, pulse) {
         receive() {
             let newline = buffered.indexOf("\n");
             while (newline === -1 && !child.closed()) {
-                buffered += child.tick();
+                // Drain complete frames before sending Stop. A terminal frame
+                // returned by this tick wins over a Stop latched during it.
                 pulse();
+                buffered += child.tick();
                 newline = buffered.indexOf("\n");
             }
             if (newline === -1) {
@@ -76,42 +79,68 @@ function reply(hooks, event) {
 }
 
 function routeEvent(event, hooks, session, messages) {
-    if (event.type === "phase" || event.type === "progress") { hooks.progress(event); return; }
-    const canReview = event.type === "review" && !session.reviewed && !session.requestedSettings;
-    const canAsk = event.type === "settings-needed" && !session.requestedSettings;
-    const canRetry = event.type === "settings-invalid" && session.requestedSettings;
-    if (!canReview && !canAsk && !canRetry) { throw new OperationError(message("engineMessageOrder")); }
+    try { session.accept(event.type); }
+    catch (cause) { throw new OperationError(message("engineMessageOrder"), { cause }); }
+    if (event.type === "progress") { hooks.progress(event); return; }
     if (session.stopping) { return; }
-    session.reviewed ||= canReview;
-    session.requestedSettings ||= canAsk;
+    if (event.type === "settings-accepted") { hooks.acceptSettings(event.values); return; }
     const response = reply(hooks, event);
-    session.stopping = response.type === "cancel" || response.type === "stop";
+    session.accept(response.type);
     messages.send(response);
 }
 
-function sessionFailure(child, outcome = undefined) {
-    const { status, diagnostic } = child.result();
-    return new OperationError(message("engineSessionFailed"), { diagnostic: { message: diagnostic, status }, outcome });
+function sessionFailure(child, cause, outcome) {
+    const diagnostic = { message: cause === undefined ? message("engineSessionFailed") : errorMessage(cause) };
+    const field = cause === undefined ? "message" : "process";
+    try {
+        const { status, diagnostic: processDiagnostic } = child.result();
+        Object.assign(diagnostic, { status, ...(processDiagnostic ? { [field]: processDiagnostic } : {}) });
+    } catch (error) { diagnostic.statusObservation = errorMessage(error); }
+    return new OperationError(message("engineSessionFailed"), { diagnostic, outcome, cause });
 }
 
-function complete(child, messages, request, state) {
+function settle(run) {
+    try { return { receipt: run() }; }
+    catch (error) { return { error }; }
+}
+
+function closeSession(child, settled) {
+    try { child.close(); }
+    catch (error) {
+        const outcome = settled.receipt ?? settled.error?.outcome;
+        const failure = sessionFailure(child, error, outcome);
+        if (Object.hasOwn(settled, "error")) { failure.diagnostic.earlier = errorMessage(settled.error); }
+        throw failure;
+    }
+}
+
+function finishOutcome(child, messages, session, event) {
+    session.accept("outcome");
+    try {
+        child.finishInput();
+        const extra = messages.receive();
+        if (extra) { session.accept(extra.type); }
+        if (child.inputBroken() || child.result().status !== 0) { throw new Error(message("engineSessionFailed")); }
+    } catch (error) {
+        throw sessionFailure(child, error, event.receipt);
+    }
+    return event.receipt;
+}
+
+function complete(child, messages, request, { hooks, session, identity }) {
     const hello = messages.receive();
     if (!hello) { throw sessionFailure(child); }
-    requireHello(hello, VERSION);
+    requireHello(hello, VERSION, identity);
+    session.accept("hello");
+    session.accept("start");
     messages.send(request);
-    const { hooks, session } = state;
     let event = messages.receive();
     while (event && event.type !== "outcome") {
         routeEvent(event, hooks, session, messages);
         event = messages.receive();
     }
-    session.stopping = true;
-    child.finishInput();
-    if (messages.receive()) { throw new OperationError(message("engineMessageOrder")); }
-    if (child.inputBroken() || child.result().status !== 0 || event?.type !== "outcome") {
-        throw sessionFailure(child, event?.receipt);
-    }
-    return event.receipt;
+    if (!event) { throw sessionFailure(child); }
+    return finishOutcome(child, messages, session, event);
 }
 
 // launch and materialize are the native child and engine file; tests pass stand-ins.
@@ -121,16 +150,17 @@ function engineSession(bundle, items, hooks, { directories = finderDirectories()
     const request = { type: "start", inputItems: items, toolPaths };
     const file = materialize(bundle, home ?? String(ObjC.unwrap($.NSHomeDirectory())));
     const child = launch(executable, [file, "--serve"]);
-    // reviewed, requestedSettings and stopping: each unset until it happens.
-    const session = {};
+    const session = conversation();
     const messages = wire(child, () => {
-        if (!session.stopping && hooks.stopped()) {
-            session.stopping = true;
+        if (session.canStop && hooks.stopped()) {
+            session.accept("stop");
             messages.send({ type: "stop" });
         }
     });
-    try { return complete(child, messages, request, { hooks, session }); }
-    finally { child.close(); }
+    const settled = settle(() => complete(child, messages, request, { hooks, session, identity: bundle.identity }));
+    closeSession(child, settled);
+    if (Object.hasOwn(settled, "error")) { throw settled.error; }
+    return settled.receipt;
 }
 
 module.exports = { engineSession };

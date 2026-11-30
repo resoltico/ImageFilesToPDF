@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
@@ -97,7 +98,7 @@ test("the image count reaches the form that asks the questions", () => {
     // decision, and Cancel is the escape hatch.
     const present = scripted([{ answers: defaultAnswers() }]);
 
-    collectSettings(createFakeApp(), { context: { count: 231 } }, BRIDGE, present);
+    collectSettings(createFakeApp(), { context: previewContext(231) }, BRIDGE, present);
 
     assert.match(present.seen[0].fullDetail, /^231 images →/u);
 });

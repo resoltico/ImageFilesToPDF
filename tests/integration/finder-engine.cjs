@@ -4,12 +4,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
-const { execFileSync } = require("node:child_process");
+const { promisify } = require("node:util");
+const { execFile, execFileSync } = require("node:child_process");
 const { build } = require("esbuild");
 const { assertReceipt } = require("./lib/receipt.cjs");
-
 const root = path.resolve(__dirname, "../..");
-
 function makeFixtures(folder) {
     const home = path.join(folder, "home");
     const photos = path.join(folder, "photos");
@@ -32,7 +31,6 @@ function makeFixtures(folder) {
     }
     return { home, photos, refused, ambient, marker };
 }
-
 async function buildHarness(folder, engineBundle, plugins = []) {
     const probe = path.join(folder, "finder-probe.jxa");
     const contents = `
@@ -41,6 +39,7 @@ async function buildHarness(folder, engineBundle, plugins = []) {
         const { collectInvocation } = require("./src/finder/quick-action/input.js");
         const { executableMemory } = require("./src/finder/quick-action/executable-choice.js");
         const { answerSettings } = require("./tests/integration/lib/settings-answers.js");
+        const { progressText } = require("./src/core/progress.js");
         const { DEFAULT_SETTINGS } = require("./src/core/settings.js");
         const bundle = ${JSON.stringify(engineBundle)};
         function run([home, photos, refused, configuration]) {
@@ -53,16 +52,17 @@ async function buildHarness(folder, engineBundle, plugins = []) {
             let receipt = null;
             const progress = { diagnostics: [], pause() {}, close() {},
                 progress(event) {
-                    if (event.type === "phase") events.push(event.phase);
-                    else progressEvents.push([events.at(-1), event.done, event.current ?? ""]);
+                    const { wording, detailText } = progressText(event);
+                    events.push(wording);
+                    progressEvents.push([wording, event.done, detailText]);
                 }, stopped() { return false; } };
-            const selected = alternate ? { filename: "engine-wrong.cjs", source: alternate } : bundle;
+            const selected = alternate ? { ...bundle, filename: "engine-wrong.cjs", source: alternate } : bundle;
             const ports = {
                 application: () => null, openProgress: () => progress, collect: collectInvocation,
                 review(app, context) { events.push(["review", context.rejected.length]); },
-                settings(app, context) {
+                settings(app, context, exchange) {
                     events.push(["settings", context.count]);
-                    return settingsScenario ? answerSettings(settingsScenario, context, settingsProbe) : DEFAULT_SETTINGS;
+                    return settingsScenario ? answerSettings(settingsScenario, context, settingsProbe, exchange) : DEFAULT_SETTINGS;
                 },
                 runEngine(items, hooks, chosen) {
                     engineReceipt = engineSession(selected, items, hooks, { chosen: node ? { node, ...chosen } : chosen, directories, home });
@@ -89,12 +89,13 @@ async function buildHarness(folder, engineBundle, plugins = []) {
         footer: { js: "function run(input) { return FinderProbe.run(input); }" } });
     return probe;
 }
-
-function invoke(probe, { home, photos, refused, ambient, marker }, options = {}) {
+function invocation(probe, { home, photos, refused, ambient, marker }, options) {
     const configuration = JSON.stringify({ node: process.execPath, ...options });
-    const result = execFileSync("/usr/bin/osascript", ["-l", "JavaScript", probe, home, photos, refused, configuration],
-        { encoding: "utf8", timeout: 45000, env: { ...process.env, HOME: home, PATH: `${ambient}:/usr/bin:/bin:/usr/sbin:/sbin`, IFTP_AMBIENT_MARKER: marker } });
-    return JSON.parse(result);
+    return ["/usr/bin/osascript", ["-l", "JavaScript", probe, home, photos, refused, configuration],
+        { encoding: "utf8", timeout: 45000, env: { ...process.env, HOME: home, PATH: `${ambient}:/usr/bin:/bin:/usr/sbin:/sbin`, IFTP_AMBIENT_MARKER: marker } }];
+}
+function invoke(probe, fixture, options = {}) {
+    return JSON.parse(execFileSync(...invocation(probe, fixture, options)));
 }
 
 function verifyProgress(events, names) {
@@ -122,7 +123,7 @@ function verifyConversion({ receipt, events, progressEvents }) {
 }
 
 function verifyCache(folder, probe, fixture, bundle) {
-    const cache = path.join(fixture.home, "Library/Application Support/Image Files to PDF/Engine");
+    const cache = path.join(fixture.home, "Library/Application Support/Image Files to PDF/Engine/Builds");
     const engine = path.join(cache, bundle.filename);
     verifyConversion(invoke(probe, fixture));
     assert.equal(fs.readFileSync(engine, "utf8"), bundle.source);
@@ -139,7 +140,7 @@ function verifyCache(folder, probe, fixture, bundle) {
     verifyConversion(invoke(probe, fixture));
     assert.equal(fs.readFileSync(engine, "utf8"), bundle.source);
     assert.equal(fs.existsSync(marker), false);
-    assert.equal(fs.existsSync(stale), false);
+    assert.equal(fs.readFileSync(stale, "utf8"), "Owned stale file.");
     assert.equal(fs.lstatSync(linked).isSymbolicLink(), true);
 }
 
@@ -209,7 +210,7 @@ async function discoveryHarness(folder, conventional = []) {
         bundle: true, platform: "node", format: "cjs", write: false, plugins });
     const source = outputFiles[0].text;
     const digest = createHash("sha256").update(source).digest("hex").slice(0, 12);
-    const probe = await buildHarness(folder, { filename: `engine-discovery-${digest}.cjs`, source }, plugins);
+    const probe = await buildHarness(folder, { filename: `engine-discovery-${digest}.cjs`, source, identity: "source" }, plugins);
     return { probe, fragments };
 }
 
@@ -267,13 +268,34 @@ async function verifyChosenDiscovery(folder, fixture) {
     assert.equal(fs.existsSync(preferenceFile(domain)), false, "the disposable preference domain leaves no file");
 }
 
+function verifySettingsRetries(run, checkSaved) {
+    for (const scenario of ["retry-form", "retry-fallback", "retry-cancel"]) {
+        const result = run(scenario);
+        const { settingsProbe: observed } = result;
+        assert.equal(observed.beforeAcceptance, null);
+        assert.equal(observed.refusal.value, "101");
+        assert.equal(observed.refusal.highlighted, true);
+        assert.match(observed.refusal.text, /JPEG quality.*100/u);
+        if (scenario === "retry-cancel") {
+            assert.equal(result.engineReceipt.state, "canceled");
+            assert.equal(observed.writes, undefined);
+        } else {
+            checkSaved(result);
+            assert.equal(observed.writes, 1);
+        }
+        if (scenario === "retry-fallback") {
+            assert.match(observed.fallbackRefusal, /JPEG quality.*100/u);
+            assert.equal(observed.prompts.find(({ text }) => /JPEG quality/u.test(text)).opening, "101");
+        }
+    }
+}
 function verifySettingsFallback(probe, fixture) {
     const run = (settingsScenario) => invoke(probe, fixture, { settingsScenario });
     const expectedSettings = { mode: "separate", paperSize: "Letter", orientation: "Landscape",
         resolutionLimit: 360, quality: 74, background: "#8E79E0" };
     const source = path.join(fixture.photos, "visible.png");
     const checkSaved = ({ engineReceipt, settingsProbe }) => {
-        assertReceipt(engineReceipt);
+        assert.ok(Number.isSafeInteger(engineReceipt.elapsedMs));
         assert.equal(engineReceipt.state, "complete");
         assert.equal(engineReceipt.documents.length, 1);
         const [{ state, pages, sources, issues, output }] = engineReceipt.documents;
@@ -286,10 +308,12 @@ function verifySettingsFallback(probe, fixture) {
     const form = run("form");
     checkSaved(form);
     assert.deepEqual([form.settingsProbe.forms, form.settingsProbe.lists, form.settingsProbe.confirmed], [1, 0, 0]);
-    const dialogs = run("valid");
-    checkSaved(dialogs);
-    assert.deepEqual([dialogs.settingsProbe.forms, dialogs.settingsProbe.lists, dialogs.settingsProbe.confirmed], [1, 4, 1]);
-    assert.equal(dialogs.settingsProbe.prompts.length, 3);
+    for (const [scenario, confirmations] of [["valid", 1], ["refused-preferences", 2]]) {
+        const dialogs = run(scenario);
+        checkSaved(dialogs);
+        assert.deepEqual([dialogs.settingsProbe.forms, dialogs.settingsProbe.lists, dialogs.settingsProbe.confirmed], [1, 4, confirmations]);
+        assert.equal(dialogs.settingsProbe.prompts.length, 3);
+    }
     const corrected = run("corrected");
     checkSaved(corrected);
     assert.deepEqual([corrected.settingsProbe.forms, corrected.settingsProbe.lists, corrected.settingsProbe.confirmed], [1, 4, 1]);
@@ -302,7 +326,52 @@ function verifySettingsFallback(probe, fixture) {
     assert.deepEqual(canceled.engineReceipt.documents, []);
     assert.deepEqual(canceled.settingsProbe, { forms: 1, lists: 1, prompts: [], confirmed: 0 });
     assert.equal(fs.existsSync(path.join(fixture.photos, "visible.pdf")), false);
-    process.stdout.write("Unusable settings form: stepwise answers, correction and cancellation passed through the real Finder engine.\n");
+    verifySettingsRetries(run, checkSaved);
+}
+
+async function verifyConcurrentIdentities(directory, probe, fixture, bundle) {
+    const identity = "different-paired-build";
+    const { outputFiles } = await build({ entryPoints: [path.join(root, "src/serve/entry.js")],
+        bundle: true, platform: "node", format: "cjs", write: false,
+        define: { "globalThis.iftpWireIdentity": JSON.stringify(identity) } });
+    const first = fs.mkdtempSync(path.join(directory, "second-pair-"));
+    const second = { filename: "engine-concurrent-pair.cjs", identity, source: outputFiles[0].text };
+    const other = await buildHarness(first, second);
+    const launch = promisify(execFile);
+    const results = await Promise.all([probe, other].map(async (file) =>
+        JSON.parse((await launch(...invocation(file, fixture, {}))).stdout)));
+    results.forEach(verifyConversion);
+    const cache = path.join(fixture.home, "Library/Application Support/Image Files to PDF/Engine/Builds");
+    for (const item of [bundle, second]) { assert.equal(fs.readFileSync(path.join(cache, item.filename), "utf8"), item.source); }
+}
+
+function verifySessionFaults(probe, fixture, bundle, work) {
+    const { VERSION } = require("../../src/core/product.js");
+    const hello = (identity) => `${JSON.stringify({ type: "hello", version: VERSION, runtime: process.versions.node, identity })}\n`;
+    const unexpected = path.join(work, "unexpected-start");
+    const mismatch = `process.stdout.write(${JSON.stringify(hello("different-build"))});
+        process.stdin.on("data", () => require("node:fs").writeFileSync(${JSON.stringify(unexpected)}, "unexpected"));`;
+    const { receipt: wrong, events } = invoke(probe, fixture, { alternate: mismatch });
+    assert.equal(wrong.state, "setup-failed");
+    assert.match(wrong.issues[0].message, /expected version/u);
+    assert.deepEqual(events, []);
+    assert.equal(fs.existsSync(unexpected), false);
+
+    const { engineReceipt } = invoke(probe, fixture);
+    const outcome = `${JSON.stringify({ type: "outcome", receipt: engineReceipt })}\n`;
+    for (const trailing of ["", "{incomplete\n"]) {
+        const alternate = `process.stdout.write(${JSON.stringify(hello(bundle.identity))});
+            process.stdin.once("data", () => {
+                process.stderr.write("Fixture end failure.\\n");
+                process.stdout.write(${JSON.stringify(outcome + trailing)}, () => process.exit(7));
+            });`;
+        const { receipt } = invoke(probe, fixture, { alternate });
+        assert.deepEqual(receipt.documents, engineReceipt.documents);
+        assert.deepEqual(receipt.rejected, engineReceipt.rejected);
+        assert.equal(receipt.elapsedMs, engineReceipt.elapsedMs);
+        assert.equal(receipt.issues.at(-1).stage, "reporting");
+        assert.ok(fs.existsSync(receipt.documents[0].output));
+    }
 }
 
 async function main() {
@@ -314,18 +383,15 @@ async function main() {
     assert.match(bundle.filename, new RegExp(`-${digest.slice(0, 12)}\\.cjs$`, "u"));
     using work = fs.mkdtempDisposableSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-finder-probe-"));
     const fixture = makeFixtures(work.path);
-    const probe = await buildHarness(work.path, { filename: bundle.filename, source: bundle.source });
+    const probe = await buildHarness(work.path, { filename: bundle.filename, source: bundle.source, identity: bundle.identity });
     verifyCache(work.path, probe, fixture, bundle);
+    await verifyConcurrentIdentities(work.path, probe, fixture, bundle);
     verifyMissingRuntimes(probe, fixture, work.path);
     verifyRejectedRuntimes(probe, fixture);
     await verifySystemDiscovery(work.path, fixture);
     await verifyChosenDiscovery(work.path, fixture);
     verifySettingsFallback(probe, fixture);
-    const mismatch = 'process.stdout.write(JSON.stringify({type:"hello",version:"0.0.0",runtime:process.versions.node})+"\\n");process.stdin.resume();';
-    const { receipt: wrong, events } = invoke(probe, fixture, { alternate: mismatch });
-    assert.equal(wrong.state, "setup-failed");
-    assert.match(wrong.issues[0].message, /expected version/u);
-    assert.deepEqual(events, []);
+    verifySessionFaults(probe, fixture, bundle, work.path);
     assert.equal(fs.existsSync(fixture.marker), false);
     process.stdout.write("Finder osascript engine, package parity, cache, runtime, system path files, conventional discovery and remembered executable checks passed.\n");
 }

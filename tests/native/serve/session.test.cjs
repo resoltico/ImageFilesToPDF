@@ -44,8 +44,11 @@ function workArea(context) {
  * Runs the engine with these arguments. `answer` is given each engine message
  * and returns the lines to send back, or null to close standard input.
  */
-function session(args, opening, answer = () => []) {
-    const child = spawn(process.execPath, [ENGINE, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+function session(args, opening, answer = () => [], { fault, timeout } = {}) {
+    const child = spawn(process.execPath, [...(fault ? ["--require", PRELOAD] : []), ENGINE, ...args], {
+        stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) },
+        timeout, killSignal: "SIGKILL"
+    });
     const received = [];
     let stderr = "";
     child.stderr.on("data", (chunk) => { stderr += chunk; });
@@ -85,11 +88,11 @@ test("a conversation asks for settings and ends with the receipt of a saved PDF"
     assert.equal(path.dirname(fs.realpathSync(document.output)), fs.realpathSync(folder), "saved beside the image");
 });
 
-test("a client that leaves before starting gets a canceled receipt", async () => {
+test("a client that leaves before starting signals a lost connection", async () => {
     const result = await session(["--serve"], null);
-    assert.equal(result.status, 0);
-    assert.deepEqual(result.received.map(({ type }) => type), ["hello", "outcome"]);
-    assert.equal(result.received[1].receipt.state, "canceled");
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.received.map(({ type }) => type), ["hello"]);
+    assert.match(result.stderr, /did not complete/u);
 });
 
 test("Stop during the run ends it with what was done", async (context) => {
@@ -113,6 +116,28 @@ test("a request that is not a start, or not UTF-8, is refused on standard error"
     assert.equal(truncated.status, 1);
 });
 
+test("valid UTF-8 without the closing newline is an incomplete request", async () => {
+    const result = await session(["--serve"], ['{"type":"start","inputItems":[],"toolPaths":{}}', null]);
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.received.map(({ type }) => type), ["hello"]);
+    assert.match(result.stderr, /The engine sent an incomplete message\./u);
+});
+
+test("an asynchronous input stream error reaches the session diagnostic", async () => {
+    const result = await session(["--serve"], [], undefined, { fault: "stdin-read-error", timeout: 15000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Injected: standard input read failed\./u);
+});
+
+test("a settings question that cannot be written ends the run with its input still open", async (context) => {
+    const { image } = workArea(context);
+    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }],
+        undefined, { fault: "settings-question-write-fails", timeout: 15000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Injected: the settings question could not be written\./u);
+    assert.ok(!result.received.some(({ type }) => type === "settings-needed" || type === "outcome"));
+});
+
 test("a message out of turn during the run is reported in the receipt", async (context) => {
     const { image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
@@ -132,14 +157,14 @@ test("without --serve the engine does nothing and says so by its status", async 
 test("an engine whose client stops reading mid-run, or before the receipt, ends with a failure status", async (context) => {
     const { image } = workArea(context);
     // Before the question about settings is sent, after it, and before the receipt.
-    for (const at of ["hello", "settings-needed", "phase"]) {
+    for (const at of ["hello", "settings-needed", "progress"]) {
         const child = spawn(process.execPath, [ENGINE, "--serve"], { stdio: ["pipe", "pipe", "pipe"] });
         child.stdin.on("error", () => undefined);
         const lines = createInterface({ input: child.stdout });
         lines.on("line", (line) => {
             const event = JSON.parse(line);
-            if (event.type === "settings-needed" && at === "phase") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
-            if (event.type !== at) { return; }
+            if (event.type === "settings-needed" && at === "progress") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
+            if (event.type !== at || at === "progress" && event.phase !== "progressCreatingPdf") { return; }
             lines.close();
             child.stdout.destroy();
             // Left open, input would hold the engine; it is ended once the engine has

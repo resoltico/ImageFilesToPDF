@@ -85,8 +85,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
                 if (error instanceof UserCanceled) { throw error; }
                 throw new OperationError("The PDF could not be copied.", { diagnostic: { message: error.message } });
             }
-        },
-        setAside: (path) => ({ state: "retained", path, issues: [] })
+        }
     };
 }
 

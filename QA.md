@@ -25,17 +25,21 @@ npm run quality
 npm run test:integration:macos
 ```
 
-`quality` checks syntax, executable registry, import boundaries, toolchain and
+`quality` checks syntax, executable registry, host globals, dynamic imports, toolchain and
 metadata consistency, document links and settings tables, ShellCheck/actionlint
-when available, ESLint, unit/repository tests, coverage, mutation and distribution
-bytes. The test import gate checks both `tests/` and `tools/tests/` and rejects
+when available, ESLint, unit tests, coverage, mutation and distribution
+bytes and compiled dependency boundaries. Run `npm test` separately for the
+repository tests. They add real forbidden imports to isolated copies and require
+the production builder to reject peer and application-to-backend dependencies.
+The source gate still rejects AppKit globals outside Finder and dynamic imports
+that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
 Native harnesses may import the declared artifact reader. The export gate checks the importing module and
 binding, including declared build and native probe entry points. It never rebuilds first: stale committed output must fail. Use
 `npm run build` to regenerate intentionally. Inspect discovered tests and all skips.
 
 Serialized receipts are checked against
-[the receipt schema](tests/integration/lib/receipt.schema.json), maintained with
+[the receipt schema](src/cli/receipt.schema.json), maintained with
 [HEADLESS.md](HEADLESS.md), using the pinned development-only Ajv. Unit negative
 controls cover rejected `reason`, conditional saved/recovered paths, optional
 record notes and nested stack omission. Actual CLI, naming and recovery receipts
@@ -52,7 +56,7 @@ of every file in the scope, judged by [the coverage rule](tools/coverage.mjs)
 on Node's lcov record so a file no test loads fails it, and a mutation score
 of 100: every mutant is killed, and an equivalent mutant is removed by
 simplifying the code that admits it. The catalog
-tests check issue construction and explicit progress titles at the application
+tests check issue construction and explicit progress phase identifiers at the application
 boundary.
 
 The fuzz gate (`npm run test:fuzz`) runs the property tests at 2,000 cases each.
@@ -152,7 +156,7 @@ relative to `tests/integration/`.
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
-| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse and tampering, executable discovery and persistence, and scripted stepwise settings after an unusable form |
+| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
 | `posix-process.py` | Native Stop, crash, writer guard, helper exit, source replacement and argv batching |
@@ -194,7 +198,8 @@ Required lifecycle cases:
   refusal, corrupt or unknown metadata, EXIF orientation, ICC profiles, alpha and
   scaling.
 - Strict settings types, unknown fields, timestamp presence, canonical defaults
-  and equal results from the form and the command line.
+  and equal results from the form and the command line. Finder retry probes
+  verify field highlighting, draft retention, and persistence after acceptance.
 - Source changes before, during and after capture; inspection and rendering must
   use identical private bytes.
 - Page queue bounds: at most 32 queued pages and 64 MiB of encoded page data, a
@@ -202,12 +207,18 @@ Required lifecycle cases:
   prepared page may coexist with a full queue, an oversized page is imported alone,
   and the final page count must be exact. Measure retained page records and bytes
   separately from process memory.
+  The POSIX fixture observes actual header batches for 205 candidate paths and
+  two page imports for 40 admitted images. Valid SVG headers account for the
+  remaining refusals. The fixture checks import size, queue occupancy, source
+  bytes and the PDF page count independently of the CLI receipt.
 - At least 12 two-process publication rounds per mode, with unique actual paths,
   complete valid PDFs and occupied entries preserved.
 - Faults at workspace registration, validation, release, disposal and reporting;
   after a confirmed validation, the reported recovery must exist with the validated
   bytes in both modes, including after an earlier separate-mode save.
-- Stop before and after a save, retained saved and recovered records, truthful
+- Stop before and after a save, including destination reads that fail after Stop.
+  A recovery record must name a verified file even when a private name is lost.
+  Check retained saved and recovered records, truthful
   not-started work and bounded faults from optional observers.
 - Fresh Linux and macOS restores with `npm ci --ignore-scripts`, identical
   generated bytes and actual JXA execution with Node discovered at an approved absolute path.
@@ -312,33 +323,24 @@ README's relative links as links to the GitHub repository.
 
 ## Live Shortcuts acceptance
 
-On macOS 27.2.1 arm64, the live test verified the imported script byte for byte
-and drove the real ShortcutsMacHelper dialogs. It killed the `node --serve`
-engine while the settings review was open and clicked Create after the engine
-ended. It killed the engine during the Checking images progress phase and pressed
-Stop after the engine ended. Both cases reported engine status 9 and kept the
-host responsive. The engine and its osascript child exited, and neither case
-left a new workspace or PDF.
+The November 24, 2026 results are historical. On macOS 27.2.1 arm64, the
+results recorded in `516f73a` covered selection, settings correction and recall,
+keyboard navigation, completion, Stop, Downloads recovery and Show in Finder.
+The measured Stop feedback was 184 ms. The results recorded in `1cc4721`
+covered engine death during review and progress, helper exit, and reselection
+of the remembered Node executable.
 
-The progress case delays header inspection before a workspace writer starts.
-The native crash suite separately verifies that a workspace remains guarded
-when a writer can still be active. The osascript pipe probe checks restoration
-of the host's default and ignored SIGPIPE dispositions.
+On November 30, 2026, ShortcutsMacHelper launched Node and its osascript
+child from the earlier JXA committed at `95c90b7`. The running engine matched the
+embedded engine byte for byte. The first interaction attempt timed out.
+A retry on the same build verified Finder selection, settings correction and
+recall, completion, Downloads recovery, and Stop during image preparation.
+The 250 ms Stop target and live document-phase labels remain unverified on this
+build. Live form fallback and execution on macOS 13.5–14 also remain unverified.
 
-In the same live host, the setup dialog opened the standard file chooser for
-an invalid remembered Node path. The selected executable was stored and used
-for both version verification and engine launch in later runs. The test
-restored the settings and executable preferences it changed.
-
-On macOS 27.2.1, the live Shortcut launches Node and osascript under
-ShortcutsMacHelper. The live checks exercise Finder selection, settings
-correction and recall, cancellation, normal completion, progress streaming
-and recovery to Downloads. Tab moves focus in the settings window. Show in
-Finder selects both saved and recovered PDFs. Both helpers exit after
-completion and Stop.
-During a running vips command, recorded pointer activation changed Stop to
-disabled “Stopping…” within 184 ms. Live fallback on a host without native
-form capability remains unverified.
+The panel applies each accepted change to visible progress regardless of pipe
+read boundaries. A brief phase can fall between screen refreshes. For live phase
+verification, use an isolated test fixture that keeps each phase observable.
 
 Use an isolated test Shortcut containing the complete current artifact and
 synthetic inputs. Preserve the production Shortcut and restore only preferences
@@ -350,7 +352,8 @@ visible progress/Stop with disabled “Stopping…” feedback, document-level P
 phases without an image name, one headline above selectable details, Details then Back,
 no Details for a plain Stop,
 and Show in Finder revealing every saved and recovered PDF. Repeat with no images,
-only refused items and a mixed selection. Confirm no text-result files are returned
+only refused items and a mixed selection. Test unreadable saved settings, **Use
+Defaults**, and **Cancel** retaining the original record. Confirm no text-result files are returned
 to Shortcuts.
 
 During a long vips command, time Stop feedback. The button must show

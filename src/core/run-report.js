@@ -1,4 +1,5 @@
 "use strict";
+const { formatDuration } = require("./formatting.js");
 const { basename } = require("./paths.js");
 const { isWorkspaceName } = require("./workspaces.js");
 const { summarizeRun } = require("./run-summary.js");
@@ -69,7 +70,7 @@ function summaryText(summary, includeHeadline, renderPath) {
     ].filter(Boolean).join("\n\n");
 }
 
-function workspaceText(diagnostics, renderPath) {
+function workspaceText(diagnostics, renderPath = canonicalPath) {
     const workspaces = diagnostics.filter((entry) => entry.stage === "workspace" &&
         ["workspace-retained", "workspace-reclaimed", "workspace-unreadable"].includes(entry.code) &&
         typeof entry.message === "string" && entry.message.trim() &&
@@ -79,7 +80,8 @@ function workspaceText(diagnostics, renderPath) {
 
 // Elapsed time is the last section of the command-line report.
 function reportText(result, includeHeadline = true, renderPath = canonicalPath) {
-    return [summaryText(summarizeRun(result), includeHeadline, renderPath), workspaceText(result.diagnostics, renderPath), result.elapsed ? message("reportElapsed", { time: result.elapsed }) : ""].filter(Boolean).join("\n\n");
+    const elapsed = result.elapsedMs === undefined ? "" : formatDuration(result.elapsedMs);
+    return [summaryText(summarizeRun(result), includeHeadline, renderPath), workspaceText(result.diagnostics, renderPath), elapsed ? message("reportElapsed", { time: elapsed }) : ""].filter(Boolean).join("\n\n");
 }
 
 function noImagesHeadline(rejected) {
@@ -92,4 +94,4 @@ function describeNoImages(rejected, includeHeadline = true) {
     return includeHeadline ? `${noImagesHeadline(rejected)}\n\n${detail}` : detail;
 }
 
-module.exports = { headline, reportText, noImagesHeadline, describeNoImages };
+module.exports = { headline, reportText, noImagesHeadline, describeNoImages, workspaceText };

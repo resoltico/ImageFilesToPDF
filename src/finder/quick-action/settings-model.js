@@ -2,15 +2,19 @@
 const { SETTINGS_SCHEMA, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIssue } = require("../../core/settings.js");
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
-const { formSummary } = require("./output-description.js");
+const { formSummary } = require("../../core/output-description.js");
 
 function controlFor(field) {
     const rule = SETTINGS_SCHEMA[field];
     return { field, label: `${rule.name}:`, prompt: rule.kind === "integer" ? `${rule.name} (${rule.minimum}–${rule.maximum}${rule.unit ? ` ${rule.unit}` : ""}):` : `${rule.name}:`, defaultValue: rule.default,
         defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint: rule.formHint,
-        choices: (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` })) };
+        get choices() {
+            return (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` }));
+        }
+    };
 }
-const CONTROLS = Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, controlFor(field)]));
+const CONTROLS = {};
+for (const field of SETTINGS_FIELDS) { CONTROLS[field] = controlFor(field); }
 const PAPER_SIZE = CONTROLS.paperSize;
 const BACKGROUND = CONTROLS.background;
 
@@ -43,8 +47,6 @@ function rowsFor(kind) {
         .map((key) => ({ key, control: CONTROLS[key] }));
 }
 const CHOICE_ROWS = rowsFor("choice");
-const [COLOR_ROW] = rowsFor("color");
-const COLOR_HINT = COLOR_ROW.control.hint;
 const NUMBER_ROWS = rowsFor("integer");
 
 // Every answer is text, as a form holds it; only the numbers are not already.
@@ -63,20 +65,19 @@ function formRows(answers, invalid) {
         label: control.label,
         value: String(answers[key]),
         invalid: invalid.has(key),
-        options: control.choices.map((choice) => ({ ...choice }))
+        options: control.choices
     }));
 
+    const { field, label, hint, choices: presets } = BACKGROUND;
     const color = {
-        key: COLOR_ROW.key,
+        key: field,
         kind: "color",
-        label: COLOR_ROW.control.label,
-        hint: COLOR_HINT,
-        value: String(answers[COLOR_ROW.key]),
-        invalid: invalid.has(COLOR_ROW.key),
+        label,
+        hint,
+        value: String(answers[field]),
+        invalid: invalid.has(field),
         // Named preset captions retain their canonical RGB values.
-        options: COLOR_ROW.control.choices.map((choice) => ({
-            label: choice.label, value: choice.value
-        }))
+        options: presets
     };
 
     const numbers = NUMBER_ROWS.map(({ key, control }) => ({
@@ -123,7 +124,7 @@ const CREATE_BUTTON = "Create";
 const CANCEL_BUTTON = "Cancel";
 
 function invitation(context = {}, mode = PDF_MODE.combined) {
-    const folders = mode === PDF_MODE.combined ? (context.folders ?? []).slice(0, 1) : context.folders ?? [];
+    const folders = context.previews?.[mode].folders ?? [];
     return [formSummary(context, mode), folders.length > 0 ? `Save locations:\n${folders.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 

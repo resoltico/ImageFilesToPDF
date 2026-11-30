@@ -16,7 +16,7 @@ const { DOMAIN, KEY } = inspectModule(require.resolve("../../../src/finder/quick
 
 function suiteFor(state, settings) {
     return {
-        stringForKey(key) {
+        objectForKey(key) {
             state.readKey = key.boxed;
 
             if (settings.readThrows) {
@@ -108,14 +108,14 @@ test("a first run finds a wrapped nil, which is nothing at all", () => {
     // back as a nil rather than as a missing value.
     const { objc, ns } = bridge({ stored: { isNil: () => true } });
 
-    assert.equal(createMemory(objc, ns).recall(), "");
+    assert.equal(createMemory(objc, ns).recall(), undefined);
 });
 
 test("nothing remembered and nothing readable are one answer", () => {
-    assert.equal(createMemory(...Object.values(bridge()).slice(0, 2)).recall(), "");
+    assert.equal(createMemory(...Object.values(bridge()).slice(0, 2)).recall(), undefined);
     assert.equal(
         createMemory(...Object.values(bridge({ readThrows: true })).slice(0, 2)).recall(),
-        ""
+        undefined
     );
 });
 
@@ -129,7 +129,7 @@ test("optional preference write failure remains diagnostic", () => {
 test("absence of either optional preferences capability is explicit without shared diagnostics",()=>{
     const first=createMemory(null,()=>true);const second=createMemory({},null);
     assert.equal(first.state,"unavailable");assert.equal(second.state,"unavailable");
-    assert.equal(first.recall(),"");assert.equal(first.remember("{}"),undefined);
+    assert.equal(first.recall(),undefined);assert.equal(first.remember("{}"),undefined);
     assert.deepEqual(first.diagnostics,[]);assert.notEqual(first.diagnostics,second.diagnostics);
 });
 
@@ -141,7 +141,18 @@ test("native preference faults remain observable while reads safely fall back",(
 
 test("native read and capability faults remain observable",()=>{
     const read=bridge({readThrows:true});const unreadable=createMemory(read.objc,read.ns);
-    assert.equal(unreadable.recall(),"");assert.equal(unreadable.diagnostics[0].code,"preferences-read");
+    assert.equal(unreadable.recall(),undefined);assert.equal(unreadable.diagnostics[0].code,"preferences-read");
     const absent=bridge({importThrows:true});const unavailable=createMemory(absent.objc,absent.ns);
     assert.equal(unavailable.state,"unavailable");assert.equal(unavailable.diagnostics[0].code,"preferences-unavailable");
+});
+
+test("preference recall distinguishes absent, unavailable, and unrelated diagnostics", () => {
+    const { recallSettings } = require("../../../src/finder/quick-action/preferences.js");
+    const noValue = () => undefined;
+    assert.deepEqual(recallSettings({ state: "available", recall: noValue }), { state: "absent" });
+    assert.deepEqual(recallSettings({ state: "unavailable", recall: noValue }), { state: "unreadable" });
+    assert.deepEqual(recallSettings({ state: "available", recall: noValue,
+        diagnostics: [{ code: "preferences-write" }] }), { state: "absent" });
+    assert.deepEqual(recallSettings({ state: "available", recall: noValue,
+        diagnostics: [{ code: "preferences-read" }] }), { state: "unreadable" });
 });

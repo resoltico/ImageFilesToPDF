@@ -8,7 +8,7 @@ const { completionMessage } = inspectModule(require.resolve("../../../src/finder
 const { exitCode } = require("../../../src/cli/exit-code.js");
 const { assertReceipt } = require("../../../tests/integration/lib/receipt.cjs");
 const { setupToolProblem, setupFailure } = require("../../../src/core/setup.js");
-const receiptSchema = require("../../../tests/integration/lib/receipt.schema.json");
+const receiptSchema = require("../../../src/cli/receipt.schema.json");
 
 test("every declared run outcome has an exchange value, CLI status and Finder headline", () => {
     const expected = {

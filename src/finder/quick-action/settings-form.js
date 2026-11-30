@@ -1,14 +1,17 @@
 "use strict";
 const { hostError } = require("../cancellation.js");
 
-const { formSpec } = require("./settings-model.js");
+const { message, issueMessages } = require("../../core/messages.js");
+const { APP_NAME } = require("../../core/product.js");
+const { showDetails } = require("./details-dialog.js");
+const { formSpec, answersFromSettings } = require("./settings-model.js");
 const { readAnswers } = require("./settings-model.js");
 const { UserCanceled } = require("../../core/errors.js");
 const { appkitBridge } = require("./objc-bridge.js");
 const { presentForm } = require("./appkit.js");
 const { collectDialogSettings } = require("./dialogs.js");
 const { defaultAnswers } = require("./settings-model.js");
-const { encode, rememberedAnswers } = require("./preferences.js");
+const { encode, recallSettings } = require("./preferences.js");
 const { createMemory } = require("./preferences.js");
 
 function defaultMemory() {
@@ -96,24 +99,42 @@ function collectSettings(
         ? collectViaForm(bridge, present, opening)
         : { answers: opening.answers ?? defaultAnswers() };
 
-    return outcome.settings ?? collectDialogSettings(
-        app, outcome.answers, opening.context
-    );
+    if (outcome.settings) { return outcome.settings; }
+    if (opening.problems?.length) {
+        const detail = issueMessages(opening.problems);
+        const response = showDetails(app, { title: APP_NAME, detail, buttons: ["Correct Settings", "Cancel"] }, null);
+        if (response !== 0) { throw new UserCanceled(); }
+    }
+    return collectDialogSettings(app, outcome.answers, opening.context);
 }
 
 /* Interactive collection returns the canonical record supplied by the common validator. */
 function chooseSettings(app, context, injected = {}) {
-    const { openMemory = defaultMemory, bridge, present, problems } = injected;
+    const { openMemory = defaultMemory, bridge, present, problems, previous, onAccept } = injected;
+    const corrections = problems?.map((problem) => ({ ...problem, key: problem.field }));
+    if (previous) {
+        return collectSettings(app, { context, problems: corrections, answers: answersFromSettings(previous) }, bridge, present);
+    }
+
     const memory = openMemory();
-    const opening = { context, problems, answers: rememberedAnswers(memory.recall()) };
-    const settings = collectSettings(app, opening, bridge, present);
-
-    // Confirmed and valid, and before any image is touched: a preference is
-    // not made wrong by a photograph that fails to convert later.
-    memory.remember(encode(settings));
-    context.diagnostics?.push(...(memory.diagnostics ?? []));
-
-    return settings;
+    try {
+        const preference = recallSettings(memory);
+        if (preference.state === "unreadable" || preference.state === "refused") {
+            const summary = message("settingsPreferenceRefused");
+            const response = showDetails(app, { title: APP_NAME, summary, detail: "", fallbackDetail: summary, buttons: ["Use Defaults", "Cancel"] }, bridge);
+            if (response !== 0) { throw new UserCanceled(); }
+        }
+        const answers = preference.state === "valid" ? answersFromSettings(preference.settings) : undefined;
+        const settings = collectSettings(app, { context, problems: corrections, answers }, bridge, present);
+        onAccept?.((accepted) => {
+            const start = memory.diagnostics?.length;
+            memory.remember(encode(accepted));
+            context.diagnostics?.push(...(memory.diagnostics?.slice(start) ?? []));
+        });
+        return settings;
+    } finally {
+        context.diagnostics?.push(...(memory.diagnostics ?? []));
+    }
 }
 
 module.exports = { chooseSettings };
