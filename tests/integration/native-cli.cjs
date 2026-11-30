@@ -288,9 +288,11 @@ async function verifySecondVolume(folder, photo, secondVolume) {
 async function verifyWindowsLongArguments(folder, photo) {
     const input = path.join(folder, "long-argv");
     fs.mkdirSync(input);
-    const filenames = Array.from({ length: 160 }, (unused, index) =>
-        path.join(input, `${String(index).padStart(3, "0")}${"n".repeat(138)} photo.png`));
-    assert.ok(filenames.reduce((units, file) => units + file.length + 1, 0) > 32767);
+    const windowsLimit = 32767;
+    const filename = (index) => path.join(input, `${String(index).padStart(3, "0")}${"n".repeat(138)} photo.png`);
+    const count = Math.floor(windowsLimit / (filename(0).length + 1)) + 1;
+    const filenames = Array.from({ length: count }, (unused, index) => filename(index));
+    assert.ok(filenames.reduce((units, file) => units + file.length + 1, 0) > windowsLimit);
     for (const file of filenames) { fs.copyFileSync(photo, file); }
     const result = parseReceipt(await cli(["--settings", config(folder), "--", input], folder, 0, { timeout: 900000 }));
     const [document] = result.documents;
