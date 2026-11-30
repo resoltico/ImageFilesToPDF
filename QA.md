@@ -323,33 +323,20 @@ README's relative links as links to the GitHub repository.
 
 ## Live Shortcuts acceptance
 
-On macOS 27.2.1 arm64, the live test verified the imported script byte for byte
-and drove the real ShortcutsMacHelper dialogs. It killed the `node --serve`
-engine while the settings review was open and clicked Create after the engine
-ended. It killed the engine during the Checking images progress phase and pressed
-Stop after the engine ended. Both cases reported engine status 9 and kept the
-host responsive. The engine and its osascript child exited, and neither case
-left a new workspace or PDF.
+The November 24, 2026 results are historical. On macOS 27.2.1 arm64, the
+results recorded in `516f73a` covered selection, settings correction and recall,
+keyboard navigation, completion, Stop, Downloads recovery and Show in Finder.
+The measured Stop feedback was 184 ms. The results recorded in `1cc4721`
+covered engine death during review and progress, helper exit, and reselection
+of the remembered Node executable.
 
-The progress case delays header inspection before a workspace writer starts.
-The native crash suite separately verifies that a workspace remains guarded
-when a writer can still be active. The osascript pipe probe checks restoration
-of the host's default and ignored SIGPIPE dispositions.
-
-In the same live host, the setup dialog opened the standard file chooser for
-an invalid remembered Node path. The selected executable was stored and used
-for both version verification and engine launch in later runs. The test
-restored the settings and executable preferences it changed.
-
-On macOS 27.2.1, the live Shortcut launches Node and osascript under
-ShortcutsMacHelper. The live checks exercise Finder selection, settings
-correction and recall, cancellation, normal completion, progress streaming
-and recovery to Downloads. Tab moves focus in the settings window. Show in
-Finder selects both saved and recovered PDFs. Both helpers exit after
-completion and Stop.
-During a running vips command, recorded pointer activation changed Stop to
-disabled “Stopping…” within 184 ms. Live fallback on a host without native
-form capability remains unverified.
+On November 30, 2026, ShortcutsMacHelper launched Node and its osascript
+child from the JXA committed at `95c90b7`. The running engine matched the
+embedded engine byte for byte. The first interaction attempt timed out.
+A retry on the same build verified Finder selection, settings correction and
+recall, completion, Downloads recovery, and Stop during image preparation.
+The 250 ms Stop target and live document-phase labels remain unverified on this
+build. Live form fallback and execution on macOS 13.5–14 also remain unverified.
 
 Use an isolated test Shortcut containing the complete current artifact and
 synthetic inputs. Preserve the production Shortcut and restore only preferences
