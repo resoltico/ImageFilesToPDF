@@ -39,9 +39,26 @@ test("idle polling stays paused until a new progress event arrives after a modal
     observer.progress({ phase: "progressPreparing", done: 0, total: 2 });
     observer.pause();
     observer.stopped();
-    observer.progress({ phase: "progressPreparing", done: 1, total: 2 });
+    observer.progress({ phase: "progressPreparing", done: 0, total: 2 });
     observer.stopped();
-    assert.deepEqual(steps, ["start", 0, "pause", 1, "poll"]);
+    assert.deepEqual(steps, ["start", 0, "pause", 0, "poll"]);
+});
+
+test("identical visible progress does not repaint, and each changed field still does", () => {
+    const paints = [];
+    const observer = progressObserver(() => ({
+        start: (total) => paints.push(["total", total]), report: (...fields) => paints.push(fields)
+    }));
+    const preparing = { phase: "progressPreparing", done: 0, total: 2, detail: { index: 1, total: 2, name: "a.png" } };
+    observer.progress(preparing);
+    observer.progress({ ...preparing });
+    observer.progress({ ...preparing, detail: { ...preparing.detail, name: "b.png" } });
+    observer.progress({ ...preparing, detail: undefined });
+    observer.progress({ ...preparing, detail: undefined, phase: "progressSavingPdf" });
+    observer.progress({ ...preparing, detail: undefined, phase: "progressSavingPdf", done: 1 });
+    observer.progress({ ...preparing, detail: undefined, phase: "progressSavingPdf", done: 1, total: 3 });
+    assert.deepEqual(paints, [["total", 2], [0, "Preparing", "1 of 2 — a.png"], [0, "Preparing", "1 of 2 — b.png"],
+        [0, "Preparing", ""], [0, "Saving PDF", ""], [1, "Saving PDF", ""], ["total", 3], [1, "Saving PDF", ""]]);
 });
 
 test("Finder records panel factory failures and continues accepting engine progress", () => {

@@ -338,8 +338,8 @@ recall, completion, Downloads recovery, and Stop during image preparation.
 The 250 ms Stop target and live document-phase labels remain unverified on this
 build. Live form fallback and execution on macOS 13.5–14 also remain unverified.
 
-The panel applies each accepted progress message regardless of pipe read
-boundaries. A brief phase can fall between screen refreshes. For live phase
+The panel applies each accepted change to visible progress regardless of pipe
+read boundaries. A brief phase can fall between screen refreshes. For live phase
 verification, use an isolated test fixture that keeps each phase observable.
 
 Use an isolated test Shortcut containing the complete current artifact and
