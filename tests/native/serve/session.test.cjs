@@ -44,8 +44,11 @@ function workArea(context) {
  * Runs the engine with these arguments. `answer` is given each engine message
  * and returns the lines to send back, or null to close standard input.
  */
-function session(args, opening, answer = () => []) {
-    const child = spawn(process.execPath, [ENGINE, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+function session(args, opening, answer = () => [], { fault, timeout } = {}) {
+    const child = spawn(process.execPath, [...(fault ? ["--require", PRELOAD] : []), ENGINE, ...args], {
+        stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) },
+        timeout, killSignal: "SIGKILL"
+    });
     const received = [];
     let stderr = "";
     child.stderr.on("data", (chunk) => { stderr += chunk; });
@@ -111,6 +114,28 @@ test("a request that is not a start, or not UTF-8, is refused on standard error"
     // A character cut off by the end of input.
     const truncated = await session(["--serve"], [Buffer.from([0xe2, 0x82]), null]);
     assert.equal(truncated.status, 1);
+});
+
+test("valid UTF-8 without the closing newline is an incomplete request", async () => {
+    const result = await session(["--serve"], ['{"type":"start","inputItems":[],"toolPaths":{}}', null]);
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.received.map(({ type }) => type), ["hello"]);
+    assert.match(result.stderr, /The engine sent an incomplete message\./u);
+});
+
+test("an asynchronous input stream error reaches the session diagnostic", async () => {
+    const result = await session(["--serve"], [], undefined, { fault: "stdin-read-error", timeout: 15000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Injected: standard input read failed\./u);
+});
+
+test("a settings question that cannot be written ends the run with its input still open", async (context) => {
+    const { image } = workArea(context);
+    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }],
+        undefined, { fault: "settings-question-write-fails", timeout: 15000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Injected: the settings question could not be written\./u);
+    assert.ok(!result.received.some(({ type }) => type === "settings-needed" || type === "outcome"));
 });
 
 test("a message out of turn during the run is reported in the receipt", async (context) => {

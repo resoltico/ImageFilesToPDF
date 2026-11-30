@@ -48,6 +48,13 @@ test("help that cannot be written ends with a failure status", async () => {
     assert.equal((await run(["--version"])).status, 0);
 });
 
+test("a synchronous receipt write failure keeps the report and ends with failure", async () => {
+    const result = await run(["--settings", ""], { fault: "stdout-write-throws" });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Standard output could not be completed\./u);
+});
+
 test("a settings file is refused for each way it can be wrong", async (context) => {
     for (const [content, id] of [["[1,", "settingsFileInvalidJson"], ["\uFEFF{}", "settingsFileBom"]]) {
         const { file } = settingsFile(context, content);
