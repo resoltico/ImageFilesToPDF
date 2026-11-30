@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { publishPdf } = require("../../../src/application/publish.js");
 const { message } = require("../../../src/core/messages.js");
-const { IssueError, UserCanceled } = require("../../../src/core/errors.js");
+const { IssueError, OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { fixture, staged, target } = require("../ports/publication-fixture.cjs");
 
 const DOWNLOADS = "/Downloads/result.pdf";
@@ -296,12 +296,15 @@ test("a new checkpoint after a collision cannot claim a matching pre-existing li
 test("a missing destination observation after a native Stop still verifies the private copy", async () => {
     const { app, job } = fixture();
     const { facts } = app.publication;
-    job.storage.downloads = null;
-    job.publication.link = () => { throw new UserCanceled(); };
+    job.publication.link = (file, output) => {
+        if (output === target) { throw new UserCanceled(); }
+        assert.equal(output, DOWNLOADS);
+        throw new OperationError("Downloads refused the claim.");
+    };
     app.publication.facts = (file) => file === target ? null : facts(file);
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
         assert.equal(error.recovery, staged);
-        assert.deepEqual(error.issues.filter(({ code }) => code === "canceled").map(({ stage }) => stage), ["publication"]);
+        assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["canceled", "publication"], ["recovery", "recovery"]]);
         return true;
     });
 });
@@ -336,7 +339,8 @@ test("a new fault while handling Stop preserves Stop without inferring a recover
     job.artifacts = sample.artifacts;
     sample.ports.publish = (file, output) => publishPdf(job, file, output);
     app.publication.link = () => ({ state: "cross-device" });
-    job.operations.closeStaging = () => { throw new Error("Staging cleanup failed unexpectedly."); };
+    const prototype = Object.assign(new Error("Staging cleanup failed unexpectedly."), { recovery: "/unverified.pdf" });
+    job.operations.closeStaging = () => { throw Object.create(prototype); };
     const [record, next] = await executeDocuments(sample.ports, sample.plans);
     assert.equal(record.state, "failed");
     assert.equal(next.state, "not-started");

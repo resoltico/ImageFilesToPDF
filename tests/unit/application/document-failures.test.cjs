@@ -51,7 +51,8 @@ for (const stage of ["recovery", "issues", "cause"]) {
 test("failure reporting retains a verified recovery even if an issue becomes unreadable", async () => {
     let codeReads = 0;
     const issue = { get code() {
-        if (codeReads++ === 1) { throw new Error("Issue became unreadable."); }
+        codeReads += 1;
+        if (codeReads === 2) { throw new Error("Issue became unreadable."); }
         return "publication";
     } };
     const error = new IssueError("save failed", { recovery: "/verified.pdf", issues: [issue] });
@@ -202,7 +203,6 @@ test("a malformed post-commit issue result cannot reclassify a confirmed saved d
 
 test("a validation failure mixing a fault with an operation issue keeps the candidate and says where it is", async () => {
     const sample = fixture(1);
-    const {IssueError} = require("../../../src/core/errors.js");
     sample.ports.validate = () => { throw new IssueError("mixed", { issues: [
         { code: "operation", stage: "validation", message: "pdfcpu refused the file." },
         { code: "fault", stage: "validation", message: "Validator crashed." }] }); };
