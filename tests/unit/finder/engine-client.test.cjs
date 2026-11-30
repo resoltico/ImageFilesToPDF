@@ -17,70 +17,12 @@ const { message } = require("../../../src/core/messages.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { chosenExecutableIssue } = require("../../../src/core/setup.js");
 
-const BIN = "/opt/x/bin";
-const NODE = `${BIN}/node`;
+const { BIN, NODE, scriptedChild, versionChild, launcher, hooks, session } = require("../ports/finder-engine-fixture.cjs");
 const RECEIPT = { state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
 const CONTEXT = previewContext(1);
 const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
 const OUTCOME = { type: "outcome", receipt: RECEIPT };
 const line = (event) => `${JSON.stringify(event)}\n`;
-
-/*
- * A child whose output is a queue: the engine's opening lines, then whatever
- * `answer` queues in reply to each line the client sends. It has exited once
- * the queue is empty.
- */
-function scriptedChild({ output = [], answer = () => [], status = 0, diagnostic = "", inputBroken = false } = {}) {
-    const queue = [...output];
-    const child = {
-        sent: [], inputFinished: false, closedCount: 0,
-        send(text) { const event = JSON.parse(text); child.sent.push(event); queue.push(...answer(event)); },
-        finishInput() { child.inputFinished = true; },
-        closed: () => queue.length === 0,
-        tick: () => queue.shift(),
-        result: () => ({ status, diagnostic }),
-        inputBroken: () => inputBroken,
-        close() { child.closedCount += 1; }
-    };
-    return child;
-}
-
-function versionChild(output, status = 0) {
-    return scriptedChild({ output: [output], status });
-}
-
-function launcher(engine, versions = { [NODE]: () => versionChild(`v${MINIMUM_NODE_VERSION}\n`) }) {
-    const launched = [];
-    const launch = (executable, args) => {
-        launched.push({ executable, args });
-        return args[0] === "--version" ? versions[executable]() : engine;
-    };
-    return { launch, launched };
-}
-
-function hooks(overrides = {}) {
-    const calls = [];
-    return {
-        calls,
-        progress: (event) => calls.push(["progress", event.type]),
-        review: (context) => calls.push(["review", context.count]),
-        settings: (context, issues) => { calls.push(["settings", issues?.length ?? null]); return { quality: 80 }; },
-        acceptSettings: () => undefined,
-        stopped: () => false,
-        ...overrides
-    };
-}
-
-function session(engine, hookSet, options = {}) {
-    const foundation = createFoundation({ executables: [NODE], home: "/Users/someone" });
-    const { launch, launched } = launcher(engine, options.versions);
-    const materialized = [];
-    const materialize = (bundle, home) => { materialized.push([bundle, home]); return `${home}/engine.cjs`; };
-    const run = () => withFoundation(foundation, () => engineSession({ identity: "paired" }, ["/in/a.png"], hookSet,
-        { directories: [BIN], launch, materialize, ...options.session }));
-    return { run, launched, materialized };
-}
-
 function rejectsWith(run, id) {
     assert.throws(run, (error) => error instanceof OperationError && error.message === message(id));
 }
@@ -173,10 +115,12 @@ test("messages out of order are refused", () => {
 
 test("extra or malformed output after a receipt leaves the receipt attached", () => {
     for (const trailing of [line(HELLO), "{invalid\n"]) {
-        const engine = scriptedChild({ output: [line(HELLO), line(OUTCOME), trailing] });
-        assert.throws(session(engine, hooks()).run, (error) =>
-            error.message === message("engineSessionFailed") && error.outcome.state === RECEIPT.state &&
-            /out of order|not valid JSON/u.test(error.diagnostic.message));
+        for (const output of [[line(OUTCOME), trailing], [line(OUTCOME) + trailing]]) {
+            const engine = scriptedChild({ output: [line(HELLO), ...output] });
+            assert.throws(session(engine, hooks()).run, (error) =>
+                error.message === message("engineSessionFailed") && assert.deepEqual(error.outcome, RECEIPT) === undefined &&
+                /out of order|not valid JSON/u.test(error.diagnostic.message));
+        }
     }
 });
 

@@ -28,7 +28,7 @@ function application() {
 function progressObserver(open = openPanel) {
     let panel = null;
     let available = true;
-    const state = { done: 0, total: null, phase: "", stopped: false, diagnostics: [] };
+    const state = { total: null, hasProgress: false, stopped: false, diagnostics: [] };
     function record(error) {
         const translated = hostError(error);
         if (isUserCanceled(translated)) { state.stopped = true; }
@@ -42,17 +42,17 @@ function progressObserver(open = openPanel) {
     return {
         diagnostics: state.diagnostics,
         progress(event) {
+            if (state.stopped) { return; }
             const { wording, detailText } = progressText(event);
-            state.phase = wording;
-            state.done = event.done;
-            state.detail = detailText;
+            state.hasProgress = true;
             if (state.total !== event.total) { state.total = event.total; notify((sink) => sink.start(state.total)); }
+            notify((sink) => sink.report(event.done, wording, detailText));
         },
         stopped() {
-            if (!state.stopped && state.phase) { notify((sink) => sink.report(state.done, state.phase, state.detail)); }
+            if (!state.stopped && state.hasProgress) { notify((sink) => sink.poll()); }
             return state.stopped;
         },
-        pause() { notify((sink) => sink.pause()); },
+        pause() { state.hasProgress = false; notify((sink) => sink.pause()); },
         close() {
             try { panel?.close(); } catch (error) { record(error); }
         }

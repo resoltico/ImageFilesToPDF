@@ -331,12 +331,16 @@ covered engine death during review and progress, helper exit, and reselection
 of the remembered Node executable.
 
 On November 30, 2026, ShortcutsMacHelper launched Node and its osascript
-child from the JXA committed at `95c90b7`. The running engine matched the
+child from the earlier JXA committed at `95c90b7`. The running engine matched the
 embedded engine byte for byte. The first interaction attempt timed out.
 A retry on the same build verified Finder selection, settings correction and
 recall, completion, Downloads recovery, and Stop during image preparation.
 The 250 ms Stop target and live document-phase labels remain unverified on this
 build. Live form fallback and execution on macOS 13.5–14 also remain unverified.
+
+The panel applies each accepted progress message regardless of pipe read
+boundaries. A brief phase can fall between screen refreshes. For live phase
+verification, use an isolated test fixture that keeps each phase observable.
 
 Use an isolated test Shortcut containing the complete current artifact and
 synthetic inputs. Preserve the production Shortcut and restore only preferences

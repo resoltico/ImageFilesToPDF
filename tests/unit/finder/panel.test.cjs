@@ -32,6 +32,10 @@ function opened(options = {}) {
     return { ns, state, view, now, restored, sink };
 }
 
+function shown(view) {
+    return view.panel.done.filter((step) => step === "orderFrontRegardless").length;
+}
+
 test("the panel holds a headline, a detail line and a bar, in one view", () => {
     const { view } = opened();
 
@@ -80,7 +84,23 @@ test("the window appears once the run has been going long enough", () => {
     sink.report(1, "Preparing", "1 of 4 — x.png");
 
     assert.deepEqual(view.panel.done, ["center", "orderFrontRegardless", "display"]);
-    assert.equal(state.pumped.length, 1, "drawn, then pumped once");
+    assert.equal(state.pumped.length, 0, "event rendering does not wait for the run loop");
+    sink.poll();
+    assert.equal(state.pumped.length, 1, "idle polling pumps the run loop");
+});
+
+test("an idle run can show the last reported progress once the panel is armed", () => {
+    const { state, view, now, sink } = opened();
+    sink.report(0, "Checking images", "");
+    now.at = APPEARANCE_DELAY - 1;
+    sink.poll();
+    assert.equal(shown(view), 0);
+    assert.equal(state.pumped.length, 0);
+    now.at = APPEARANCE_DELAY;
+    sink.poll();
+    assert.equal(shown(view), 1);
+    assert.equal(state.pumped.length, 1);
+    assert.equal(view.headline.stringValue, "Checking images");
 });
 
 test("a report reaches both lines and the bar whether or not it is shown", () => {
@@ -102,10 +122,6 @@ test("a report reaches both lines and the bar whether or not it is shown", () =>
 
     assert.equal(view.fill.frame.width, TRACK_RECT.width);
 });
-
-function shown(view) {
-    return view.panel.done.filter((step) => step === "orderFrontRegardless").length;
-}
 
 test("pausing takes the window away", () => {
     // The settings form is about to be answered, and a modal alert sits below
@@ -155,7 +171,8 @@ test("Stop is a momentary action with retained feedback and a cooperative stop l
     assert.equal(view.stop.title, "Stopping…");
     assert.equal(view.stop.enabled, false);
     now.at = APPEARANCE_DELAY;
-    assert.throws(() => sink.report(1, "Preparing", "x.png"), { name: "UserCanceled" });
+    sink.report(1, "Preparing", "x.png");
+    assert.throws(() => sink.poll(), { name: "UserCanceled" });
 });
 
 test("Stop is labelled, wired to its action, and its class is registered once per process", () => {

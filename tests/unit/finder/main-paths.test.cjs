@@ -205,13 +205,15 @@ test("nothing is drawn before the first progress, nor once Stop is asked", () =>
     let stopping = false;
     const observer = progressObserver(() => ({
         start: () => undefined,
-        report(...fields) { reports.push(fields); if (stopping) { throw new UserCanceled(); } }
+        report: (...fields) => reports.push(fields),
+        poll() { if (stopping) { throw new UserCanceled(); } }
     }));
     observer.stopped();
     assert.deepEqual(reports, [], "there is no progress to render yet");
     observer.progress({ type: "progress", phase: "Reading", done: 1, total: 2 });
     stopping = true;
     assert.equal(observer.stopped(), true);
+    observer.progress({ type: "progress", phase: "Reading", done: 2, total: 2 });
     assert.equal(observer.stopped(), true);
     assert.deepEqual(reports, [[1, "Reading", ""]]);
 });

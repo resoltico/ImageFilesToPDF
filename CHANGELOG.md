@@ -6,6 +6,7 @@
 - Finder previews use the conversion plan for both PDF modes. Mode switching updates the number of PDFs, pages and intended folders immediately.
 - Finder offers Use Defaults when saved settings are unreadable or invalid. Engine refusals reopen the attempted settings, and only accepted settings are remembered.
 - Finder requires the paired embedded engine before sending the selection. Late connection faults preserve any confirmed result received from the engine.
+- Finder applies each progress update as it arrives. A complete engine receipt takes priority over a Stop requested during the same read.
 - Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable even if the private original changes during cleanup.
 - Stop during publication reports only a verified saved or recovered path. If neither path can be verified, the receipt preserves the cancellation and the verification fault.
 - Keep workspace diagnostics on empty selections and preserve confirmed PDFs, elapsed time and diagnostics through late failures.

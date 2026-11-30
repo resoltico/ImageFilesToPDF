@@ -51,8 +51,10 @@ function wire(child, pulse) {
         receive() {
             let newline = buffered.indexOf("\n");
             while (newline === -1 && !child.closed()) {
-                buffered += child.tick();
+                // Drain complete frames before sending Stop. A terminal frame
+                // returned by this tick wins over a Stop latched during it.
                 pulse();
+                buffered += child.tick();
                 newline = buffered.indexOf("\n");
             }
             if (newline === -1) {
