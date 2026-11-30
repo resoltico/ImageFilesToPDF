@@ -9,7 +9,7 @@
 - Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable even if the private original changes during cleanup.
 - Stop during publication reports only a verified saved or recovered path. If neither path can be verified, the receipt preserves the cancellation and the verification fault.
 - Keep workspace diagnostics on empty selections and preserve confirmed PDFs, elapsed time and diagnostics through late failures.
-- Verify production dependency boundaries through the artifact build and update the pinned ESLint, fast-check, minimatch and glob dependencies.
+- Verify production dependency boundaries through the artifact build. Use npm 12.2.3 and restore refreshed development dependencies with `npm ci --ignore-scripts`.
 
 ## [5.0.0] - 2026-11-28
 
