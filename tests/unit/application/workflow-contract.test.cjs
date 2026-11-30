@@ -3,24 +3,19 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execute: executeUseCase } = require("../../../src/application/workflow.js");
 const { makeJob } = require("../ports/fake-job.cjs");
-const { createProgress } = require("../../../src/application/progress.js");
+const { createProgress } = require("../ports/fake-progress.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { treeOf } = require("../ports/fake-tree.cjs");
 
-const { noImagesOutcome } = require("../../../src/core/outcomes.js");
-function commandLineInteraction(invocation) {
-    return { progress: createProgress([]), collect: () => invocation, settings: () => invocation.settings,
-        noImages: noImagesOutcome, present: (result) => result };
-}
-
-function run(app, invocation, interaction, capabilities) {
-    return executeUseCase(invocation, { interaction, capabilities: () => capabilities, operations: app.operations, checkTools: () => makeJob(app).tools, reclaim: () => [], now: () => new Date() });
+const { failedRun } = require("../../../src/core/outcomes.js");
+function run(app, invocation, { interaction, capabilities, progress = createProgress([]), ...extra }) {
+    return executeUseCase(invocation, { interaction, progress, capabilities: () => capabilities,
+        operations: app.operations, conversion: () => makeJob(app).conversion,
+        reclaim: () => [], now: () => new Date(), close: () => undefined, ...extra });
 }
 
 function execute(app, invocation, options) {
-    const interaction = commandLineInteraction(invocation);
-    interaction.progress = options.report;
-    return run(app, invocation, interaction, options.capabilities);
+    return run(app, invocation, { interaction: { kind: "unattended" }, capabilities: options.capabilities, progress: options.report });
 }
 const settings = {paperSize:"A4",orientation:"Portrait",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
 
@@ -48,7 +43,7 @@ test("refused selection and conversion failures remain incomplete", async () => 
 
 test("missing mandatory source capabilities refuse direct files at setup", async () => {
     const {app,caps}=fixture();
-    await assert.rejects(()=>execute(app,{settings,timestamp:"",inputItems:["/source.png"]},{report:createProgress([]),capabilities:{...caps,sources:null}}),/Required filesystem/u);
+    assert.match((await execute(app,{settings,timestamp:"",inputItems:["/source.png"]},{report:createProgress([]),capabilities:{...caps,sources:null}})).issues[0].message,/Required filesystem/u);
     assert.ok(!app.commands.some((command)=>command.includes("thumbnail") && !command.some((argument) => argument.includes("nonexistent-image"))));
 });
 
@@ -90,7 +85,7 @@ test("setup phases and the no-images branch close progress before a result can b
     const report={phase:(text)=>events.push(text),close:()=>events.push("closed"),diagnostics:[]};
     const result=(await execute(app,{settings,timestamp:"",inputItems:["/notes.txt"]},{report,capabilities:caps}));
     assert.equal(result.state,"incomplete");
-    assert.deepEqual(events,["Checking required tools","Finding images","closed"]);
+    assert.deepEqual(events,["progressCheckingTools","progressFindingImages","closed"]);
 });
 
 test("elapsed measures processing and excludes time spent choosing settings", async (context) => {
@@ -100,11 +95,11 @@ test("elapsed measures processing and excludes time spent choosing settings", as
         return undefined;
     } } });
     const invocation = { settings, timestamp: "20261029_010203", inputItems: ["/source.png"] };
-    const interaction = commandLineInteraction(invocation);
+    const interaction = { kind: "interactive" };
     interaction.settings = () => { context.mock.timers.tick(120000); return settings; };
-    const result = (await run(app, invocation, interaction, caps));
+    const result = (await run(app, invocation, { interaction, capabilities: caps }));
     assert.equal(result.state, "complete");
-    assert.equal(result.elapsed, "1 second");
+    assert.equal(result.elapsedMs, 1000);
     assert.equal(Date.now(), 121000);
 });
 
@@ -119,4 +114,116 @@ test("progress is told the units of work and the image count before the job runs
     // The last expectation is the job's: one image and the combined PDF.
     assert.deepEqual(expected.at(-1), { units: 2, images: 1 });
     assert.equal(started.at(-1), 2);
+});
+
+test("review acceptance is recorded and cancellation creates no writable job", async () => {
+    const invocation = { inputItems: ["/source.png", "/notes.txt"] };
+    for (const accept of [false, true]) {
+        const { app, caps } = fixture();
+        const calls = [];
+        const receipt = await run(app, invocation, { capabilities: caps, interaction: {
+            kind: "interactive",
+            review(context) { calls.push("review"); assert.equal(context.rejected[0].path, "/notes.txt"); return accept; },
+            settings() { calls.push("settings"); return settings; }
+        } });
+        assert.deepEqual(calls, accept ? ["review", "settings"] : ["review"]);
+        assert.equal(receipt.documents.length, accept ? 1 : 0);
+        assert.equal(receipt.reviewed, accept ? true : undefined);
+        assert.equal(receipt.state, accept ? "incomplete" : "canceled");
+    }
+});
+
+test("empty and all-rejected selections keep workspace diagnostics without requesting settings", async () => {
+    for (const inputItems of [[], ["/notes.txt"]]) {
+        const { app, caps } = fixture();
+        const diagnostic = { code: "workspace-retained", message: "Retained workspace." };
+        const receipt = await run(app, { inputItems }, { interaction: { kind: "interactive", settings: () => assert.fail() },
+            capabilities: caps, reclaim: () => [diagnostic] });
+        assert.deepEqual(receipt.diagnostics, [diagnostic]);
+        assert.equal(receipt.rejected.length, inputItems.length);
+        assert.equal(receipt.issues[0].code, "no-images");
+    }
+});
+
+test("late teardown and reporting faults keep a confirmed output and elapsed time", async () => {
+    const { app, caps } = fixture();
+    const ticks = [0, 1000, 2500];
+    const receipt = await run(app, { settings, inputItems: ["/source.png"] }, { interaction: { kind: "unattended" },
+        capabilities: caps, now: () => new Date(ticks.shift()), close() { throw new Error("Helper close failed."); } });
+    const result = failedRun(new Error("Transport failed."), receipt);
+    assert.equal(result.documents[0].output, "/source.pdf");
+    assert.equal(result.elapsedMs, 1500);
+    assert.deepEqual(result.issues.map(({ stage }) => stage), ["cleanup", "reporting"]);
+});
+
+test("interactive settings retry keeps the same admitted preview and delays writes", async () => {
+    const { app, caps } = fixture();
+    const requests = [];
+    const receipt = await run(app, { inputItems: ["/source.png"] }, { capabilities: caps, interaction: {
+        kind: "interactive",
+        settings(context, issues) {
+            assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+            requests.push([context, issues]);
+            return issues ? settings : { ...settings, quality: 101 };
+        }
+    } });
+    assert.equal(receipt.state, "complete");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0][0], requests[1][0]);
+    assert.equal(requests[1][1][0].field, "quality");
+});
+
+test("clock and observer teardown faults cannot prevent native teardown or erase a save", async () => {
+    const { app, caps } = fixture();
+    const progress = createProgress([]);
+    progress.close = () => { throw new Error("Progress teardown failed."); };
+    let closed = false;
+    let clocks = 0;
+    const receipt = await run(app, { settings, inputItems: ["/source.png"] }, {
+        interaction: { kind: "unattended" }, capabilities: caps, progress,
+        now() {
+            if (clocks === 2) { throw new Error("Completion clock failed."); }
+            clocks += 1;
+            return new Date(0);
+        },
+        close: () => { closed = true; }
+    });
+    assert.equal(closed, true);
+    assert.equal(receipt.documents[0].state, "saved");
+    assert.deepEqual(receipt.issues.map(({ stage, message }) => [stage, message]),
+        [["execution", "Completion clock failed."], ["cleanup", "Progress teardown failed."]]);
+});
+
+test("workflow reports unexpected refusals at the stage that failed", async () => {
+    const fault = new TypeError("Fixture port failed.");
+    for (const stage of ["setup", "selection", "settings-interaction", "execution"]) {
+        const { app, caps } = fixture();
+        const invocation = { settings, inputItems: ["/source.png"] };
+        const events = [];
+        const progress = createProgress([]);
+        progress.pause = () => events.push("pause");
+        const fail = () => { throw fault; };
+        const interaction = { kind: "interactive", settings() {
+            assert.deepEqual(events, ["pause"]);
+            if (stage === "settings-interaction") { fail(); }
+            return settings;
+        } };
+        if (stage === "selection") { app.operations.resolve = fail; }
+        if (stage === "execution") { app.operations.createWorkspace = fail; }
+        const result = await run(app, invocation, { interaction, progress, capabilities: caps,
+            ...(stage === "setup" ? { conversion: fail } : {}) });
+        assert.equal(result.elapsedMs, undefined);
+        assert.deepEqual(result.documents, []);
+        assert.deepEqual(result.issues.map(({ stage: boundary, code, message }) => [boundary, code, message]),
+            [[stage, "fault", fault.message]]);
+    }
+});
+
+test("a missing name-group capability refuses setup without a raw property fault", async () => {
+    const { app, caps } = fixture();
+    const result = await run(app, { settings, inputItems: ["/source.png"] }, {
+        interaction: { kind: "unattended" }, capabilities: { ...caps, destinationNames: undefined }
+    });
+    assert.equal(result.state, "setup-failed");
+    assert.match(result.issues[0].message, /Required filesystem/u);
 });

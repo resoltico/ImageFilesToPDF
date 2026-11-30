@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
@@ -94,7 +95,7 @@ test("a remembered run is what the form opens on", () => {
         resolutionLimit: "600"
     };
 
-    collectViaForm(BRIDGE, present, { context: { count: 3 }, answers });
+    collectViaForm(BRIDGE, present, { context: previewContext(3), answers });
 
     const [{ rows }] = present.seen;
 
@@ -107,7 +108,7 @@ test("optional preference diagnostics reach the run without changing valid setti
     const {createFakeApp}=require("../ports/fake-app.cjs");
     for(const diagnostics of [undefined,[{code:"preferences-write",message:"denied"}]]) {
         const context={diagnostics:[]};
-        const memory={recall:()=>"",remember:()=>undefined,...(diagnostics?{diagnostics}:{})};
+        const memory={recall:()=>undefined,remember:()=>undefined,...(diagnostics?{diagnostics}:{})};
         const result=chooseSettings(createFakeApp(),context,{openMemory:()=>memory,bridge:BRIDGE,present:()=>({answers:defaultAnswers()})});
         assert.equal(result.mode,"combined");assert.deepEqual(context.diagnostics,diagnostics??[]);
     }

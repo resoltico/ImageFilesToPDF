@@ -2,6 +2,7 @@
 const { message } = require("../core/messages.js");
 const { IssueError, errorMessage } = require("../core/errors.js");
 const { ISSUE, failureIssues } = require("../core/outcomes.js");
+const { isPublished } = require("../core/artifacts.js");
 const { dirname } = require("../core/paths.js");
 
 function originalObservation(publication, staged) {
@@ -44,4 +45,18 @@ function actualPublicationPath(publication, { staged, original, path, claimed })
                     ...(originalFailure ? originalFailure.issues[0].diagnostic : {}) } }, ...underlying.filter((unused, index) => index !== primary)] });
     }
 }
-module.exports = { actualPublicationPath, requireOriginal, unconfirmedClaim };
+function claimedFacts(publication, target) {
+    try { return publication.facts(target.path); }
+    catch (error) { throw unconfirmedClaim(publication, { ...target, diagnostic: errorMessage(error) }); }
+}
+
+function confirmClaim({ job, paths, facts, claimed }) {
+    const target = { staged: paths.staged, original: facts, path: paths.final, claimed };
+    const observed = claimedFacts(job.publication, target);
+    if (!isPublished(observed, { claimedIdentity: claimed.identity, claimedSize: claimed.size })) {
+        throw unconfirmedClaim(job.publication, target);
+    }
+    paths.final = actualPublicationPath(job.publication, target);
+}
+
+module.exports = { confirmClaim, requireOriginal, unconfirmedClaim };

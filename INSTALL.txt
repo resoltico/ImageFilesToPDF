@@ -88,8 +88,9 @@ Install the Quick Action
    dist/Image-Files-to-PDF.jxa.
 6. Name the shortcut "Image Files to PDF".
 
-To install a newer build, replace the complete pasted script. Download
-checksums do not verify an installed pasted copy.
+To install a newer build, replace the complete pasted script so the Finder
+client and embedded engine stay paired. Download checksums verify the artifact
+before you paste it.
 
 Use it
 ======
@@ -98,7 +99,9 @@ Select images or folders in Finder and run Image Files to PDF. Review any items
 that cannot be included, choose the page settings, then click Create. Choose one
 PDF with a page for each image, or one PDF per image. PDFs of images found in a
 selected folder are saved in that folder; PDFs of images selected directly are
-saved beside them. Originals are never modified.
+saved beside them. Originals are never modified. If the saved settings cannot
+be read, choose Use Defaults or Cancel. Only confirming valid settings with
+Create replaces the saved settings.
 
 Exactly one admitted image produces a PDF named after the image in either mode,
 for example photo.pdf, then photo 2.pdf if occupied. A combined PDF of two or

@@ -57,7 +57,7 @@ function answerSettings(scenario, context, observation) {
             return scenario === "form" ? { answers: FORM_ANSWERS } : null;
         },
         openMemory: () => ({
-            recall: () => "",
+            recall: () => scenario === "refused-preferences" ? "{corrupt" : undefined,
             remember(text) { observation.remembered = JSON.parse(text); },
             diagnostics: []
         })

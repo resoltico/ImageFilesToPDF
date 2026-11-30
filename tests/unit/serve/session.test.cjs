@@ -7,13 +7,15 @@ const { createInterface } = require("node:readline");
 const { setImmediate } = require("node:timers/promises");
 const { serve } = require("../../../src/serve/serve.js");
 const { runOutcome, failedRun } = require("../../../src/core/outcomes.js");
-const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+const { previewContext } = require("../ports/preview-context.cjs");
+const { UserCanceled } = require("../../../src/core/errors.js");
+const { validateSettings, DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { VERSION } = require("../../../src/core/product.js");
 
 const refused = { path: "/fixture/vector.svg", name: "vector.svg", code: "unsupported-format", stage: "selection", reason: "Unsupported." };
 const start = { type: "start", inputItems: ["/fixture/photo.png"], toolPaths: { vips: "/chosen/vips" } };
 const settings = { type: "settings", values: DEFAULT_SETTINGS };
-const context = { count: 1, selectedFolders: 0, folders: ["/fixture/"], rejected: [] };
+const context = previewContext(1, ["/fixture/"]);
 const saved = { state: "saved", sources: start.inputItems, pages: 1, output: "/fixture/photo.pdf", issues: [] };
 
 function connect(convertRun) {
@@ -48,8 +50,10 @@ function conversion(selection, process) {
         assert.deepEqual(invocation.inputItems, start.inputItems);
         assert.deepEqual(toolPaths, { vips: "/chosen/vips" });
         try {
-            const chosen = await session.settings(selection);
-            assert.deepEqual(chosen, DEFAULT_SETTINGS);
+            if (selection.rejected.length > 0 && !await session.review(selection)) { throw new UserCanceled(); }
+            let chosen = validateSettings(await session.settings(selection));
+            if (!chosen.settings) { chosen = validateSettings(await session.settings(selection, chosen.issues)); }
+            assert.deepEqual(chosen.settings, DEFAULT_SETTINGS);
             await process?.(commands, session.sink);
             return runOutcome([saved], selection.rejected);
         } catch (error) { return failedRun(error); }
@@ -60,7 +64,7 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     const pipe = connect(conversion({ ...context, rejected: [refused] }, (commands, progress) => {
         commands.checkpoint();
         progress.start(1);
-        progress.report(1, "Saved", "");
+        progress.report({ done: 1, images: 1, phase: "progressSaved" });
     }));
     assert.equal((await pipe.next("hello")).version, VERSION);
     pipe.send(start);
@@ -70,8 +74,7 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     pipe.send({ type: "settings", values: {} });
     assert.equal((await pipe.next("settings-invalid")).issues.length, 6);
     pipe.send(settings);
-    assert.equal((await pipe.next("phase")).phase, "Saved");
-    assert.deepEqual(await pipe.next("progress"), { type: "progress", done: 1, total: 1 });
+    assert.deepEqual(await pipe.next("progress"), { type: "progress", done: 1, total: 1, images: 1, phase: "progressSaved" });
     assert.deepEqual((await pipe.next("outcome")).receipt, runOutcome([saved], [refused]));
     await pipe.close();
 });
@@ -89,7 +92,9 @@ test("Stop and EOF during consent or settings reject the pending answer and fini
         }
         if (scenario === "EOF") { pipe.eof(); }
         else { pipe.send({ type: scenario === "cancel-review" ? "cancel" : "stop" }); }
-        assert.equal((await pipe.next("outcome")).receipt.state, "canceled");
+        const { receipt } = await pipe.next("outcome");
+        assert.equal(receipt.state, "canceled");
+        assert.equal(receipt.issues.some(({ stage }) => stage === "transport"), scenario === "EOF");
         await pipe.close();
     }
 });
@@ -97,7 +102,7 @@ test("Stop and EOF during consent or settings reject the pending answer and fini
 test("Stop during active work is latched until the next safe checkpoint", { timeout: 3000 }, async () => {
     const native = Promise.withResolvers();
     const pipe = connect(conversion(context, async (commands, progress) => {
-        progress.report(0, "Preparing", "photo.png");
+        progress.report({ done: 0, images: 1, phase: "progressPreparing", detail: { index: 1, total: 1, name: "photo.png" } });
         await native.promise;
         commands.checkpoint();
     }));
@@ -105,7 +110,6 @@ test("Stop during active work is latched until the next safe checkpoint", { time
     pipe.send(start);
     await pipe.next("settings-needed");
     pipe.send(settings);
-    await pipe.next("phase");
     await pipe.next("progress");
     pipe.send({ type: "stop" });
     await setImmediate();
@@ -121,6 +125,11 @@ test("invalid bytes and out-of-order messages fail visibly", { timeout: 3000 }, 
     await bytes.next("hello");
     bytes.sendBytes(Buffer.from([0xff, 0x0a]));
     assert.match(await bytes.close(1), /invalid UTF-8/u);
+    const partial = connect(() => assert.fail("Conversion must not start without a line ending."));
+    await partial.next("hello");
+    partial.sendBytes(JSON.stringify(start));
+    partial.eof();
+    assert.match(await partial.close(1), /incomplete/u);
     const early = connect(() => { throw new Error("Conversion must not start."); });
     await early.next("hello");
     early.send(settings);
@@ -131,18 +140,17 @@ test("invalid bytes and out-of-order messages fail visibly", { timeout: 3000 }, 
     await extra.next("settings-needed");
     extra.send({ type: "continue" });
     const { receipt } = await extra.next("outcome");
-    assert.equal(receipt.state, "invalid-request");
+    assert.equal(receipt.state, "canceled");
     assert.ok(receipt.issues.some(({ diagnostic }) => /out of order/u.test(diagnostic?.message)));
     await extra.close();
 });
 
 
-test("EOF before Start and Stop immediately after Start finish without a document", { timeout: 3000 }, async () => {
+test("EOF before Start fails visibly and Stop immediately after Start finishes without a document", { timeout: 3000 }, async () => {
     const unopened = connect(() => { throw new Error("Conversion must not start after EOF."); });
     await unopened.next("hello");
     unopened.eof();
-    assert.equal((await unopened.next("outcome")).receipt.state, "canceled");
-    await unopened.close();
+    assert.match(await unopened.close(1), /did not complete/u);
 
     const early = connect(async (invocation, commands) => {
         assert.deepEqual(invocation.inputItems, start.inputItems);

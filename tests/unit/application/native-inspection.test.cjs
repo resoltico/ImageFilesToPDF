@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
+const { conversionOperations } = require("../ports/fake-job.cjs");
 const { inspectCandidates, inspectCaptured } = require("../../../src/application/source-inspection.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
@@ -42,7 +43,7 @@ function fixture(paths, options = {}) {
             return options.read(argv[1], argv.slice(2));
         }
     };
-    return { commands, events, counts, inspect: async () => (await inspectCandidates(operations, selection, { tools, sources, progress })), operations, sources };
+    return { commands, events, counts, inspect: async () => (await inspectCandidates(conversionOperations(operations, tools), selection, { sources, progress })), operations, sources };
 }
 
 test("headers confirm just the reported optional fields in their original order across bounded batches", async () => {
@@ -69,7 +70,7 @@ test("headers confirm just the reported optional fields in their original order 
     ]);
     assert.deepEqual(events, [
         ["expect", { units: 3, images: 3 }],
-        ["checking", 0, 3, "Checking image access"], ["checking", 0, 3],
+        ["checking", 0, 3, "progressCheckingAccess"], ["checking", 0, 3],
         ["checking", 2, 3], ["checking", 3, 3]
     ]);
 });
@@ -104,12 +105,12 @@ test("header faults and content refusals retain their types, command and diagnos
         path: jpeg, name: "one.jpg", code: "damaged", stage: "inspection", reason: "This image is damaged or incomplete.",
         diagnostic: { detail: "truncated data", message: "Decoder diagnostic", command: "native header output" }
     });
-    await assert.rejects(() => inspectCaptured({ operations: bad.operations, tools, sources: bad.sources }, { path: jpeg }, "/selected.jpg"),
+    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(bad.operations, tools), sources: bad.sources }, { path: jpeg }, "/selected.jpg"),
         (error) => error.message === "/selected.jpg: This image is damaged or incomplete." && error.issues[0].source === "/selected.jpg");
 
     const fault = new TypeError("unexpected port failure");
     const broken = fixture([jpeg], { read() { throw fault; } });
-    await assert.rejects(() => inspectCaptured({ operations: broken.operations, tools, sources: broken.sources }, { path: jpeg }, jpeg), (error) => error === fault);
+    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(broken.operations, tools), sources: broken.sources }, { path: jpeg }, jpeg), (error) => error === fault);
 });
 
 test("unknown-format admission reads a bounded prefix tied to the same observed file", async () => {
@@ -139,6 +140,6 @@ test("unknown-format capture inspection classifies the already captured bytes", 
     });
     const { operations, sources } = fixtureWithBadHeader;
     const captured = { path: "/private", prefix: Buffer.from("ffd8ff", "hex") };
-    await assert.rejects(() => inspectCaptured({ operations, tools, sources }, captured, jpeg), (error) =>
+    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(operations, tools), sources }, captured, jpeg), (error) =>
         error.issues[0].source === jpeg && error.issues[0].code === "damaged");
 });

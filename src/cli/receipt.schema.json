@@ -33,7 +33,7 @@
       "additionalProperties": false,
       "properties": {
         "code": { "type": "string" }, "stage": { "type": "string" }, "message": { "type": "string" },
-        "field": { "type": "string" }, "source": { "type": "string" }, "params": { "type": "object" }, "diagnostic": { "$ref": "#/definitions/value" }
+        "field": { "type": "string" }, "source": { "type": "string" }, "params": { "type": "object", "propertyNames": { "not": { "const": "stack" } }, "additionalProperties": { "$ref": "#/definitions/value" } }, "diagnostic": { "$ref": "#/definitions/value" }
       },
       "allOf": [
         {

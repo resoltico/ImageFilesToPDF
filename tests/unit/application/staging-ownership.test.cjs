@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { assemblePdf } = require("../../../src/application/assembly.js");
+const { conversionOperations } = require("../ports/fake-job.cjs");
 const { importBatch } = require("../../../src/application/staging.js");
 
 function assembly() {
@@ -19,6 +20,7 @@ function assembly() {
             removeFile(file) { removed.push(file); return { state: "removed" }; }
         }
     };
+    job.conversion = conversionOperations(job.operations, job.tools);
     return { staged, parts, commands, verified, removed, budgets, job };
 }
 

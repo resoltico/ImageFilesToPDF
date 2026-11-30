@@ -6,7 +6,7 @@ const { createFakeApp } = require("../ports/fake-app.cjs");
 test("interactive completion returns undefined and creates no text results", () => {
     const { reportResult } = require("../../../src/finder/quick-action/reporting.js");
     const app=createFakeApp();
-    assert.equal(reportResult(app,{state:"complete",documents:[],rejected:[],issues:[],diagnostics:[],elapsed:"0 seconds"}),undefined);
+    assert.equal(reportResult(app,{state:"complete",documents:[],rejected:[],issues:[],diagnostics:[],elapsedMs: 0}),undefined);
 });
 
 test("empty selections explain how to select sources in both interfaces",()=>{

@@ -35,8 +35,8 @@ test("a protocol line decodes or is refused in the catalog's words", () => {
 });
 
 test("a declared message survives encoding and decoding unchanged", () => {
-    const progress = fc.record({ type: fc.constant("progress"), done: fc.nat(), total: fc.nat() }, { requiredKeys: ["type", "done", "total"], noNullPrototype: true })
-        .chain((base) => fc.option(fc.string({ unit: "binary" }), { nil: undefined }).map((current) => (current === undefined ? base : { ...base, current })));
+    const progress = fc.record({ type: fc.constant("progress"), phase: fc.constant("progressPreparing"), images: fc.nat(), done: fc.nat(), total: fc.nat() }, { requiredKeys: ["type", "phase", "images", "done", "total"], noNullPrototype: true })
+        .chain((base) => fc.option(fc.string({ unit: "binary" }), { nil: undefined }).map((current) => (current === undefined ? base : { ...base, detail: { index: 1, total: 1, name: current } })));
     fc.assert(fc.property(progress, (event) => {
         assert.deepEqual(decodeMessage("engine", encodeMessage("engine", event).trimEnd()), event);
     }));

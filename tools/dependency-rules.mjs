@@ -3,7 +3,7 @@ import { isBuiltin } from "node:module";
 const LAYERS = {
     core: ["core"],
     backend: ["core", "backend"],
-    application: ["core", "application", "backend"],
+    application: ["core", "application"],
     engine: ["core", "backend", "application", "engine"],
     cli: ["core", "engine", "cli"],
     serve: ["core", "engine", "serve"],

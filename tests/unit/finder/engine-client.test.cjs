@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 
 /*
  * The Finder action's side of the engine session: finding a Node that is new
@@ -18,8 +19,8 @@ const { chosenExecutableIssue } = require("../../../src/core/setup.js");
 const BIN = "/opt/x/bin";
 const NODE = `${BIN}/node`;
 const RECEIPT = { state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
-const CONTEXT = { count: 1, selectedFolders: 0, folders: [], rejected: [] };
-const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION };
+const CONTEXT = previewContext(1);
+const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
 const OUTCOME = { type: "outcome", receipt: RECEIPT };
 const line = (event) => `${JSON.stringify(event)}\n`;
 
@@ -73,7 +74,7 @@ function session(engine, hookSet, options = {}) {
     const { launch, launched } = launcher(engine, options.versions);
     const materialized = [];
     const materialize = (bundle, home) => { materialized.push([bundle, home]); return `${home}/engine.cjs`; };
-    const run = () => withFoundation(foundation, () => engineSession("BUNDLE", ["/in/a.png"], hookSet,
+    const run = () => withFoundation(foundation, () => engineSession({ identity: "paired" }, ["/in/a.png"], hookSet,
         { directories: [BIN], launch, materialize, ...options.session }));
     return { run, launched, materialized };
 }
@@ -86,7 +87,7 @@ test("a conversation answers review and settings, reports progress, and returns 
     const engine = scriptedChild({
         output: [line(HELLO)],
         answer: (event) => ({
-            start: [line({ type: "phase", phase: "checking" }), line({ type: "progress", done: 0, total: 1 }), line({ type: "review", context: CONTEXT })],
+            start: [line({ type: "progress", phase: "progressCheckingTools", images: 0, done: 0, total: 0 }), line({ type: "review", context: CONTEXT })],
             continue: [line({ type: "settings-needed", context: CONTEXT })],
             settings: [line(OUTCOME)]
         })[event.type] ?? []
@@ -94,10 +95,10 @@ test("a conversation answers review and settings, reports progress, and returns 
     const hookSet = hooks();
     const { run, launched, materialized } = session(engine, hookSet, { session: { chosen: { vips: "/v/vips", other: "/x" } } });
     assert.deepEqual(run(), RECEIPT);
-    assert.deepEqual(hookSet.calls, [["progress", "phase"], ["progress", "progress"], ["review", 1], ["settings", null]]);
+    assert.deepEqual(hookSet.calls, [["progress", "progress"], ["review", 1], ["settings", null]]);
     assert.deepEqual(engine.sent, [{ type: "start", inputItems: ["/in/a.png"], toolPaths: { vips: "/v/vips" } },
         { type: "continue" }, { type: "settings", values: { quality: 80 } }]);
-    assert.deepEqual(materialized, [["BUNDLE", "/Users/someone"]]);
+    assert.deepEqual(materialized, [[{ identity: "paired" }, "/Users/someone"]]);
     assert.deepEqual(launched.at(-1), { executable: NODE, args: ["/Users/someone/engine.cjs", "--serve"] });
     assert.equal(engine.inputFinished, true);
     assert.equal(engine.closedCount, 1);
@@ -108,7 +109,7 @@ test("chosen tools are passed on by name, and an explicit home is used as given"
     const { run, materialized } = session(engine, hooks(), { session: { chosen: { node: NODE, pdfcpu: "/p/pdfcpu" }, home: "/elsewhere" } });
     run();
     assert.deepEqual(engine.sent[0].toolPaths, { pdfcpu: "/p/pdfcpu" });
-    assert.deepEqual(materialized, [["BUNDLE", "/elsewhere"]]);
+    assert.deepEqual(materialized, [[{ identity: "paired" }, "/elsewhere"]]);
 });
 
 test("invalid settings are asked again, and a canceled settings form stops the engine", () => {
@@ -149,7 +150,7 @@ test("Stop is sent once, between reads, when the person asks for it", () => {
     let stopped = false;
     const engine = scriptedChild({
         output: [line(HELLO)],
-        answer: (event) => (event.type === "start" ? [line({ type: "phase", phase: "a" }), "", line(OUTCOME)] : [])
+        answer: (event) => (event.type === "start" ? [line({ type: "progress", phase: "progressCheckingTools", images: 0, done: 0, total: 0 }), "", line(OUTCOME)] : [])
     });
     const hookSet = hooks({ progress() { stopped = true; }, stopped: () => stopped });
     session(engine, hookSet).run();
@@ -161,18 +162,26 @@ test("messages out of order are refused", () => {
         [{ type: "settings-invalid", issues: [] }],
         [{ type: "settings-needed", context: CONTEXT }, { type: "review", context: CONTEXT }],
         [{ type: "review", context: CONTEXT }, { type: "review", context: CONTEXT }],
-        [{ type: "settings-needed", context: CONTEXT }, { type: "settings-needed", context: CONTEXT }],
-        [OUTCOME, HELLO]
+        [{ type: "settings-needed", context: CONTEXT }, { type: "settings-needed", context: CONTEXT }]
     ]) {
         const engine = scriptedChild({ output: [line(HELLO), ...events.map(line)] });
         rejectsWith(session(engine, hooks()).run, "engineMessageOrder");
     }
 });
 
+test("extra or malformed output after a receipt leaves the receipt attached", () => {
+    for (const trailing of [line(HELLO), "{invalid\n"]) {
+        const engine = scriptedChild({ output: [line(HELLO), line(OUTCOME), trailing] });
+        assert.throws(session(engine, hooks()).run, (error) =>
+            error.message === message("engineSessionFailed") && error.outcome.state === RECEIPT.state &&
+            /out of order|not valid JSON/u.test(error.diagnostic.message));
+    }
+});
+
 test("an engine that ends badly fails the session, keeping what it said", () => {
     const silent = scriptedChild({ status: 2, diagnostic: "crashed" });
     assert.throws(session(silent, hooks()).run, (error) => error.message === message("engineSessionFailed") &&
-        error.diagnostic.message === "crashed" && error.diagnostic.status === 2);
+        error.diagnostic.process === "crashed" && error.diagnostic.status === 2);
     for (const engine of [
         scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)], status: 1 }),
         scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)], inputBroken: true })
@@ -238,10 +247,10 @@ test("the version check closes the child's input, closes the child, and reads on
 });
 
 test("several lines arriving together are read one at a time", () => {
-    const engine = scriptedChild({ output: [line(HELLO) + line({ type: "phase", phase: "a" })], answer: () => [line(OUTCOME)] });
+    const engine = scriptedChild({ output: [line(HELLO) + line({ type: "progress", phase: "progressCheckingTools", images: 0, done: 0, total: 0 })], answer: () => [line(OUTCOME)] });
     const hookSet = hooks();
     assert.deepEqual(session(engine, hookSet).run(), RECEIPT);
-    assert.deepEqual(hookSet.calls, [["progress", "phase"]]);
+    assert.deepEqual(hookSet.calls, [["progress", "progress"]]);
 });
 
 test("after a cancel nothing more is asked, and after the outcome Stop is not sent", () => {
@@ -262,6 +271,40 @@ test("Foundation is imported before Node is looked for", () => {
     const foundation = createFoundation({ executables: [NODE] });
     const engine = scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)] });
     const { launch } = launcher(engine);
-    withFoundation(foundation, () => engineSession("B", [], hooks(), { directories: [BIN], launch, materialize: () => "/e.cjs", home: "/h" }));
+    withFoundation(foundation, () => engineSession({ identity: "paired" }, [], hooks(), { directories: [BIN], launch, materialize: () => "/e.cjs", home: "/h" }));
     assert.ok(foundation.state.imports.includes("Foundation"));
+});
+
+test("native child teardown cannot erase a verified outcome or an earlier transport fault", () => {
+    for (const fault of [0, 7]) {
+        const engine = scriptedChild({ output: [line(HELLO), line(OUTCOME)], status: fault, diagnostic: "native diagnostic" });
+        engine.close = () => { throw new Error("Native watcher cleanup failed."); };
+        assert.throws(session(engine, hooks()).run, (error) =>
+            error.outcome.state === RECEIPT.state && error.diagnostic.message === "Native watcher cleanup failed." &&
+            error.diagnostic.process === "native diagnostic" && Boolean(error.diagnostic.earlier) === (fault === 7));
+    }
+});
+
+test("a native status observation fault retains both the current error and the verified receipt", () => {
+    const engine = scriptedChild({ output: [line(HELLO), line(OUTCOME), "{invalid\n"] });
+    engine.result = () => { throw new Error("No native status."); };
+    assert.throws(session(engine, hooks()).run, (error) =>
+        error.outcome.state === RECEIPT.state && error.diagnostic.statusObservation === "No native status.");
+});
+
+test("a Stop already requested at launch still waits for the hello and start", () => {
+    const engine = scriptedChild({
+        output: [line(HELLO)],
+        answer: ({ type }) => type === "start" ? ["", line(OUTCOME)] : []
+    });
+    session(engine, hooks({ stopped: () => true })).run();
+    assert.deepEqual(engine.sent.map(({ type }) => type), ["start", "stop"]);
+});
+
+test("cleanup after an early bridge fault reports both causes without inventing a receipt", () => {
+    const engine = scriptedChild({ output: ["{bad json\n"] });
+    engine.close = () => { throw new Error("Bridge cleanup failed."); };
+    assert.throws(session(engine, hooks()).run, (error) =>
+        error.outcome === undefined && error.diagnostic.earlier === "The engine message is not valid JSON." &&
+        error.diagnostic.message === "Bridge cleanup failed.");
 });

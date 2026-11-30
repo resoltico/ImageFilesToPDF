@@ -7,13 +7,14 @@ const { darwinHelper } = require("./platform/darwin.js");
 const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
 const { OperationError } = require("../core/errors.js");
-const { failedRun, noImagesOutcome, issuesOf, ISSUE } = require("../core/outcomes.js");
+const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { WINDOWS, resolvedSource, outputName, toolPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
 const { windowsNative } = require("./platform/win32.js");
 const { destinationOperations } = require("./publication.js");
 const { workspaceStore } = require("./workspaces.js");
 const { commandOutput } = require("./processes.js");
+const { conversionOperations } = require("../backend/conversion.js");
 const { checkTools } = require("./tools.js");
 
 const MAX_PREPARATION_WORKERS = 4;
@@ -67,32 +68,15 @@ function configure(commands) {
     };
 }
 
-async function attempt({ invocation, commands, progress, configured }, { session, toolPaths }) {
-    try {
-        return await execute(invocation, {
-            ...configured(), checkTools: () => checkTools(commands, toolPaths), reclaim: (storage) => storage.reclaim(), now: () => new Date(),
-            interaction: { progress, collect: (input) => input, settings: session?.settings ?? (() => invocation.settings),
-                noImages: noImagesOutcome, present: (result) => result }
-        });
-    } catch (error) {
-        const result = failedRun(error, error.outcome);
-        if (!error.outcome) { result.diagnostics.push(...progress.diagnostics); }
-        return result;
-    }
-}
-
-async function closing(progress, run) {
-    try { return await run(); }
-    finally { progress.close(); }
-}
-
-async function convert(invocation, commands, options = {}) {
-    const progress = createProgress(options.session ? [options.session.sink] : [], commands.stopped);
-    let ports = null;
-    const configured = () => { ports = configure(commands); return ports; };
-    const outcome = await closing(progress, () => attempt({ invocation, commands, progress, configured }, options));
-    try { await ports?.close(); }
-    catch (error) { return failedRun(error, outcome); }
-    return outcome;
+function convert(invocation, commands, { session, toolPaths } = {}) {
+    const ports = configure(commands);
+    const progress = createProgress(session ? [session.sink] : [], commands.stopped);
+    const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings } : { kind: "unattended" };
+    return execute(invocation, {
+        ...ports, progress, interaction,
+        conversion: async () => conversionOperations(ports.operations, await checkTools(commands, toolPaths)),
+        reclaim: (storage) => storage.reclaim(),
+        now: () => new Date()
+    });
 }
 module.exports = { convert };

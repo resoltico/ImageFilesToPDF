@@ -3,7 +3,6 @@ const { message } = require("../../core/messages.js");
 const { OperationError } = require("../../core/errors.js");
 const { DATA_FOLDER } = require("../../core/data-locations.js");
 
-const ENGINE_FILENAME = /^engine-.+\.cjs$/u;
 const PRIVATE_MODE = 0o700;
 
 // Whether the item at path is of this type and belongs to the user running the action.
@@ -21,7 +20,8 @@ function sameBytes(ns, manager, file, expected) {
 }
 
 function cacheFolder(ns, manager, home) {
-    const folder = `${home}/Library/Application Support/${DATA_FOLDER}/Engine`;
+    // Older releases clean regular engine files in Engine itself.
+    const folder = `${home}/Library/Application Support/${DATA_FOLDER}/Engine/Builds`;
     manager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(folder, true,
         ns({ NSFilePosixPermissions: PRIVATE_MODE }), ns());
     if (!ownedItem(ns, manager, folder, "NSFileTypeDirectory")) { throw new OperationError(message("engineCacheUnavailable")); }
@@ -41,17 +41,6 @@ function replaceBundle(ns, manager, file, expected) {
     }
 }
 
-function cleanOldEngines(ns, manager, folder, keep) {
-    const listing = manager.contentsOfDirectoryAtPathError(folder, ns());
-    if (!listing || listing.isNil()) { return; }
-    for (const name of ObjC.deepUnwrap(listing)) {
-        const path = `${folder}/${name}`;
-        if (name !== keep && ENGINE_FILENAME.test(name) && ownedItem(ns, manager, path, "NSFileTypeRegular")) {
-            manager.removeItemAtPathError(path, ns());
-        }
-    }
-}
-
 function materializeEngine(bundle, home) {
     ObjC.import("Foundation");
     ObjC.bindFunction("getuid", ["unsigned int", []]);
@@ -63,7 +52,7 @@ function materializeEngine(bundle, home) {
     const file = `${folder}/${filename}`;
     const expected = ns(source).dataUsingEncoding(ns.NSUTF8StringEncoding);
     if (!sameBytes(ns, manager, file, expected)) { replaceBundle(ns, manager, file, expected); }
-    cleanOldEngines(ns, manager, folder, filename);
+    // Other Quick Actions may still be launching their own verified cache entry.
     if (!sameBytes(ns, manager, file, expected)) { throw new OperationError(message("engineCacheUnverified")); }
     return file;
 }

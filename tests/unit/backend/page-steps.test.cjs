@@ -7,9 +7,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { inspectModule } = require("../ports/inspect-module.cjs");
-
-const { normalizeImage, checkDecode } = inspectModule(require.resolve("../../../src/application/pages.js"), ["normalizeImage", "checkDecode"]);
+const { conversionOperations } = require("../../../src/backend/conversion.js");
 
 function pageJob() {
     const removed = [];
@@ -32,18 +30,18 @@ const PAGE = { path: "/w/page-0.png", placement: { widthPixels: 10, heightPixels
 
 test("only an image with alpha leaves an intermediate file to remove", async () => {
     const opaque = pageJob();
-    await normalizeImage(opaque, { path: "/w/input-0" }, { bands: 3, interpretation: "srgb" }, PAGE);
+    await conversionOperations(opaque.operations, opaque.tools).prepareImage({ captured: { path: "/w/input-0" }, source: { bands: 3, interpretation: "srgb" },
+        page: PAGE, settings: opaque.settings, remove: opaque.operations.removeFile });
     assert.deepEqual(opaque.removed, []);
     const alpha = pageJob();
-    await normalizeImage(alpha, { path: "/w/input-0" }, { bands: 4, interpretation: "srgb" }, PAGE);
+    await conversionOperations(alpha.operations, alpha.tools).prepareImage({ captured: { path: "/w/input-0" }, source: { bands: 4, interpretation: "srgb" },
+        page: PAGE, settings: alpha.settings, remove: alpha.operations.removeFile });
     assert.deepEqual(alpha.removed, ["/w/page-0.png.v"]);
 });
 
-test("the decode check runs only when asked for", async () => {
-    const skipped = pageJob();
-    await checkDecode(skipped, { path: "/w/input-0" }, false);
-    assert.deepEqual(skipped.ran, []);
+test("the decode operation checks the captured input", async () => {
     const checked = pageJob();
-    await checkDecode(checked, { path: "/w/input-0" }, true);
+    await conversionOperations(checked.operations, checked.tools).checkDecode("/w/input-0");
     assert.equal(checked.ran.length, 1);
+    assert.ok(checked.ran[0].some((arg) => arg.startsWith("/w/input-0")));
 });

@@ -23,7 +23,7 @@ test("recovery and prepared pages cannot be mistaken for publication",()=>{
         {state:"recovered",sources:["b"],pages:1,recovery:"/recovery/b.pdf",issues:[{code:"publication",message:"denied",diagnostic:{command:"backend command"}}]},
         {state:"failed",sources:["c"],pages:0,issues:[]},
         {state:"not-started",sources:["d"],pages:0,issues:[]}];
-    const result={...runOutcome(documents,[{name:"link",reason:"refused"}],[{message:"setup"}]),elapsed:"3 seconds"};
+    const result={...runOutcome(documents,[{name:"link",reason:"refused"}],[{message:"setup"}]),elapsedMs: 3000};
     result.diagnostics.push({code:"observer-fault",message:"optional progress"});
     const message=completionMessage(result);
     assertOutcomeText(message);

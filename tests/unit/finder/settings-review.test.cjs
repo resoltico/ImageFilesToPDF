@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
@@ -11,7 +12,7 @@ const { createFakeApp } = require("../ports/fake-app.cjs");
 
 const SETTINGS = normalizeSettings(readAnswers(defaultAnswers()).settings);
 const CONTEXT = {
-    count: 2, folders: ["/a/"],
+    ...previewContext(2, ["/a/"]),
     rejected: [{ name: "locked", reason: "unreadable folder" }]
 };
 
@@ -93,7 +94,7 @@ test("a refused folder named with trailing slashes is named by its last part", (
 
 test("the confirmation counts what it can, and leaves out what it does not know", () => {
     const app = createFakeApp();
-    confirmSettings(app, SETTINGS, { count: 0, folders: [], rejected: [] });
+    confirmSettings(app, SETTINGS, previewContext(0, []));
     const text = app.dialogs[0].message;
     assert.match(text, /^Create the PDF files\?$/mu);
     assert.doesNotMatch(text, /\n\n|\n$/u, "no empty line where the destination is unknown");

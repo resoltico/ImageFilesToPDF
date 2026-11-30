@@ -85,11 +85,11 @@ test("a conversation asks for settings and ends with the receipt of a saved PDF"
     assert.equal(path.dirname(fs.realpathSync(document.output)), fs.realpathSync(folder), "saved beside the image");
 });
 
-test("a client that leaves before starting gets a canceled receipt", async () => {
+test("a client that leaves before starting signals a lost connection", async () => {
     const result = await session(["--serve"], null);
-    assert.equal(result.status, 0);
-    assert.deepEqual(result.received.map(({ type }) => type), ["hello", "outcome"]);
-    assert.equal(result.received[1].receipt.state, "canceled");
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.received.map(({ type }) => type), ["hello"]);
+    assert.match(result.stderr, /did not complete/u);
 });
 
 test("Stop during the run ends it with what was done", async (context) => {
@@ -132,14 +132,14 @@ test("without --serve the engine does nothing and says so by its status", async 
 test("an engine whose client stops reading mid-run, or before the receipt, ends with a failure status", async (context) => {
     const { image } = workArea(context);
     // Before the question about settings is sent, after it, and before the receipt.
-    for (const at of ["hello", "settings-needed", "phase"]) {
+    for (const at of ["hello", "settings-needed", "progress"]) {
         const child = spawn(process.execPath, [ENGINE, "--serve"], { stdio: ["pipe", "pipe", "pipe"] });
         child.stdin.on("error", () => undefined);
         const lines = createInterface({ input: child.stdout });
         lines.on("line", (line) => {
             const event = JSON.parse(line);
-            if (event.type === "settings-needed" && at === "phase") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
-            if (event.type !== at) { return; }
+            if (event.type === "settings-needed" && at === "progress") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
+            if (event.type !== at || at === "progress" && event.phase !== "progressCreatingPdf") { return; }
             lines.close();
             child.stdout.destroy();
             // Left open, input would hold the engine; it is ended once the engine has

@@ -270,3 +270,24 @@ test("a move with a refreshed identity holds its proof until publication settles
     assert.equal(closed, true);
     assert.equal(app.files.has(staged), false);
 });
+
+test("native claim handle survives confirmation and its release fault keeps the saved path", async () => {
+    const { job, app } = fixture();
+    const { link, actualPath } = job.publication;
+    let held = false;
+    job.publication.link = (from, to) => {
+        const result = link(from, to);
+        held = true;
+        return { ...result, close() { held = false; throw new Error("Claim handle could not be closed."); } };
+    };
+    job.publication.actualPath = (file, expected) => {
+        assert.equal(held, true);
+        return actualPath(file, expected);
+    };
+    const result = await publishPdf(job, staged, target);
+    assert.equal(held, false);
+    assert.equal(result.path, target);
+    assert.ok(app.files.has(target));
+    assert.deepEqual(result.issues.map(({ stage, message }) => [stage, message]),
+        [["cleanup", "Claim handle could not be closed."]]);
+});

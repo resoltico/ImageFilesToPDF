@@ -19,6 +19,6 @@ for(const [operation,label] of [["import","creating PDF pages"],["info","countin
 test("strict validation announces its phase and refuses missing partial documents",async ()=>{
     const host=createConversionFixture({files:["/stage.pdf"],faults: { run: ([, verb]) => verb === "info" ? "Page count: 1" : undefined }});const job=makeJob(host);job.parts.set("/stage.pdf",[]);const phases=[];
     job.progress.phase=(phase)=>phases.push(phase);(await validatePdf(job,"/stage.pdf",1));
-    assert.deepEqual(phases,["Validating PDF"]);
+    assert.deepEqual(phases,["progressValidatingPdf"]);
     await assert.rejects(()=>validatePdf(makeJob(createConversionFixture()),"/absent.pdf",1),/partial PDF is not a file with anything in it/u);
 });

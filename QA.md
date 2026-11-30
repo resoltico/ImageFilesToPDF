@@ -25,17 +25,21 @@ npm run quality
 npm run test:integration:macos
 ```
 
-`quality` checks syntax, executable registry, import boundaries, toolchain and
+`quality` checks syntax, executable registry, host globals, dynamic imports, toolchain and
 metadata consistency, document links and settings tables, ShellCheck/actionlint
-when available, ESLint, unit/repository tests, coverage, mutation and distribution
-bytes. The test import gate checks both `tests/` and `tools/tests/` and rejects
+when available, ESLint, unit tests, coverage, mutation and distribution
+bytes and compiled dependency boundaries. Run `npm test` separately for the
+repository tests. They add real forbidden imports to isolated copies and require
+the production builder to reject peer and application-to-backend dependencies.
+The source gate still rejects AppKit globals outside Finder and dynamic imports
+that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
 Native harnesses may import the declared artifact reader. The export gate checks the importing module and
 binding, including declared build and native probe entry points. It never rebuilds first: stale committed output must fail. Use
 `npm run build` to regenerate intentionally. Inspect discovered tests and all skips.
 
 Serialized receipts are checked against
-[the receipt schema](tests/integration/lib/receipt.schema.json), maintained with
+[the receipt schema](src/cli/receipt.schema.json), maintained with
 [HEADLESS.md](HEADLESS.md), using the pinned development-only Ajv. Unit negative
 controls cover rejected `reason`, conditional saved/recovered paths, optional
 record notes and nested stack omission. Actual CLI, naming and recovery receipts
@@ -52,7 +56,7 @@ of every file in the scope, judged by [the coverage rule](tools/coverage.mjs)
 on Node's lcov record so a file no test loads fails it, and a mutation score
 of 100: every mutant is killed, and an equivalent mutant is removed by
 simplifying the code that admits it. The catalog
-tests check issue construction and explicit progress titles at the application
+tests check issue construction and explicit progress phase identifiers at the application
 boundary.
 
 The fuzz gate (`npm run test:fuzz`) runs the property tests at 2,000 cases each.
@@ -152,7 +156,7 @@ relative to `tests/integration/`.
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
-| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse and tampering, executable discovery and persistence, and scripted stepwise settings after an unusable form |
+| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
 | `posix-process.py` | Native Stop, crash, writer guard, helper exit, source replacement and argv batching |
@@ -350,7 +354,8 @@ visible progress/Stop with disabled “Stopping…” feedback, document-level P
 phases without an image name, one headline above selectable details, Details then Back,
 no Details for a plain Stop,
 and Show in Finder revealing every saved and recovered PDF. Repeat with no images,
-only refused items and a mixed selection. Confirm no text-result files are returned
+only refused items and a mixed selection. Test unreadable saved settings, **Use
+Defaults**, and **Cancel** retaining the original record. Confirm no text-result files are returned
 to Shortcuts.
 
 During a long vips command, time Stop feedback. The button must show

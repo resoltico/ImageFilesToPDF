@@ -41,20 +41,23 @@ Commit both generated bundles and checksums alongside source changes that affect
 ## Source and ownership boundaries
 
 - `src/core/` declares portable settings, source and output rules, outcome
-  kinds, wording, and the engine's message fields.
-- `src/application/` sequences setup, inspection, conversion, publication and
-  recovery through asynchronous ports.
-- `src/backend/` builds native arguments and parses vips and pdfcpu responses.
+  kinds, wording, previews, progress phases and the private session contract.
+- `src/application/` owns consent, processing and finalization through one
+  workflow. It sequences conversion, publication and recovery through ports.
+- `src/backend/` implements conversion operations and owns tool arguments, batch
+  mechanics and vips and pdfcpu response parsing.
 - `src/engine/` provides Node filesystem, process, platform and workspace ports.
 - `src/cli/` owns terminal grammar, reports, native path rendering and receipts.
   `src/serve/` runs the engine's UTF-8 JSON-lines session.
 - `src/finder/` collects Shortcuts and Finder input, presents AppKit interfaces,
   remembers page settings, and invokes the embedded engine.
 
-The lint and compiled dependency graph checks reject Finder access to
-conversion adapters, peer CLI and serve imports, and outer dependencies from
-core. Node built-ins belong to the Node adapters. The Finder client communicates
-with the engine over the protocol.
+The production build checks compiled dependencies. It rejects peer adapter
+imports and dependencies from the application to the backend. The source gate
+checks host globals and nonliteral import specifiers, which lack reliable
+compiled edges. The Finder client and engine share one conversation declaration.
+The build hashes the ordered production source paths and bytes to pair the client
+with its engine. The cache filename separately identifies the embedded bytes.
 
 The macOS helper reads native package and alias properties and performs
 exclusive rename. The Windows helper supplies hidden attributes, drive type,
@@ -85,7 +88,8 @@ the sibling repository.
   and identifiers. Preference domains and keys do not change.
 - Selected files are *images*; outputs are *PDFs* (*stamped copies* in the sibling).
   Buttons are `Create`, `Cancel`, `Continue`, `Stop`, `OK`, `Show in Finder`,
-  `Details` and `Back`.
+  `Details` and `Back`. If saved settings cannot be used, offer `Use Defaults`
+  and `Cancel` before opening the form.
 - Settings form: the message line is `Choose the page settings, then Create.`; the
   note opens with `<N images> → <outputs>, saved in <place>` and `Save locations:`.
   Corrections say `Correct the highlighted setting, listed below.` and the note lists

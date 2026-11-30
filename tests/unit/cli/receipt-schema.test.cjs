@@ -1,19 +1,18 @@
 "use strict";
-const { inspectModule } = require("../ports/inspect-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { receiptText } = inspectModule(require.resolve("../../../src/cli/transport.js"), ["receiptText"]);
+const { receiptText } = require("../../../src/cli/receipt.js");
 const { assertReceipt } = require("../../integration/lib/receipt.cjs");
-const schema = require("../../integration/lib/receipt.schema.json");
+const schema = require("../../../src/cli/receipt.schema.json");
 
 function receipt() {
     return JSON.parse(receiptText({ state: "incomplete", documents: [{ state: "saved", sources: ["/photo.png"], pages: 1, issues: [], output: "/photo.pdf", fatal: false,
         diagnostics: [{ code: "observer-fault", message: "Optional observer failed.", stack: "private" }] }],
     rejected: [{ path: "/vector.png", name: "vector.png", code: "unsupported-content", stage: "inspection", reason: "Unsupported content.", diagnostic: { loader: "svgload", stack: "private" } }],
     issues: [{ code: "fault", stage: "reporting", params: {}, message: "Useful message.", diagnostic: { stack: "private", nested: [{ stack: "private", text: "stack is text" }] } }],
-    diagnostics: [{ code: "workspace-retained", stage: "workspace", message: "Retained work.", diagnostic: { path: "/tmp/run-A12345" } }], elapsed: "1 second" }));
+    diagnostics: [{ code: "workspace-retained", stage: "workspace", message: "Retained work.", diagnostic: { path: "/tmp/run-A12345" } }], elapsedMs: 1000, reviewed: true, extra: "private" }));
 }
 
 test("the actual serialized receipt and documented receipt example satisfy the same schema", () => {
@@ -65,4 +64,28 @@ test("runtime refusal receipts identify the detected version or examined paths",
     assertReceipt(value);
     delete value.issues[0].params.found[0].path;
     assert.throws(() => assertReceipt(value));
+});
+
+test("receipt projects declared Windows paths and strips internal data at each record boundary", () => {
+    const { nativeWindowsPath } = require("../../../src/cli/paths.js");
+    const outcome = {
+        state: "incomplete", reviewed: true, elapsedMs: 2000,
+        documents: [{ state: "saved", sources: ["C:/input/one.png"], output: "C:/out/one.pdf",
+            pages: 1, issues: [], private: true }],
+        rejected: [{ code: "unsupported-format", stage: "selection", name: "notes.txt",
+            path: "C:/input/notes.txt", reason: "Unsupported.", private: true }],
+        issues: [{ code: "fault", stage: "reporting", message: "Synthetic issue.", params: { folder: "C:/out/", stack: "secret" },
+            source: "C:/input/one.png", diagnostic: { nested: [{ path: "C:/in/one.png", stack: "secret" }] }, private: true }],
+        diagnostics: [{ code: "observer-fault", message: "A value containing the word stack." }]
+    };
+    const result = JSON.parse(receiptText(outcome, nativeWindowsPath));
+    assertReceipt(result);
+    assert.equal(result.elapsed, "2 seconds");
+    assert.equal(result.documents[0].sources[0], "C:\\input\\one.png");
+    assert.equal(result.documents[0].output, "C:\\out\\one.pdf");
+    assert.equal(result.rejected[0].path, "C:\\input\\notes.txt");
+    assert.equal(result.issues[0].source, "C:\\input\\one.png");
+    assert.deepEqual(result.issues[0].params, { folder: "C:\\out\\" });
+    assert.deepEqual(result.issues[0].diagnostic, { nested: [{ path: "C:\\in\\one.png" }] });
+    assert.doesNotMatch(JSON.stringify(result), /"reviewed"|"elapsedMs"|"private"|"stack":/u);
 });

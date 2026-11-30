@@ -1,12 +1,12 @@
 "use strict";
 const { message, publicationFailureDetails } = require("../core/messages.js");
 
-const { actualPublicationPath, requireOriginal, unconfirmedClaim } = require("./publication-name.js");
+const { requireOriginal } = require("./publication-name.js");
 const { releaseOwnedArtifact } = require("./workspace.js");
 const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 const { IssueError, diagnosticText } = require("../core/errors.js");
 const { basename } = require("../core/paths.js");
-const { isPublished, recoveryDestination } = require("../core/artifacts.js");
+const { recoveryDestination } = require("../core/artifacts.js");
 const { claimAvailable } = require("./destination.js");
 
 // Remove the private staging copy and its directory after a settled claim.
@@ -30,17 +30,16 @@ function releaseRecoveredArtifact(job, staged, recovered, cleanup) {
     }
 }
 
-function confirmedDownloads(context) {
-    const { job, paths, claimed, area } = context;
-    if (!isPublished(job.publication.facts(paths.final), { claimedIdentity: claimed.identity, claimedSize: claimed.size })) {
-        throw unconfirmedClaim(job.publication, { staged: paths.staged, original: context.facts, path: paths.final, claimed });
-    }
-    paths.final = actualPublicationPath(job.publication, { staged: paths.staged, original: context.facts, path: paths.final, claimed });
-    const cleanup = area ? job.operations.closeStaging(area) : [];
-    requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: null,
+function recoveredDownloads({ job, paths, claimed, facts, area }) {
+    const issues = [];
+    requireOriginal(job.publication, { staged: paths.staged, expected: facts, cause: null,
         candidate: { path: paths.final, identity: claimed.identity, size: claimed.size } });
-    const removed = job.operations.removeFile(paths.staged);
-    return { state: "recovered", path: paths.final, issues: [...cleanup, ...(removed.state === "failed" ? [removed.issue] : [])] };
+    try {
+        if (area) { issues.push(...job.operations.closeStaging(area)); }
+        const removed = job.operations.removeFile(paths.staged);
+        if (removed.state === "failed") { issues.push(removed.issue); }
+    } catch (error) { issues.push(...issuesOf(error, "cleanup")); }
+    return { state: "recovered", path: paths.final, issues };
 }
 
 async function downloadsRecovery(job, paths) {
@@ -53,7 +52,8 @@ async function downloadsRecovery(job, paths) {
         if (target.kind === "workspace") { return { path: target.path, issues: [] }; }
         const destination = target.path;
         context = { job, paths: { staged: paths.staged, final: destination, original: paths.original }, facts, from: paths.staged, claimed: facts, area: null, diagnostic: null };
-        return await claimAvailable(context, destination, confirmedDownloads, () => undefined);
+        await claimAvailable(context, destination, () => undefined);
+        return recoveredDownloads(context);
     } catch (error) {
         if (error && Object.hasOwn(error, "recovery")) { throw error; }
         requireOriginal(job.publication, { staged: paths.staged, expected: paths.original, cause: error, candidate: context?.area ? { folder: context.area.directory } : null });
@@ -80,4 +80,4 @@ async function keep(job, paths, outcome) {
     return failure;
 }
 
-module.exports = { keep, clearAway };
+module.exports = { keep };

@@ -2,7 +2,7 @@
 const { SETTINGS_SCHEMA, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIssue } = require("../../core/settings.js");
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
-const { formSummary } = require("./output-description.js");
+const { formSummary } = require("../../core/output-description.js");
 
 function controlFor(field) {
     const rule = SETTINGS_SCHEMA[field];
@@ -123,7 +123,7 @@ const CREATE_BUTTON = "Create";
 const CANCEL_BUTTON = "Cancel";
 
 function invitation(context = {}, mode = PDF_MODE.combined) {
-    const folders = mode === PDF_MODE.combined ? (context.folders ?? []).slice(0, 1) : context.folders ?? [];
+    const folders = context.previews?.[mode].folders ?? [];
     return [formSummary(context, mode), folders.length > 0 ? `Save locations:\n${folders.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 

@@ -14,7 +14,7 @@ const preferenceKey = (name) => `executable.${name}`;
 function executableMemory(domain) {
     const memory = createMemory(globalThis.ObjC, globalThis.$, domain);
     return {
-        recalled: Object.fromEntries(FINDER_EXECUTABLES.map((name) => [name, memory.recall(preferenceKey(name))]).filter(([, value]) => value !== "")),
+        recalled: Object.fromEntries(FINDER_EXECUTABLES.map((name) => [name, memory.recall(preferenceKey(name))]).filter(([, value]) => typeof value === "string" && value.length > 0)),
         remember(name, path) { memory.remember(path, preferenceKey(name)); },
         diagnostics: memory.diagnostics
     };

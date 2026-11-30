@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
@@ -37,7 +38,7 @@ function fallbackAfterRetry(throws) {
     };
     app.nextAnswer = "92";
     const settings = collectSettings(app, {
-        context: { count: 2, folders: ["/Photos/"] }
+        context: previewContext(2, ["/Photos/"])
     }, BRIDGE, retryingPresenter(offered, throws));
 
     return { app, offered, settings };

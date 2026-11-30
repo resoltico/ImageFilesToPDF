@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- The CLI reports omitted items as issues even if every planned PDF was saved. Its receipt stays incomplete and it exits 1.
+- Finder previews use the conversion plan for both PDF modes. Mode switching updates the number of PDFs, pages and intended folders immediately.
+- Finder offers Use Defaults when saved settings are unreadable or invalid. Cancel preserves the saved record.
+- Finder requires the paired embedded engine before sending the selection. Late connection faults preserve any confirmed result received from the engine.
+- Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable when cleanup fails.
+- Keep workspace diagnostics on empty selections and preserve confirmed PDFs, elapsed time and diagnostics through late failures.
+- Verify production dependency boundaries through the artifact build and update the pinned ESLint, fast-check, minimatch and glob dependencies.
+
 ## [5.0.0] - 2026-11-28
 
 - The CLI runs on macOS, Linux and Windows with Node.js 26.13.1+. Install it with `npm install -g image-files-to-pdf` and replace osascript commands with `image-files-to-pdf`.

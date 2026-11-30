@@ -9,7 +9,7 @@ const {
     outputSummary,
     destinationSummary,
     PAGE_LAYOUT_NOTE
-} = require("./output-description.js");
+} = require("../../core/output-description.js");
 const { basename, dirname } = require("../../core/paths.js");
 
 /*
@@ -64,7 +64,7 @@ function reviewSelection(app, context) {
  */
 function confirmSettings(app, settings, context) {
     const output = context.count > 0
-        ? `Create ${outputSummary(settings.mode, context.count)}?`
+        ? `Create ${outputSummary(settings.mode, context)}?`
         : "Create the PDF files?";
 
     confirmAction(app, [

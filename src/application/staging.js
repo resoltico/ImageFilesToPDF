@@ -3,13 +3,6 @@ const { message } = require("../core/messages.js");
 const { registerArtifact } = require("../core/artifacts.js");
 const { OperationError } = require("../core/errors.js");
 
-const {
-    buildPdfcpuImportArgv,
-    buildPdfcpuInfoArgv,
-    readPageCountFrom,
-    buildPdfcpuValidateArgv
-} = require("../backend/pdfcpu.js");
-
 /*
  * Turning prepared pages into a PDF in the workspace, and satisfying this
  * code that the PDF is what it asked for before anybody publishes it.
@@ -17,14 +10,15 @@ const {
 
 function partPdfPath(staged, index) { return `${staged}.part-${index}.pdf`; }
 
+function importSettings(job, placement) {
+    return { geometry: job.geometry, placement, background: job.settings.background };
+}
+
 async function importBatch(job, stagedPath, pages, placement) {
     const parts = job.parts.get(stagedPath);
     const path = partPdfPath(stagedPath, parts.length);
     registerArtifact(job.artifacts, path);
-    const { toolPath } = job.operations;
-    await job.operations.run(buildPdfcpuImportArgv(job.tools.pdfcpu, toolPath(path), pages.map(toolPath),
-        { geometry: job.geometry, placement, background: job.settings.background }), message("operationCreatingPages"));
-    job.operations.verifyFile(path, message("artifactPdfPages"));
+    await job.conversion.importPages(path, pages, importSettings(job, placement));
     parts.push(path);
 }
 
@@ -34,10 +28,7 @@ async function importBatch(job, stagedPath, pages, placement) {
  * prepared pages before publication can claim an output filename.
  */
 async function verifyEveryPageArrived(job, stagedPath, expected) {
-    const found = readPageCountFrom(await job.operations.run(
-        buildPdfcpuInfoArgv(job.tools.pdfcpu, job.operations.toolPath(stagedPath)),
-        message("operationCountingPages")
-    ));
+    const found = await job.conversion.pageCount(stagedPath);
 
     if (found === 0) {
         throw new OperationError(message("pdfPageCountUnverified"));
@@ -53,8 +44,8 @@ async function verifyEveryPageArrived(job, stagedPath, expected) {
 async function validatePdf(job, stagedPath, expected) {
     job.operations.verifyFile(stagedPath, message("artifactPartialPdf"));
     await verifyEveryPageArrived(job, stagedPath, expected);
-    job.progress.phase(message("progressValidatingPdf"));
-    await job.operations.run(buildPdfcpuValidateArgv(job.tools.pdfcpu, job.operations.toolPath(stagedPath)), message("operationValidatingPdf"));
+    job.progress.phase("progressValidatingPdf");
+    await job.conversion.validate(stagedPath);
 }
 
-module.exports = { partPdfPath, importBatch, validatePdf };
+module.exports = { partPdfPath, importBatch, validatePdf, importSettings };

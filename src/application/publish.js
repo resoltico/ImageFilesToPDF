@@ -1,28 +1,19 @@
 "use strict";
-const { requireOriginal, unconfirmedClaim } = require("./publication-name.js");
+const { requireOriginal, confirmClaim } = require("./publication-name.js");
 const { requireValidatedArtifact, isPublished } = require("../core/artifacts.js");
 const { keep } = require("./recovery.js");
-const { confirm } = require("./settling.js");
-const { issueMessage, message } = require("../core/messages.js");
+const { settleSaved } = require("./settling.js");
+const { issueMessage } = require("../core/messages.js");
 const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 const { IssueError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { claimAvailable } = require("./destination.js");
 
-function confirmed(context) {
-    const { job, paths, claimed, area } = context;
-    const issueStart = job.cleanupIssues.length;
-    // confirm() marks the outcome confirmed once the destination is verified.
-    const outcome = { original: context.facts, claimedIdentity: claimed.identity, claimedSize: claimed.size, staging: area };
+function saved({ job, paths, claimed, facts, area }, issueStart) {
     try {
-        // No checkpoint between confirmation and recording the confirmed destination.
-        confirm(job, paths, outcome);
-        return { state: "saved", path: paths.final, issues: job.cleanupIssues.slice(issueStart) };
-    } catch (error) {
-        if (Object.hasOwn(error, "recovery")) { throw error; }
-        if (outcome.state !== "confirmed") {
-            throw unconfirmedClaim(job.publication, { staged: paths.staged, original: context.facts,
-                path: paths.final, claimed, diagnostic: diagnosticText(error) });
-        }
+        settleSaved(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size, staging: area });
+    } catch (error) { job.cleanupIssues.push(...issuesOf(error, "cleanup")); }
+    try { return { state: "saved", path: paths.final, issues: job.cleanupIssues.slice(issueStart) }; }
+    catch (error) {
         return { state: "saved", path: paths.final, issues: issuesOf(error, "cleanup") };
     }
 }
@@ -38,15 +29,15 @@ function publicationDiagnostic(context, error) {
     return { ...diagnostic, message: detail };
 }
 
-async function failedPublication(context, error) {
+async function failedPublication(context, error, issueStart) {
     const { job, paths, claimed, area } = context;
     if (error && Object.hasOwn(error, "recovery")) { throw error; }
     if (isUserCanceled(error) && isPublished(job.publication.facts(paths.final), {
         claimedIdentity: claimed.identity, claimedSize: claimed.size
     })) {
-        const saved = confirmed(context);
+        confirmClaim(context);
         job.progress.requestStop();
-        return saved;
+        return saved(context, issueStart);
     }
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: error, candidate: area ? { folder: area.directory } : null });
     const failure = await keep(job, paths, { reasons: [diagnosticText(error)], staging: area });
@@ -69,7 +60,9 @@ async function publishPdf(job, staged, destination) {
         return requireOriginal(job.publication, { staged, expected: facts, cause: null });
     }
     const context = { job, paths, facts, area: null, from: staged, claimed: facts, diagnostic: null };
-    try { return await claimAvailable(context, destination, confirmed, () => job.progress.phase(message("progressSavingPdf"))); }
-    catch (error) { return failedPublication(context, error); }
+    const issueStart = job.cleanupIssues.length;
+    try { await claimAvailable(context, destination, () => job.progress.phase("progressSavingPdf")); }
+    catch (error) { return failedPublication(context, error, issueStart); }
+    return saved(context, issueStart);
 }
 module.exports = { publishPdf };

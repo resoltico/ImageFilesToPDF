@@ -14,8 +14,9 @@ export function embeddedEngineIn(text, ecmaVersion) {
                 .map((property) => [property.key.name ?? property.key.value, property.value]));
             const filename = properties.get("filename");
             const source = properties.get("source");
+            const identity = properties.get("identity");
             if (/^engine-.+\.cjs$/u.test(filename?.value ?? "") && typeof source?.value === "string") {
-                return { filename: filename.value, source: source.value, start: source.start, end: source.end };
+                return { filename: filename.value, source: source.value, identity: identity?.value, start: source.start, end: source.end };
             }
         }
     }

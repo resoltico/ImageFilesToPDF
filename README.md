@@ -88,7 +88,10 @@ installing and removing the action.
 
 Confirmed settings and chosen executable locations are remembered for the next
 run in the preferences domain `com.resoltico.ImageFilesToPDF`, shared by every
-installed copy of the action. Reset both with the following command.
+installed copy of the action. If saved settings are unreadable or invalid, the
+action offers **Use Defaults** or **Cancel**. It replaces the saved record only
+after you confirm valid settings with **Create**. Reset both preferences with the
+following command.
 
 ```sh
 defaults delete com.resoltico.ImageFilesToPDF

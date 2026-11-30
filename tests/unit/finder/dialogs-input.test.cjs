@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
@@ -132,7 +133,7 @@ test("only the PDF files choice explains the selection, each part on its own lin
     const { defaultAnswers } = require("../../../src/finder/quick-action/settings-model.js");
     const { dialogSetting } = inspectModule(require.resolve("../../../src/finder/quick-action/dialogs.js"), ["dialogSetting"]);
     const app = createFakeApp();
-    const context = { count: 2, selectedFolders: 0, folders: ["/a/"], rejected: [] };
+    const context = previewContext(2, ["/a/"], { selectedFolders: 0 });
     dialogSetting(app, "mode", defaultAnswers(), context);
     dialogSetting(app, "paperSize", defaultAnswers(), context);
     const [mode, paper] = app.listPrompts.map(({ settings }) => settings.withPrompt);

@@ -18,6 +18,7 @@ function summaryKind(outcome, counts) {
     if (outcome.documents.length === 0 && outcome.issues.every((issue) => issue.code === "no-images")) { return "nothing-to-convert"; }
     // A run with no documents and no issues was settled above as nothing to convert.
     if (counts.saved === outcome.documents.length && outcome.issues.length === 0 &&
+        (outcome.rejected.length === 0 || outcome.reviewed === true) &&
         outcome.documents.every((document) => document.issues.length === 0)) { return "all-saved"; }
     return counts.saved > 0 ? "some-saved" : "none-saved";
 }

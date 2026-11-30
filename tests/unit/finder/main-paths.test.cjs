@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 
 /*
  * The Finder controller's own decisions, with every port a stand-in: what a
@@ -137,9 +138,9 @@ test("settings asked again without a context keep the last one", () => {
     runQuickAction(["/a.png"], ports({
         settings: (app, context, { problems }) => { asked.push([context.count, problems]); return {}; },
         runEngine(items, hooks) {
-            hooks.settings({ count: 2 });
+            hooks.settings(previewContext(2));
             hooks.settings(undefined, ["bad"]);
-            hooks.review({ count: 2 });
+            hooks.review(previewContext(2));
             return completeRun();
         }
     }));
@@ -186,7 +187,7 @@ test("the progress panel's own failures are recorded once, and Stop from it is h
         pause() { throw new Error("unreachable"); },
         close() { closed += 1; throw new Error("close failed"); }
     }));
-    faulty.progress({ type: "progress", done: 0, total: 1 });
+    faulty.progress({ type: "progress", phase: "Reading", done: 0, total: 1 });
     faulty.pause();
     faulty.close();
     assert.equal(closed, 1);
@@ -207,11 +208,8 @@ test("nothing is drawn before the first progress, nor once Stop is asked", () =>
         report(...fields) { reports.push(fields); if (stopping) { throw new UserCanceled(); } }
     }));
     observer.stopped();
-    observer.progress({ type: "progress", done: 0, total: 2 });
-    observer.stopped();
-    assert.deepEqual(reports, [], "a progress without a phase has nothing to say");
-    observer.progress({ type: "phase", phase: "Reading" });
-    observer.progress({ type: "progress", done: 1, total: 2 });
+    assert.deepEqual(reports, [], "there is no progress to render yet");
+    observer.progress({ type: "progress", phase: "Reading", done: 1, total: 2 });
     stopping = true;
     assert.equal(observer.stopped(), true);
     assert.equal(observer.stopped(), true);

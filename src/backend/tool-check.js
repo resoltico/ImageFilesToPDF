@@ -1,6 +1,6 @@
 "use strict";
 const { setupToolProblem, setupFailure } = require("../core/setup.js");
-const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable, buildPdfcpuProbeArgv, isPdfcpuUsable } = require("../backend/preflight.js");
+const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable, buildPdfcpuProbeArgv, isPdfcpuUsable } = require("./preflight.js");
 
 const { TOOL_NAMES } = require("../core/executable-search.js");
 

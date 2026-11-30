@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { keep } = require("../../../src/application/recovery.js");
-const { requireOriginal, actualPublicationPath } = require("../../../src/application/publication-name.js");
+const { requireOriginal, confirmClaim } = require("../../../src/application/publication-name.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
 const staged = "/private/staged.pdf";
@@ -96,7 +96,7 @@ test("a lost stored-name acknowledgement preserves secondary cleanup issues and 
         { code: "operation", stage: "publication", message: "The exact entry was unavailable." }, cleanup
     ] });
     const operations = { facts: () => original, actualPath() { throw refusal; } };
-    assert.throws(() => actualPublicationPath(operations, { staged, original, path: destination, claimed: original }), (error) => {
+    assert.throws(() => confirmClaim({ job: { publication: operations }, paths: { staged, final: destination }, facts: original, claimed: original }), (error) => {
         assert.equal(error.recovery, staged);
         assert.equal(error.cause, refusal);
         assert.equal(error.issues.length, 2);
@@ -138,4 +138,14 @@ test("without Downloads, recovery reports the verified private PDF without a Dow
     assert.equal(error.recovery, staged);
     assert.deepEqual(error.issues, [publicationIssue]);
     assert.deepEqual(events, [["set aside", staged, { intendedName: "photo.pdf", original }]]);
+});
+
+test("a throw during private cleanup still reports the already confirmed Downloads PDF", async () => {
+    const { job, files } = recoveryPort();
+    job.operations.removeFile = () => { throw new Error("Could not release the private copy."); };
+    const failure = await keep(job, { staged, intended: destination, original }, { reasons: ["Destination denied."] });
+    assert.equal(failure.recovery, download);
+    assert.deepEqual(files.get(staged), original);
+    assert.deepEqual(files.get(download), original);
+    assert.ok(failure.issues.some(({ stage, message }) => stage === "cleanup" && message === "Could not release the private copy."));
 });

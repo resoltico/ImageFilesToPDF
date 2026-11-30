@@ -1,4 +1,5 @@
 "use strict";
+const { previewContext } = require("../ports/preview-context.cjs");
 
 /*
  * Which runs remember, and which must not.
@@ -12,9 +13,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { chooseSettings } = require("../../../src/finder/quick-action/settings-form.js");
-const { encode, rememberedAnswers } = require("../../../src/finder/quick-action/preferences.js");
+const { encode } = require("../../../src/finder/quick-action/preferences.js");
 const { normalizeSettings } = require("../../../src/core/settings.js");
-const { defaultAnswers } = require("../../../src/finder/quick-action/settings-model.js");
+const { defaultAnswers, answersFromSettings } = require("../../../src/finder/quick-action/settings-model.js");
 const { readAnswers } = require("../../../src/finder/quick-action/settings-model.js");
 const { boundedDialog } = require("../ports/fake-dialogs.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
@@ -67,7 +68,7 @@ function acceptingHost() {
 
 test("an interactive run opens on the last one and remembers this one", () => {
     const memory = memoryHolding(encode(LAST_RUN));
-    const settings = chooseSettings(acceptingHost(), { count: 1 }, { openMemory: memory.open });
+    const settings = chooseSettings(acceptingHost(), previewContext(1), { openMemory: memory.open });
 
     assert.deepEqual(settings, LAST_RUN, "the last run's answers were offered back");
     assert.deepEqual(
@@ -78,8 +79,8 @@ test("an interactive run opens on the last one and remembers this one", () => {
 });
 
 test("a run with nothing to remember opens on the compiled defaults", () => {
-    const memory = memoryHolding("");
-    const settings = chooseSettings(acceptingHost(), { count: 1 }, { openMemory: memory.open });
+    const memory = memoryHolding(undefined);
+    const settings = chooseSettings(acceptingHost(), previewContext(1), { openMemory: memory.open });
 
     assert.deepEqual(
         settings,
@@ -94,17 +95,17 @@ test("a run with nowhere to remember still gets the form", () => {
     // that merely could not save its settings was quietly dropped into six
     // sequential dialogs instead. The host below has a working form, so if it
     // is not used the answers never reached it.
-    const forgetful = { recall: () => "", remember: () => undefined };
+    const forgetful = { recall: () => undefined, remember: () => undefined };
     const host = acceptingHost();
     const bridge = { objc: { import: () => true, unwrap: (value) => value }, ns: {} };
     const shown = [];
     const present = (unused, spec) => {
         shown.push(spec);
 
-        return { answers: rememberedAnswers(encode(LAST_RUN)) };
+        return { answers: answersFromSettings(LAST_RUN) };
     };
 
-    const settings = chooseSettings(host, { count: 1 }, {
+    const settings = chooseSettings(host, previewContext(1), {
         openMemory: () => forgetful,
         bridge,
         present
@@ -123,7 +124,7 @@ test("a canceled run leaves the last run's settings alone", () => {
 
     host.chooseFromList = () => false;
 
-    assert.throws(() => chooseSettings(host, { count: 1 }, { openMemory: memory.open }), /User canceled/u);
+    assert.throws(() => chooseSettings(host, previewContext(1), { openMemory: memory.open }), /User canceled/u);
     assert.deepEqual(memory.state.wrote, []);
 });
 
@@ -140,9 +141,43 @@ test("a remembered color that is no preset is offered back as a color", () => {
         return options.defaultItems;
     };
 
-    chooseSettings(host, { count: 1 }, { openMemory: memory.open });
+    chooseSettings(host, previewContext(1), { openMemory: memory.open });
     assert.ok(
         asked.includes("Custom color..."),
         `the color list opened on ${JSON.stringify(asked)}`
     );
+});
+
+test("a refused record offers defaults and Cancel retains its bytes", () => {
+    for (const refusal of ["{malformed", '{"version":2}', ""]) {
+        const memory = memoryHolding(refusal);
+        const host = acceptingHost();
+        host.displayDialog = (text) => {
+            assert.match(text, /saved PDF settings could not be used/u);
+            return { buttonReturned: "Cancel" };
+        };
+        assert.throws(() => chooseSettings(host, previewContext(1), { bridge: null, openMemory: memory.open }), /User canceled/u);
+        assert.deepEqual(memory.state.wrote, []);
+        const confirmed = acceptingHost();
+        const prompts = [];
+        const { displayDialog } = confirmed;
+        confirmed.displayDialog = (text, options) => { prompts.push(text); return displayDialog(text, options); };
+        const settings = chooseSettings(confirmed, previewContext(1), { bridge: null, openMemory: memory.open });
+        assert.match(prompts[0], /current defaults/u);
+        assert.deepEqual(memory.state.wrote, [encode(settings)]);
+    }
+});
+
+test("an unreadable preference offers defaults while retaining its read diagnostic", () => {
+    const host = acceptingHost();
+    const diagnostics = [{ code: "preferences-read", message: "Fixture read denied." }];
+    const context = previewContext(1, [], { diagnostics: [] });
+    const read = memoryHolding(undefined);
+    const seen = [];
+    const { displayDialog } = host;
+    host.displayDialog = (text, options) => { seen.push(text); return displayDialog(text, options); };
+    chooseSettings(host, context, { bridge: null, openMemory: () => ({ ...read.open(), diagnostics }) });
+    assert.match(seen[0], /saved PDF settings could not be used/u);
+    assert.deepEqual(context.diagnostics, diagnostics);
+    assert.equal(read.state.wrote.length, 1);
 });

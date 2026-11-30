@@ -6,7 +6,7 @@ function reportHeadless(result, take) {
     const stream = (stderr) => ({ on() { return this; }, write(data, done) { try { done(take(data.toString("utf8"), undefined, stderr) === false ? new Error("write refused") : null); } catch (error) { done(error); } } });
     return report(result, stream(false), stream(true));
 }
-const { runOutcome, noImagesOutcome } = require("../../../src/core/outcomes.js");
+const { runOutcome, noImagesIssue } = require("../../../src/core/outcomes.js");
 
 const document = { state: "saved", sources: ["/ok.png"], pages: 1, output: "/saved.pdf", issues: [] };
 test("CLI writes one receipt and plain summary and returns the contract status", async () => {
@@ -20,7 +20,8 @@ test("CLI writes one receipt and plain summary and returns the contract status",
         // Each stream fixture belongs to one receipt.
         assert.equal(await reportHeadless(result, (...args) => writes.push(args)), code);
         assert.equal(writes.length, 2);
-        assert.equal(writes[1][0], `${JSON.stringify(result)}\n`);
+        assert.deepEqual(JSON.parse(writes[1][0]), result);
+        assert.ok(writes[1][0].endsWith("\n"));
         assert.equal(writes[0][2], true);
         assert.doesNotMatch(writes[0][0], /"documents"|"diagnostic"|stack/u);
     }
@@ -28,7 +29,7 @@ test("CLI writes one receipt and plain summary and returns the contract status",
 
 test("nothing-to-convert retains refusals in the machine receipt", () => {
     const refused = [{ path: "/bad.gif", reason: "unsupported" }];
-    const result = noImagesOutcome(refused);
+    const result = runOutcome([], refused, [noImagesIssue()]);
     assert.equal(result.state, "incomplete");
     assert.deepEqual(result.rejected, refused);
 });
@@ -42,9 +43,9 @@ test("an invalid request lists its problems without conversion counts", async ()
 
 test("the command-line report lists only non-zero counts and ends with the elapsed time, without a version", async () => {
     const writes = [];
-    const result = { ...runOutcome([document], [{ path: "/a/bad.gif", name: "bad.gif", reason: "This file is not a supported format.", code: "unsupported-format", stage: "selection" }]), elapsed: "1 second" };
+    const result = { ...runOutcome([document], [{ path: "/a/bad.gif", name: "bad.gif", reason: "This file is not a supported format.", code: "unsupported-format", stage: "selection" }]), elapsedMs: 1000 };
     await reportHeadless(result, (...args) => writes.push(args));
-    const sections = ["Created 1 PDF.", "1 saved; 1 not included.", "Saved to:\n/\nsaved.pdf",
+    const sections = ["Finished with issues.\nCreated 1 PDF.", "1 saved; 1 not included.", "Saved to:\n/\nsaved.pdf",
         "Not included from your selection:\n/a/bad.gif: This file is not a supported format.", "Elapsed: 1 second"];
     assert.equal(writes[0][0], `${sections.join("\n\n")}\n`);
     assert.doesNotMatch(writes[0][0], /Image Files to PDF|0 /u);
@@ -58,7 +59,7 @@ test("a run with nothing to count has no counts line", async () => {
 
 test("nothing admitted reports one issue sentence and lists the refusals once", async () => {
     const refused = [{ path: "/a/bad.gif", name: "bad.gif", reason: "This file is not a supported format.", code: "unsupported-format", stage: "selection" }];
-    const result = noImagesOutcome(refused);
+    const result = runOutcome([], refused, [noImagesIssue()]);
     assert.deepEqual(result.issues, [{ code: "no-images", stage: "selection", params: {}, message: "None of the selected items can be converted." }]);
     const writes = [];
     await reportHeadless(result, (...args) => writes.push(args));

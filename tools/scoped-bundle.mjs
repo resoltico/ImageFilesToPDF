@@ -68,10 +68,11 @@ export async function scopedBundle(entry, base, define = {}) {
     };
 }
 
-export async function nodeBundle(entry, base, minimumNode) {
+export async function nodeBundle(entry, base, minimumNode, define = {}) {
     const result = await build({
         ...BUNDLE_OPTIONS,
         platform: "node",
+        define,
         format: "cjs",
         globalName: undefined,
         target: `node${minimumNode}`,

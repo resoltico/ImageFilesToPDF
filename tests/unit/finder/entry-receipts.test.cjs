@@ -6,12 +6,14 @@ const { collectInvocation } = require("../../../src/finder/quick-action/input.js
 const { reportResult, reportNoImages } = require("../../../src/finder/quick-action/reporting.js");
 const { reviewSelection } = require("../../../src/finder/quick-action/settings-review.js");
 const { chooseSettings } = require("../../../src/finder/quick-action/settings-form.js");
+const { previewContext } = require("../ports/preview-context.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 const { createFakeObjC } = require("../ports/fake-objc.cjs");
 
 function fixture({ executables } = {}) {
     const app = createFakeApp();
     const bridge = createFakeObjC();
+    bridge.ns.NSUserDefaults = { alloc: { initWithSuiteName: () => ({ objectForKey: () => null, setObjectForKey: () => undefined }) } };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
     const events = [];
     const receipt = (documents = [], issues = []) => ({ state: issues.length > 0 ? "setup-failed" : "complete", documents, issues, rejected: [], diagnostics: [] });
@@ -24,11 +26,11 @@ function fixture({ executables } = {}) {
             if (executables?.length === 0) { return receipt([], [{ code: "tool-missing", stage: "setup", message: "A required tool was unavailable.", diagnostic: { message: "Probe failed." } }]); }
             const files = items.filter((item) => item.endsWith(".png"));
             const rejected = items.filter((item) => !files.includes(item)).map((path) => ({ path, name: path.slice(1), reason: "Unsupported." }));
-            const context = { count: files.length, rejected, destinations: ["/"], selection: files };
+            const context = previewContext(files.length, ["/"], { rejected });
             if (rejected.length > 0) { hooks.review(context); }
             hooks.settings(context);
             events.push("converted");
-            return receipt([{ state: "saved", sources: files, output: "/source.pdf", pages: 1, issues: [] }]);
+            return { ...receipt([{ state: "saved", sources: files, output: "/source.pdf", pages: 1, issues: [] }]), reviewed: rejected.length > 0 };
         }
     };
     return { ...bridge, app, events, run: (input) => runQuickAction(input, ports) };

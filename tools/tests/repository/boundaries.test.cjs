@@ -1,27 +1,30 @@
 "use strict";
 const test = require("node:test");
-test("actual production dependency graph satisfies the enforced boundaries", async () => {
+const assert = require("node:assert/strict");
+const { appendFile, cp, mkdtemp, rm } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
+
+test("production sources keep native globals and dynamic loads within their declared boundaries", async () => {
     const { checkBoundaries } = await import("../../../tools/lint/boundaries.mjs");
     await checkBoundaries();
 });
 
-test("the Finder, CLI and serve boundaries reject dependencies on peer adapters", async () => {
-    const assert = require("node:assert/strict");
-    const { checkBoundary } = await import("../../../tools/lint/boundaries.mjs");
-    const { checkCompiledDependencies } = await import("../../../tools/dependency-rules.mjs");
-    for (const [source, required] of [
-        ["src/finder/client.js", "../application/workflow.js"],
-        ["src/finder/client.js", "../backend/commands.js"],
-        ["src/finder/client.js", "../engine/convert.js"],
-        ["src/finder/client.js", "../cli/entry.js"],
-        ["src/finder/client.js", "../serve/entry.js"],
-        ["src/cli/request.js", "../serve/serve.js"],
-        ["src/serve/serve.js", "../cli/transport.js"],
-        ["src/core/protocol.js", "../serve/serve.js"]
-    ]) {
-        const path = require("node:path").posix;
-        assert.throws(() => checkBoundary(source, `require("${required}");`), /forbidden dependency/u);
-        const to = path.normalize(path.join(path.dirname(source), required));
-        assert.throws(() => checkCompiledDependencies([{ from: source, to }]), /forbidden dependency/u);
-    }
-});
+for (const [file, required, edge] of [
+    ["src/cli/entry.js", "../serve/serve.js", "src/serve/serve.js"],
+    ["src/application/workflow.js", "../backend/conversion.js", "src/backend/conversion.js"]
+]) {
+    test(`the production artifact builder discovers and rejects ${file} importing ${edge}`, async () => {
+        const { renderArtifacts } = await import("../../../tools/release.mjs");
+        const root = resolve(__dirname, "../../..");
+        const folder = await mkdtemp(join(tmpdir(), "iftp-forbidden-import-"));
+        try {
+            await Promise.all(["src", "package.json", "LICENSE"].map((entry) =>
+                cp(join(root, entry), join(folder, entry), { recursive: true })));
+            await renderArtifacts(folder);
+            await appendFile(join(folder, file), `\nrequire("${required}");\n`);
+            await assert.rejects(() => renderArtifacts(folder),
+                (error) => error.message === `${file}: forbidden dependency ${edge}`);
+        } finally { await rm(folder, { recursive: true, force: true }); }
+    });
+}

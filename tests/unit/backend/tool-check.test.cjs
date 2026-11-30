@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { checkRequiredTools } = require("../../../src/application/setup.js");
+const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { failedRun } = require("../../../src/core/outcomes.js");
 

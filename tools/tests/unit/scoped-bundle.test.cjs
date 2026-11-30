@@ -40,7 +40,7 @@ test("source discovery refuses omitted production modules", async () => {
 
 test("core and application boundaries reject host or presenter dependencies", async () => {
     const { checkBoundary } = await import("../../../tools/lint/boundaries.mjs");
-    for (const source of ['ObjC.import("Foundation");', 'Application.currentApplication();', 'globalThis.$;', '$.NSView;', 'require("../host/form.js");']) {
+    for (const source of ['ObjC.import("Foundation");', 'Application.currentApplication();', 'globalThis.$;', '$.NSView;']) {
         assert.throws(() => checkBoundary("src/core/example.js", source));
         assert.throws(() => checkBoundary("src/application/example.js", source));
     }
@@ -64,23 +64,11 @@ test("external URL imports cannot survive a standalone build",async()=>{
     } finally { await fs.rm(base,{recursive:true,force:true}); }
 });
 
-test("bare imports cannot bypass the portable dependency boundary",async()=>{
-    const {checkBoundary}=await import("../../../tools/lint/boundaries.mjs");
-    assert.throws(()=>checkBoundary("src/core/a.js",'require("node:fs");'),/external dependency/u);
-});
-
-test("backend remains pure and supports the portable application", async () => {
-    const { checkBoundary } = await import("../../../tools/lint/boundaries.mjs");
-    for (const source of ['require("../host/shell.js");', 'require("../application/run.js");', 'Progress.completedUnitCount = 1;']) {
-        assert.throws(() => checkBoundary("src/backend/a.js", source));
-    }
-    assert.doesNotThrow(() => checkBoundary("src/application/a.js", 'require("../backend/commands.js");'));
-    assert.throws(() => checkBoundary("src/core/a.js", 'require("../application/run.js");'));
-    assert.throws(() => checkBoundary("src/entry.js", 'ObjC.import("Foundation");'));
-    assert.doesNotThrow(() => checkBoundary("src/backend/a.js", 'require("../core/settings.js");'));
-    assert.doesNotThrow(() => checkBoundary("src/backend/a.js", 'require("./commands.js");'));
-    assert.throws(() => checkBoundary("src/finder/a.js", 'require("../backend/commands.js");'), /forbidden dependency/u);
-    assert.doesNotThrow(() => checkBoundary("src/core/a.js", '// Path manipulation\nconst text = "ObjC";'));
+test("compiled edges enforce core and backend dependencies", async () => {
+    const { checkDependency } = await import("../../../tools/dependency-rules.mjs");
+    assert.throws(() => checkDependency("src/core/a.js", "node:fs"), /external dependency/u);
+    assert.throws(() => checkDependency("src/backend/a.js", "src/application/workflow.js"), /forbidden dependency/u);
+    assert.doesNotThrow(() => checkDependency("src/backend/a.js", "src/core/settings.js"));
 });
 
 test("a bundle reads the product's identity from package.json, and carries nothing else of it", async () => {

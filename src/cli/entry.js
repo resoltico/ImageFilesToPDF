@@ -8,17 +8,21 @@ const { convert } = require("../engine/convert.js");
 
 const USER_ARGUMENTS = 2;
 
-async function respond(commands) {
+async function response(commands) {
     try {
         const command = cliCommand(argv.slice(USER_ARGUMENTS));
-        if (command.kind !== "run") { return await write(stdout, command.text) ? 0 : 1; }
-        return await report(await convert(command.invocation, commands));
-    } catch (error) { return await report(failedRun(error)); }
+        if (command.kind !== "run") { return { text: command.text }; }
+        return { outcome: await convert(command.invocation, commands) };
+    } catch (error) { return { outcome: failedRun(error) }; }
 }
 
 async function main() {
     const commands = commandSession();
-    try { return await respond(commands); }
+    try {
+        const { text, outcome } = await response(commands);
+        if (outcome) { return await report(outcome); }
+        return await write(stdout, text) ? 0 : 1;
+    }
     finally { commands.close(); }
 }
 

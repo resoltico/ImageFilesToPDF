@@ -1,4 +1,5 @@
 "use strict";
+const { progressText } = require("../../core/progress.js");
 const { failedRun } = require("../../core/outcomes.js");
 const { isUserCanceled } = require("../../core/errors.js");
 const { hostError } = require("../cancellation.js");
@@ -27,7 +28,7 @@ function application() {
 function progressObserver(open = openPanel) {
     let panel = null;
     let available = true;
-    const state = { done: 0, total: null, phase: "", nextPhase: "", stopped: false, diagnostics: [] };
+    const state = { done: 0, total: null, phase: "", stopped: false, diagnostics: [] };
     function record(error) {
         const translated = hostError(error);
         if (isUserCanceled(translated)) { state.stopped = true; }
@@ -41,14 +42,11 @@ function progressObserver(open = openPanel) {
     return {
         diagnostics: state.diagnostics,
         progress(event) {
-            // The engine client passes only phase and progress events.
-            if (event.type === "phase") { state.nextPhase = event.phase; }
-            else {
-                state.phase = state.nextPhase;
-                state.done = event.done;
-                state.detail = event.current ?? "";
-                if (state.total !== event.total) { state.total = event.total; notify((sink) => sink.start(state.total)); }
-            }
+            const { wording, detailText } = progressText(event);
+            state.phase = wording;
+            state.done = event.done;
+            state.detail = detailText;
+            if (state.total !== event.total) { state.total = event.total; notify((sink) => sink.start(state.total)); }
         },
         stopped() {
             if (!state.stopped && state.phase) { notify((sink) => sink.report(state.done, state.phase, state.detail)); }
@@ -134,9 +132,9 @@ function runQuickAction(input, ports = finder) {
     const progress = ports.openProgress();
     const report = clientOutcome(ports, app, input, progress);
     if (!report) { return undefined; }
-    if (report.state === "canceled" && report.documents.length === 0) { return undefined; }
-    if (report.issues.some((issue) => issue.code === "no-images")) { return ports.noImages(app, report.rejected); }
+    if (report.state === "canceled" && report.documents.length === 0 && report.issues.every(({ code }) => code === "canceled")) { return undefined; }
     report.diagnostics.push(...progress.diagnostics);
+    if (report.issues.length === 1 && report.issues[0].code === "no-images") { return ports.noImages(app, report.rejected, report.diagnostics); }
     try { return ports.result(app, report); }
     catch (caught) {
         const error = hostError(caught);
