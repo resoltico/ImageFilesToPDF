@@ -117,7 +117,7 @@ test("measurement errors after a claim preserve the confirmed private path", asy
         if (file === target) { throw new Error("Lost acknowledgement"); }
         return facts(file);
     };
-    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged && error.issues[0].diagnostic.detail === "Lost acknowledgement");
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged && error.issues[0].diagnostic.detail.message === "Lost acknowledgement");
     assert.ok(host.files.has(staged));
     assert.ok(host.files.has(target));
 });

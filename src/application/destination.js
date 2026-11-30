@@ -48,8 +48,10 @@ async function claim(context) {
 /** Atomic claims share collision policy; callers own confirmation, release and checkpoints. */
 async function claimAvailable(context, destination, checkpoint) {
     for (let attempt = 1; attempt < MAXIMUM_SUFFIX; attempt += 1) {
-        checkpoint();
         context.paths.final = collisionPath(destination, attempt);
+        context.attempted = false;
+        checkpoint();
+        context.attempted = true;
         const outcome = await claim(context);
         if (outcome.state === "created") {
             if (outcome.claimed) { Object.assign(context, { claimed: outcome.claimed }); }

@@ -189,3 +189,134 @@ test("work committed at a native Stop stays saved even if latching Stop fails", 
     assert.ok(app.files.has(stored));
     assert.deepEqual(saved.issues.map(({ stage, message: detail }) => [stage, detail]), [["cleanup", "Stop observer failed."]]);
 });
+
+function stoppedDocument(original) {
+    const { fixture: documentFixture } = require("./fixture-documents.cjs");
+    const sample = documentFixture(2, { mode: "separate" });
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    const privatePath = "/work/0.pdf";
+    const denied = Object.assign(new Error("Destination observation denied."), { code: "EACCES" });
+    app.files.set(privatePath, facts(staged));
+    job.artifacts = sample.artifacts;
+    sample.plans[0].destination = target;
+    sample.ports.publish = (file, output) => publishPdf(job, file, output);
+    const observations = [];
+    let stopping = false;
+    job.progress.phase = () => {
+        stopping = true;
+        if (original === "missing") { app.files.delete(privatePath); }
+        throw new UserCanceled();
+    };
+    app.publication.facts = (file) => {
+        observations.push(file);
+        if (file === target) { throw denied; }
+        if (stopping && original === "unreadable") { throw new Error("Private observation denied."); }
+        return facts(file);
+    };
+    app.publication.link = () => assert.fail("Stop before a claim must not write another output.");
+    return { sample, privatePath, observations };
+}
+
+for (const original of ["present", "missing", "unreadable"]) {
+    test(`Stop with an unreadable destination reports only a verified original (${original})`, async () => {
+        const { executeDocuments } = require("../../../src/application/documents.js");
+        const { sample, privatePath, observations } = stoppedDocument(original);
+        const [record, next] = await executeDocuments(sample.ports, sample.plans);
+        assert.deepEqual(observations, [privatePath, target, privatePath]);
+        assert.ok(record.issues.some(({ code }) => code === "canceled"));
+        assert.match(JSON.stringify(record.issues), /EACCES.*Destination observation denied|Destination observation denied.*EACCES/u);
+        assert.equal(next.state, "not-started");
+        if (original === "present") {
+            assert.equal(record.state, "recovered");
+            assert.equal(record.recovery, privatePath);
+        } else {
+            assert.equal(record.state, "failed");
+            assert.equal(record.fatal, true);
+            assert.equal(Object.hasOwn(record, "recovery"), false);
+            assert.ok(record.issues.some(({ message: detail }) => /no trustworthy recovery path/u.test(detail)));
+        }
+    });
+}
+
+test("an absent destination after Stop preserves the cancellation when the original was also lost", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    let reads = 0;
+    app.publication.facts = (file) => { if (file === staged) { reads += 1; } return facts(file); };
+    job.progress.phase = () => { app.files.delete(staged); throw new UserCanceled(); };
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, null);
+        assert.match(error.message, /no trustworthy recovery path/u);
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        return true;
+    });
+    assert.equal(reads, 2);
+});
+
+test("Stop at the saving checkpoint cannot claim a pre-existing hard link", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    app.files.set(target, facts(staged));
+    job.storage.downloads = null;
+    job.progress.phase = () => { throw new UserCanceled(); };
+    app.publication.link = () => assert.fail("The checkpoint stopped before the claim.");
+    app.publication.actualPath = () => assert.fail("The pre-existing link was never claimed.");
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, staged);
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        return true;
+    });
+    assert.deepEqual(app.files.get(target), app.files.get(staged));
+});
+
+test("a new checkpoint after a collision cannot claim a matching pre-existing link", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    const next = "/out/result 2.pdf";
+    app.files.set(next, facts(staged));
+    job.storage.downloads = null;
+    let checkpoints = 0;
+    job.progress.phase = () => {
+        checkpoints += 1;
+        if (checkpoints === 2) { throw new UserCanceled(); }
+    };
+    job.publication.link = (file, output) => {
+        assert.equal(output, target);
+        return { state: "exists" };
+    };
+    app.publication.actualPath = () => assert.fail("No claim was attempted at the new candidate.");
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged);
+    assert.equal(checkpoints, 2);
+});
+
+test("a missing destination observation after a native Stop still verifies the private copy", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    job.storage.downloads = null;
+    job.publication.link = () => { throw new UserCanceled(); };
+    app.publication.facts = (file) => file === target ? null : facts(file);
+    await assert.rejects(() => publishPdf(job, staged, target), (error) =>
+        error.recovery === staged && error.issues.some(({ code }) => code === "canceled"));
+});
+
+test("an absent private observation after Stop cannot be advertised as recovery", async () => {
+    const { app, job } = fixture();
+    const { facts } = app.publication;
+    let stopped = false;
+    job.progress.phase = () => { stopped = true; throw new UserCanceled(); };
+    app.publication.facts = (file) => {
+        if (!stopped) { return facts(file); }
+        if (file === staged) { return null; }
+        // eslint-disable-next-line no-throw-literal -- A native bridge may fail without an Error object.
+        throw null;
+    };
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, null);
+        assert.match(error.message, /no trustworthy recovery path/u);
+        assert.equal(error.issues[0].diagnostic.observed, null);
+        assert.equal(error.issues[0].diagnostic.detail.message, "Unknown error");
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        return true;
+    });
+});

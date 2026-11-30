@@ -82,11 +82,13 @@ test("validated PDFs survive publication faults and carry structured recovery", 
     assert.ok(!sample.events.some(([kind, path]) => kind === "remove" && path.endsWith(".pdf")));
 });
 
-test("unknown faults retain validated workspace and stop subsequent documents", async () => {
+test("unknown faults retain validated workspace without advertising a recovery and stop subsequent documents", async () => {
     const sample = fixture(2, { mode: "separate", ports: { publish: () => { throw new TypeError("bug"); } } });
     const records = (await executeDocuments(sample.ports, sample.plans));
-    assert.equal(records[0].state, "recovered");
-    assert.equal(records[0].recovery, "/work/0.pdf");
+    assert.equal(records[0].state, "failed");
+    assert.equal(Object.hasOwn(records[0], "recovery"), false);
+    assert.equal(sample.artifacts.get("/work/0.pdf").state, "validated");
+    assert.ok(!sample.events.some(([kind, file]) => kind === "remove" && file === "/work/0.pdf"));
     assert.equal(records[0].issues[0].code, "fault");
     assert.equal(records[1].state, "not-started");
 });
@@ -126,11 +128,12 @@ test("source mappings, ordered page arguments and semantic failure stages are re
 
 test("fault mixtures and recovered cancellation stop subsequent work without losing source mappings",async ()=>{
     for(const code of ["fault","canceled"]) {
-        const error=new Error("failure");error.issues=[{code:"operation"},{code}];
+        const error=new IssueError("failure",{recovery:"/private/verified.pdf",issues:[{code:"operation"},{code}]});
         const sample=fixture(2,{mode:"separate",ports:{publish:()=>{throw error;}}});
         const records=(await executeDocuments(sample.ports,sample.plans));
         assert.equal(records[0].state,"recovered");
         assert.equal(Boolean(records[0].fatal),code==="fault");
+        assert.equal(records[0].recovery, "/private/verified.pdf");
         assert.deepEqual(records[1],{state:"not-started",sources:["/source/1.png"],pages:0,issues:[]});
     }
 });
@@ -154,7 +157,7 @@ test("malformed issue arrays cannot discard earlier confirmed outputs",async ()=
     const sample=fixture(3,{mode:"separate"});const {publish} = sample.ports;
     sample.ports.publish=(staged,path)=>{if(path.endsWith("/1.pdf")){const error=new Error("bug");error.issues=[null];throw error;}return publish(staged,path);};
     const result=(await executeDocuments(sample.ports,sample.plans));
-    assert.deepEqual(result.map((record)=>record.state),["saved","recovered","not-started"]);
+    assert.deepEqual(result.map((record)=>record.state),["saved","failed","not-started"]);
     assert.equal(result[1].issues[0].code,"fault");assert.equal(result[0].output,"/out/0.pdf.actual");
 });
 
@@ -209,11 +212,13 @@ test("explicitly unavailable recovery never invents the registered artifact as a
 });
 
 
-test("an inherited null recovery is not an explicit producer refusal", async () => {
-    const prototype = new Error("Unclassified publication failure."); prototype.recovery = null;
+test("inherited recovery is never accepted as publication authority", async () => {
+    const prototype = new Error("Unclassified publication failure."); prototype.recovery = "/inherited.pdf";
     const sample = fixture(1, { ports: { publish: () => { throw Object.create(prototype); } } });
     const [result] = (await executeDocuments(sample.ports, sample.plans));
-    assert.equal(result.state, "recovered"); assert.equal(result.recovery, "/work/0.pdf");
+    assert.equal(result.state, "failed");
+    assert.equal(Object.hasOwn(result, "recovery"), false);
+    assert.ok(result.issues.some(({ message: detail }) => /no trustworthy recovery path/u.test(detail)));
 });
 
 test("source work runs in bounded waves while encoding and queue handoff stay ordered", async () => {
@@ -277,4 +282,16 @@ test("unstarted capture slots cannot prevent later acquired sources from being r
     assert.equal(record.state, "canceled");
     assert.deepEqual(closed, ["/source/1.png"]);
     assert.equal(record.pages, 0);
+});
+
+test("a throwing recovery getter retains the artifact without turning it into a recovery path", async () => {
+    const failure = new Error("Publication failed.");
+    Object.defineProperty(failure, "recovery", { get() { throw new TypeError("Recovery details are unreadable."); } });
+    const sample = fixture(1, { ports: { publish: () => { throw failure; } } });
+    const [result] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(result.state, "failed");
+    assert.equal(result.fatal, true);
+    assert.equal(Object.hasOwn(result, "recovery"), false);
+    assert.ok(result.issues.some(({ stage }) => stage === "failure-reporting"));
+    assert.equal(sample.artifacts.get("/work/0.pdf").state, "validated");
 });

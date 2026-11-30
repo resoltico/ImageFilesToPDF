@@ -11,10 +11,10 @@ for (const thrown of [null, undefined, new TypeError("publication fault")]) {
         const sample = fixture(3, {mode:"separate"}); const {publish} = sample.ports;
         sample.ports.publish = (path, destination) => { if (path === "/work/1.pdf") { throw thrown; } return publish(path, destination); };
         const records = (await executeDocuments(sample.ports, sample.plans));
-        assert.deepEqual(records.map(record => record.state), ["saved", "recovered", "not-started"]);
+        assert.deepEqual(records.map(record => record.state), ["saved", "failed", "not-started"]);
         assert.equal(records[0].output, "/out/0.pdf.actual");
-        assert.equal(records[1].recovery, "/work/1.pdf");
-        assert.deepEqual([records[1].issues[0].stage,records[1].issues.length],["publication",1]);
+        assert.equal(Object.hasOwn(records[1], "recovery"), false);
+        assert.deepEqual([records[1].issues[0].stage,records[1].issues.length],["publication",2]);
         assert.ok(!sample.events.some(([kind, path]) => kind === "remove" && path === "/work/1.pdf"));
     });
 }
@@ -36,8 +36,10 @@ for (const stage of ["recovery", "issues", "cause"]) {
         const sample=fixture(3,{mode:"separate"});const {publish} = sample.ports;
         sample.ports.publish=(path,destination)=>{if(path==="/work/1.pdf"){throw error;}return publish(path,destination);};
         const records=(await executeDocuments(sample.ports,sample.plans));
-        assert.deepEqual(records.map(record=>record.state),["saved","recovered","not-started"]);
-        assert.equal(records[1].recovery,"/work/1.pdf");assert.equal(records[1].fatal,true);
+        assert.deepEqual(records.map(record=>record.state),["saved","failed","not-started"]);
+        assert.equal(Object.hasOwn(records[1], "recovery"), false);
+        assert.equal(sample.artifacts.get("/work/1.pdf").state, "validated");
+        assert.equal(records[1].fatal, true);
     });
 }
 
@@ -144,9 +146,11 @@ for(const mode of ["combined","separate"]) {
     test(`${mode} post-validation transition fault retains registered bytes and prior commits`,async ()=>{
         const sample=fixture(3,{mode});failValidatedTransition(sample,mode==="combined"?0:1);
         const records=(await executeDocuments(sample.ports,sample.plans));const current=records[mode==="combined"?0:1];
-        assert.equal(current.state,"recovered");assert.equal(current.issues[0].message,"validation transition fault");
-        assert.ok(sample.owned.has(current.recovery));assert.equal(sample.artifacts.get(current.recovery).state,"validating");
-        if(mode==="separate"){assert.deepEqual(records.map(record=>record.state),["saved","recovered","not-started"]);}
+        assert.equal(current.state, "failed"); assert.equal(current.issues[0].message, "validation transition fault");
+        assert.equal(Object.hasOwn(current, "recovery"), false);
+        const retained = mode === "combined" ? "/work/0.pdf" : "/work/1.pdf";
+        assert.ok(sample.owned.has(retained)); assert.equal(sample.artifacts.get(retained).state, "validating");
+        if(mode==="separate"){assert.deepEqual(records.map(record=>record.state),["saved","failed","not-started"]);}
     });
 }
 

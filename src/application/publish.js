@@ -1,5 +1,5 @@
 "use strict";
-const { requireOriginal, confirmClaim } = require("./publication-name.js");
+const { requireOriginal, confirmClaim, observeClaim } = require("./publication-name.js");
 const { requireValidatedArtifact, isPublished } = require("../core/artifacts.js");
 const { keep } = require("./recovery.js");
 const { settleSaved } = require("./settling.js");
@@ -29,22 +29,37 @@ function publicationDiagnostic(context, error) {
     return { ...diagnostic, message: detail };
 }
 
-async function failedPublication(context, error, issueStart) {
-    const { job, paths, claimed, area } = context;
-    if (error && Object.hasOwn(error, "recovery")) { throw error; }
-    if (isUserCanceled(error) && isPublished(job.publication.facts(paths.final), {
-        claimedIdentity: claimed.identity, claimedSize: claimed.size
-    })) {
-        confirmClaim(context);
-        try { job.progress.requestStop(); }
-        catch (fault) { job.cleanupIssues.push(...issuesOf(fault, "cleanup")); }
-        return saved(context, issueStart);
-    }
+function savedAtStop(context, issueStart) {
+    const { job, claimed } = context;
+    const observed = observeClaim(context);
+    if (!context.attempted || !isPublished(observed, { claimedIdentity: claimed.identity, claimedSize: claimed.size })) { return null; }
+    confirmClaim(context, observed);
+    try { job.progress.requestStop(); }
+    catch (fault) { job.cleanupIssues.push(...issuesOf(fault, "cleanup")); }
+    return saved(context, issueStart);
+}
+
+async function recoverAfterFailure(context, error) {
+    const { job, paths, area } = context;
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: error, candidate: area ? { folder: area.directory } : null });
     const failure = await keep(job, paths, { reasons: [diagnosticText(error)], staging: area });
     const issues = [{ ...issueMessage(publicationCode(error), "publication", "publicationDestinationFailed"),
         diagnostic: publicationDiagnostic(context, error) }, ...failure.issues.slice(1)];
     throw new IssueError(failure.message, { cause: failure, recovery: failure.recovery, issues });
+}
+
+async function failedPublication(context, error, issueStart) {
+    if (error && Object.hasOwn(error, "recovery")) { throw error; }
+    if (!isUserCanceled(error)) { return recoverAfterFailure(context, error); }
+    try {
+        return savedAtStop(context, issueStart) ?? await recoverAfterFailure(context, error);
+    } catch (failure) {
+        const issues = issuesOf(failure, "publication");
+        if (issues.some((issue) => issue.code === ISSUE.canceled)) { throw failure; }
+        const [issue] = issues;
+        throw new IssueError(issue.message, { cause: error, recovery: failure && Object.hasOwn(failure, "recovery") ? failure.recovery : null,
+            issues: [...issues, ...issuesOf(error, "publication")] });
+    }
 }
 
 function originalFacts(publication, staged) {

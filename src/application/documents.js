@@ -137,12 +137,20 @@ function resolveValidationFailure(context) {
 }
 
 function documentFailure(context, error) {
-    const { artifact, record, stage } = context;
+    const { record, stage } = context;
     record.issues.push(...issuesOf(error, stage).map((issue) => stage === "preparation"
         ? { ...issue, source: issue.source ?? context.source } : issue));
     if (record.state === "validated") {
-        if (error && Object.hasOwn(error, "recovery") && error.recovery === null) { record.state = "failed"; record.fatal = true; }
-        else { Object.assign(record, { state: "recovered", recovery: error?.recovery ?? artifact.path }); }
+        const recovery = error && Object.hasOwn(error, "recovery") ? error.recovery : undefined;
+        if (typeof recovery === "string" && recovery.length > 0) {
+            Object.assign(record, { state: "recovered", recovery });
+        } else {
+            if (recovery !== null) {
+                record.issues.push(issueMessage(ISSUE.fault, "publication", "publicationOriginalUnknown"));
+            }
+            record.state = "failed";
+            record.fatal = true;
+        }
     } else if (record.state !== "saved") {
         record.state = isUserCanceled(error) ? "canceled" : "failed";
         resolveValidationFailure(context);
@@ -170,8 +178,9 @@ function handleDocumentFailure(context, error) {
         context.record.issues.push(...issuesOf(failure, "failure-reporting"));
         context.record.fatal = true;
         if (context.record.state === "validated") {
-            Object.assign(context.record, { state: "recovered", recovery: context.artifact.path });
-        } else if (context.record.state !== "saved") { context.record.state = "failed"; }
+            context.record.issues.push(issueMessage(ISSUE.fault, "publication", "publicationOriginalUnknown"));
+        }
+        if (!["saved", "recovered"].includes(context.record.state)) { context.record.state = "failed"; }
     }
 }
 
