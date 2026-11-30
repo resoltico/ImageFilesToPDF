@@ -302,7 +302,8 @@ lookup uses absolute `PATH` directories in order. Windows uses `.exe` files.
 The built-in capability probe includes a Unicode-named PNG. Some libvips builds omit optional codecs. The pinned
 Windows `all` distribution includes AVIF decoding and omits HEVC. HEIC photos
 need a libvips build with an HEVC decoder. Linux Ultra HDR also requires a build
-with the corresponding codec. [libvips Windows build variants](https://github.com/libvips/build-win64-mxe/tree/v8.18.8#heic-support) The CLI checks PNG/APNG structure to detect additional
+with the corresponding codec. [libvips Windows HEVC dependencies](https://github.com/libvips/build-win64-mxe/tree/v8.18.8#hevc-related-dependencies)
+The CLI checks PNG/APNG structure to detect additional
 images, including an APNG with a separate default image. Malformed or
 unverifiable image-count metadata is refused.
 
