@@ -248,3 +248,13 @@ test("a canceled run with an independent transport issue reports the failure", (
     runQuickAction(["/input.png"], fixture);
     assert.deepEqual(fixture.events, ["close", ["result", "canceled"]]);
 });
+
+test("an acceptance has no preference effect when a settings view supplies no save callback", () => {
+    const fixture = ports({ runEngine(items, hooks) {
+        hooks.settings({ count: 1 });
+        hooks.acceptSettings({ quality: 80 });
+        return completeRun();
+    } });
+    runQuickAction(["/input.png"], fixture);
+    assert.deepEqual(fixture.events.at(-1), ["result", "complete"]);
+});

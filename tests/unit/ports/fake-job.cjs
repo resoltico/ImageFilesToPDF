@@ -14,7 +14,7 @@ const { runOutcome } = require("../../../src/core/outcomes.js");
 const { createProgress } = require("../../../src/application/progress.js");
 
 
-const geometry = calculatePageGeometry({
+const geometry = () => calculatePageGeometry({
     paperSize: "A4",
     orientation: "Portrait",
     resolutionLimit: 72,
@@ -28,7 +28,7 @@ const tools = { vips: "/v/vips", vipsheader: "/v/vipsheader", pdfcpu: "/v/pdfcpu
 function makeJob(app) {
     return {
         operations: app.operations,
-        geometry,
+        geometry: geometry(),
         settings: { quality: 85, background: "#FFFFFF" },
         timestamp: "20260904_010203",
         workspace: "/tmp/ImageFilesToPDF.X",
@@ -77,4 +77,4 @@ async function runJob(job, sources) {
     return runOutcome(documents, [], issues, job.progress.diagnostics);
 }
 
-module.exports = { geometry, makeJob, imageOf, preparePage, createJob, runJob, conversionOperations, checkRequiredTools };
+module.exports = { makeJob, imageOf, preparePage, createJob, runJob, conversionOperations, checkRequiredTools };

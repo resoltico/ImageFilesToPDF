@@ -322,3 +322,12 @@ test("the Finder attaches the underlying phase violation to an out-of-order erro
     const engine = scriptedChild({ output: [line(HELLO), line({ type: "settings-invalid", issues: [] })] });
     assert.throws(session(engine, hooks()).run, (error) => error.cause?.message === message("engineMessageOrder"));
 });
+
+test("teardown after a bridge throws a non-error value retains both diagnostics", () => {
+    const engine = scriptedChild({ output: [line(HELLO)] });
+    // eslint-disable-next-line no-throw-literal -- JavaScript for Automation can throw a non-error value.
+    engine.tick = () => { throw null; };
+    engine.close = () => { throw new Error("Could not close the watcher."); };
+    assert.throws(session(engine, hooks()).run, (error) =>
+        error.diagnostic.earlier === "Unknown error" && error.diagnostic.message === "Could not close the watcher.");
+});

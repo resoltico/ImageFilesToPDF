@@ -127,10 +127,9 @@ function chooseSettings(app, context, injected = {}) {
         const answers = preference.state === "valid" ? answersFromSettings(preference.settings) : undefined;
         const settings = collectSettings(app, { context, problems: corrections, answers }, bridge, present);
         onAccept?.((accepted) => {
-            const diagnostics = memory.diagnostics ?? [];
-            const start = diagnostics.length;
+            const start = memory.diagnostics?.length;
             memory.remember(encode(accepted));
-            context.diagnostics?.push(...diagnostics.slice(start));
+            context.diagnostics?.push(...(memory.diagnostics?.slice(start) ?? []));
         });
         return settings;
     } finally {

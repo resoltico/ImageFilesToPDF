@@ -95,11 +95,11 @@ function settledOutcome(ports, app, input, progress) {
         const items = ports.collect(app, input).inputItems.map(rawItem);
         let lastContext = null;
         let previous = null;
-        let remember = null;
+        let remember = () => undefined;
         const hooks = {
             progress: progress.progress, stopped: progress.stopped,
             review(context) { progress.pause(); return ports.review(app, context); },
-            acceptSettings(values) { remember?.(values); },
+            acceptSettings(values) { remember(values); },
             settings(context, problems) {
                 progress.pause();
                 lastContext = context ?? lastContext;

@@ -4,9 +4,10 @@ const { noImagesHeadline, describeNoImages, workspaceText } = require("../../cor
 const { showCompletion } = require("./completion.js");
 const { showDetails } = require("./details-dialog.js");
 
-function reportNoImages(app, rejected, diagnostics = []) {
+function reportNoImages(app, rejected, diagnostics) {
     const workspaces = workspaceText(diagnostics);
-    const detail = [describeNoImages(rejected, false), workspaces].filter(Boolean).join("\n\n");
+    const explanation = describeNoImages(rejected, false);
+    const detail = workspaces ? `${explanation}\n\n${workspaces}` : explanation;
     const summary = noImagesHeadline(rejected);
     showDetails(app, { title: APP_NAME, summary, detail, fallbackDetail: `${summary}\n\n${detail}`, buttons: ["OK"] });
     return undefined;

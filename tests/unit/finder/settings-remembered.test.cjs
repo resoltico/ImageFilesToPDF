@@ -214,6 +214,7 @@ test("an engine refusal highlights the field and opens the attempted settings be
     const accepted = { ...selected, quality: 72 };
     remember(accepted);
     assert.deepEqual(memory.state.wrote, [encode(accepted)]);
+    assert.deepEqual(context.diagnostics, []);
 });
 
 test("the stepwise retry shows the refusal and retains the draft", () => {
@@ -234,6 +235,7 @@ test("the stepwise retry shows the refusal and retains the draft", () => {
             assert.equal(dialogs.find(([text]) => text.startsWith("JPEG quality"))[1].defaultAnswer, "71");
         }
         assert.equal(dialogs[0][0], "Engine quality refusal.");
+        assert.deepEqual(dialogs[0][1].buttons, ["Cancel", "Correct Settings"]);
     }
 });
 
@@ -250,4 +252,22 @@ test("the preference refusal alert names the app and never writes when canceled"
     assert.equal(alert.accessoryView.documentView.string, "");
     assert.deepEqual(alert.buttons, ["Use Defaults", "Cancel"]);
     assert.deepEqual(stored.state.wrote, []);
+});
+
+test("acceptance appends new preference diagnostics once", () => {
+    const old = { code: "preferences-read", message: "Read failed." };
+    const late = { code: "preferences-write", message: "Write failed." };
+    const context = previewContext(1, [], { diagnostics: [] });
+    const host = acceptingHost();
+    let remember = null;
+    const values = chooseSettings(host, context, { bridge: null,
+        onAccept: (callback) => { remember = callback; },
+        openMemory: () => {
+            const diagnostics = [old];
+            return { recall: () => undefined, diagnostics, remember: () => diagnostics.push(late) };
+        }
+    });
+    assert.deepEqual(context.diagnostics, [old]);
+    remember(values);
+    assert.deepEqual(context.diagnostics, [old, late]);
 });

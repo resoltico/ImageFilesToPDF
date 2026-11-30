@@ -8,16 +8,7 @@ const {
     buildPdfcpuImportArgv,
     buildPdfcpuValidateArgv
 } = require("../../../src/backend/pdfcpu.js");
-const { calculatePageGeometry } = require("../../../src/core/geometry.js");
-
-const geometry = calculatePageGeometry({
-    paperSize: "A4",
-    orientation: "Portrait",
-    resolutionLimit: 300,
-    quality: 92,
-    mode: "combined",
-    background: "#FFFFFF"
-});
+const geometry = { widthPoints: 595.2756, heightPoints: 841.8898, resolutionLimit: 300 };
 
 test("pdfcpu import describes the page and preserves page order", () => {
     assert.deepEqual(

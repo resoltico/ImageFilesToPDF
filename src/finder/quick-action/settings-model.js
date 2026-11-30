@@ -8,9 +8,13 @@ function controlFor(field) {
     const rule = SETTINGS_SCHEMA[field];
     return { field, label: `${rule.name}:`, prompt: rule.kind === "integer" ? `${rule.name} (${rule.minimum}–${rule.maximum}${rule.unit ? ` ${rule.unit}` : ""}):` : `${rule.name}:`, defaultValue: rule.default,
         defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint: rule.formHint,
-        choices: (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` })) };
+        get choices() {
+            return (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` }));
+        }
+    };
 }
-const CONTROLS = Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, controlFor(field)]));
+const CONTROLS = {};
+for (const field of SETTINGS_FIELDS) { CONTROLS[field] = controlFor(field); }
 const PAPER_SIZE = CONTROLS.paperSize;
 const BACKGROUND = CONTROLS.background;
 
@@ -61,7 +65,7 @@ function formRows(answers, invalid) {
         label: control.label,
         value: String(answers[key]),
         invalid: invalid.has(key),
-        options: control.choices.map((choice) => ({ ...choice }))
+        options: control.choices
     }));
 
     const { field, label, hint, choices: presets } = BACKGROUND;
@@ -73,7 +77,7 @@ function formRows(answers, invalid) {
         value: String(answers[field]),
         invalid: invalid.has(field),
         // Named preset captions retain their canonical RGB values.
-        options: presets.map((choice) => ({ ...choice }))
+        options: presets
     };
 
     const numbers = NUMBER_ROWS.map(({ key, control }) => ({

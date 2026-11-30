@@ -177,9 +177,15 @@ test("work committed at a native Stop stays saved even if latching Stop fails", 
         assert.equal(link(from, to).state, "created");
         throw new UserCanceled();
     };
+    const stored = "/out/Result.pdf";
+    app.publication.actualPath = (file) => {
+        assert.equal(file, target);
+        app.files.set(stored, app.files.get(file));
+        return stored;
+    };
     job.progress.requestStop = () => { throw new Error("Stop observer failed."); };
     const saved = await publishPdf(job, staged, target);
-    assert.equal(saved.path, target);
-    assert.ok(app.files.has(target));
+    assert.equal(saved.path, stored);
+    assert.ok(app.files.has(stored));
     assert.deepEqual(saved.issues.map(({ stage, message: detail }) => [stage, detail]), [["cleanup", "Stop observer failed."]]);
 });
