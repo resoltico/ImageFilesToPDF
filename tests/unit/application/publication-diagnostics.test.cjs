@@ -320,3 +320,15 @@ test("an absent private observation after Stop cannot be advertised as recovery"
         return true;
     });
 });
+
+test("a new fault while handling Stop preserves Stop without inferring a recovery path", async () => {
+    const { app, job } = fixture({ faults: { copyBeside: new UserCanceled() } });
+    app.publication.link = () => ({ state: "cross-device" });
+    job.operations.closeStaging = () => { throw new Error("Staging cleanup failed unexpectedly."); };
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, null);
+        assert.ok(error.issues.some(({ code }) => code === "canceled"));
+        assert.ok(error.issues.some(({ message: detail }) => detail === "Staging cleanup failed unexpectedly."));
+        return true;
+    });
+});

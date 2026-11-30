@@ -295,3 +295,12 @@ test("a throwing recovery getter retains the artifact without turning it into a 
     assert.ok(result.issues.some(({ stage }) => stage === "failure-reporting"));
     assert.equal(sample.artifacts.get("/work/0.pdf").state, "validated");
 });
+
+test("an empty publication recovery value cannot make a validated record recovered", async () => {
+    const error = new IssueError("Publication failed.", { recovery: "" });
+    const sample = fixture(1, { ports: { publish: () => { throw error; } } });
+    const [record] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "failed");
+    assert.equal(Object.hasOwn(record, "recovery"), false);
+    assert.ok(record.issues.some(({ message: detail }) => /no trustworthy recovery path/u.test(detail)));
+});
