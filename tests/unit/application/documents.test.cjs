@@ -205,6 +205,7 @@ test("explicitly unavailable recovery never invents the registered artifact as a
         const records = (await executeDocuments(sample.ports, sample.plans));
         assert.equal(records[0].state, "failed"); assert.equal(records[0].fatal, true);
         assert.equal(Object.hasOwn(records[0], "recovery"), false);
+        assert.deepEqual(records[0].issues.map(({ message }) => message), ["Original no longer verified."]);
         assert.equal(records[1].state, "not-started");
         assert.equal(sample.artifacts.get("/work/0.pdf").state, "validated");
         assert.equal(sample.events.some(([kind, path]) => kind === "remove" && path.endsWith(".pdf")), false, "retained ownership is not deletion authority");

@@ -2,7 +2,8 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {executeDocuments}=require("../../../src/application/documents.js");
-const {OperationError,UserCanceled}=require("../../../src/core/errors.js");
+const {IssueError,OperationError,UserCanceled}=require("../../../src/core/errors.js");
+const {message}=require("../../../src/core/messages.js");
 const {runOutcome}=require("../../../src/core/outcomes.js");
 const {fixture}=require("./fixture-documents.cjs");
 
@@ -15,6 +16,8 @@ for (const thrown of [null, undefined, new TypeError("publication fault")]) {
         assert.equal(records[0].output, "/out/0.pdf.actual");
         assert.equal(Object.hasOwn(records[1], "recovery"), false);
         assert.deepEqual([records[1].issues[0].stage,records[1].issues.length],["publication",2]);
+        assert.deepEqual([records[1].issues[1].code,records[1].issues[1].stage,records[1].issues[1].message],
+            ["fault","publication",message("publicationOriginalUnknown")]);
         assert.ok(!sample.events.some(([kind, path]) => kind === "remove" && path === "/work/1.pdf"));
     });
 }
@@ -40,8 +43,23 @@ for (const stage of ["recovery", "issues", "cause"]) {
         assert.equal(Object.hasOwn(records[1], "recovery"), false);
         assert.equal(sample.artifacts.get("/work/1.pdf").state, "validated");
         assert.equal(records[1].fatal, true);
+        assert.deepEqual([records[1].issues.at(-1).stage,records[1].issues.at(-1).message],
+            ["publication",message("publicationOriginalUnknown")]);
     });
 }
+
+test("failure reporting retains a verified recovery even if an issue becomes unreadable", async () => {
+    let codeReads = 0;
+    const issue = { get code() {
+        if (codeReads++ === 1) { throw new Error("Issue became unreadable."); }
+        return "publication";
+    } };
+    const error = new IssueError("save failed", { recovery: "/verified.pdf", issues: [issue] });
+    const sample = fixture(2, { mode: "separate", ports: { publish: () => { throw error; } } });
+    const [record, next] = await executeDocuments(sample.ports, sample.plans);
+    assert.deepEqual([record.state, record.recovery, record.fatal, next.state], ["recovered", "/verified.pdf", true, "not-started"]);
+    assert.equal(record.issues.at(-1).stage, "failure-reporting");
+});
 
 test("all disposable pages receive cleanup attempts without masking the import failure",async ()=>{
     const sample=fixture(3);sample.ports.import=()=>{throw new OperationError("import disk full");};

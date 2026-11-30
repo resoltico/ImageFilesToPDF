@@ -101,8 +101,9 @@ test("an unconfirmed claim while the original changed names the claim as the can
         return facts(path);
     };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        const { candidate } = error.issues[0].diagnostic;
+        const { candidate, ...observed } = error.issues[0].diagnostic;
         assert.deepEqual([candidate.path, candidate.size], [target, 1024]);
+        assert.equal(Object.hasOwn(observed, "detail"), false);
         return true;
     });
 });
@@ -285,9 +286,11 @@ test("a new checkpoint after a collision cannot claim a matching pre-existing li
         assert.equal(output, target);
         return { state: "exists" };
     };
-    app.publication.actualPath = () => assert.fail("No claim was attempted at the new candidate.");
+    let nameLookups = 0;
+    app.publication.actualPath = () => { nameLookups += 1; return next; };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged);
     assert.equal(checkpoints, 2);
+    assert.equal(nameLookups, 0);
 });
 
 test("a missing destination observation after a native Stop still verifies the private copy", async () => {
@@ -296,8 +299,11 @@ test("a missing destination observation after a native Stop still verifies the p
     job.storage.downloads = null;
     job.publication.link = () => { throw new UserCanceled(); };
     app.publication.facts = (file) => file === target ? null : facts(file);
-    await assert.rejects(() => publishPdf(job, staged, target), (error) =>
-        error.recovery === staged && error.issues.some(({ code }) => code === "canceled"));
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, staged);
+        assert.deepEqual(error.issues.filter(({ code }) => code === "canceled").map(({ stage }) => stage), ["publication"]);
+        return true;
+    });
 });
 
 test("an absent private observation after Stop cannot be advertised as recovery", async () => {
@@ -322,13 +328,21 @@ test("an absent private observation after Stop cannot be advertised as recovery"
 });
 
 test("a new fault while handling Stop preserves Stop without inferring a recovery path", async () => {
+    const { executeDocuments } = require("../../../src/application/documents.js");
+    const { fixture: documentFixture } = require("./fixture-documents.cjs");
+    const sample = documentFixture(2, { mode: "separate" });
     const { app, job } = fixture({ faults: { copyBeside: new UserCanceled() } });
+    app.files.set("/work/0.pdf", app.publication.facts(staged));
+    job.artifacts = sample.artifacts;
+    sample.ports.publish = (file, output) => publishPdf(job, file, output);
     app.publication.link = () => ({ state: "cross-device" });
     job.operations.closeStaging = () => { throw new Error("Staging cleanup failed unexpectedly."); };
-    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.equal(error.recovery, null);
-        assert.ok(error.issues.some(({ code }) => code === "canceled"));
-        assert.ok(error.issues.some(({ message: detail }) => detail === "Staging cleanup failed unexpectedly."));
-        return true;
-    });
+    const [record, next] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "failed");
+    assert.equal(next.state, "not-started");
+    assert.equal(Object.hasOwn(record, "recovery"), false);
+    assert.deepEqual(record.issues.map(({ code, stage }) => [code, stage]),
+        [["fault", "publication"], ["canceled", "publication"], ["fault", "publication"]]);
+    assert.equal(record.issues[0].message, "Staging cleanup failed unexpectedly.");
+    assert.equal(record.issues[2].message, message("publicationOriginalUnknown"));
 });

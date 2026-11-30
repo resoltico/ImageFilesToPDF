@@ -57,7 +57,8 @@ async function failedPublication(context, error, issueStart) {
         const issues = issuesOf(failure, "publication");
         if (issues.some((issue) => issue.code === ISSUE.canceled)) { throw failure; }
         const [issue] = issues;
-        throw new IssueError(issue.message, { cause: error, recovery: failure && Object.hasOwn(failure, "recovery") ? failure.recovery : null,
+        throw new IssueError(issue.message, { cause: error,
+            ...(failure && Object.hasOwn(failure, "recovery") ? { recovery: failure.recovery } : {}),
             issues: [...issues, ...issuesOf(error, "publication")] });
     }
 }
