@@ -181,7 +181,7 @@ test("extra or malformed output after a receipt leaves the receipt attached", ()
 test("an engine that ends badly fails the session, keeping what it said", () => {
     const silent = scriptedChild({ status: 2, diagnostic: "crashed" });
     assert.throws(session(silent, hooks()).run, (error) => error.message === message("engineSessionFailed") &&
-        error.diagnostic.process === "crashed" && error.diagnostic.status === 2);
+        error.diagnostic.message === "crashed" && error.diagnostic.status === 2);
     for (const engine of [
         scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)], status: 1 }),
         scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)], inputBroken: true })

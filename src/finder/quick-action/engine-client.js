@@ -87,10 +87,11 @@ function routeEvent(event, hooks, session, messages) {
 }
 
 function sessionFailure(child, cause, outcome) {
-    const diagnostic = { message: errorMessage(cause) };
+    const diagnostic = { message: cause === undefined ? message("engineSessionFailed") : errorMessage(cause) };
+    const field = cause === undefined ? "message" : "process";
     try {
         const { status, diagnostic: processDiagnostic } = child.result();
-        Object.assign(diagnostic, { status, ...(processDiagnostic ? { process: processDiagnostic } : {}) });
+        Object.assign(diagnostic, { status, ...(processDiagnostic ? { [field]: processDiagnostic } : {}) });
     } catch (error) { diagnostic.statusObservation = errorMessage(error); }
     return new OperationError(message("engineSessionFailed"), { diagnostic, outcome, cause });
 }
