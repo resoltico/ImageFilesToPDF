@@ -198,7 +198,8 @@ Required lifecycle cases:
   refusal, corrupt or unknown metadata, EXIF orientation, ICC profiles, alpha and
   scaling.
 - Strict settings types, unknown fields, timestamp presence, canonical defaults
-  and equal results from the form and the command line.
+  and equal results from the form and the command line. Finder retry probes
+  verify field highlighting, draft retention, and persistence after acceptance.
 - Source changes before, during and after capture; inspection and rendering must
   use identical private bytes.
 - Page queue bounds: at most 32 queued pages and 64 MiB of encoded page data, a
@@ -206,6 +207,10 @@ Required lifecycle cases:
   prepared page may coexist with a full queue, an oversized page is imported alone,
   and the final page count must be exact. Measure retained page records and bytes
   separately from process memory.
+  The POSIX fixture observes actual header batches for 205 candidate paths and
+  two page imports for 40 admitted images. Valid SVG headers account for the
+  remaining refusals. The fixture checks import size, queue occupancy, source
+  bytes and the PDF page count independently of the CLI receipt.
 - At least 12 two-process publication rounds per mode, with unique actual paths,
   complete valid PDFs and occupied entries preserved.
 - Faults at workspace registration, validation, release, disposal and reporting;

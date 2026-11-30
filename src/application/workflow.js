@@ -14,6 +14,7 @@ async function acceptedSettings(interaction, context) {
     while (!result.settings) {
         result = validateSettings(await interaction.settings(context, result.issues));
     }
+    interaction.acceptSettings(result.settings);
     return result.settings;
 }
 

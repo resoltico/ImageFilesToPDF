@@ -14,6 +14,7 @@ const { engineSession } = require("../../../src/finder/quick-action/engine-clien
 const { VERSION, MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
 const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { message } = require("../../../src/core/messages.js");
+const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { chosenExecutableIssue } = require("../../../src/core/setup.js");
 
 const BIN = "/opt/x/bin";
@@ -64,6 +65,7 @@ function hooks(overrides = {}) {
         progress: (event) => calls.push(["progress", event.type]),
         review: (context) => calls.push(["review", context.count]),
         settings: (context, issues) => { calls.push(["settings", issues?.length ?? null]); return { quality: 80 }; },
+        acceptSettings: () => undefined,
         stopped: () => false,
         ...overrides
     };
@@ -89,13 +91,13 @@ test("a conversation answers review and settings, reports progress, and returns 
         answer: (event) => ({
             start: [line({ type: "progress", phase: "progressCheckingTools", images: 0, done: 0, total: 0 }), line({ type: "review", context: CONTEXT })],
             continue: [line({ type: "settings-needed", context: CONTEXT })],
-            settings: [line(OUTCOME)]
+            settings: [line({ type: "settings-accepted", values: DEFAULT_SETTINGS }), line(OUTCOME)]
         })[event.type] ?? []
     });
-    const hookSet = hooks();
+    const hookSet = hooks({ acceptSettings(values) { this.calls.push(["accepted", values]); } });
     const { run, launched, materialized } = session(engine, hookSet, { session: { chosen: { vips: "/v/vips", other: "/x" } } });
     assert.deepEqual(run(), RECEIPT);
-    assert.deepEqual(hookSet.calls, [["progress", "progress"], ["review", 1], ["settings", null]]);
+    assert.deepEqual(hookSet.calls, [["progress", "progress"], ["review", 1], ["settings", null], ["accepted", DEFAULT_SETTINGS]]);
     assert.deepEqual(engine.sent, [{ type: "start", inputItems: ["/in/a.png"], toolPaths: { vips: "/v/vips" } },
         { type: "continue" }, { type: "settings", values: { quality: 80 } }]);
     assert.deepEqual(materialized, [[{ identity: "paired" }, "/Users/someone"]]);
@@ -307,4 +309,15 @@ test("cleanup after an early bridge fault reports both causes without inventing 
     assert.throws(session(engine, hooks()).run, (error) =>
         error.outcome === undefined && error.diagnostic.earlier === "The engine message is not valid JSON." &&
         error.diagnostic.message === "Bridge cleanup failed.");
+});
+
+test("an engine that ends after the hello without a diagnostic explains the failure", () => {
+    const engine = scriptedChild({ output: [line(HELLO)] });
+    assert.throws(session(engine, hooks()).run, (error) =>
+        error.diagnostic.message === message("engineSessionFailed") && error.diagnostic.status === 0);
+});
+
+test("the Finder attaches the underlying phase violation to an out-of-order error", () => {
+    const engine = scriptedChild({ output: [line(HELLO), line({ type: "settings-invalid", issues: [] })] });
+    assert.throws(session(engine, hooks()).run, (error) => error.cause?.message === message("engineMessageOrder"));
 });

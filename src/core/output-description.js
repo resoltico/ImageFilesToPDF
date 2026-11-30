@@ -67,7 +67,7 @@ function destinationSummary(context, mode) {
         return "";
     }
 
-    if (folders.length === 1 || mode === PDF_MODE.combined) {
+    if (folders.length === 1) {
         return `Save to: ${folders[0]}`;
     }
 
@@ -77,10 +77,10 @@ function destinationSummary(context, mode) {
 
 function formSummary(context, mode) {
     const { count = 0 } = context;
-    const folders = context.previews?.[mode].folders ?? [];
     if (count === 0) { return "Choose the PDF settings."; }
+    const { folders } = context.previews[mode];
     let destination = "the source folder";
-    if (folders.length > 1 && mode === PDF_MODE.separate) { destination = plural(folders.length, "folder"); }
+    if (folders.length > 1) { destination = plural(folders.length, "folder"); }
     else if (folders.length > 0) { const name = basename(folders[0]); destination = name ? `${name}/` : "/"; }
     return `${plural(count, "image")} → ${outputSummary(mode, context)}, saved in ${destination}`;
 }

@@ -54,6 +54,7 @@ function conversion(selection, process) {
             let chosen = validateSettings(await session.settings(selection));
             if (!chosen.settings) { chosen = validateSettings(await session.settings(selection, chosen.issues)); }
             assert.deepEqual(chosen.settings, DEFAULT_SETTINGS);
+            session.acceptSettings(chosen.settings);
             await process?.(commands, session.sink);
             return runOutcome([saved], selection.rejected);
         } catch (error) { return failedRun(error); }
@@ -74,6 +75,7 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     pipe.send({ type: "settings", values: {} });
     assert.equal((await pipe.next("settings-invalid")).issues.length, 6);
     pipe.send(settings);
+    assert.deepEqual((await pipe.next("settings-accepted")).values, DEFAULT_SETTINGS);
     assert.deepEqual(await pipe.next("progress"), { type: "progress", done: 1, total: 1, images: 1, phase: "progressSaved" });
     assert.deepEqual((await pipe.next("outcome")).receipt, runOutcome([saved], [refused]));
     await pipe.close();
@@ -110,6 +112,7 @@ test("Stop during active work is latched until the next safe checkpoint", { time
     pipe.send(start);
     await pipe.next("settings-needed");
     pipe.send(settings);
+    await pipe.next("settings-accepted");
     await pipe.next("progress");
     pipe.send({ type: "stop" });
     await setImmediate();

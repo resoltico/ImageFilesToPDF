@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { publishPdf } = require("../../../src/application/publish.js");
 const { message } = require("../../../src/core/messages.js");
-const { IssueError } = require("../../../src/core/errors.js");
+const { IssueError, UserCanceled } = require("../../../src/core/errors.js");
 const { fixture, staged, target } = require("../ports/publication-fixture.cjs");
 
 const DOWNLOADS = "/Downloads/result.pdf";
@@ -167,4 +167,19 @@ test("a Downloads copy that fails while the original changes names its staging f
         assert.match(error.issues[0].diagnostic.candidate.folder, /^\/Downloads\//u);
         return true;
     });
+});
+
+test("work committed at a native Stop stays saved even if latching Stop fails", async () => {
+    const { app, job } = fixture();
+    const { link } = app.publication;
+    app.publication.link = (from, to) => {
+        assert.equal(to, target);
+        assert.equal(link(from, to).state, "created");
+        throw new UserCanceled();
+    };
+    job.progress.requestStop = () => { throw new Error("Stop observer failed."); };
+    const saved = await publishPdf(job, staged, target);
+    assert.equal(saved.path, target);
+    assert.ok(app.files.has(target));
+    assert.deepEqual(saved.issues.map(({ stage, message: detail }) => [stage, detail]), [["cleanup", "Stop observer failed."]]);
 });

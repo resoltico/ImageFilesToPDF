@@ -159,7 +159,7 @@ test("confirmed public output survives original replacement during name lookup w
     assert.equal(app.events.some(([event, path]) => event === "removeFile" && path === staged), false);
 });
 
-test("original replacement before Downloads release preserves its named candidate without claiming recovery", async () => {
+test("original replacement after Downloads confirmation preserves the confirmed recovery and leaves the replacement alone", async () => {
     const { app, job } = fixture();
     const { link } = job.publication;
     const read = job.publication.facts;
@@ -169,7 +169,11 @@ test("original replacement before Downloads release preserves its named candidat
     job.publication.actualPath = (path) => { changed = true; return path; };
     job.publication.facts = (path) => changed && path === staged ? { identity: "9:9", size: original.size } : read(path);
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.equal(error.recovery, null); assert.equal(error.issues[0].diagnostic.candidate.path, "/Downloads/result.pdf"); return true;
+        assert.equal(error.recovery, "/Downloads/result.pdf");
+        const cleanup = error.issues.find(({ stage }) => stage === "cleanup");
+        assert.equal(cleanup.diagnostic.candidate.path, error.recovery);
+        assert.equal(cleanup.diagnostic.observed.identity, "9:9");
+        return true;
     });
     assert.ok(app.files.has(staged)); assert.ok(app.files.has("/Downloads/result.pdf"));
     assert.equal(job.artifacts.get(staged).state, "validated");

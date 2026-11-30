@@ -8,7 +8,7 @@ test("the conversation requires start, allows a retry before work, and settles o
     assert.throws(() => session.accept("start"), /out of order/u);
     session.accept("hello");
     assert.throws(() => session.accept("progress"), /out of order/u);
-    for (const type of ["start", "review", "continue", "settings-needed", "settings", "settings-invalid", "settings", "progress"]) {
+    for (const type of ["start", "review", "continue", "settings-needed", "settings", "settings-invalid", "settings", "settings-accepted", "progress"]) {
         session.accept(type);
     }
     assert.throws(() => session.accept("settings-invalid"), /out of order/u);
@@ -34,9 +34,9 @@ test("each conversation state rejects messages from other phases", () => {
     const reviewed = [...review, "continue"];
     const settings = [...reviewed, "settings-needed"];
     const submitted = [...settings, "settings"];
-    const working = [...submitted, "progress"];
+    const working = [...submitted, "settings-accepted", "progress"];
     const known = ["hello", "start", "review", "continue", "cancel", "settings-needed",
-        "settings", "settings-invalid", "progress", "stop", "outcome", ""];
+        "settings", "settings-invalid", "settings-accepted", "progress", "stop", "outcome", "", "constructor"];
     for (const [prefix, allowed] of [
         [[], ["hello"]],
         [hello, ["start"]],
@@ -44,10 +44,10 @@ test("each conversation state rejects messages from other phases", () => {
         [review, ["continue", "cancel", "stop", "outcome"]],
         [reviewed, ["settings-needed", "stop", "outcome"]],
         [settings, ["settings", "stop", "outcome"]],
-        [submitted, ["settings-invalid", "progress", "stop", "outcome"]],
+        [submitted, ["settings-invalid", "settings-accepted", "stop", "outcome"]],
         [[...submitted, "settings-invalid"], ["settings", "stop", "outcome"]],
         [working, ["progress", "stop", "outcome"]],
-        [[...review, "cancel"], ["review", "settings-needed", "settings-invalid", "progress", "stop", "outcome"]],
+        [[...review, "cancel"], ["review", "settings-needed", "settings-invalid", "settings-accepted", "progress", "stop", "outcome"]],
         [[...start, "outcome"], []]
     ]) {
         for (const type of known) {
@@ -57,4 +57,19 @@ test("each conversation state rejects messages from other phases", () => {
             else { assert.throws(() => session.accept(type), /out of order/u, `${prefix}: ${type}`); }
         }
     }
+});
+
+test("only active conversations expose Stop, including review and correction", () => {
+    const session = conversation();
+    assert.equal(session.canStop, false);
+    session.accept("hello");
+    assert.equal(session.canStop, false);
+    for (const event of ["start", "review", "continue", "settings-needed", "settings", "settings-invalid", "settings", "settings-accepted"]) {
+        session.accept(event);
+        assert.equal(session.canStop, true);
+    }
+    session.accept("stop");
+    assert.equal(session.canStop, false);
+    session.accept("outcome");
+    assert.equal(session.canStop, false);
 });

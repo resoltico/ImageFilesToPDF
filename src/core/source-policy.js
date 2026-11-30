@@ -3,7 +3,6 @@ const { ISSUE } = require("./outcomes.js");
 const { issueMessage } = require("./messages.js");
 const { basename } = require("./paths.js");
 const { SUPPORTED_FORMATS, supportedFormatList } = require("./formats.js");
-const RASTER_FAMILIES = new Set(SUPPORTED_FORMATS.map((format) => format.family));
 const FIRST_TURNED = 5;
 const LAST_ORIENTATION = 8;
 
@@ -31,7 +30,7 @@ function sourceFileIssue(facts) {
 
 function sourceIssues(descriptor) {
     if (descriptor.problem) { return [sourceIssue(descriptor.problem, descriptor, descriptor.diagnostic)]; }
-    if (!RASTER_FAMILIES.has(descriptor.format)) {
+    if (!SUPPORTED_FORMATS.some(({ family }) => family === descriptor.format)) {
         return [sourceIssue("not-an-image")];
     }
     if (![descriptor.width, descriptor.height, descriptor.bands, descriptor.pages, descriptor.orientation]

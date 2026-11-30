@@ -89,3 +89,15 @@ test("a setup refusal does not overwrite an already requested stop", () => {
     assert.equal(runOutcome([], [], stopped).state, "canceled");
     assert.equal(runOutcome([], [], [...stopped, { code: "invalid", stage: "settings" }]).state, "invalid-request");
 });
+
+test("an unreadable issue collection retains the failure stage in a catalog diagnostic", () => {
+    const error = { get issues() { throw new Error("Host bridge failed to read the issue."); } };
+    assert.deepEqual(issuesOf(error, "cleanup"), [{
+        code: "fault", stage: "cleanup", params: {}, message: "The failure details could not be read."
+    }]);
+});
+
+test("cancellation during settings does not make the request invalid", () => {
+    assert.equal(runOutcome([], [], [{ code: "canceled", stage: "settings" }]).state, "canceled");
+    assert.equal(runOutcome([], [], [{ code: "operation", stage: "capture" }]).state, "incomplete");
+});

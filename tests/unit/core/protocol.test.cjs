@@ -123,3 +123,14 @@ test("a selection preview carries complete paths and counts for both modes", () 
             /message fields are invalid/u);
     }
 });
+
+test("progress distinguishes image detail, operation counts and malformed mixtures", () => {
+    const event = { type: "progress", phase: "progressCheckingImages", done: 1, total: 3, images: 3 };
+    for (const detail of [{ done: 1, total: 3 }, { index: 1, total: 3, name: "photo.png" }]) {
+        assert.deepEqual(decodeMessage("engine", encodeMessage("engine", { ...event, detail })), { ...event, detail });
+    }
+    for (const detail of [{}, { done: 1 }, { done: 1, total: 3, name: "extra" },
+        { index: 1, total: -1, name: "bad" }, { index: 1, total: 3, name: 99 }]) {
+        assert.throws(() => validateMessage("engine", { ...event, detail }), /message fields are invalid/u);
+    }
+});

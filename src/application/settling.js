@@ -34,7 +34,7 @@ const { removeOwned } = require("./owned-cleanup.js");
  * One of these rather than two, because an abandoned publication that turns
  * out to have published needs exactly the same.
  */
-function settleSaved(job, paths, outcome) {
+function verifyOriginalForCleanup(job, paths, outcome) {
     try {
         requireOriginal(job.publication, { staged: paths.staged, expected: outcome.original, cause: null,
             candidate: { path: paths.final, identity: outcome.claimedIdentity, size: outcome.claimedSize } });
@@ -42,10 +42,14 @@ function settleSaved(job, paths, outcome) {
         const wording = message("publicationOriginalRetained");
         throw new IssueError(wording, { cause: error, issues: failureIssues(error).map((issue) => ({ ...issue, stage: "cleanup", params: {}, message: wording })) });
     }
+}
+
+function settleSaved(job, paths, outcome) {
+    verifyOriginalForCleanup(job, paths, outcome);
     releaseOwnedArtifact(job, paths.staged);
     if (outcome.staging) { job.cleanupIssues.push(...job.operations.closeStaging(outcome.staging)); }
     removeOwned(job, paths.staged);
     if (job.cleanupIssues.some((issue) => issue.code === ISSUE.canceled)) { job.progress.requestStop(); }
 }
 
-module.exports = { settleSaved };
+module.exports = { settleSaved, verifyOriginalForCleanup };

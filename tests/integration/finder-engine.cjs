@@ -8,10 +8,7 @@ const { promisify } = require("node:util");
 const { execFile, execFileSync } = require("node:child_process");
 const { build } = require("esbuild");
 const { assertReceipt } = require("./lib/receipt.cjs");
-
-
 const root = path.resolve(__dirname, "../..");
-
 function makeFixtures(folder) {
     const home = path.join(folder, "home");
     const photos = path.join(folder, "photos");
@@ -34,7 +31,6 @@ function makeFixtures(folder) {
     }
     return { home, photos, refused, ambient, marker };
 }
-
 async function buildHarness(folder, engineBundle, plugins = []) {
     const probe = path.join(folder, "finder-probe.jxa");
     const contents = `
@@ -64,9 +60,9 @@ async function buildHarness(folder, engineBundle, plugins = []) {
             const ports = {
                 application: () => null, openProgress: () => progress, collect: collectInvocation,
                 review(app, context) { events.push(["review", context.rejected.length]); },
-                settings(app, context) {
+                settings(app, context, exchange) {
                     events.push(["settings", context.count]);
-                    return settingsScenario ? answerSettings(settingsScenario, context, settingsProbe) : DEFAULT_SETTINGS;
+                    return settingsScenario ? answerSettings(settingsScenario, context, settingsProbe, exchange) : DEFAULT_SETTINGS;
                 },
                 runEngine(items, hooks, chosen) {
                     engineReceipt = engineSession(selected, items, hooks, { chosen: node ? { node, ...chosen } : chosen, directories, home });
@@ -93,13 +89,11 @@ async function buildHarness(folder, engineBundle, plugins = []) {
         footer: { js: "function run(input) { return FinderProbe.run(input); }" } });
     return probe;
 }
-
 function invocation(probe, { home, photos, refused, ambient, marker }, options) {
     const configuration = JSON.stringify({ node: process.execPath, ...options });
     return ["/usr/bin/osascript", ["-l", "JavaScript", probe, home, photos, refused, configuration],
         { encoding: "utf8", timeout: 45000, env: { ...process.env, HOME: home, PATH: `${ambient}:/usr/bin:/bin:/usr/sbin:/sbin`, IFTP_AMBIENT_MARKER: marker } }];
 }
-
 function invoke(probe, fixture, options = {}) {
     return JSON.parse(execFileSync(...invocation(probe, fixture, options)));
 }
@@ -274,6 +268,27 @@ async function verifyChosenDiscovery(folder, fixture) {
     assert.equal(fs.existsSync(preferenceFile(domain)), false, "the disposable preference domain leaves no file");
 }
 
+function verifySettingsRetries(run, checkSaved) {
+    for (const scenario of ["retry-form", "retry-fallback", "retry-cancel"]) {
+        const result = run(scenario);
+        const { settingsProbe: observed } = result;
+        assert.equal(observed.beforeAcceptance, null);
+        assert.equal(observed.refusal.value, "101");
+        assert.equal(observed.refusal.highlighted, true);
+        assert.match(observed.refusal.text, /JPEG quality.*100/u);
+        if (scenario === "retry-cancel") {
+            assert.equal(result.engineReceipt.state, "canceled");
+            assert.equal(observed.writes, undefined);
+        } else {
+            checkSaved(result);
+            assert.equal(observed.writes, 1);
+        }
+        if (scenario === "retry-fallback") {
+            assert.match(observed.fallbackRefusal, /JPEG quality.*100/u);
+            assert.equal(observed.prompts.find(({ text }) => /JPEG quality/u.test(text)).opening, "101");
+        }
+    }
+}
 function verifySettingsFallback(probe, fixture) {
     const run = (settingsScenario) => invoke(probe, fixture, { settingsScenario });
     const expectedSettings = { mode: "separate", paperSize: "Letter", orientation: "Landscape",
@@ -311,7 +326,7 @@ function verifySettingsFallback(probe, fixture) {
     assert.deepEqual(canceled.engineReceipt.documents, []);
     assert.deepEqual(canceled.settingsProbe, { forms: 1, lists: 1, prompts: [], confirmed: 0 });
     assert.equal(fs.existsSync(path.join(fixture.photos, "visible.pdf")), false);
-    process.stdout.write("Unusable settings form: stepwise answers, correction and cancellation passed through the real Finder engine.\n");
+    verifySettingsRetries(run, checkSaved);
 }
 
 async function verifyConcurrentIdentities(directory, probe, fixture, bundle) {

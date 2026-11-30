@@ -62,8 +62,7 @@ function configure(commands) {
                 }
             },
             createWorkspace: () => storage.create(),
-            removeWorkspace: (directory) => storage.removeWorkspace(directory),
-            setAside: (file) => ({ state: "retained", path: file, issues: [] })
+            removeWorkspace: (directory) => storage.removeWorkspace(directory)
         }
     };
 }
@@ -71,7 +70,7 @@ function configure(commands) {
 function convert(invocation, commands, { session, toolPaths } = {}) {
     const ports = configure(commands);
     const progress = createProgress(session ? [session.sink] : [], commands.stopped);
-    const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings } : { kind: "unattended" };
+    const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings } : { kind: "unattended" };
     return execute(invocation, {
         ...ports, progress, interaction,
         conversion: async () => conversionOperations(ports.operations, await checkTools(commands, toolPaths)),

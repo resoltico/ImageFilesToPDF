@@ -90,7 +90,9 @@ Confirmed settings and chosen executable locations are remembered for the next
 run in the preferences domain `com.resoltico.ImageFilesToPDF`, shared by every
 installed copy of the action. If saved settings are unreadable or invalid, the
 action offers **Use Defaults** or **Cancel**. It replaces the saved record only
-after you confirm valid settings with **Create**. Reset both preferences with the
+after the engine accepts the settings submitted with **Create**. If the engine
+refuses a setting, the action reopens your submitted choices and shows the
+reason. Reset both preferences with the
 following command.
 
 ```sh

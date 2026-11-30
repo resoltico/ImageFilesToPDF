@@ -145,3 +145,14 @@ test("native read and capability faults remain observable",()=>{
     const absent=bridge({importThrows:true});const unavailable=createMemory(absent.objc,absent.ns);
     assert.equal(unavailable.state,"unavailable");assert.equal(unavailable.diagnostics[0].code,"preferences-unavailable");
 });
+
+test("preference recall distinguishes absent, unavailable, and unrelated diagnostics", () => {
+    const { recallSettings } = require("../../../src/finder/quick-action/preferences.js");
+    const noValue = () => undefined;
+    assert.deepEqual(recallSettings({ state: "available", recall: noValue }), { state: "absent" });
+    assert.deepEqual(recallSettings({ state: "unavailable", recall: noValue }), { state: "unreadable" });
+    assert.deepEqual(recallSettings({ state: "available", recall: noValue,
+        diagnostics: [{ code: "preferences-write" }] }), { state: "absent" });
+    assert.deepEqual(recallSettings({ state: "available", recall: noValue,
+        diagnostics: [{ code: "preferences-read" }] }), { state: "unreadable" });
+});

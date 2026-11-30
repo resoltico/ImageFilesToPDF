@@ -2,7 +2,7 @@
 const { message } = require("./messages.js");
 const { supportsNode } = require("./runtime.js");
 const { RUN_OUTCOME } = require("./outcomes.js");
-const { PDF_MODE } = require("./settings.js");
+const { PDF_MODE, validateSettings } = require("./settings.js");
 const { isPhase } = require("./progress.js");
 const { TOOL_NAMES } = require("./executable-search.js");
 
@@ -69,7 +69,9 @@ const MESSAGES = {
         hello: { required: { version: text, runtime: text, identity: text } },
         progress: { required: { done: count, total: count, images: count, phase: isPhase }, optional: { detail: progressDetail } },
         review: { required: { context } }, "settings-needed": { required: { context } },
-        "settings-invalid": { required: { issues } }, outcome: { required: { receipt } }
+        "settings-invalid": { required: { issues } },
+        "settings-accepted": { required: { values: (value) => Boolean(validateSettings(value).settings) } },
+        outcome: { required: { receipt } }
     }
 };
 

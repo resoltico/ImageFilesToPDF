@@ -15,6 +15,10 @@ function scriptedDialogs(scenario, observation) {
             return scenario === "cancel" ? false : [choices.at(-1)];
         },
         displayDialog(text, options) {
+            if (options.buttons.includes("Correct Settings")) {
+                observation.fallbackRefusal = text;
+                return { buttonReturned: "Correct Settings" };
+            }
             if (!Object.hasOwn(options, "defaultAnswer")) {
                 if (!options.buttons.includes("Create")) { throw new Error("Expected final Create confirmation."); }
                 observation.confirmed += 1;
@@ -46,23 +50,44 @@ function runWithConfirmation(bridge, observation, collect) {
     }
 }
 
-function answerSettings(scenario, context, observation) {
+function fixtureSubmission(scenario, exchange, observation, collect) {
+    const values = collect();
+    if (!scenario.startsWith("retry-") || exchange.problems) { return values; }
+    observation.beforeAcceptance = observation.remembered ?? null;
+    // Inject a declared setting rejected by the real application validator.
+    return { ...values, quality: 101 };
+}
+
+function answerSettings(scenario, context, observation, exchange) {
     ObjC.import("AppKit");
     const bridge = { objc: ObjC, ns: $ };
     const app = scriptedDialogs(scenario, observation);
+    const retrying = scenario.startsWith("retry-");
     const collect = () => chooseSettings(app, context, {
-        bridge,
-        present() {
+        ...exchange, bridge,
+        present(unused, spec) {
             observation.forms += 1;
-            return scenario === "form" ? { answers: FORM_ANSWERS } : null;
+            if (retrying && exchange.problems) {
+                const quality = spec.rows.find(({ key }) => key === "quality");
+                observation.refusal = { value: quality.value, highlighted: quality.invalid, text: spec.fullDetail };
+                if (scenario === "retry-cancel") { return { canceled: true }; }
+                if (scenario === "retry-fallback") { return null; }
+            }
+            return retrying || scenario === "form" ? { answers: FORM_ANSWERS } : null;
         },
         openMemory: () => ({
-            recall: () => scenario === "refused-preferences" ? "{corrupt" : undefined,
-            remember(text) { observation.remembered = JSON.parse(text); },
+            recall: () => {
+                if (retrying) { return JSON.stringify({ ...FORM_ANSWERS, quality: 42, resolutionLimit: 300 }); }
+                return scenario === "refused-preferences" ? "{corrupt" : undefined;
+            },
+            remember(text) {
+                observation.remembered = JSON.parse(text);
+                observation.writes = (observation.writes ?? 0) + 1;
+            },
             diagnostics: []
         })
     });
-    return runWithConfirmation(bridge, observation, collect);
+    return fixtureSubmission(scenario, exchange, observation, () => runWithConfirmation(bridge, observation, collect));
 }
 
 module.exports = { answerSettings };

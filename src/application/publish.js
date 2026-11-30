@@ -36,7 +36,8 @@ async function failedPublication(context, error, issueStart) {
         claimedIdentity: claimed.identity, claimedSize: claimed.size
     })) {
         confirmClaim(context);
-        job.progress.requestStop();
+        try { job.progress.requestStop(); }
+        catch (fault) { job.cleanupIssues.push(...issuesOf(fault, "cleanup")); }
         return saved(context, issueStart);
     }
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: error, candidate: area ? { folder: area.directory } : null });

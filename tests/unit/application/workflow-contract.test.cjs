@@ -9,7 +9,7 @@ const { treeOf } = require("../ports/fake-tree.cjs");
 
 const { failedRun } = require("../../../src/core/outcomes.js");
 function run(app, invocation, { interaction, capabilities, progress = createProgress([]), ...extra }) {
-    return executeUseCase(invocation, { interaction, progress, capabilities: () => capabilities,
+    return executeUseCase(invocation, { interaction: { acceptSettings: () => undefined, ...interaction }, progress, capabilities: () => capabilities,
         operations: app.operations, conversion: () => makeJob(app).conversion,
         reclaim: () => [], now: () => new Date(), close: () => undefined, ...extra });
 }
@@ -159,8 +159,10 @@ test("late teardown and reporting faults keep a confirmed output and elapsed tim
 test("interactive settings retry keeps the same admitted preview and delays writes", async () => {
     const { app, caps } = fixture();
     const requests = [];
+    const accepted = [];
     const receipt = await run(app, { inputItems: ["/source.png"] }, { capabilities: caps, interaction: {
         kind: "interactive",
+        acceptSettings(value) { accepted.push(value); },
         settings(context, issues) {
             assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
             requests.push([context, issues]);
@@ -171,6 +173,7 @@ test("interactive settings retry keeps the same admitted preview and delays writ
     assert.equal(requests.length, 2);
     assert.equal(requests[0][0], requests[1][0]);
     assert.equal(requests[1][1][0].field, "quality");
+    assert.deepEqual(accepted, [settings]);
 });
 
 test("clock and observer teardown faults cannot prevent native teardown or erase a save", async () => {
@@ -214,6 +217,7 @@ test("workflow reports unexpected refusals at the stage that failed", async () =
             ...(stage === "setup" ? { conversion: fail } : {}) });
         assert.equal(result.elapsedMs, undefined);
         assert.deepEqual(result.documents, []);
+        assert.deepEqual(result.rejected, []);
         assert.deepEqual(result.issues.map(({ stage: boundary, code, message }) => [boundary, code, message]),
             [[stage, "fault", fault.message]]);
     }

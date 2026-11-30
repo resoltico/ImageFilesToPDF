@@ -21,6 +21,7 @@ function interactions(send, ask) {
     return {
         sink: progressSink(send),
         async review(context) { return (await ask({ type: "review", context })).type === "continue"; },
+        acceptSettings(values) { send({ type: "settings-accepted", values }); },
         async settings(context, issues) {
             const answer = await ask(issues ? { type: "settings-invalid", issues } : { type: "settings-needed", context });
             if (answer.type !== "settings") { throw new UserCanceled(); }

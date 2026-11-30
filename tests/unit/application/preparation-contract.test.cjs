@@ -15,7 +15,7 @@ test("normalization reads only the captured input and returns an image-sized pag
     assert.deepEqual([page.placement.widthPixels, page.placement.heightPixels], [595, 396]);
     const thumbnail = app.commands.find((command) => command.includes("thumbnail") && !command.some((argument) => argument.includes("nonexistent")));
     assert.ok(thumbnail.includes("/tmp/ImageFilesToPDF.X/input-0"));
-    assert.ok(!app.commands.some((command) => command.includes("gravity")));
+    assert.ok(!app.commands.some((command) => command.includes("gravity") || command.includes("avg")));
     assert.ok(app.files.has("/source.png"));
     assert.ok(!app.files.has("/tmp/ImageFilesToPDF.X/input-0"));
 });

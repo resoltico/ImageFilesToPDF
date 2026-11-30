@@ -81,6 +81,7 @@ function routeEvent(event, hooks, session, messages) {
     catch (cause) { throw new OperationError(message("engineMessageOrder"), { cause }); }
     if (event.type === "progress") { hooks.progress(event); return; }
     if (session.stopping) { return; }
+    if (event.type === "settings-accepted") { hooks.acceptSettings(event.values); return; }
     const response = reply(hooks, event);
     session.accept(response.type);
     messages.send(response);
@@ -117,7 +118,6 @@ function finishOutcome(child, messages, session, event) {
         child.finishInput();
         const extra = messages.receive();
         if (extra) { session.accept(extra.type); }
-        session.eof();
         if (child.inputBroken() || child.result().status !== 0) { throw new Error(message("engineSessionFailed")); }
     } catch (error) {
         throw sessionFailure(child, error, event.receipt);
@@ -127,7 +127,7 @@ function finishOutcome(child, messages, session, event) {
 
 function complete(child, messages, request, { hooks, session, identity }) {
     const hello = messages.receive();
-    if (!hello) { session.eof(); throw sessionFailure(child); }
+    if (!hello) { throw sessionFailure(child); }
     requireHello(hello, VERSION, identity);
     session.accept("hello");
     session.accept("start");
@@ -137,7 +137,7 @@ function complete(child, messages, request, { hooks, session, identity }) {
         routeEvent(event, hooks, session, messages);
         event = messages.receive();
     }
-    if (!event) { session.eof(); throw sessionFailure(child); }
+    if (!event) { throw sessionFailure(child); }
     return finishOutcome(child, messages, session, event);
 }
 
@@ -149,23 +149,13 @@ function engineSession(bundle, items, hooks, { directories = finderDirectories()
     const file = materialize(bundle, home ?? String(ObjC.unwrap($.NSHomeDirectory())));
     const child = launch(executable, [file, "--serve"]);
     const session = conversation();
-    let started = false;
-    let terminal = false;
     const messages = wire(child, () => {
-        if (started && !terminal && !session.stopping && hooks.stopped()) {
+        if (session.canStop && hooks.stopped()) {
             session.accept("stop");
             messages.send({ type: "stop" });
         }
     });
-    const tracked = {
-        send(event) { messages.send(event); if (event.type === "start") { started = true; } },
-        receive() {
-            const event = messages.receive();
-            if (event?.type === "outcome") { terminal = true; }
-            return event;
-        }
-    };
-    const settled = settle(() => complete(child, tracked, request, { hooks, session, identity: bundle.identity }));
+    const settled = settle(() => complete(child, messages, request, { hooks, session, identity: bundle.identity }));
     closeSession(child, settled);
     if (Object.hasOwn(settled, "error")) { throw settled.error; }
     return settled.receipt;

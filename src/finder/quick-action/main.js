@@ -94,13 +94,20 @@ function settledOutcome(ports, app, input, progress) {
     try {
         const items = ports.collect(app, input).inputItems.map(rawItem);
         let lastContext = null;
+        let previous = null;
+        let remember = null;
         const hooks = {
             progress: progress.progress, stopped: progress.stopped,
             review(context) { progress.pause(); return ports.review(app, context); },
+            acceptSettings(values) { remember?.(values); },
             settings(context, problems) {
                 progress.pause();
                 lastContext = context ?? lastContext;
-                return ports.settings(app, { ...lastContext, diagnostics: progress.diagnostics }, { problems });
+                const values = ports.settings(app, { ...lastContext, diagnostics: progress.diagnostics }, {
+                    problems, previous, onAccept: (save) => { remember = save; }
+                });
+                previous = values;
+                return values;
             }
         };
         return withExecutableChoices(ports, app, progress, (chosen) => ports.runEngine(items, hooks, chosen));

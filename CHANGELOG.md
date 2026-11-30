@@ -4,9 +4,9 @@
 
 - The CLI reports omitted items as issues even if every planned PDF was saved. Its receipt stays incomplete and it exits 1.
 - Finder previews use the conversion plan for both PDF modes. Mode switching updates the number of PDFs, pages and intended folders immediately.
-- Finder offers Use Defaults when saved settings are unreadable or invalid. Cancel preserves the saved record.
+- Finder offers Use Defaults when saved settings are unreadable or invalid. Engine refusals reopen the attempted settings, and only accepted settings are remembered.
 - Finder requires the paired embedded engine before sending the selection. Late connection faults preserve any confirmed result received from the engine.
-- Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable when cleanup fails.
+- Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable even if the private original changes during cleanup.
 - Keep workspace diagnostics on empty selections and preserve confirmed PDFs, elapsed time and diagnostics through late failures.
 - Verify production dependency boundaries through the artifact build and update the pinned ESLint, fast-check, minimatch and glob dependencies.
 

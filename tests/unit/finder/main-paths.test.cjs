@@ -215,3 +215,29 @@ test("nothing is drawn before the first progress, nor once Stop is asked", () =>
     assert.equal(observer.stopped(), true);
     assert.deepEqual(reports, [[1, "Reading", ""]]);
 });
+
+
+test("the Finder saves only an explicit acceptance and retains the previous submission across retries", () => {
+    const first = { quality: 61 };
+    const final = { quality: 83 };
+    const persisted = [];
+    const fixture = ports({
+        runEngine(items, hooks) {
+            assert.equal(hooks.settings({ count: 2 }), first);
+            assert.deepEqual(persisted, []);
+            assert.equal(hooks.settings(undefined, [{ field: "quality" }]), final);
+            assert.deepEqual(persisted, []);
+            hooks.acceptSettings(final);
+            return completeRun();
+        },
+        settings(app, context, { previous, problems, onAccept }) {
+            assert.equal(context.count, 2);
+            if (problems) { assert.equal(previous, first); return final; }
+            assert.equal(previous, null);
+            onAccept((accepted) => persisted.push(accepted));
+            return first;
+        }
+    });
+    runQuickAction(["/input.png"], fixture);
+    assert.deepEqual(persisted, [final]);
+});

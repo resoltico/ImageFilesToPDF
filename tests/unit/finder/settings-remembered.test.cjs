@@ -66,9 +66,16 @@ function acceptingHost() {
     return host;
 }
 
+function chooseAndAccept(app, context, options) {
+    let remember = null;
+    const settings = chooseSettings(app, context, { ...options, onAccept: (save) => { remember = save; } });
+    remember(settings);
+    return settings;
+}
+
 test("an interactive run opens on the last one and remembers this one", () => {
     const memory = memoryHolding(encode(LAST_RUN));
-    const settings = chooseSettings(acceptingHost(), previewContext(1), { openMemory: memory.open });
+    const settings = chooseAndAccept(acceptingHost(), previewContext(1), { openMemory: memory.open });
 
     assert.deepEqual(settings, LAST_RUN, "the last run's answers were offered back");
     assert.deepEqual(
@@ -80,7 +87,7 @@ test("an interactive run opens on the last one and remembers this one", () => {
 
 test("a run with nothing to remember opens on the compiled defaults", () => {
     const memory = memoryHolding(undefined);
-    const settings = chooseSettings(acceptingHost(), previewContext(1), { openMemory: memory.open });
+    const settings = chooseAndAccept(acceptingHost(), previewContext(1), { openMemory: memory.open });
 
     assert.deepEqual(
         settings,
@@ -162,7 +169,7 @@ test("a refused record offers defaults and Cancel retains its bytes", () => {
         const prompts = [];
         const { displayDialog } = confirmed;
         confirmed.displayDialog = (text, options) => { prompts.push(text); return displayDialog(text, options); };
-        const settings = chooseSettings(confirmed, previewContext(1), { bridge: null, openMemory: memory.open });
+        const settings = chooseAndAccept(confirmed, previewContext(1), { bridge: null, openMemory: memory.open });
         assert.match(prompts[0], /current defaults/u);
         assert.deepEqual(memory.state.wrote, [encode(settings)]);
     }
@@ -176,8 +183,56 @@ test("an unreadable preference offers defaults while retaining its read diagnost
     const seen = [];
     const { displayDialog } = host;
     host.displayDialog = (text, options) => { seen.push(text); return displayDialog(text, options); };
-    chooseSettings(host, context, { bridge: null, openMemory: () => ({ ...read.open(), diagnostics }) });
+    chooseAndAccept(host, context, { bridge: null, openMemory: () => ({ ...read.open(), diagnostics }) });
     assert.match(seen[0], /saved PDF settings could not be used/u);
     assert.deepEqual(context.diagnostics, diagnostics);
     assert.equal(read.state.wrote.length, 1);
+});
+
+test("an engine refusal highlights the field and opens the attempted settings before accepting new preferences", () => {
+    const memory = memoryHolding(encode(LAST_RUN));
+    const context = previewContext(1, [], { diagnostics: [] });
+    const bridge = { objc: {}, ns: {} };
+    const host = acceptingHost();
+    let remember = null;
+    const attempted = { ...LAST_RUN, quality: 71 };
+    const selected = chooseSettings(host, context, { bridge, openMemory: memory.open,
+        onAccept: (save) => { remember = save; }, present: () => ({ answers: answersFromSettings(attempted) }) });
+    assert.deepEqual(selected, attempted);
+    assert.deepEqual(memory.state.wrote, []);
+
+    const problems = [{ field: "quality", message: "The engine refused this quality." }];
+    assert.throws(() => chooseSettings(host, context, { bridge, previous: selected, problems,
+        openMemory: () => assert.fail("A retry must reuse the in-session draft."),
+        present(unused, spec) {
+            assert.deepEqual(spec.rows.filter(({ invalid }) => invalid).map(({ key, value }) => [key, value]), [["quality", "71"]]);
+            assert.match(spec.fullDetail, /engine refused this quality/u);
+            return { canceled: true };
+        } }), /User canceled/u);
+    assert.deepEqual(memory.state.wrote, []);
+
+    const accepted = { ...selected, quality: 72 };
+    remember(accepted);
+    assert.deepEqual(memory.state.wrote, [encode(accepted)]);
+});
+
+test("the stepwise retry shows the refusal and retains the draft", () => {
+    for (const buttonReturned of ["Correct Settings", "Cancel"]) {
+        const host = acceptingHost();
+        const { displayDialog } = host;
+        const attempted = { ...LAST_RUN, quality: 71 };
+        const dialogs = [];
+        host.displayDialog = (text, options) => {
+            dialogs.push([text, options]);
+            return options.buttons.includes("Correct Settings") ? { buttonReturned } : displayDialog(text, options);
+        };
+        const retry = () => chooseSettings(host, previewContext(1), { bridge: null, previous: attempted,
+            problems: [{ field: "quality", message: "Engine quality refusal." }] });
+        if (buttonReturned === "Cancel") { assert.throws(retry, /User canceled/u); }
+        else {
+            assert.deepEqual(retry(), attempted);
+            assert.equal(dialogs.find(([text]) => text.startsWith("JPEG quality"))[1].defaultAnswer, "71");
+        }
+        assert.equal(dialogs[0][0], "Engine quality refusal.");
+    }
 });
