@@ -6,6 +6,7 @@ $destination = [IO.Directory]::CreateDirectory((Join-Path $work 'destination'))
 $name = "iftp-$([guid]::NewGuid().ToString('N'))"
 $source = Join-Path $destination.FullName "$name.png"
 $settings = Join-Path $work 'settings.json'
+$receiptFile = Join-Path $work 'receipt.json'
 $beforeAcl = Get-Acl -LiteralPath $destination.FullName
 $recovery = $null
 $registry = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders', $true)
@@ -32,9 +33,9 @@ try {
     catch [UnauthorizedAccessException] { $denied = $true }
     if (-not $denied) { throw 'The test directory still allows file creation.' }
 
-    $json = & node $Artifact --settings $settings -- $source
+    & node $Artifact --settings $settings -- $source > $receiptFile
     if ($LASTEXITCODE -ne 1) { throw 'Expected an incomplete run after the denied claim.' }
-    $receipt = $json | ConvertFrom-Json
+    $receipt = [IO.File]::ReadAllText($receiptFile, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json
     $document = $receipt.documents[0]
     if ($document.state -ne 'recovered' -or [IO.File]::Exists((Join-Path $destination.FullName "$name.pdf")) -or
         (Get-FileHash -LiteralPath $source).Hash -ne $hash) { throw 'The source, final name, or recovery record is incorrect.' }
