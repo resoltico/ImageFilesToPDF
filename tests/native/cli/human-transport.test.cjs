@@ -1,0 +1,253 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { once } = require("node:events");
+const { spawn, spawnSync, execFileSync } = require("node:child_process");
+const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
+
+const CLI = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+const TRANSPORT = path.resolve(__dirname, "../../../src/cli/transport.js");
+const TIMEOUT = 30000;
+const WINDOWS = process.platform === "win32";
+
+function area(context) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
+    context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const env = { ...process.env, HOME: root, USERPROFILE: root, LOCALAPPDATA: root,
+        XDG_STATE_HOME: root, XDG_CONFIG_HOME: root };
+    return { root, env };
+}
+
+function cli(env, ...args) {
+    const run = spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8", timeout: TIMEOUT });
+    assert.ifError(run.error);
+    assert.equal(run.signal, null);
+    return run;
+}
+
+function image(directory, name) {
+    const file = path.join(directory, name);
+    fs.writeFileSync(file, pngFixtures().single);
+    return file;
+}
+
+test("human plan lists effective settings, provisional paths, duplicates and skips and escapes diagnostic text", (context) => {
+    const { root, env } = area(context);
+    const album = path.join(root, "album");
+    const nested = path.join(album, "nested");
+    const output = path.join(root, "output");
+    const config = path.join(root, "settings.json");
+    fs.mkdirSync(nested, { recursive: true });
+    fs.mkdirSync(output);
+    const first = image(album, "photo2\u202e.png");
+    const second = image(album, "photo10.png");
+    const missing = path.join(root, "missing.png");
+    const remote = "https://invalid.invalid/photo\u202e.png";
+    fs.writeFileSync(config, JSON.stringify({ mode: "separate", paperSize: "A4", orientation: "Landscape",
+        quality: 92, resolutionLimit: 144, imageMetadata: "strip", background: "#102030" }));
+    const run = cli(env, "plan", "--output-dir", output, "--settings", config, "--paper-size", "Letter", "--quality", "17",
+        album, first, remote, missing);
+    const escaped = `${path.join(album, "photo2")}\\u{202e}.png`;
+    const firstTarget = `${path.join(output, "photo2")}\\u{202e}.pdf`;
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.equal(run.stdout, [
+        "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
+        "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
+        "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
+        "Separate filenames are provisional until conversion checks the destination filesystem.",
+        `Planned PDF ${firstTarget}`, `  ${escaped}`, `Planned PDF ${path.join(output, "photo10.pdf")}`, `  ${second}`,
+        `Duplicate ${escaped} (using ${escaped})`, `Skipped ${nested}`, ""
+    ].join("\n"));
+    assert.equal(run.stderr, [
+        "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion.",
+        "https://invalid.invalid/photo\\u{202e}.png — Remote URLs are not supported; download the file first.",
+        `${missing} — No file or folder exists at this path.`, ""
+    ].join("\n"));
+    assert.deepEqual(fs.readdirSync(output), []);
+    assert.deepEqual(fs.readdirSync(root).sort(), ["album", "output", "settings.json"]);
+});
+
+test("invalid human requests report only available work on standard output and refusals on standard error", (context) => {
+    const { root, env } = area(context);
+    const args = ["--output", path.join(root, "new.pdf"), "--orientation", "sideways", path.join(root, "image.png")];
+    for (const [verb, expected] of [["plan", ""], ["convert", "No PDF was created.\n"]]) {
+        const run = cli(env, verb, ...args);
+        assert.equal(run.status, 2);
+        assert.equal(run.stdout, expected);
+        assert.equal(run.stderr, "`orientation` must be one of: Portrait, Landscape.\n");
+    }
+    assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test("a human plan that cannot write to standard output exits with failure", { timeout: TIMEOUT }, async (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "image.png");
+    const target = path.join(root, "planned.pdf");
+    const args = ["plan", "--output", target, source];
+    const control = cli(env, ...args);
+    assert.equal(control.status, 0, control.stderr);
+    assert.ok(control.stdout.includes(`Planned PDF ${target}\n`));
+    assert.equal(control.stderr, "");
+    const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    context.after(() => { if (child.exitCode === null && child.signalCode === null) { child.kill(); } });
+    const closed = once(child, "close");
+    child.stdout.destroy();
+    child.stderr.resume();
+    assert.deepEqual(await closed, [1, null]);
+    assert.ok(!fs.existsSync(target));
+});
+
+test("human conversion reports the saved exact filename without progress on redirected streams", (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "image.png");
+    const target = path.join(root, "report.pdf");
+    const run = cli(env, "convert", "--output", target, source);
+    assert.equal(run.status, 0, run.stderr);
+    const [heading, saved, elapsed, trailing] = run.stdout.split("\n");
+    assert.equal(heading, "Saved to:");
+    assert.equal(saved, target);
+    assert.match(elapsed, /^Elapsed: \d/u);
+    assert.equal(trailing, "");
+    assert.equal(run.stderr, "");
+    assert.equal(execFileSync("qpdf", ["--show-npages", target], { encoding: "utf8" }).trim(), "1");
+});
+
+test("a native preparation refusal names the source and produces no PDF", { skip: WINDOWS }, (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "image\u202e.png");
+    const target = path.join(root, "report.pdf");
+    const nativeVips = execFileSync("/bin/sh", ["-c", "command -v vips"], { encoding: "utf8" }).trim();
+    const wrapper = path.join(root, "vips");
+    const marker = path.join(root, "decoder-failed");
+    fs.writeFileSync(wrapper, `#!/bin/sh
+case "$1:$2" in
+    thumbnail:*/input-0*)
+        printf '%s\\n' 'Preparation was attempted' > "$IFTP_DECODER_MARKER"
+        printf '%s\\n' 'Synthetic decoder refusal' >&2
+        exit 42
+        ;;
+esac
+exec "$IFTP_NATIVE_VIPS" "$@"
+`, { mode: 0o700 });
+    const run = cli({ ...env, IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_NATIVE_VIPS: nativeVips, IFTP_DECODER_MARKER: marker },
+        "convert", "--output", target, source);
+    const escaped = `${path.join(root, "image")}\\u{202e}.png`;
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /^No PDF was created\.\nElapsed: \d/u);
+    assert.equal(run.stderr, `${escaped} — This image is damaged or incomplete.\n`);
+    assert.equal(fs.readFileSync(marker, "utf8"), "Preparation was attempted\n");
+    assert.ok(!fs.existsSync(target));
+});
+
+test("human conversion names the verified recovery and the retained workspace on separate streams", {
+    skip: WINDOWS || process.getuid?.() === 0
+}, (context) => {
+    const { root, env } = area(context);
+    const sourceFolder = path.join(root, "readonly");
+    const state = process.platform === "darwin"
+        ? path.join(root, "Library", "Application Support", "Image Files to PDF", "Workspaces")
+        : path.join(root, "image-files-to-pdf", "workspaces");
+    const retained = path.join(state, "run-writer");
+    fs.mkdirSync(retained, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(retained, "command-in-flight"), "Synthetic writer guard\n");
+    fs.mkdirSync(sourceFolder);
+    const source = image(sourceFolder, "image.png");
+    const bytes = fs.readFileSync(source);
+    fs.chmodSync(sourceFolder, 0o500);
+    const run = (() => {
+        try {
+            assert.throws(() => fs.writeFileSync(path.join(sourceFolder, "control"), ""), { code: "EACCES" });
+            return cli(env, "convert", "--beside-sources", source);
+        } finally { fs.chmodSync(sourceFolder, 0o700); }
+    })();
+    assert.deepEqual(fs.readdirSync(sourceFolder), ["image.png"]);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    const [heading, resultLine, elapsed, ...remaining] = run.stdout.split("\n");
+    assert.equal(heading, "Saved elsewhere:");
+    assert.match(resultLine, /^Recovery /u);
+    const recovery = resultLine.slice("Recovery ".length);
+    assert.equal(path.dirname(path.dirname(recovery)), state);
+    assert.match(elapsed, /^Elapsed: \d/u);
+    assert.deepEqual(remaining, [""]);
+    assert.ok(run.stderr.includes(`A retained or possibly active workspace was left in place. ${retained}\n`), run.stderr);
+    assert.ok(fs.existsSync(path.join(retained, "command-in-flight")));
+    assert.equal(execFileSync("qpdf", ["--show-npages", recovery], { encoding: "utf8" }).trim(), "1");
+    assert.deepEqual(fs.readFileSync(source), bytes);
+});
+
+// Attach only stderr to a real POSIX terminal so user output remains a pipe.
+// Dropping the master simulates the terminal disappearing without sending Stop.
+const PTY_DRIVER = String.raw`
+import json, os, pty, select, subprocess, sys, time
+
+def through_line(terminal, final_line):
+    observed = bytearray()
+    deadline = time.monotonic() + 10
+    while final_line not in observed:
+        ready, _, _ = select.select([terminal], [], [], max(0, deadline - time.monotonic()))
+        assert ready, f"Terminal did not reach {final_line!r}: {observed!r}"
+        data = os.read(terminal, 4096)
+        assert data, f"Terminal closed early: {observed!r}"
+        observed.extend(data)
+    return observed
+
+mode, *command = sys.argv[1:]
+master, slave = pty.openpty()
+child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=slave)
+os.close(slave)
+try:
+    if mode == "disconnect":
+        assert through_line(master, b"Checking required tools\r\n") == b"Checking required tools\r\n"
+        os.close(master)
+        master = None
+    child.stdin.write(b"continue\n")
+    child.stdin.flush()
+    observed = bytearray() if master is None else through_line(master, b"Saving PDF\r\n")
+    output, _ = child.communicate(timeout=10)
+    print(json.dumps([child.returncode, output.decode(), observed.decode().replace("\r\n", "\n")]))
+finally:
+    if master is not None:
+        os.close(master)
+    if child.poll() is None:
+        child.kill()
+        child.communicate()
+`;
+
+const SINK_DRIVER = String.raw`
+const { terminalProgress } = require(process.argv[2]);
+const sink = terminalProgress();
+sink.start(2);
+sink.report({ phase: "progressCheckingTools" });
+process.stdin.once("data", () => {
+    sink.pause();
+    sink.report({ phase: "progressPreparing", detail: { index: 1, total: 2, name: "photo\u202e.png" } });
+    setImmediate(() => {
+        sink.report({ phase: "progressPreparing", detail: { index: 2, total: 2, name: "other.png" } });
+        sink.report({ phase: "progressSavingPdf" });
+        sink.close();
+        process.stdout.write("Conversion reporting continues\n");
+    });
+});
+`;
+
+test("the human terminal sink prints phase changes, escapes details and tolerates a disconnected terminal", {
+    skip: WINDOWS, timeout: TIMEOUT
+}, (context) => {
+    const { root, env } = area(context);
+    const script = path.join(root, "terminal.cjs");
+    fs.writeFileSync(script, SINK_DRIVER);
+    for (const [mode, expected] of [
+        ["open", "Checking required tools\nPreparing · 1 of 2 — photo\\u{202e}.png\nSaving PDF\n"],
+        ["disconnect", ""]
+    ]) {
+        const run = spawnSync("python3", ["-c", PTY_DRIVER, mode, process.execPath, script, TRANSPORT],
+            { env, encoding: "utf8", timeout: TIMEOUT });
+        assert.ifError(run.error);
+        assert.equal(run.status, 0, run.stderr);
+        assert.deepEqual(JSON.parse(run.stdout), [0, "Conversion reporting continues\n", expected]);
+    }
+});

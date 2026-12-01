@@ -47,7 +47,9 @@ function humanResult(operation, result) {
             ...ordered, ...plan.duplicates.map(({ path, admitted }) => `Duplicate ${humanPath(path)} (using ${humanPath(admitted)})`),
             ...plan.skipped.map((path) => `Skipped ${humanPath(path)}`)].join("\n");
     }
-    return [message(documents.some((document) => document.output) ? "reportSaved" : "noPdfCreated"),
+    const heading = documents.some((document) => document.output) ? "reportSaved"
+        : documents.some((document) => document.recovery) ? "reportRecoveries" : "noPdfCreated";
+    return [message(heading),
         ...documents.flatMap(({ output, recovery }) => [output && humanPath(output), recovery && `Recovery ${humanPath(recovery)}`].filter(Boolean)),
         ...(elapsedMs === undefined ? [] : [message("reportElapsed", { time: formatDuration(elapsedMs) })])].join("\n");
 }
