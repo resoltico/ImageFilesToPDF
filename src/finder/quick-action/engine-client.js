@@ -71,7 +71,14 @@ function wire(child, pulse) {
 function reply(hooks, event) {
     try {
         if (event.type === "review") { hooks.review(event.context); return { type: "continue" }; }
-        return { type: "settings", values: hooks.settings(event.context, event.issues) };
+        if (event.type === "preview") {
+            const decision = hooks.preview?.(event.plan, event.issues);
+            if (decision === true) { return { type: "create" }; }
+            return { type: decision === false ? "change-destination" : "stop" };
+        }
+        const values = hooks.settings(event.context, event.issues);
+        const destination = hooks.destination?.(values);
+        return { type: "settings", values, ...(destination ? { destination } : {}) };
     } catch (error) {
         if (!isUserCanceled(error)) { throw error; }
         return { type: event.type === "review" ? "cancel" : "stop" };

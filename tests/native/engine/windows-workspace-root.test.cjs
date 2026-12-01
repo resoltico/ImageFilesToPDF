@@ -1,0 +1,91 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { Buffer } = require("node:buffer");
+const { execFileSync, spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { setTimeout } = require("node:timers/promises");
+const { windowsNative } = require("../../../src/engine/platform/win32.js");
+const { windowsHelperArgs } = require("../../../src/engine/platform/windows-helper.js");
+
+const onWindows = process.platform === "win32";
+
+function powershell() {
+    return path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
+function temporary(context) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-atomic-root-"));
+    context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    return dir;
+}
+
+function helper(context) {
+    const native = windowsNative({ stopped: () => false });
+    context.after(() => native.close());
+    return native;
+}
+
+function literal(pathname) { return `'${pathname.replaceAll("'", "''")}'`; }
+
+function command(script) {
+    return execFileSync(powershell(), ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" }).trim();
+}
+
+function acl(root) {
+    return command(`(Get-Acl -LiteralPath ${literal(root)}).Sddl`);
+}
+
+test("Windows verifies existing private roots across helper instances and refuses foreign ACLs and reparse points without changing them",
+    { skip: !onWindows }, async (context) => {
+        const temp = temporary(context);
+        const first = helper(context), second = helper(context);
+        const root = path.join(temp, "private");
+        assert.deepEqual(await Promise.all([first.privateDirectory(root), second.privateDirectory(root)]), [true, true]);
+        const descriptor = acl(root);
+        assert.match(descriptor, /D:P[A-Z]*\(A;OICI;FA;;;/u);
+        assert.equal(await second.privateDirectory(root), true);
+        assert.equal(acl(root), descriptor);
+        const nonprivate = path.join(temp, "nonprivate");
+        fs.mkdirSync(nonprivate);
+        const inherited = acl(nonprivate);
+        await assert.rejects(first.privateDirectory(nonprivate), (error) => /not private/u.test(error.diagnostic.diagnostic));
+        assert.equal(acl(nonprivate), inherited);
+        const junction = path.join(temp, "junction");
+        fs.symlinkSync(root, junction, "junction");
+        await assert.rejects(second.privateDirectory(junction), (error) => /reparse point/u.test(error.diagnostic.diagnostic));
+        assert.equal(acl(root), descriptor);
+    });
+
+function interruptionArgs(marker) {
+    const args = windowsHelperArgs();
+    const original = Buffer.from(args.at(-1), "base64").toString("utf16le");
+    const point = "    [ImageFilesToPDFNative]::EnsureDirectory($p, $descriptor.GetSecurityDescriptorBinaryForm())";
+    assert.ok(original.includes(point));
+    const pause = `\n    [IO.File]::WriteAllText(${literal(marker)}, 'created')\n    Start-Sleep -Seconds 90`;
+    return [...args.slice(0, -1), Buffer.from(original.replace(point, point + pause), "utf16le").toString("base64")];
+}
+
+test("Windows can resume after the creating process is interrupted before privacy verification", { skip: !onWindows, timeout: 60000 }, async (context) => {
+    const temp = temporary(context);
+    const root = path.join(temp, "interrupted");
+    const marker = path.join(temp, "after-create");
+    const child = spawn(powershell(), interruptionArgs(marker), { windowsHide: true });
+    const closed = once(child, "close");
+    context.after(() => { child.kill(); child.stdin.destroy(); });
+    child.stdout.resume();
+    child.stderr.resume();
+    child.stdin.end(`${JSON.stringify({ type: "privateDirectory", path: root })}\n`);
+    const until = Date.now() + 40000;
+    while (!fs.existsSync(marker) && child.exitCode === null && Date.now() < until) { await setTimeout(50); }
+    assert.ok(fs.existsSync(marker), "the creating helper reached the checkpoint");
+    assert.ok(child.kill());
+    await closed;
+    const descriptor = acl(root);
+    assert.equal(await helper(context).privateDirectory(root), true);
+    assert.equal(acl(root), descriptor);
+});

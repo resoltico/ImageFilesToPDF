@@ -4,7 +4,7 @@ const test = require("node:test");
 const { DEFAULT_SETTINGS, validateSettings, normalizeSettings } = require("../../../src/core/settings.js");
 const { PAPER_SIZE, labelOfValue } = require("../../../src/finder/quick-action/settings-model.js");
 
-for (const field of ["resolutionLimit","quality","paperSize","orientation","mode","background"]) {
+for (const field of ["resolutionLimit","quality","paperSize","orientation","mode","imageMetadata","background"]) {
     for (const value of [null,true,false,[],{},[300]]) {
         test(`strict ${field} refuses ${JSON.stringify(value)}`,()=>{
             const result=validateSettings({...DEFAULT_SETTINGS,[field]:value});
@@ -20,7 +20,7 @@ test("quoted and hexadecimal numeric strings and unknown fields are errors",()=>
     }
     assert.equal(validateSettings({...DEFAULT_SETTINGS,resolutionLimit:3e2}).settings.resolutionLimit,300);
     assert.equal(validateSettings({...DEFAULT_SETTINGS,quailty:92}).issues[0].code,"unknown");
-    assert.equal(validateSettings({}).issues.length,6);
+    assert.equal(validateSettings({}).issues.length,7);
     for(const value of [null,[],false,0,"settings"]) { assert.equal(validateSettings(value).issues[0].code,"object"); }
 });
 

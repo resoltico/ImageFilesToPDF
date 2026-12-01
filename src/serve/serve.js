@@ -40,7 +40,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
             if (!await send(event)) { queue.stop(); }
             return reply;
         });
-        const receipt = await convertRun({ inputItems }, commands, { session, toolPaths });
+        const receipt = await convertRun({ inputItems, order: "natural", recursive: true }, commands, { session, toolPaths });
         if (!fault) { return receipt; }
         const issue = { ...issueMessage("protocol", "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
         return { ...receipt, ...runOutcome(receipt.documents, receipt.rejected, [...receipt.issues, issue], receipt.diagnostics) };

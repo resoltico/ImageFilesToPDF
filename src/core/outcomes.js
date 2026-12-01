@@ -4,7 +4,7 @@ const { OperationError, errorMessage, commandOf, isUserCanceled } = require("./e
 /** @typedef {{state:"saved"|"recovered"|"failed"|"canceled"|"not-started", sources:string[], pages:number, issues:Object[], output?:string, recovery?:string, fatal?:boolean, diagnostics?:Object[]}} DocumentOutcome */
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
-    cleanup: "cleanup", publication: "publication", recovery: "recovery" });
+    cleanup: "cleanup", outputExists: "output-exists", publication: "publication", recovery: "recovery" });
 const RUN_OUTCOME = Object.freeze({ complete: "complete", incomplete: "incomplete", canceled: "canceled",
     invalidRequest: "invalid-request", setupFailed: "setup-failed" });
 

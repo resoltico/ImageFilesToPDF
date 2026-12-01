@@ -51,8 +51,8 @@ function conversion(selection, process) {
         assert.deepEqual(toolPaths, { vips: "/chosen/vips" });
         try {
             if (selection.rejected.length > 0 && !await session.review(selection)) { throw new UserCanceled(); }
-            let chosen = validateSettings(await session.settings(selection));
-            if (!chosen.settings) { chosen = validateSettings(await session.settings(selection, chosen.issues)); }
+            let chosen = validateSettings((await session.settings(selection)).values);
+            if (!chosen.settings) { chosen = validateSettings((await session.settings(selection, chosen.issues)).values); }
             assert.deepEqual(chosen.settings, DEFAULT_SETTINGS);
             session.acceptSettings(chosen.settings);
             await process?.(commands, session.sink);
@@ -73,7 +73,7 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     pipe.send({ type: "continue" });
     await pipe.next("settings-needed");
     pipe.send({ type: "settings", values: {} });
-    assert.equal((await pipe.next("settings-invalid")).issues.length, 6);
+    assert.equal((await pipe.next("settings-invalid")).issues.length, 7);
     pipe.send(settings);
     assert.deepEqual((await pipe.next("settings-accepted")).values, DEFAULT_SETTINGS);
     assert.deepEqual(await pipe.next("progress"), { type: "progress", done: 1, total: 1, images: 1, phase: "progressSaved" });

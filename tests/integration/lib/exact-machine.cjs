@@ -1,0 +1,151 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const Ajv = require("ajv/dist/2020");
+const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
+
+function documentCardinality(result) {
+    const base = { schemaVersion: 1, state: "incomplete", issues: [], diagnostics: [] };
+    const source = { sources: ["photo.png"], intended: "annex.pdf" };
+    const document = { ...source, pages: 1, issues: [] };
+    const conversion = { ...base, operation: "convert", rejected: [] };
+    for (const [state, location] of [["saved", "output"], ["recovered", "recovery"]]) {
+        const record = { ...document, state, [location]: "annex.pdf" };
+        const receipt = { ...conversion, state: state === "saved" ? "complete" : "incomplete" };
+        assert.equal(result({ ...receipt, documents: [record] }), true);
+        for (const change of [{ sources: [] }, { pages: 0 }]) {
+            assert.equal(result({ ...receipt, documents: [{ ...record, ...change }] }), false);
+        }
+    }
+    for (const state of ["canceled", "failed", "not-started"]) {
+        assert.equal(result({ ...conversion, documents: [{ ...document, state, pages: 0 }] }), true);
+    }
+    const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+        resolutionLimit: 300, quality: 82, background: "#FFFFFF" },
+        destination: { kind: "beside-sources" }, provisionalNames: false, duplicates: [], skipped: [], rejected: [] };
+    const planning = { ...base, operation: "plan", state: "complete" };
+    assert.equal(result({ ...planning, plan: { ...plan, documents: [source] } }), true);
+    assert.equal(result({ ...planning, plan: { ...plan, documents: [{ ...source, sources: [] }] } }), false);
+}
+
+function installedSchemas(discover) {
+    const schemas = new Ajv({ allErrors: true });
+    const parsed = (name) => schemas.compile(JSON.parse(discover(name)));
+    const request = parsed("request");
+    const result = parsed("result");
+    const file = { kind: "file", path: "annex.pdf" };
+    const directory = { kind: "directory", path: "converted" };
+    const automatic = { kind: "beside-sources" };
+    const base = { schemaVersion: 1, inputs: ["photo.png"] };
+    for (const [destination, settings, timestamp, accepted] of [
+        [file, {}, undefined, true], [directory, { mode: "separate" }, undefined, true],
+        [automatic, {}, "20261201_010203", true], [file, { mode: "separate" }, undefined, false],
+        [directory, {}, undefined, false], [directory, { mode: "combined" }, undefined, false],
+        [directory, { mode: "separate" }, "20261201_010203", false],
+        [automatic, { mode: "separate" }, "20261201_010203", false], [file, {}, "20261201_010203", false]
+    ]) {
+        const sample = JSON.parse(JSON.stringify({ ...base, destination, settings, timestamp }));
+        assert.equal(request(sample), accepted, JSON.stringify(sample));
+    }
+    const envelope = { schemaVersion: 1, state: "complete", issues: [], diagnostics: [] };
+    const conversion = { ...envelope, operation: "convert", rejected: [] };
+    const failed = { state: "failed", sources: ["photo.png"], intended: "annex.pdf", pages: 0, issues: [] };
+    assert.equal(result({ ...envelope, operation: "plan", plan: null }), false);
+    assert.equal(result({ ...conversion, documents: [] }), false);
+    assert.equal(result({ ...conversion, documents: [failed] }), false);
+    assert.equal(result({ ...envelope, state: "invalid-request", operation: "plan", plan: null }), true);
+    documentCardinality(result);
+    return result;
+}
+
+function machineRunner(artifact, root, env) {
+    const base = [artifact, "machine"];
+    const validate = installedSchemas((name) => execFileSync(process.execPath, [...base, "schema", name], { encoding: "utf8" }));
+    return async (operation, requestPath, attempt = "single") => {
+        const result = await runChild(process.execPath, [...base, operation, "--request", requestPath], {
+            cwd: root, env, timeout: 90000
+        });
+        const context = `exact file ${operation}, ${path.basename(requestPath)}, ${attempt}`;
+        const diagnostics = { context, cwd: root, files: path.join(root, "external") };
+        assertCompleted(result, diagnostics);
+        try {
+            assert.equal(result.stderr, "");
+            const receipt = JSON.parse(result.stdout);
+            assert.equal(validate(receipt), true, JSON.stringify(validate.errors));
+            return { status: result.status, receipt };
+        } catch (error) {
+            throw new Error(failure(result, diagnostics), { cause: error });
+        }
+    };
+}
+
+async function raceTarget(machine, request, target) {
+    const finished = await Promise.allSettled(["contender 1", "contender 2"].map((label) => machine("convert", request, label)));
+    const problems = finished.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message);
+    assert.deepEqual(problems, [], problems.join("\n"));
+    const attempts = finished.map(({ value }) => value);
+    assert.deepEqual(attempts.map(({ status }) => status).sort(), [0, 1], JSON.stringify(attempts));
+    const { receipt: winning } = attempts.find(({ status }) => status === 0);
+    const { receipt: losing } = attempts.find(({ status }) => status === 1);
+    assert.ok([...losing.issues, ...losing.documents.flatMap(({ issues }) => issues)].some(({ code }) => code === "output-exists"));
+    assert.equal(winning.documents[0].output, target);
+}
+
+async function verifyColdRoots({ artifact, root, source, output }) {
+    const rounds = 4;
+    for (let index = 0; index < rounds; index += 1) {
+        const state = path.join(root, `cold-state-${index}`);
+        const target = path.join(output, `cold-${index}.pdf`);
+        const request = path.join(root, `cold-${index}.json`);
+        fs.mkdirSync(state);
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [source], destination: { kind: "file", path: target } }));
+        const machine = machineRunner(artifact, root, { ...process.env, LOCALAPPDATA: state });
+        await raceTarget(machine, request, target);
+        execFileSync("qpdf", ["--check", target], { stdio: "pipe" });
+    }
+    assert.equal(fs.readdirSync(output).length, rounds + 1);
+}
+
+async function checkExactTarget(machine, { request, source, target, output }) {
+    const planned = await machine("plan", request);
+    assert.equal(planned.status, 0);
+    assert.deepEqual(planned.receipt.plan.documents, [{ sources: [source], intended: target }]);
+    assert.deepEqual(fs.readdirSync(output), []);
+    // Exercise publication after the private workspace has been initialized.
+    const initialized = await machine("convert", request);
+    assert.equal(initialized.status, 0);
+    assert.equal(initialized.receipt.documents[0].output, target);
+    fs.unlinkSync(target);
+    await raceTarget(machine, request, target);
+    const original = fs.readFileSync(target);
+    const occupied = await machine("convert", request);
+    assert.equal(occupied.status, 1);
+    assert.equal(occupied.receipt.issues[0].code, "output-exists");
+    assert.deepEqual(occupied.receipt.documents, []);
+    assert.deepEqual(fs.readFileSync(target), original);
+    assert.deepEqual(fs.readdirSync(output), ["Exact annex.pdf"]);
+    execFileSync("qpdf", ["--check", target], { stdio: "pipe" });
+}
+
+async function verifyExactMachine(artifact, root, source) {
+    const output = path.join(root, "external");
+    const state = path.join(root, "state");
+    fs.mkdirSync(output);
+    fs.mkdirSync(state);
+    const machine = machineRunner(artifact, root, { ...process.env, HOME: state, XDG_STATE_HOME: state, LOCALAPPDATA: state });
+    const target = path.join(output, "Exact annex.pdf");
+    const request = path.join(root, "exact.json");
+    const value = { schemaVersion: 1, inputs: [source], destination: { kind: "file", path: target }, order: "given" };
+    fs.writeFileSync(request, JSON.stringify(value));
+    await checkExactTarget(machine, { request, source, target, output });
+    fs.writeFileSync(request, JSON.stringify({ ...value, settings: { mode: "separate" } }));
+    const wrongMode = await machine("plan", request);
+    assert.equal(wrongMode.status, 2);
+    assert.equal(wrongMode.receipt.issues[0].code, "destination-mode");
+    if (process.platform === "win32") { await verifyColdRoots({ artifact, root, source, output }); }
+}
+
+module.exports = { installedSchemas, verifyExactMachine };

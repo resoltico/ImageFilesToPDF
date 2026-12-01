@@ -12,8 +12,8 @@ function fixture(name) {
     const output = path.join(folder, "photo.pdf"), source = path.join(folder, "photo.jpg");
     fs.copyFileSync(path.join(work, "photo.jpg"), source);
     const configuration = path.join(folder, "settings.json");
-    fs.writeFileSync(configuration, JSON.stringify({ mode: "combined", paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, quality: 92, background: "#FFFFFF" }));
-    return { source, output, bytes: fs.readFileSync(source), args: [artifact, "--settings", configuration, "--", source] };
+    fs.writeFileSync(configuration, JSON.stringify({ schemaVersion: 1, inputs: [source], destination: { kind: "file", path: output } }));
+    return { source, output, bytes: fs.readFileSync(source), args: [artifact, "machine", "convert", "--request", configuration] };
 }
 
 function verified(result, sample) {
@@ -26,7 +26,6 @@ function verified(result, sample) {
 function failedOutput(result, sample) {
     verified(result, sample);
     assert.equal(result.status, 1, result.stderr); assert.equal(result.signal, null, result.stderr);
-    assert.match(result.stderr, /^Created 1 PDF\./u);
     assert.equal(result.stderr.split(outputFailure).length - 1, 1, result.stderr);
     assert.ok(result.stderr.endsWith(`${outputFailure}\n`));
     assert.doesNotMatch(result.stderr, /execution error|\(-2700\)|\n\s+at \w|"diagnostic"/u);
@@ -64,7 +63,7 @@ const prose = fixture("broken-stderr");
 const proseResult = withBrokenPipe("report-pipe", (descriptor) => spawnSync(process.execPath, prose.args,
     { encoding: "utf8", stdio: ["ignore", "pipe", descriptor], timeout: 30000, killSignal: "SIGKILL" }));
 verified(proseResult, prose);
-assert.ok(proseResult.status !== 0 || proseResult.signal !== null, "the first transport refusal remains nonzero");
+assert.equal(proseResult.status, 0, "machine conversion does not write to stderr");
 const receipt = parseReceipt(proseResult.stdout);
 assert.equal(receipt.state, "complete"); assert.equal(receipt.documents[0].output, prose.output);
 console.log("macOS CLI transport passed: closed-descriptor normalization, prebroken output pipe, prebroken report pipe and published/source integrity");

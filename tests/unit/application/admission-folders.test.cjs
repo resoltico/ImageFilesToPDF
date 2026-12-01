@@ -122,3 +122,43 @@ test("missing mandatory tree fails setup for every selection", async () => {
     const { collectImageFiles: collect } = require("../../../src/application/admission.js");
     await assert.rejects(() => collect(createFakeApp(), ["/photos", "/photos/photo.png"], null), /Required filesystem/u);
 });
+
+test("given order refuses folder operands without even enumerating their contents", async () => {
+    const { collectImageFiles: collect } = require("../../../src/application/admission.js");
+    const tree = { ...treeOf({ "/photos": ["a.png"] }), entries: () => assert.fail("given order enumerated a folder") };
+    const selected = await collect(appWith(["/photos"]), [{ path: "/photos" }], tree, { order: "given" });
+    assert.equal(selected.selectedFolders, 0);
+    assert.deepEqual(selected.images, []);
+    assert.deepEqual(selected.rejected.map(({ code, path }) => [code, path]), [["given-order-folder", "/photos"]]);
+});
+
+test("a repeated normalized folder is counted once and its skipped entries survive identity deduplication", async () => {
+    const { collectImageFiles: collect, uniqueImages } = require("../../../src/application/admission.js");
+    const tree = treeOf({ "/photos": ["a.png", "notes.txt", "nested"], "/photos/nested": ["b.png"] });
+    const listed = [];
+    const result = await collect(appWith(["/photos"]), [{ path: "/photos" }, { path: "/photos/" }], {
+        ...tree, entries(folder) { listed.push(folder); return tree.entries(folder); }
+    }, { order: "natural", recursive: false });
+    assert.equal(result.selectedFolders, 1);
+    assert.deepEqual(listed, ["/photos"]);
+    assert.deepEqual(result.skipped, ["/photos/nested", "/photos/notes.txt"]);
+    assert.deepEqual(result.images.map(({ path }) => path), ["/photos/a.png"]);
+    const [image] = result.images;
+    const original = { ...image, admission: { identity: "same" } };
+    const unique = uniqueImages({ ...result, images: [original, { ...original, path: "/elsewhere.png" }] }, "natural");
+    assert.deepEqual(unique.images, [original]);
+    assert.deepEqual(unique.duplicates, [{ path: "/photos", admitted: "/photos" },
+        { path: "/elsewhere.png", admitted: "/photos/a.png" }]);
+});
+
+test("repeated given-order folder operands remain refusals and a given-order file still enters admission", async () => {
+    const { collectImageFiles: collect } = require("../../../src/application/admission.js");
+    const tree = { ...treeOf({ "/photos": ["a.png"] }), entries: () => assert.fail("given order enumerated a folder") };
+    const app = { ...appWith(["/photos"]), fileKind: () => "file" };
+    const result = await collect(app, [{ path: "/photos" }, { path: "/photos/" }, { path: "/a.png" }],
+        tree, { order: "given" });
+    assert.equal(result.selectedFolders, 0);
+    assert.deepEqual(result.duplicates, []);
+    assert.deepEqual(result.rejected.map(({ code }) => code), ["given-order-folder", "given-order-folder"]);
+    assert.deepEqual(result.images.map(({ path }) => path), ["/a.png"]);
+});

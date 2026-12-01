@@ -9,10 +9,12 @@ const NEXT = {
     review: { ...ACTIVE, continue: "reviewed", cancel: "stopping" },
     reviewed: { ...ACTIVE, "settings-needed": "asking" },
     asking: { ...ACTIVE, settings: "submitted" },
-    submitted: { ...ACTIVE, "settings-invalid": "asking", "settings-accepted": "working" },
+    submitted: { ...ACTIVE, "settings-invalid": "asking", preview: "preview", "settings-accepted": "working" },
+    preview: { ...ACTIVE, create: "created", "change-destination": "submitted" },
+    created: { ...ACTIVE, "settings-accepted": "working" },
     working: { ...ACTIVE, progress: "working" },
     stopping: { ...ACTIVE, review: "stopping", "settings-needed": "stopping",
-        "settings-invalid": "stopping", "settings-accepted": "stopping", progress: "stopping" },
+        "settings-invalid": "stopping", "settings-accepted": "stopping", preview: "stopping", progress: "stopping" },
     terminal: {}
 };
 

@@ -6,6 +6,7 @@ const { OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { outputName } = require("./paths.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
+const { distinctTargets } = require("../core/naming.js");
 const { basename, dirname } = require("../core/paths.js");
 const { pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
 
@@ -61,16 +62,19 @@ function removeNameProbe(directory, owned, markers) {
     fs.rmdirSync(directory);
 }
 
-function probeGroups(files, id, scope, counter) {
-    const { folder } = scope[0].source;
+function compareNames(files, folder, id, use) {
     const directory = fs.mkdtempSync(`${folder}.ImageFilesToPDF-names-`);
     const owned = identity(fs.lstatSync(directory, BIGINT));
     const markers = new Map();
-    let groups = [];
+    const counter = { next: 0 };
+    let value = null;
     let failure = null;
     try {
         if (!owned || id !== files.directoryIdentity(folder)) { throw new OperationError(message("destinationComparisonUnavailable")); }
-        groups = scope.map(({ source, index }) => [index, claimGroup(directory, outputName(source), counter, markers)]);
+        value = use((name) => {
+            const { next } = counter;
+            return { group: claimGroup(directory, name, counter, markers), created: next !== counter.next };
+        });
     } catch (error) { failure = error; }
     try { removeNameProbe(directory, owned, markers); }
     catch (error) {
@@ -78,7 +82,7 @@ function probeGroups(files, id, scope, counter) {
         throw new OperationError(message("destinationComparisonDirectoryRemovalFailed"), { issues: [...issues, cleanupIssue(error, directory)] });
     }
     if (failure) { throw failure; }
-    return groups;
+    return value;
 }
 
 function nameGroups(files, sources) {
@@ -96,7 +100,14 @@ function nameGroups(files, sources) {
             groups[scope[0].index] = counter.next;
             counter.next += 1;
         } else {
-            for (const [index, group] of probeGroups(files, id, scope, counter)) { groups[index] = group; }
+            const first = counter.next;
+            compareNames(files, scope[0].source.folder, id, (reserve) => {
+                for (const { source, index } of scope) {
+                    const { group, created } = reserve(outputName(source));
+                    groups[index] = first + group;
+                    if (created) { counter.next += 1; }
+                }
+            });
         }
     }
     return groups;
@@ -135,6 +146,19 @@ function linkClaim(files, windows, parents) {
             return { state, diagnostic: { code: error.code, message: error.message } };
         }
     };
+}
+
+function occupied(path) {
+    return Boolean(fs.lstatSync(path, { throwIfNoEntry: false, bigint: true }));
+}
+
+const DIRECTORY_ACCESS = fs.constants.R_OK + fs.constants.W_OK + fs.constants.X_OK;
+
+function inspectParent(files, windows, folder) {
+    const id = files.directoryIdentity(folder);
+    // Node's access check does not evaluate Windows ACLs.
+    if (!windows) { fs.accessSync(folder, DIRECTORY_ACCESS); }
+    return id;
 }
 
 function destinationOperations(files, mac, windows) {
@@ -204,7 +228,14 @@ function destinationOperations(files, mac, windows) {
         publication: { facts, link, actualPath, ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: { stagingArea, openStaging, closeStaging,
             copyBeside: (from, to) => fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL) },
-        destinationNames: { groups: (sources) => nameGroups(files, sources) }
+        destinationNames: {
+            groups: (sources) => nameGroups(files, sources),
+            distinct: (folder, id, targets) => targets.length <= 1 ? targets :
+                compareNames(files, folder, id, (reserve) => distinctTargets(targets, (target) => reserve(basename(target)).created)),
+            directoryIdentity: files.directoryIdentity,
+            inspectParent: (folder) => inspectParent(files, windows, folder),
+            occupied
+        }
     };
 }
 

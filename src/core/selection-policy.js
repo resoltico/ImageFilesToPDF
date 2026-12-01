@@ -8,6 +8,7 @@ const { message } = require("./messages.js");
 
 const SELECTION_REASONS = Object.freeze({
     folder: "selectionFolder",
+    "given-order-folder": "givenOrderFolder",
     "unsupported-format": "selectionUnsupportedFormat",
     "not-a-file": "sourceUnavailable",
     "not-a-path": "selectionMissing",

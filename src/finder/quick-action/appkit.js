@@ -237,6 +237,8 @@ function modeController(bridge, built, spec) {
                 const state = this.representedObject;
                 const mode = sender.selectedItem.representedObject;
                 state.objectForKey("details").string = state.objectForKey("texts").objectForKey(mode);
+                const primary = state.objectForKey("primary");
+                if (primary && !primary.isNil?.()) { primary.title = "Preview"; }
             } }
         } });
         controllerClass = ns.NSClassFromString(FORM_ACTIONS_CLASS);
@@ -328,23 +330,23 @@ function readControls(bridge, spec, controls) {
     return answers;
 }
 
-function presentForm(bridge, spec, widgets = WIDGETS) {
+function settingsModal(bridge, spec, widgets = WIDGETS) {
     const built = buildForm(bridge, spec, widgets);
     const { view, controls } = built;
     const alert = widgets.makeAlert(bridge.ns, spec);
-
     alert.accessoryView = view;
     const focus = spec.rows.find((row) => row.invalid) ?? spec.rows.find((row) => row.kind === "number");
     alert.window.initialFirstResponder = controls[focus.key];
-    const response = runDetailsModal(bridge, alert, [built.details]);
-
-    if (response === MODAL_UNAVAILABLE) {
-        return null;
-    }
-
-    return response === FIRST_BUTTON
-        ? { answers: readControls(bridge, spec, controls) }
-        : { canceled: true };
+    return { built, alert,
+        run: () => runDetailsModal(bridge, alert, [built.details]),
+        answers: () => readControls(bridge, spec, controls) };
 }
 
-module.exports = { buildForm, presentForm, WIDGETS };
+function presentForm(bridge, spec, widgets = WIDGETS) {
+    const modal = settingsModal(bridge, spec, widgets);
+    const response = modal.run();
+    if (response === MODAL_UNAVAILABLE) { return null; }
+    return response === FIRST_BUTTON ? { answers: modal.answers() } : { canceled: true };
+}
+
+module.exports = { buildForm, presentForm, settingsModal, WIDGETS };

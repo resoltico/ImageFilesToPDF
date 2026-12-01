@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $PSNativeCommandUseErrorActionPreference = $false
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-probe-').FullName
 $sourceId = 'ImageFilesToPdfPowerShellProcessCount'
@@ -17,12 +18,12 @@ try {
     [IO.File]::Copy($fixture, $hidden)
     [IO.File]::SetAttributes($hidden, [IO.FileAttributes]::Hidden)
     $settings = Join-Path $work 'settings.json'
-    [IO.File]::WriteAllText($settings,'{"mode":"separate","paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}')
+    Write-BesideRequest $settings @($album) 'separate'
     $receipt = Join-Path $work 'receipt.json'
     $stderr = Join-Path $work 'stderr.txt'
     Register-CimIndicationEvent -Namespace root/cimv2 -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='powershell.exe'" -SourceIdentifier $sourceId | Out-Null
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $args = ('"{0}" --settings "{1}" -- "{2}"' -f $tool,$settings,$album)
+    $args = ('"{0}" machine convert --request "{1}"' -f $tool,$settings)
     $node = Start-Process -FilePath 'node' -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $receipt -RedirectStandardError $stderr
     if (-not $node.WaitForExit(90000)) { $node.Kill(); throw 'Engine timed out.' }
     $timer.Stop()
@@ -42,7 +43,8 @@ try {
     [IO.Directory]::CreateDirectory($longDir) | Out-Null
     $source = Join-Path $longDir 'photo.png'
     [IO.File]::Copy($fixture, ('\\?\' + $source))
-    $json = & node $tool --settings $settings -- $source
+    Write-BesideRequest $settings @($source) 'separate'
+    $json = & node $tool machine convert --request $settings
     if ($LASTEXITCODE -ne 0) { throw "Long-path engine failed: $json" }
     $result = $json | ConvertFrom-Json
     if ($result.state -ne 'complete' -or $result.documents[0].state -ne 'saved') { throw 'Expected one saved long-path PDF.' }

@@ -26,7 +26,7 @@ require_tools
 # Returns the exit status rather than failing the script: a refusal is the
 # expected outcome here, so the status is the assertion.
 run_headless() {
-    node "$SCRIPT" --settings "$1" -- "${@:2}" >"$WORK/receipt" 2>"$WORK/stderr"
+    beside_conversion "$SCRIPT" "$1" "${@:2}" >"$WORK/receipt" 2>"$WORK/stderr"
 }
 
 # truncate_file <source> <destination> <percent>
@@ -113,7 +113,7 @@ fi
 test ! -e "$WORK/Images 2026-09-12 at 01.01.01.pdf" ||
     fail "a PDF was published from a run that failed"
 
-grep -q "image is damaged" "$WORK/stderr" ||
+grep -q "image is damaged" "$WORK/receipt" ||
     fail "the failure does not say what was wrong with the file"
 grep -q "premature end" "$WORK/receipt" || fail "the decoding diagnostic was lost"
 
@@ -158,7 +158,7 @@ if run_headless "$WORK/escaping.json" "$WORK/stamped/only.jpg"; then
     fail "a timestamp that is a path was accepted"
 fi
 
-grep -q "YYYYMMDD_HHMMSS" "$WORK/stderr" ||
+grep -q "YYYYMMDD_HHMMSS" "$WORK/receipt" ||
     fail "the refusal does not say what a timestamp must be"
 
 if find "$WORK/stamped" -name '*.pdf' | grep -q .; then

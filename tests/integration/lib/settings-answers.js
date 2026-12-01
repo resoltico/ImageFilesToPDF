@@ -2,7 +2,7 @@
 
 const { chooseSettings } = require("../../../src/finder/quick-action/settings-form.js");
 
-const FORM_ANSWERS = { mode: "separate", paperSize: "Letter", orientation: "Landscape",
+const FORM_ANSWERS = { mode: "separate", imageMetadata: "strip", paperSize: "Letter", orientation: "Landscape",
     resolutionLimit: "360", quality: "74", background: "8e79e0" };
 const CREATE_RESPONSE = 1000;
 const TIMER_DELAY = 0.05;

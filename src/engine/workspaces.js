@@ -64,13 +64,14 @@ function createParent(files, folder) {
 async function createPrivateRoot(files, windows, root) {
     if (windows && !await windows.local(root)) { throw new OperationError(wording("workspaceParentUnverified")); }
     createParent(files, dirname(root));
-    let created = false;
-    try { fs.mkdirSync(root, { mode: 0o700 }); created = true; }
-    catch (error) { if (error.code !== "EEXIST") { throw error; } }
+    if (windows) { await windows.privateDirectory(root); }
+    else {
+        try { fs.mkdirSync(root, { mode: 0o700 }); }
+        catch (error) { if (error.code !== "EEXIST") { throw error; } }
+    }
     const found = files.checked(root);
     if (found.kind !== "directory" || !found.identity) { throw new OperationError(wording("workspaceStorageUnverified")); }
-    if (windows) { await windows.privateDirectory(root, created); }
-    else if (!privateMode(found.stats)) { throw new OperationError(wording("workspaceStorageNotPrivate")); }
+    if (!windows && !privateMode(found.stats)) { throw new OperationError(wording("workspaceStorageNotPrivate")); }
     return root;
 }
 

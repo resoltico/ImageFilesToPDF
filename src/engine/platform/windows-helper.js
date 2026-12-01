@@ -19,6 +19,34 @@ public static class ImageFilesToPDFNative {
         public uint ReparseTag;
     }
 
+    private const int AlreadyExists = 183;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SecurityAttributes {
+        public int Length;
+        public IntPtr Descriptor;
+        public int InheritHandle;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool CreateDirectoryW(string path, ref SecurityAttributes attributes);
+
+    public static void EnsureDirectory(string path, byte[] descriptor) {
+        var pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+        try {
+            var attributes = new SecurityAttributes {
+                Length = Marshal.SizeOf(typeof(SecurityAttributes)),
+                Descriptor = pinned.AddrOfPinnedObject(),
+                InheritHandle = 0
+            };
+            // Creation and assignment of the DACL are one filesystem operation.
+            if (!CreateDirectoryW(path, ref attributes)) {
+                int error = Marshal.GetLastWin32Error();
+                if (error != AlreadyExists) { throw new System.ComponentModel.Win32Exception(error); }
+            }
+        } finally { pinned.Free(); }
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
 
@@ -94,18 +122,16 @@ function Read-Downloads {
     return $null
 }
 
-function Set-Or-VerifyPrivateDirectory($p, $created) {
+function Ensure-PrivateDirectory($p) {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $descriptor = [Security.AccessControl.DirectorySecurity]::new()
+    $descriptor.SetOwner($sid)
+    $descriptor.SetAccessRuleProtection($true, $false)
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $descriptor.AddAccessRule($rule)
+    [ImageFilesToPDFNative]::EnsureDirectory($p, $descriptor.GetSecurityDescriptorBinaryForm())
     if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { throw 'A directory cannot be a reparse point.' }
     $directory = [IO.DirectoryInfo]::new($p)
-    if ($created) {
-        $acl = [Security.AccessControl.DirectorySecurity]::new()
-        $acl.SetOwner($sid)
-        $acl.SetAccessRuleProtection($true, $false)
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($rule)
-        $directory.SetAccessControl($acl)
-    }
     $acl = $directory.GetAccessControl()
     $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or -not $acl.AreAccessRulesProtected -or
@@ -137,7 +163,7 @@ function Answer($request) {
         'volume' { return [string]([IO.DriveInfo]::new($request.root).DriveType) }
         'entries' { return ,(Read-Entries $request.directory) }
         'downloads' { return Read-Downloads }
-        'privateDirectory' { return Set-Or-VerifyPrivateDirectory $request.path $request.created }
+        'privateDirectory' { return Ensure-PrivateDirectory $request.path }
         'startTime' { return Read-StartTime $request.pid }
         'hydrateCloudFile' { return [ImageFilesToPDFNative]::HydrateCloudFile($request.path) }
         'move' { [ImageFilesToPDFNative]::MoveExclusive($request.from, $request.to); return $true }

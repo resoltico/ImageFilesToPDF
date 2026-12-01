@@ -32,7 +32,7 @@ run() {
     local stamp=$1
     shift
     write_config "$WORK/config.json" A4 Portrait "combined" "#FFFFFF" "$stamp"
-    node "$SCRIPT" --settings "$WORK/config.json" -- "$@" \
+    beside_conversion "$SCRIPT" "$WORK/config.json" "$@" \
         2>"$WORK/error.txt" || true
 }
 
@@ -131,9 +131,9 @@ grep -q "This is a link; select the file it points to." <<<"$NAMES" ||
 # PDFs in there.
 # ---------------------------------------------------------------------------
 
-run 20260907_040404 "$WORK/Photos.app" >/dev/null
-grep -q "This is a package, not a folder of images." "$WORK/error.txt" ||
-    fail "the package was not refused: $(cat "$WORK/error.txt")"
+PACKAGE=$(run 20260907_040404 "$WORK/Photos.app")
+grep -q "This is a package, not a folder of images." <<<"$PACKAGE" ||
+    fail "the package was not refused: $PACKAGE"
 test -z "$(find "$WORK/Photos.app" -name '*.pdf')" ||
     fail "a PDF was written inside the bundle"
 

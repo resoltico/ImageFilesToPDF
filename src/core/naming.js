@@ -1,4 +1,6 @@
 "use strict";
+const { message } = require("./messages.js");
+const { OperationError } = require("./errors.js");
 const { utf8Length, truncateToBytes } = require("./utf8.js");
 const { fileStem, sanitizeFilename } = require("./paths.js");
 const { readTimestamp } = require("./timestamps.js");
@@ -45,5 +47,20 @@ function collisionPath(initialPath, attempt) {
     return attempt === 1 ? initialPath : `${stemOf(initialPath)} ${attempt}${initialPath.slice(-EXTENSION.length)}`;
 }
 
+/** Allocate final names within a batch using the destination's equivalence. */
+function distinctTargets(targets, reserve) {
+    const attempts = new Map();
+    return targets.map((target) => {
+        for (let attempt = attempts.get(target) ?? 1; attempt < MAXIMUM_SUFFIX; attempt += 1) {
+            const candidate = collisionPath(target, attempt);
+            if (reserve(candidate)) {
+                attempts.set(target, attempt + 1);
+                return candidate;
+            }
+        }
+        throw new OperationError(message("uniqueOutputUnavailable"));
+    });
+}
+
 function stagedPdfPath(workspace, token) { return `${workspace}/staged-${sanitizeFilename(String(token))}.pdf`; }
-module.exports = { collisionPath, MAXIMUM_SUFFIX, outputNameForCombined, outputNameForSeparate, sourceExtension, stagedPdfPath };
+module.exports = { collisionPath, distinctTargets, MAXIMUM_SUFFIX, outputNameForCombined, outputNameForSeparate, sourceExtension, stagedPdfPath };

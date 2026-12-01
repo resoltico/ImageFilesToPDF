@@ -105,7 +105,7 @@ const BASELINE = {
     orientation: "Portrait",
     resolutionLimit: Number(RESOLUTION.defaultAnswer),
     quality: Number(QUALITY.defaultAnswer),
-    mode: "combined",
+    mode: "combined", imageMetadata: "preserve",
     background: "#FFFFFF"
 };
 

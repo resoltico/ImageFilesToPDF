@@ -27,9 +27,9 @@ function workArea(context) {
     return { folder, image };
 }
 
-async function converted(image, { convert = require("../../../src/engine/convert.js").convert } = {}) {
+async function converted(image, { convert = require("../../../src/engine/convert.js").convert, ...request } = {}) {
     const commands = commandSession();
-    try { return await convert({ inputItems: [image], settings: DEFAULT_SETTINGS }, commands); }
+    try { return await convert({ inputItems: [image], settings: DEFAULT_SETTINGS, ...request }, commands); }
     finally { commands.close(); }
 }
 
@@ -68,7 +68,7 @@ test("cleaning up what cannot be removed, or while a tool may still write, is re
         const removal = ports.operations.removeFile(folder);
         assert.equal(removal.state, "failed");
         assert.equal(removal.issue.diagnostic.path, folder);
-        const { storage } = await ports.capabilities();
+        const storage = await ports.openStorage();
         const workspace = await storage.create();
         fs.writeFileSync(path.join(workspace, "command-in-flight"), "");
         const owned = path.join(workspace, "page.png");
@@ -97,4 +97,52 @@ test("a platform helper that fails to close turns a finished run into a reported
     context.after(() => { delete require.cache[CONVERT]; });
     const receipt = await converted(image, { convert: fresh.convert });
     assert.ok(receipt.issues.some((issue) => /did not close/u.test(issue.diagnostic?.message ?? issue.message)), JSON.stringify(receipt.issues));
+});
+
+test("a post-planning collision is settled without suffixing, recovery or abandoning later separate PDFs", async (context) => {
+    const { folder, image } = workArea(context);
+    const targetDirectory = path.join(folder, "output");
+    const first = path.join(targetDirectory, "photo.pdf");
+    const later = path.join(folder, "second.png");
+    fs.copyFileSync(image, later);
+    fs.mkdirSync(targetDirectory);
+    const { linkSync } = fs;
+    let injected = false;
+    context.mock.method(fs, "linkSync", (from, to) => {
+        if (!injected && path.normalize(to) === first) {
+            injected = true;
+            fs.writeFileSync(first, "another writer", { flag: "wx" });
+        }
+        return linkSync(from, to);
+    });
+    const receipt = await converted(image, { inputItems: [image, later], order: "given",
+        settings: { ...DEFAULT_SETTINGS, mode: "separate" }, destination: { kind: "directory", path: targetDirectory } });
+    assert.ok(injected, "the competing entry appears during the native write");
+    const [collision, saved] = receipt.documents;
+    assert.equal(collision.state, "failed");
+    assert.equal(collision.issues[0].code, "output-exists");
+    assert.equal(path.normalize(collision.intended), first);
+    assert.equal(collision.recovery, undefined);
+    assert.equal(saved.state, "saved");
+    assert.equal(fs.readFileSync(first, "utf8"), "another writer");
+    assert.deepEqual(fs.readdirSync(targetDirectory).sort(), ["photo.pdf", "second.pdf"]);
+    execFileSync("qpdf", ["--check", saved.output], { stdio: "pipe" });
+});
+
+test("a failed exact publish retains the verified private PDF and leaves the requested entry absent", async (context) => {
+    const { folder, image } = workArea(context);
+    const intended = path.join(folder, "denied.pdf");
+    const { linkSync } = fs;
+    context.mock.method(fs, "linkSync", (from, to) => {
+        if (path.normalize(to) === intended) { throw Object.assign(new Error("injected denial"), { code: "EACCES" }); }
+        return linkSync(from, to);
+    });
+    const receipt = await converted(image, { destination: { kind: "file", path: intended } });
+    const [document] = receipt.documents;
+    assert.equal(document.state, "recovered");
+    assert.equal(path.normalize(document.intended), intended);
+    assert.ok(document.recovery.endsWith("/staged-0.pdf"));
+    assert.ok(!fs.existsSync(intended));
+    execFileSync("qpdf", ["--check", document.recovery], { stdio: "pipe" });
+    fs.rmSync(path.dirname(document.recovery), { recursive: true });
 });

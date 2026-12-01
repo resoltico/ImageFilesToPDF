@@ -1,8 +1,9 @@
 "use strict";
-const { message } = require("../core/messages.js");
+const { message, issueMessage } = require("../core/messages.js");
 const { requireOriginal, unconfirmedClaim, confirmClaim } = require("./publication-name.js");
-const { issuesOf } = require("../core/outcomes.js");
+const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { OperationError } = require("../core/errors.js");
+const { dirname } = require("../core/paths.js");
 const { collisionPath, MAXIMUM_SUFFIX } = require("../core/naming.js");
 const needsStaging = (state) => ["cross-device", "unsupported"].includes(state);
 
@@ -33,13 +34,29 @@ function destinationCopy(context) {
     Object.assign(context, { from: area.file, claimed: { identity: copied.identity, size: facts.size } });
 }
 
+function requireExactParent({ exactParent, paths, job }) {
+    if (!exactParent) { return; }
+    const path = dirname(paths.final);
+    if (job.destinationNames.directoryIdentity(path) !== exactParent) {
+        throw new OperationError(message("destinationChanged", { path }));
+    }
+}
+
+function link(context) {
+    requireExactParent(context);
+    return context.job.publication.link(context.from, context.paths.final);
+}
+
 async function claim(context) {
     const { job, paths } = context;
     context.diagnostic = null;
-    let outcome = job.publication.link(context.from, paths.final);
+    let outcome = link(context);
     if (needsStaging(outcome.state)) {
-        if (!context.area) { destinationCopy(context); outcome = job.publication.link(context.from, paths.final); }
-        if (needsStaging(outcome.state) && job.publication.rename) { outcome = await job.publication.rename(context.from, paths.final); }
+        if (!context.area) { requireExactParent(context); destinationCopy(context); outcome = link(context); }
+        if (needsStaging(outcome.state) && job.publication.rename) {
+            requireExactParent(context);
+            outcome = await job.publication.rename(context.from, paths.final);
+        }
     }
     Object.assign(context, { diagnostic: { ...outcome.diagnostic, state: outcome.state } });
     return outcome;
@@ -67,6 +84,10 @@ async function claimAvailable(context, destination, checkpoint) {
                 path: context.paths.final, claimed: context.claimed, diagnostic: outcome.diagnostic });
         }
         if (outcome.state !== "exists") { throw new OperationError(message("publicationClaimFailed", { state: outcome.state })); }
+        if (context.exactParent) {
+            const issue = issueMessage(ISSUE.outputExists, "publication", "outputExists", { path: destination });
+            throw new OperationError(issue.message, { issues: [issue] });
+        }
     }
     throw new OperationError(message("uniqueOutputUnavailable"));
 }

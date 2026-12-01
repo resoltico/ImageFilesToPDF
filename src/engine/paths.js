@@ -12,7 +12,7 @@ function canonicalPath(text) {
     const absolute = path.resolve(text);
     if (WINDOWS && !isDriveAbsolute(absolute)) { throw new Error("A local drive pathname is required."); }
     const stable = WINDOWS ? absolute.replace(/\\/gu, "/") : absolute;
-    const slash = WINDOWS ? /[/\\]$/u : /\/$/u;
+    const slash = WINDOWS ? /[/\\](?:\.{1,2})?$/u : /\/(?:\.{1,2})?$/u;
     return slash.test(text) && !stable.endsWith("/") ? `${stable}/` : stable;
 }
 

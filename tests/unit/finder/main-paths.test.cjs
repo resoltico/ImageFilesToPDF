@@ -168,8 +168,15 @@ test("a missing tool is chosen and remembered until the run no longer needs it",
 });
 
 test("declining to choose ends the run quietly, and without memory nothing is remembered", () => {
-    const declined = ports({ chooseExecutable: () => undefined, runEngine: missingNode });
+    let attempts = 0;
+    const declined = ports({ chooseExecutable: () => undefined, runEngine() {
+        attempts += 1;
+        assert.equal(attempts, 1, "The engine retried after the tool chooser was canceled.");
+        return missingNode();
+    } });
     assert.equal(runQuickAction(["/a.png"], declined), undefined);
+    assert.equal(attempts, 1);
+    assert.deepEqual(declined.events, ["pause", "close"]);
     const runs = [];
     const forgetful = ports({ chooseExecutable: () => "/n/node", runEngine(items, hooks, chosen) { runs.push(chosen.node); return runs.length === 1 ? missingNode() : completeRun(); } });
     runQuickAction(["/a.png"], forgetful);
@@ -259,4 +266,35 @@ test("an acceptance has no preference effect when a settings view supplies no sa
     } });
     runQuickAction(["/input.png"], fixture);
     assert.deepEqual(fixture.events.at(-1), ["result", "complete"]);
+});
+
+test("the controller wires one form to settings, exact destination and the engine preview", () => {
+    const values = { mode: "combined" };
+    const exact = { kind: "file", path: "/case/one.pdf" };
+    const issues = [{ code: "output-exists" }];
+    const plan = { documents: [] };
+    const editor = {
+        present(bridge, spec, problems) {
+            assert.deepEqual([bridge, spec, problems], ["AppKit", "spec", issues]);
+            return { destination: exact };
+        },
+        destination() { return exact; },
+        preview(candidate, problems) { assert.deepEqual([candidate, problems], [plan, issues]); return false; }
+    };
+    const entry = ports({
+        conversionForm: () => editor,
+        settings(app, context, { present }) {
+            assert.equal(context.destinationReview, true);
+            assert.deepEqual(present("AppKit", "spec"), { destination: exact });
+            return values;
+        },
+        runEngine(items, hooks) {
+            assert.equal(hooks.settings({ count: 1 }, issues), values);
+            assert.equal(hooks.destination(values), exact);
+            assert.equal(hooks.preview(plan, issues), false);
+            return completeRun();
+        }
+    });
+    runQuickAction(["/a.png"], entry);
+    assert.deepEqual(entry.events, ["pause", "close", ["result", "complete"]]);
 });

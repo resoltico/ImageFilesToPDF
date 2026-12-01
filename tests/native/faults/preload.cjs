@@ -30,6 +30,20 @@ const FAULTS = {
             return result;
         };
     },
+    "receipt-serialization-fails"() {
+        const { stringify } = JSON;
+        JSON.stringify = (value, ...args) => {
+            if (value?.schemaVersion === 1 && value.operation === "plan") { throw new Error("Injected: receipt serialization failed"); }
+            return stringify(value, ...args);
+        };
+    },
+    "command-close-fails"() {
+        const { off: nativeOff } = process;
+        process.off = function off(event, listener) {
+            if (event === "SIGINT") { throw new Error("Injected: command teardown failed"); }
+            return nativeOff.call(this, event, listener);
+        };
+    },
     "stdout-write-throws"() {
         process.stdout.write = () => { throw new Error("Injected: standard output write threw."); };
     },
@@ -44,10 +58,14 @@ const FAULTS = {
             return nativeWrite.call(this, line, encoding, done);
         };
     },
-    // The settings file is replaced by something else between its stat and its open.
-    "settings-replaced"() {
-        const { fstatSync } = fs;
-        fs.fstatSync = (...args) => Object.assign(fstatSync(...args), { isFile: () => false });
+    // The request file is replaced by something else between its stat and its open.
+    "request-replaced"() {
+        const { open } = fs.promises;
+        fs.promises.open = async (...args) => {
+            const handle = await open(...args);
+            handle.stat = () => Promise.resolve({ isFile: () => false });
+            return handle;
+        };
     }
 };
 

@@ -41,7 +41,7 @@ run() {
     local stamp=$1 mode=$2
     shift 2
     write_config "$WORK/config.json" A4 Portrait "$mode" "#FFFFFF" "$stamp"
-    node "$SCRIPT" --settings "$WORK/config.json" -- "$@" \
+    beside_conversion "$SCRIPT" "$WORK/config.json" "$@" \
         >"$WORK/receipt.json" 2>"$WORK/error.txt"
 }
 
@@ -78,11 +78,20 @@ if attach_test_volume APFS "$VOLUME_NAME" "$VOLUME"; then
         for mode in combined separate; do
             cp "$WORK/photo.png" "$VOLUME/$mode-node.png"
             write_config "$WORK/config.json" A4 Portrait "$mode" "#FFFFFF" 20260907_020205
-            node "$CLI" --settings "$WORK/config.json" -- "$VOLUME/$mode-node.png" >"$WORK/node-receipt.json"
+            beside_conversion "$CLI" "$WORK/config.json" "$VOLUME/$mode-node.png" >"$WORK/node-receipt.json"
             cmp "$WORK/photo.png" "$VOLUME/$mode-node.png"
             assert_valid_pdf "$VOLUME/$mode-node.pdf"
             test "$(stat -f%l "$VOLUME/$mode-node.pdf")" = 1
         done
+        node "$CLI" convert --output "$VOLUME/external exact.pdf" -- "$WORK/photo.png" > "$WORK/exact-output"
+        assert_valid_pdf "$VOLUME/external exact.pdf"
+        cmp "$VOLUME/photo.png" "$WORK/photo.png"
+        before=$(shasum -a 256 "$VOLUME/external exact.pdf")
+        status=0
+        node "$CLI" convert --output "$VOLUME/external exact.pdf" -- "$WORK/photo.png" > "$WORK/exact-output" 2>"$WORK/exact-error" || status=$?
+        test "$status" = 1
+        test "$(shasum -a 256 "$VOLUME/external exact.pdf")" = "$before"
+        test ! -e "$VOLUME/external exact 2.pdf"
         assert_nothing_left_behind "$VOLUME"
     fi
     detach_test_volume "$VOLUME" "$WORK/$VOLUME_NAME.dmg"

@@ -37,7 +37,7 @@ const DOCUMENT_STATES = new Set(["saved", "recovered", "failed", "canceled", "no
 function document(value) {
     return fields(value, {
         required: { state: (kind) => DOCUMENT_STATES.has(kind), sources: strings, pages: count, issues },
-        optional: { output: text, recovery: text, fatal: boolean, diagnostics: records }
+        optional: { output: text, recovery: text, intended: text, fatal: boolean, diagnostics: records }
     }) && Object.hasOwn(value, "output") === (value.state === "saved") &&
         Object.hasOwn(value, "recovery") === (value.state === "recovered");
 }
@@ -59,17 +59,31 @@ function progressDetail(value) {
         fields(value, { required: { index: count, total: count, name: text } });
 }
 
+function destination(value) {
+    return value?.kind === "beside-sources" ? fields(value, { required: { kind: text } })
+        : fields(value, { required: { kind: (kind) => ["file", "directory"].includes(kind), path: text } });
+}
+
+const plan = (description) => fields(description, {
+    required: { settings: (settings) => Boolean(validateSettings(settings).settings), destination,
+        documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: strings, intended: text } })),
+        provisionalNames: boolean, duplicates: (value) => Array.isArray(value) &&
+            value.every((duplicate) => fields(duplicate, { required: { path: text, admitted: text } })),
+        skipped: strings, rejected: refusals }
+});
+
 const MESSAGES = {
     client: {
         start: { required: { inputItems: strings, toolPaths: (value) => fields(value, {
             optional: Object.fromEntries(TOOL_NAMES.map((name) => [name, text]))
-        }) } }, continue: {}, cancel: {}, settings: { required: { values: record } }, stop: {}
+        }) } }, continue: {}, cancel: {}, settings: { required: { values: record }, optional: { destination } }, create: {}, "change-destination": {}, stop: {}
     },
     engine: {
         hello: { required: { version: text, runtime: text, identity: text } },
         progress: { required: { done: count, total: count, images: count, phase: isPhase }, optional: { detail: progressDetail } },
         review: { required: { context } }, "settings-needed": { required: { context } },
         "settings-invalid": { required: { issues } },
+        preview: { required: { plan, issues } },
         "settings-accepted": { required: { values: (value) => Boolean(validateSettings(value).settings) } },
         outcome: { required: { receipt } }
     }

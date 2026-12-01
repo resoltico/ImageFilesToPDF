@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const {pathToFileURL} = require("node:url");
+const {besideRequest} = require("./lib/beside-request.cjs");
 const {parseReceipt} = require("./lib/receipt.cjs");
 const {spawnSync, execFileSync, spawn} = require("node:child_process");
 const {once} = require("node:events");
@@ -27,13 +27,11 @@ function command(status, args, options={}) {
     return result;
 }
 function convert(status, files, file=config, options={}) {
-    const result=command(status,["--settings",file,"--",...files],options);
+    const result=command(status,["machine","convert","--request","-"],{input:besideRequest(file.startsWith("file:") ? file : path.resolve(work,file),files),...options});
     assert.equal(result.stdout.trim().split("\n").length,1,"one receipt line");
     const receipt=parseReceipt(result.stdout);
     assert.ok(["complete","incomplete","invalid-request","setup-failed","canceled"].includes(receipt.state));
-    // The stderr report has no version line, no zero counts, and ends with the elapsed time when known.
-    assert.doesNotMatch(result.stderr,/Image Files to PDF \d|(?:^|; )0 \w/mu);
-    if (receipt.elapsed) {assert.ok(result.stderr.endsWith(`\n\nElapsed: ${receipt.elapsed}\n`),result.stderr);}
+    assert.equal(result.stderr, "");
     for(const entry of receipt.rejected) {assert.ok(typeof entry.code==="string"&&["selection","inspection"].includes(entry.stage),JSON.stringify(entry));}
     return receipt;
 }
@@ -56,14 +54,6 @@ function refusal(receipt, filename, code) {
     assert.equal(item.code,code,JSON.stringify(item));
     assert.doesNotMatch(item.reason,/ImageFilesToPDF\.|vips|\r/u);
 }
-function settingsError(filename, contents, cause) {
-    if (contents!==undefined) {fs.writeFileSync(at(filename),contents);}
-    const receipt=convert(2,["photo.jpg"],filename);
-    assert.equal(receipt.state,"invalid-request");
-    assert.equal(receipt.documents.length,0);
-    assert.ok(receipt.issues.some((issue)=>issue.message.includes(at(filename))&&cause.test(issue.message)),JSON.stringify(receipt.issues));
-}
-
 function pathDiagnostics() {
     for (const name of ["missing.jpg", "Phtos", "--headless"]) {
         const receipt = convert(1, [name]);
@@ -78,44 +68,6 @@ function pathDiagnostics() {
     fs.mkdirSync(at("blocked-parent"));fs.copyFileSync(at("photo.jpg"), at("blocked-parent/photo.jpg"));fs.chmodSync(at("blocked-parent"), 0);
     try { assert.equal(convert(1, ["blocked-parent/photo.jpg"]).rejected[0].code, "unreadable"); }
     finally { fs.chmodSync(at("blocked-parent"), 0o700); }
-}
-
-function assertValidOutput(receipt) {
-    const output = saved(receipt);
-    execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", output]);
-    execFileSync("qpdf", ["--check", output]);
-}
-
-function settingsUrls() {
-    fs.mkdirSync(at("settings URL"));
-    fs.copyFileSync(at("photo.jpg"), at("settings URL/photo.jpg"));
-    const file = at("settings URL/café %.json");
-    fs.writeFileSync(file, JSON.stringify(settings));
-    const url = pathToFileURL(file).href;
-    for (const local of [url, url.replace("file:///", "file://localhost/")]) {
-        const receipt = convert(0, ["settings URL/photo.jpg"], local);
-        assertValidOutput(receipt);
-    }
-    for (const invalid of ["file://remote/settings.json", "file:///bad%00.json", "file:///bad%.json"]) {
-        const receipt = convert(2, ["photo.jpg"], invalid);
-        assert.equal(receipt.issues[0].code, "settings-file");
-        assert.ok(receipt.issues[0].message.includes(invalid));
-    }
-}
-
-function settingsDiagnostics() {
-    for (const [key, values, expected] of [
-        ["mode", {}, "`mode` is missing."],
-        ["resolutionLimit", { ...settings, resolutionLimit: "300" }, "`resolutionLimit` must be a JSON number, not a string."],
-        ["background", { ...settings, background: null }, "`background` must be a JSON string, not null."]
-    ]) {
-        const file = at(`diagnostic-${key}.json`);
-        fs.writeFileSync(file, JSON.stringify(values));
-        const result = command(2, ["--settings", file, "--", "photo.jpg"]);
-        const receipt = parseReceipt(result.stdout);
-        assert.equal(receipt.issues.find((issue) => issue.field === key).message, expected);
-        assert.ok(result.stderr.includes(expected));
-    }
 }
 
 function workspaceOf(pid, existing) {
@@ -147,7 +99,9 @@ async function childEnded(child) {
 
 async function signalRun(delivered, input) {
     const existing = new Set(fs.readdirSync(workspaceRoot));
-    activeChild = spawn(process.execPath, [script, "--settings", config, "--", input]);
+    const request = at("signal-request.json");
+    fs.writeFileSync(request, besideRequest(config, [input]));
+    activeChild = spawn(process.execPath, [script, "machine", "convert", "--request", request]);
     let stderr = "", stdout = "";
     activeChild.stdout.setEncoding("utf8"); activeChild.stderr.setEncoding("utf8");
     activeChild.stdout.on("data", (text) => { stdout += text; }); activeChild.stderr.on("data", (text) => { stderr += text; });
@@ -169,36 +123,6 @@ async function signals() {
     for (const delivered of [["SIGINT"], ["SIGTERM"], ["SIGINT", "SIGTERM", "SIGINT"]]) {
         // Each owned child exercises the production artifact and normal receipt/exit transport.
         await signalRun(delivered, input);
-    }
-}
-
-function grammar() {
-    const runLine="Usage: image-files-to-pdf --settings <settings.json> [--] <path…>\nRun with --help to see the settings.";
-    for(const [args,problem] of [[[],"No arguments were given."],[["--settings"],"--settings needs a settings file."],
-        [["--settings",config],"At least one source path is required."],[["--bogus"],"Unknown option: --bogus."],
-        [["--help","extra"],"--help takes no other arguments."],[["--settings","","--",config],"An argument is empty."]]) {
-        const started=Date.now();const result=command(2,args,{timeout:2000});
-        assert.ok(Date.now()-started<2000);assert.equal(parseReceipt(result.stdout).state,"invalid-request");
-        assert.equal(result.stderr,`The request is invalid.\n\n${problem}\n${runLine}\n`,"a usage error is one problem and the run line, not the help");
-    }
-    const help=command(0,["--help"],{timeout:2000});
-    assert.equal(command(0,["-h"],{timeout:2000}).stdout,help.stdout);
-    for(const name of ["PDF files","Paper size","Orientation","Page background","Maximum resolution","JPEG quality"]) {assert.ok(help.stdout.includes(name));}
-    const {version}=JSON.parse(fs.readFileSync(path.join(__dirname,"../../package.json"),"utf8"));
-    assert.equal(command(0,["--version"],{timeout:2000}).stdout,`Image Files to PDF ${version}\n`);
-}
-
-function readerErrors() {
-    settingsError("missing.json",undefined,/not found/u);
-    fs.mkdirSync(at("folder.json"));settingsError("folder.json",undefined,/regular file/u);
-    settingsError("empty.json","",/empty/u);
-    settingsError("bytes.json",Buffer.from([255,254,255]),/UTF-8/u);
-    settingsError("syntax.json","{",/not valid JSON/u);
-    settingsError("array.json","[]",/not an object/u);
-    for(const [filename,changes,cause] of [["invalid.json",{resolutionLimit:1018},/resolutionLimit/u],["calendar.json",{timestamp:"20260230_010203"},/timestamp/u]]) {
-        fs.writeFileSync(at(filename),JSON.stringify({...settings,...changes}));
-        const receipt=convert(2,["photo.jpg"],filename);
-        assert.equal(receipt.state,"invalid-request");assert.ok(receipt.issues.some((issue)=>cause.test(issue.message)));
     }
 }
 
@@ -253,13 +177,12 @@ function setupRefusals() {
     assert.equal(setup.state,"setup-failed");
     assert.ok(setup.issues.some((issue)=>issue.stage==="setup"));
     for (const override of ["/usr/bin/false",work,"relative-vipsheader","/no-such-fieldtest-vipsheader"]) {
-        const result=command(3,["--settings",config,"--","photo.jpg"],{env:{...process.env,IMAGE_FILES_TO_PDF_VIPSHEADER:override}});
-        const receipt=parseReceipt(result.stdout);
+        const receipt=convert(3,["photo.jpg"],config,{env:{...process.env,IMAGE_FILES_TO_PDF_VIPSHEADER:override}});
         assert.equal(receipt.state,"setup-failed");assert.deepEqual(receipt.documents,[]);assert.deepEqual(receipt.rejected,[]);
-        assert.match(result.stderr,/^Setup failed\./u);
-        assert.ok(result.stderr.includes("IMAGE_FILES_TO_PDF_VIPSHEADER="));
-        assert.ok(result.stderr.includes(JSON.stringify(override)));
-        assert.doesNotMatch(result.stderr,/installation guide/u);
+        const wording = receipt.issues.map(({ message }) => message).join("\n");
+        assert.ok(wording.includes("IMAGE_FILES_TO_PDF_VIPSHEADER="));
+        assert.ok(wording.includes(JSON.stringify(override)));
+        assert.doesNotMatch(wording,/installation guide/u);
     }
 }
 
@@ -281,7 +204,7 @@ function refusals(pdf,separate) {
 }
 
 async function run() {
-    grammar();readerErrors();settingsDiagnostics();pathDiagnostics();settingsUrls();
+    pathDiagnostics();
     const {pdf,original}=embedding();
     const separate=placementAndNaming(pdf);refusals(pdf,separate);
     const heic = convert(1, ["cut.heic", "text.heic"]);
@@ -293,7 +216,7 @@ async function run() {
     assert.equal(special.documents[0].state, "saved");
     await signals();
     assert.deepEqual(fs.readFileSync(at("photo.jpg")),original,"source bytes untouched");
-    console.log("macOS CLI integration passed: grammar/statuses, native reader, refusals, naming, embedding, placement and workspace ownership");
+    console.log("macOS CLI integration passed: refusals, naming, embedding, placement and workspace ownership");
 }
 run().catch((error)=>{console.error(error);process.exitCode=1;}).finally(async()=>{
     if(activeChild&&activeChild.exitCode===null&&activeChild.signalCode===null) {

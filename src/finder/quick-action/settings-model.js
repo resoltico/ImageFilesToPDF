@@ -129,8 +129,8 @@ function invitation(context = {}, mode = PDF_MODE.combined) {
 }
 
 // The message line names what to do; the scrollable note lists each problem before the usual note.
-function correctionLine(problems) {
-    if (problems.length === 0) { return "Choose the page settings, then Create."; }
+function correctionLine(problems, destinationReview) {
+    if (problems.length === 0) { return destinationReview ? "Choose the page settings to continue." : "Choose the page settings, then Create."; }
     return problems.length === 1 ? "Correct the highlighted setting, listed below."
         : `Correct the ${problems.length} highlighted settings, listed below.`;
 }
@@ -139,11 +139,11 @@ function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
     const note = (mode) => [problems.map((problem) => problem.message).join("\n"), invitation(context, mode)].filter(Boolean).join("\n\n");
     return {
         title: APP_NAME,
-        detail: correctionLine(problems),
+        detail: correctionLine(problems, context.destinationReview),
         fullDetail: note(answers.mode),
         summaryDetails: { combined: note(PDF_MODE.combined), separate: note(PDF_MODE.separate) },
         rows: formRows(answers, new Set(problems.map((problem) => problem.key))),
-        buttons: [CREATE_BUTTON, CANCEL_BUTTON]
+        buttons: [context.destinationReview ? "Continue" : CREATE_BUTTON, CANCEL_BUTTON]
     };
 }
 

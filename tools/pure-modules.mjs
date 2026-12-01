@@ -8,6 +8,7 @@ const DECLARED_FILES = [
     "src/cli/exit-code.js",
     "src/cli/grammar.js",
     "src/cli/paths.js",
+    "src/cli/schemas.js",
     "src/engine/executables.js",
     "src/engine/path-syntax.js",
     "src/engine/platform/linux-paths.js",

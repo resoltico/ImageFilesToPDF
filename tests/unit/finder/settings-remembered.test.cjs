@@ -23,7 +23,7 @@ const { createFakeApp } = require("../ports/fake-app.cjs");
 const LAST_RUN = normalizeSettings({
     paperSize: "Letter",
     orientation: "Landscape",
-    mode: "separate",
+    mode: "separate", imageMetadata: "preserve",
     background: "#C7DAE8",
     resolutionLimit: 600,
     quality: 80

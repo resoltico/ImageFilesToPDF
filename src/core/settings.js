@@ -10,6 +10,9 @@ const SETTINGS_SCHEMA = Object.freeze({
     mode: { kind: "choice", name: "PDF files", default: PDF_MODE.combined, choices: [
         { value: PDF_MODE.combined, label: "One PDF — one image per page" }, { value: PDF_MODE.separate, label: "Separate PDFs — one page per image" }
     ] },
+    imageMetadata: { kind: "choice", name: "Image metadata", default: "preserve", choices: [
+        { value: "preserve", label: "Keep when the original JPEG can be used" }, { value: "strip", label: "Strip image metadata" }
+    ] },
     paperSize: { kind: "choice", name: "Paper size", default: "A4", choices: Object.entries(PAGE_DEFINITIONS).map(([value, definition]) => ({ value, label: definition.label })) },
     orientation: { kind: "choice", name: "Orientation", default: "Portrait", choices: ["Portrait", "Landscape"].map((value) => ({ value, label: value })) },
     resolutionLimit: { kind: "integer", name: "Maximum resolution", default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi", formHint: `${MINIMUM_RESOLUTION_LIMIT}–${MAXIMUM_RESOLUTION_LIMIT} ppi` },

@@ -52,11 +52,31 @@ test("changing the mode shows that mode's explanation", () => {
     const again = modeController({ ns, objc }, { details: { documentView }, controls: { mode: {} } }, spec);
     again.modeChanged({ selectedItem: { representedObject: "single" } });
     assert.equal(documentView.string, "One PDF per image.");
+    const primary = { kind: "button", title: "Create", isNil: () => false };
+    again.representedObject = ns({ details: documentView, texts: spec.summaryDetails, primary });
+    again.modeChanged({ selectedItem: { representedObject: "single" } });
+    assert.equal(primary.title, "Preview");
+    primary.title = "Create";
+    primary.isNil = () => true;
+    again.modeChanged({ selectedItem: { representedObject: "single" } });
+    assert.equal(primary.title, "Create");
     assert.equal(state.registrations.length, 1);
     const [registered] = state.registrations;
     assert.match(registered.name, /^ImageFilesToPDF/u);
     assert.equal(registered.superclass, "NSViewController");
     assert.deepEqual(registered.methods["modeChanged:"].types, ["void", ["id"]]);
+});
+
+test("the mode change clears Create when the button does not expose a nil check", () => {
+    const { ns, objc } = createFakeObjC();
+    const documentView = { kind: "text", string: "" };
+    const built = { details: { documentView }, controls: { mode: {} } };
+    const spec = { summaryDetails: { separate: "One PDF per image." } };
+    const controller = modeController({ ns, objc }, built, spec);
+    const primary = { kind: "button", title: "Create" };
+    controller.representedObject = ns({ details: documentView, texts: spec.summaryDetails, primary });
+    controller.modeChanged({ selectedItem: { representedObject: "separate" } });
+    assert.equal(primary.title, "Preview");
 });
 
 test("the explanation sits above the rows, and fills the view to its top", () => {

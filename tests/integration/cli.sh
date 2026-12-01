@@ -30,7 +30,7 @@ vips icc_transform "$WORK/photo.jpg" "$WORK/tagged.jpg" "$P3_PROFILE" --input-pr
 mkdir "$WORK/german"
 cp "$WORK/photo.jpg" "$WORK/german/photo.jpg"
 write_config "$WORK/german/settings.json" A4 Portrait separate "#FFFFFF" 20261029_010203
-LANG=de_DE.UTF-8 LC_ALL=de_DE.UTF-8 node "$ROOT/dist/Image-Files-to-PDF.cjs" --settings "$WORK/german/settings.json" -- \
+LANG=de_DE.UTF-8 LC_ALL=de_DE.UTF-8 beside_conversion "$ROOT/dist/Image-Files-to-PDF.cjs" "$WORK/german/settings.json" \
     "$WORK/german/photo.jpg" >"$WORK/german/receipt" 2>"$WORK/german/stderr"
 node - "$WORK/german/receipt" <<'JS'
 const assert = require('node:assert/strict');

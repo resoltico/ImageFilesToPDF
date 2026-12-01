@@ -78,7 +78,8 @@ function dialogSetting(app, field, answers, context) {
 
 function collectDialogSettings(app, answers = defaultAnswers(), context = {}) {
     const settings = Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, dialogSetting(app, field, answers, context)]));
-    return confirmSettings(app, normalizeSettings(settings), context);
+    const values = normalizeSettings(settings);
+    return context.destinationReview ? values : confirmSettings(app, values, context);
 }
 
 module.exports = { collectDialogSettings };

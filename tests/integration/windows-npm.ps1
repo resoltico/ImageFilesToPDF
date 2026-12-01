@@ -3,6 +3,7 @@ param([Parameter(Mandatory)][string]$Tarball)
 # prefix, run npm's launchers, and uninstall. Records how Windows PowerShell
 # execution policies treat npm's .ps1 launcher instead of assuming it.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $Tarball = (Resolve-Path -LiteralPath $Tarball).Path
 if ($Tarball -notmatch 'image-files-to-pdf-(?<version>\d+\.\d+\.\d+(?:-[\w.]+)?)\.tgz$') { throw 'Pass the packed npm tarball.' }
 $version = $Matches.version
@@ -22,7 +23,7 @@ try {
     $reported = (& $cmd --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $reported -ne "Image Files to PDF $version") { throw "The .cmd launcher reported '$reported'." }
     $help = & $cmd -h | Out-String
-    if ($help -notmatch '(?m)^  image-files-to-pdf --settings <settings\.json> \[--\] <path') { throw 'Help does not name the npm command.' }
+    if ($help -notmatch '(?m)^  image-files-to-pdf <convert\|plan> <destination>') { throw 'Help does not name the npm command.' }
 
     $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     foreach ($policy in 'Restricted', 'RemoteSigned', 'Bypass') {
@@ -35,10 +36,14 @@ try {
     $photo = Join-Path $work 'photo.png'
     & vips black $photo 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the fixture.' }
+    foreach ($schemaName in 'request','result') {
+        $schema = (& $cmd machine schema $schemaName) | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $schema.title -notmatch "$schemaName v1$") { throw "Missing installed $schemaName schema." }
+    }
     $settings = Join-Path $work 'settings.json'
-    [IO.File]::WriteAllText($settings, '{"mode":"separate","paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}', $utf8)
+    Write-BesideRequest $settings @($photo) 'separate'
     $receiptFile = Join-Path $work 'receipt.json'
-    & $cmd --settings $settings -- $photo > $receiptFile
+    & $cmd machine convert --request $settings > $receiptFile
     if ($LASTEXITCODE -ne 0) { throw "Conversion through the .cmd launcher exited $LASTEXITCODE." }
     $receipt = $utf8.GetString([IO.File]::ReadAllBytes($receiptFile)) | ConvertFrom-Json
     if ($receipt.state -ne 'complete' -or -not [IO.File]::Exists($receipt.documents[0].output)) { throw 'The conversion receipt is not complete.' }
@@ -51,7 +56,7 @@ try {
     try {
         $env:PATH = "$nodeDirectory;$env:SystemRoot\System32"
         $refusalFile = Join-Path $work 'refusal.json'
-        & $cmd --settings $settings -- $photo > $refusalFile
+        & $cmd machine convert --request $settings > $refusalFile
         $status = $LASTEXITCODE
     } finally { $env:PATH = $savedPath }
     if ($status -ne 3) { throw "Missing tools exited $status, not 3." }

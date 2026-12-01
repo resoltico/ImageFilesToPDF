@@ -23,9 +23,9 @@ test("a subfolder that cannot be read comes back with the images", async () => {
         { "/t": ["a.png", "locked", "sub"], "/t/sub": ["b.png"] },
         { "/t/locked": "directory" }
     );
-    const outcome = (await imagesInFolder(tree, "/t", new Set()));
+    const outcome = (await imagesInFolder(tree, "/t", true));
 
-    assert.deepEqual(outcome.found, ["/t/a.png", "/t/sub/b.png"]);
+    assert.deepEqual(outcome.found.map(({ path }) => path), ["/t/a.png", "/t/sub/b.png"]);
     assert.deepEqual(outcome.problems, [
         { path: "/t/locked", code: "unreadable" }
     ]);
@@ -40,29 +40,18 @@ test("an entry the walk cannot look at comes back too", async () => {
         { "/t": ["a.png", "b.png", "sub"] },
         { "/t/b.png": "missing", "/t/sub": "missing" }
     );
-    const outcome = (await imagesInFolder(tree, "/t", new Set()));
+    const outcome = (await imagesInFolder(tree, "/t", true));
 
-    assert.deepEqual(outcome.found, ["/t/a.png"]);
+    assert.deepEqual(outcome.found.map(({ path }) => path), ["/t/a.png"]);
     assert.deepEqual(outcome.problems, [
         { path: "/t/b.png", code: "unexaminable" },
         { path: "/t/sub", code: "unexaminable" }
     ]);
 });
 
-test("a folder holding nothing new is not a folder holding nothing", async () => {
-    // Selecting a folder and a folder inside it: by the time the inner one is
-    // walked, everything in it is already in the run. That is not a folder to
-    // complain about.
-    const tree = treeOf({ "/t": ["a.png"] });
-    const outcome = (await imagesInFolder(tree, "/t", new Set(["/t/a.png"])));
-
-    assert.deepEqual(outcome.found, []);
-    assert.equal(outcome.code, "");
-});
-
 test("unexamined images do not establish an empty folder", async () => {
     const tree = treeOf({ "/t": ["locked"] }, { "/t/locked": "directory" });
-    const outcome = (await imagesInFolder(tree, "/t", new Set()));
+    const outcome = (await imagesInFolder(tree, "/t", true));
 
     assert.equal(outcome.code, "");
     assert.deepEqual(outcome.problems, [
@@ -73,7 +62,7 @@ test("unexamined images do not establish an empty folder", async () => {
 test("the folder that was selected is reported as itself, once", async () => {
     // Unreadable at the root is the folder the user chose, not something
     // unreadable inside it.
-    const outcome = (await imagesInFolder(treeOf({}), "/nope", new Set()));
+    const outcome = (await imagesInFolder(treeOf({}), "/nope", true));
 
     assert.equal(outcome.code, "unreadable");
     assert.deepEqual(outcome.problems, []);
@@ -82,14 +71,14 @@ test("the folder that was selected is reported as itself, once", async () => {
 
 test("failed child traversal cannot establish an empty parent folder",async ()=>{
     const tree=treeOf({"/t":["child"],"/t/child":null},{"/t/child":"directory"});
-    const result=(await imagesInFolder(tree,"/t",new Set()));
+    const result=(await imagesInFolder(tree,"/t",true));
     assert.equal(result.code,"");assert.deepEqual(result.problems,[{path:"/t/child",code:"unreadable"}]);
 });
 
 test("all unknown file identities are refused without claiming known-empty",async ()=>{
     const tree=treeOf({"/t":["first.png","second.png"]},{},{"/t/first.png":"","/t/second.png":""});
-    const result=(await imagesInFolder(tree,"/t",new Set()));
-    assert.deepEqual(result,{found:[],code:"",problems:[{path:"/t/first.png",code:"unexaminable"},{path:"/t/second.png",code:"unexaminable"}]});
+    const result=(await imagesInFolder(tree,"/t",true));
+    assert.deepEqual(result,{found:[],skipped:[],code:"",problems:[{path:"/t/first.png",code:"unexaminable"},{path:"/t/second.png",code:"unexaminable"}]});
 });
 
 test("a directory's listing attributes distinguish unexamined entries from hidden, linked and package entries", async () => {
@@ -105,8 +94,8 @@ test("a directory's listing attributes distinguish unexamined entries from hidde
         inspect: (file) => kinds[file],
         standardize: (value) => value
     };
-    assert.deepEqual((await imagesInFolder(tree, "/t", new Set())), {
-        found: [], code: "", problems: [
+    assert.deepEqual((await imagesInFolder(tree, "/t", true)), {
+        found: [], skipped: ["/t/hidden.png", "/t/link", "/t/project"], code: "", problems: [
             { path: "/t/denied.png", code: "unreadable" },
             { path: "/t/unknown.png", code: "unexaminable" }
         ]

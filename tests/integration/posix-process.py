@@ -53,7 +53,11 @@ def wait_for_helper_exit(helper):
 
 
 def args(settings, source):
-    return [str(NODE), str(ARTIFACT), "--settings", str(settings), "--", str(source)]
+    request = settings.with_suffix(".request.json")
+    request.write_text(json.dumps(dict(schemaVersion=1, inputs=[str(source)],
+                                       destination={"kind": "beside-sources"}, settings=json.loads(settings.read_text()),
+                                       recursive=True, allowPartial=True)), encoding="utf-8")
+    return [str(NODE), str(ARTIFACT), "machine", "convert", "--request", str(request)]
 
 
 def cli(settings, source, env, status=0, timeout=30):
@@ -71,8 +75,15 @@ def wrapper(directory, tool, operation):
         '        exec "$IFTP_TEST_TOOL" "$@"\n'
         '    fi\n'
         '    printf "%s\n" "$$" > "$IFTP_TEST_STARTED"\n'
-        '    while [ ! -f "$IFTP_TEST_RELEASE" ]; do sleep 0.04; done\n'
+        '    remaining=1500\n'
+        '    while [ ! -f "$IFTP_TEST_RELEASE" ] && [ "$remaining" -gt 0 ]; do\n'
+        '        sleep 0.04; remaining=$((remaining - 1))\n'
+        '    done\n'
+        '    [ -f "$IFTP_TEST_RELEASE" ] || exit 124\n'
+        '    "$IFTP_TEST_TOOL" "$@"\n'
+        '    status=$?\n'
         '    printf "settled\n" > "$IFTP_TEST_FINISHED"\n'
+        '    exit "$status"\n'
         ';; esac\n'
         'exec "$IFTP_TEST_TOOL" "$@"\n',
         encoding="utf-8",
@@ -93,12 +104,13 @@ def probe_env(folder, env, tool, executable):
 def stop_from_terminal(folder, settings, source, env, saved=None):
     stdout = folder / "receipt"
     stderr = folder / "stderr"
+    command = args(settings, source)
     pid, terminal = pty.fork()
     if pid == 0:
         with stdout.open("wb") as output, stderr.open("wb") as errors:
             os.dup2(output.fileno(), 1)
             os.dup2(errors.fileno(), 2)
-            os.execve(NODE, args(settings, source), env)
+            os.execve(NODE, command, env)
     reaped = False
     try:
         wait_for((folder / "started").exists, "the decoder did not start")
@@ -136,6 +148,8 @@ def stop_from_terminal(folder, settings, source, env, saved=None):
                 os.waitpid(pid, 0)
             except ProcessLookupError:
                 pass
+        if (folder / "started").exists():
+            wait_for((folder / "finished").exists, "the instrumented decoder did not settle")
 
 
 def stop_after_publication(folder, settings, original, env):
@@ -197,7 +211,7 @@ const { spawnSync } = require('node:child_process');
     directory = Path(subprocess.check_output([NODE, "-e", program], cwd=REPO, env=env, text=True))
     foreign = Path(tempfile.mkdtemp(dir=directory.parent, prefix="other-"))
     subprocess.run([NODE, ARTIFACT, "--help"], env=env, capture_output=True, check=True)
-    invalid = subprocess.run([NODE, ARTIFACT, "--settings", settings], env=env, capture_output=True)
+    invalid = subprocess.run([NODE, ARTIFACT, "machine", "convert"], env=env, capture_output=True)
     assert invalid.returncode == 2 and directory.is_dir()
     result = cli(settings, source, env)
     assert foreign.is_dir() and not directory.exists()
@@ -230,6 +244,8 @@ def changed_source(folder, settings, source, original, env):
             (folder / "release").touch()
             child.kill()
             child.wait(10)
+        if (folder / "started").exists():
+            wait_for((folder / "finished").exists, "the instrumented header tool did not settle")
 
 
 def trace_tool(folder, tool, hook):

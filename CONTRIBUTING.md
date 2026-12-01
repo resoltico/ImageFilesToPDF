@@ -42,12 +42,12 @@ Commit both generated bundles and checksums alongside source changes that affect
 
 - `src/core/` declares portable settings, source and output rules, outcome
   kinds, wording, previews, progress phases and the private session contract.
-- `src/application/` owns consent, processing and finalization through one
+- `src/application/` owns admission, planning, consent and finalization through one
   workflow. It sequences conversion, publication and recovery through ports.
 - `src/backend/` implements conversion operations and owns tool arguments, batch
   mechanics and vips and pdfcpu response parsing.
 - `src/engine/` provides Node filesystem, process, platform and workspace ports.
-- `src/cli/` owns terminal grammar, reports, native path rendering and receipts.
+- `src/cli/` owns terminal grammar, path rendering and the versioned machine schemas and results.
   `src/serve/` runs the engine's UTF-8 JSON-lines session.
 - `src/finder/` collects Shortcuts and Finder input, presents AppKit interfaces,
   remembers page settings, and invokes the embedded engine.
@@ -90,11 +90,10 @@ the sibling repository.
   Buttons are `Create`, `Cancel`, `Continue`, `Stop`, `OK`, `Show in Finder`,
   `Details` and `Back`. If saved settings cannot be used, offer `Use Defaults`
   and `Cancel` before opening the form.
-- Settings form: the message line is `Choose the page settings, then Create.`; the
-  note opens with `<N images> → <outputs>, saved in <place>` and `Save locations:`.
-  Corrections say `Correct the highlighted setting, listed below.` and the note lists
-  them first. Range hints use an en dash and a unit (`72–1017 ppi`); color presets
-  add `or type #RRGGBB`.
+- The conversion form keeps **Save to…**, **Beside Sources** and the engine
+  preview alongside the page controls. **Create** requires the current
+  settings and destination to match an accepted preview. Range hints use an
+  en dash and a unit (`72–1017 ppi`).
 - Selection review: `<N items> in your selection cannot be included.`, then
   `Not included:` with `<name>: <reason sentence>` and `in <folder>`, ending
   `Continue with <N images>?`.
@@ -106,14 +105,10 @@ the sibling repository.
   `Not included from your selection:`, `Elapsed:` and, in the dialog only, the
   version. `Show in Finder` reveals every saved or recovered PDF; `Details` shows
   `key: value` lines and `Back` returns to the summary.
-- Command line: usage errors name the problem, show the run line and help hint,
-  and attempt a JSON receipt with state `invalid-request`; `--help` lists the required
-  fields and a complete, ready-to-copy JSON example;
-  prose precedes the one receipt attempt, and stderr sections are separated by
-  one blank line; receipts share the state and
-  issue-code vocabulary in [HEADLESS.md](HEADLESS.md), omit structured stack keys,
-  and are checked against the matching receipt schema without mutating internal
-  or GUI diagnostics.
+- Command line uses separate human and machine transports. Human results go
+  to stdout and diagnostics to stderr, with escaped control characters.
+  Machine plan and convert emit one schema-versioned result without stack
+  keys. Discover the schemas with the installed command. See [HEADLESS.md](HEADLESS.md).
 - Documents: README (users), INSTALL.txt (release asset), HEADLESS.md (command
   line), SECURITY.md (trust and file safety), QA.md (verification) and this file,
   with matching section order in both repositories. Documents describe the current

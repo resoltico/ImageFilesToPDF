@@ -8,7 +8,7 @@ const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
 const { OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { WINDOWS, resolvedSource, outputName, toolPath } = require("./paths.js");
+const { WINDOWS, resolvedSource, outputName, toolPath, localPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
 const { windowsNative } = require("./platform/win32.js");
 const { destinationOperations } = require("./publication.js");
@@ -28,9 +28,10 @@ function configure(commands) {
 
     return {
         close: () => (mac ?? windows)?.close(),
-        async capabilities() {
+        capabilities: () => ({ ...files, ...destination }),
+        async openStorage() {
             storage = await workspaceStore(files, commands, windows);
-            return { ...files, ...destination, storage };
+            return storage;
         },
         operations: {
             ...destination.operations,
@@ -40,9 +41,10 @@ function configure(commands) {
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
             async run(argv, label) {
                 commands.checkpoint();
-                return commandOutput(await storage.command(argv, commands.request), argv, label);
+                return commandOutput(await (storage ? storage.command(argv, commands.request) : commands.request(argv)), argv, label);
             },
             resolve: resolvedSource,
+            resolvePath: localPath,
             outputName,
             fileKind: async (file) => (await files.tree.inspect(file)).kind,
             verifyFile(file, label) {
@@ -67,12 +69,12 @@ function configure(commands) {
     };
 }
 
-function convert(invocation, commands, { session, toolPaths } = {}) {
+function convert(invocation, commands, { session, toolPaths, sink } = {}) {
     const ports = configure(commands);
-    const progress = createProgress(session ? [session.sink] : [], commands.stopped);
-    const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings } : { kind: "unattended" };
+    const progress = createProgress([session?.sink ?? sink].filter(Boolean), commands.stopped);
+    const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings, preview: session.preview } : { kind: "unattended" };
     return execute(invocation, {
-        ...ports, progress, interaction,
+        ...ports, progress, interaction, planningTime: new Date(),
         conversion: async () => conversionOperations(ports.operations, await checkTools(commands, toolPaths)),
         reclaim: (storage) => storage.reclaim(),
         now: () => new Date()

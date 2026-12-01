@@ -6,6 +6,7 @@ const { settleSaved } = require("./settling.js");
 const { issueMessage } = require("../core/messages.js");
 const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 const { IssueError, diagnosticText, isUserCanceled } = require("../core/errors.js");
+const { releaseOwnedArtifact } = require("./workspace.js");
 const { claimAvailable } = require("./destination.js");
 
 function saved({ job, paths, claimed, facts, area }, issueStart) {
@@ -39,9 +40,26 @@ function savedAtStop(context, issueStart) {
     return saved(context, issueStart);
 }
 
+function settleExactFailure({ job, paths, facts, area }, error) {
+    const issues = [...issuesOf(error, "publication"), ...(area ? job.operations.closeStaging(area) : [])];
+    if (issues.length === 1 && issues[0].code === ISSUE.outputExists) {
+        const removed = job.operations.removeFile(paths.staged);
+        if (removed.state === "removed") {
+            try { releaseOwnedArtifact(job, paths.staged); }
+            catch (failure) { issues.push(...issuesOf(failure, "cleanup")); }
+            return { state: "failed", issues };
+        }
+        issues.push(removed.issue);
+    }
+    requireOriginal(job.publication, { staged: paths.staged, expected: facts, cause: error });
+    const [issue] = issues;
+    throw new IssueError(issue.message, { cause: error, recovery: paths.staged, issues });
+}
+
 async function recoverAfterFailure(context, error) {
     const { job, paths, area } = context;
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: error, candidate: area ? { folder: area.directory } : null });
+    if (context.exactParent) { return settleExactFailure(context, error); }
     const failure = await keep(job, paths, { reasons: [diagnosticText(error)], staging: area });
     const issues = [{ ...issueMessage(publicationCode(error), "publication", "publicationDestinationFailed"),
         diagnostic: publicationDiagnostic(context, error) }, ...failure.issues.slice(1)];
@@ -68,15 +86,15 @@ function originalFacts(publication, staged) {
     catch (error) { return requireOriginal(publication, { staged, expected: null, cause: error }); }
 }
 
-/** Exact native claims retry positively classified collisions using the same validated PDF. */
-async function publishPdf(job, staged, destination) {
+/** Publish one validated PDF through the native exclusive claim. */
+async function publishPdf(job, staged, destination, exactParent = null) {
     requireValidatedArtifact(job.artifacts, staged);
     const facts = originalFacts(job.publication, staged);
     const paths = { staged, final: destination, intended: destination, original: facts };
     if (!facts.identity || facts.size <= 0) {
         return requireOriginal(job.publication, { staged, expected: facts, cause: null });
     }
-    const context = { job, paths, facts, area: null, from: staged, claimed: facts, diagnostic: null };
+    const context = { job, paths, facts, area: null, from: staged, claimed: facts, diagnostic: null, exactParent };
     const issueStart = job.cleanupIssues.length;
     try { await claimAvailable(context, destination, () => job.progress.phase("progressSavingPdf")); }
     catch (error) { return failedPublication(context, error, issueStart); }

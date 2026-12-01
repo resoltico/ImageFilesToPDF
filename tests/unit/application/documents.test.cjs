@@ -55,6 +55,14 @@ test("separate source failures continue other documents", async () => {
     assert.deepEqual((await executeDocuments(sample.ports, sample.plans)).map((record) => record.state), ["saved", "failed", "saved"]);
 });
 
+test("a failed publication cannot turn an unconfirmed candidate into an output", async () => {
+    const sample = fixture(1, { ports: { publish: () => ({ state: "failed", path: "/out/candidate.pdf",
+        issues: [{ code: "output-exists", stage: "publication" }] }) } });
+    const [result] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(result.state, "failed");
+    assert.equal(Object.hasOwn(result, "output"), false);
+});
+
 for (const operation of ["beginning", "prepare", "import", "validate"]) {
     test(`${operation} stop removes only disposable work`, async () => {
         const sample = fixture(2, { mode: "separate", ports: { [operation]: () => { throw new UserCanceled(); } } });
@@ -117,7 +125,7 @@ test("a failed flush also releases the just-prepared page outside the queued bat
 
 test("source mappings, ordered page arguments and semantic failure stages are retained",async ()=>{
     const sample=fixture(3);const records=(await executeDocuments(sample.ports,sample.plans));
-    assert.deepEqual(records,[{state:"saved",sources:["/source/0.png","/source/1.png","/source/2.png"],pages:3,issues:[],output:"/out/Images 2026-10-29 at 12.34.56.pdf.actual"}]);
+    assert.deepEqual(records,[{state:"saved",sources:["/source/0.png","/source/1.png","/source/2.png"],pages:3,issues:[],intended:"/out/Images 2026-10-29 at 12.34.56.pdf",output:"/out/Images 2026-10-29 at 12.34.56.pdf.actual"}]);
     assert.deepEqual(sample.events.find(([kind])=>kind==="import")[1],["/work/0.jpg","/work/1.jpg","/work/2.jpg"]);
     for(const stage of ["validate","publish"]) {
         const failed=fixture(1,{ports:{[stage]:()=>{throw new OperationError("refused");}}});
@@ -134,7 +142,7 @@ test("fault mixtures and recovered cancellation stop subsequent work without los
         assert.equal(records[0].state,"recovered");
         assert.equal(Boolean(records[0].fatal),code==="fault");
         assert.equal(records[0].recovery, "/private/verified.pdf");
-        assert.deepEqual(records[1],{state:"not-started",sources:["/source/1.png"],pages:0,issues:[]});
+        assert.deepEqual(records[1],{state:"not-started",sources:["/source/1.png"],intended:"/out/1.pdf",pages:0,issues:[]});
     }
 });
 
@@ -304,4 +312,16 @@ test("an empty publication recovery value cannot make a validated record recover
     assert.equal(record.state, "failed");
     assert.equal(Object.hasOwn(record, "recovery"), false);
     assert.ok(record.issues.some(({ message: detail }) => /no trustworthy recovery path/u.test(detail)));
+});
+
+test("a settled exact collision has no saved path and still allows later separate PDFs", async () => {
+    const sample = fixture(2, { mode: "separate" });
+    const { publish } = sample.ports;
+    sample.ports.publish = (file, destination) => destination === "/out/0.pdf"
+        ? { state: "failed", issues: [{ code: "output-exists" }] } : publish(file, destination);
+    const [refused, accepted] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(refused.state, "failed");
+    assert.equal(refused.output, undefined);
+    assert.equal(refused.recovery, undefined);
+    assert.equal(accepted.output, "/out/1.pdf.actual");
 });

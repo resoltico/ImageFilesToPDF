@@ -1,0 +1,116 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { execute } = require("../../../src/application/workflow.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
+const { exactFixture, fixture, settings, workflowOptions } = require("../ports/fake-workflow.cjs");
+const { treeOf } = require("../ports/fake-tree.cjs");
+
+const unattended = { kind: "unattended" };
+
+test("the workflow carries the explicit source order and recursion option into the public plan", async () => {
+    const { app, caps } = fixture({ files: ["/batch/10.png", "/batch/2.png", "/batch/nested/a.png"] });
+    const tree = treeOf({ "/batch": ["nested", "10.png", "2.png"], "/batch/nested": ["a.png"] });
+    const options = workflowOptions(app, { interaction: unattended, capabilities: { ...caps, tree } });
+    const base = { operation: "plan", settings };
+    const given = await execute({ ...base, order: "given", inputItems: ["/batch/10.png", "/batch/2.png"] }, options);
+    assert.deepEqual(given.plan.documents[0].sources, ["/batch/10.png", "/batch/2.png"]);
+    const recursive = await execute({ ...base, recursive: true, inputItems: ["/batch"] }, options);
+    assert.ok(recursive.plan.documents[0].sources.includes("/batch/nested/a.png"));
+    const shallow = await execute({ ...base, recursive: false, inputItems: ["/batch"] }, options);
+    assert.ok(!shallow.plan.documents[0].sources.includes("/batch/nested/a.png"));
+});
+
+test("conversion refuses an exact destination with a timestamp before opening storage", async () => {
+    const { app, caps, operations } = exactFixture();
+    const request = { settings, timestamp: "20261201_010203", inputItems: ["/page2.png"],
+        destination: { kind: "file", path: "/out/result.pdf" } };
+    const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations,
+        reclaim() { assert.fail("Invalid intent reached storage."); } });
+    const result = await execute(request, options);
+    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["destination-timestamp", "request"]]);
+    assert.deepEqual(result.documents, []);
+});
+
+test("an occupancy fault reports planning and a successful conversion has no advisory plan", async () => {
+    const destination = { kind: "file", path: "/out/result.pdf" };
+    const request = { settings, inputItems: ["/page2.png"], destination };
+    const stalled = exactFixture({ occupied() { throw new TypeError("The occupancy adapter failed."); } });
+    const error = await execute(request, workflowOptions(stalled.app, { interaction: unattended,
+        capabilities: stalled.caps, operations: stalled.operations }));
+    assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["fault", "planning"]]);
+    const normal = exactFixture();
+    const saved = await execute(request, workflowOptions(normal.app, { interaction: unattended,
+        capabilities: normal.caps, operations: normal.operations }));
+    assert.equal(saved.documents[0].output, destination.path);
+    assert.equal(Object.hasOwn(saved, "plan"), false);
+});
+
+test("an empty conversion stops before requesting a planning timestamp", async () => {
+    const { app, caps } = fixture();
+    const options = workflowOptions(app, { interaction: unattended, capabilities: caps,
+        now() { assert.fail("An empty conversion entered planning."); } });
+    const result = await execute({ settings, inputItems: [] }, options);
+    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["no-images", "selection"]]);
+    assert.equal(result.elapsedMs, undefined);
+});
+
+test("the Finder preview does not inspect writable name equivalence before consent", async () => {
+    const { app, caps, operations } = exactFixture({
+        groups() { assert.fail("An advisory preview used the writable destination namespace."); }
+    });
+    const destination = { kind: "directory", path: "/out" };
+    const interaction = {
+        kind: "interactive",
+        settings: () => ({ values: { ...settings, mode: "separate" }, destination }),
+        preview({ documents }) {
+            assert.deepEqual(documents, [{ intended: "/out/page2.pdf", sources: ["/page2.png"] }]);
+            throw new UserCanceled();
+        }
+    };
+    const result = await execute({ inputItems: ["/page2.png"] }, workflowOptions(app, { interaction, capabilities: caps, operations }));
+    assert.equal(result.state, "canceled");
+    assert.deepEqual(result.documents, []);
+});
+
+test("one fault in a multi-issue preview ends the interactive run without a retry", async () => {
+    const issues = [{ code: "destination-unavailable", stage: "planning", message: "Directory unavailable." },
+        { code: "fault", stage: "planning", message: "Adapter failed." }];
+    const { app, caps, operations } = exactFixture();
+    operations.outputName = () => { throw new OperationError("Unusable destination.", { issues }); };
+    const destination = { kind: "directory", path: "/out" };
+    let attempts = 0;
+    const interaction = {
+        kind: "interactive",
+        settings() {
+            attempts += 1;
+            assert.equal(attempts, 1);
+            return { values: { ...settings, mode: "separate" }, destination };
+        },
+        preview() { assert.fail("A preview with a fault requested consent."); }
+    };
+    const outcome = await execute({ inputItems: ["/page2.png"] }, workflowOptions(app, { interaction, capabilities: caps, operations }));
+    assert.deepEqual(outcome.issues, issues);
+    assert.deepEqual(outcome.documents, []);
+});
+
+test("an ordinary advisory naming refusal is labeled as planning when the draft is reopened", async () => {
+    const { app, caps, operations } = exactFixture();
+    operations.outputName = () => { throw new OperationError("Unusable name."); };
+    const destination = { kind: "directory", path: "/out" };
+    const answers = [];
+    const interaction = {
+        kind: "interactive",
+        settings(context, issues) {
+            answers.push(issues);
+            if (answers.length === 2) { throw new UserCanceled(); }
+            return { values: { ...settings, mode: "separate" }, destination };
+        },
+        preview() { assert.fail("A failed plan requested consent."); }
+    };
+    const outcome = await execute({ inputItems: ["/page2.png"] }, workflowOptions(app, { interaction, capabilities: caps, operations }));
+    assert.equal(outcome.state, "canceled");
+    assert.equal(answers.length, 2);
+    assert.deepEqual(answers[1].map(({ code, stage }) => [code, stage]), [["operation", "planning"]]);
+});

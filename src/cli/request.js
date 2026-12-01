@@ -1,123 +1,124 @@
 "use strict";
+
 const { APP_NAME, VERSION } = require("../core/product.js");
-const { SETTINGS_SCHEMA, DEFAULT_SETTINGS, validateSettings } = require("../core/settings.js");
-const { readTimestamp, TIMESTAMP_FORM } = require("../core/timestamps.js");
-const { OperationError } = require("../core/errors.js");
-const { issueMessage, issueMessages } = require("../core/messages.js");
-const fs = require("node:fs");
-const { TextDecoder } = require("node:util");
+const { SETTINGS_SCHEMA } = require("../core/settings.js");
+const { TIMESTAMP_FORM } = require("../core/timestamps.js");
+const { AUTOMATIC_DESTINATION, CLI_DEFAULT_SETTINGS, cliSettings, requireTimestamp, invalidRequest } = require("../core/conversion-request.js");
 const { localPath } = require("../engine/paths.js");
-const { COMMAND, parseArgs, RUN_LINE } = require("./grammar.js");
-
-const JSON_INDENT = 2;
-
-function choiceCaption(choice) {
-    const caption = choice.label ?? choice.name;
-    return caption && caption !== choice.value ? `${choice.value} (${caption})` : choice.value;
-}
+const { readJson } = require("./json-input.js");
+const { COMMAND, RUN_LINE, MACHINE_LINE, SETTING_FLAGS } = require("./grammar.js");
+const { REQUEST_VERSION } = require("./schemas.js");
 
 function settingsHelp() {
-    return Object.entries(SETTINGS_SCHEMA).map(([field, rule]) => {
-        if (rule.kind === "integer") {
-            return `  ${field} — ${rule.name}: ${rule.minimum}–${rule.maximum}${rule.unit ? ` ${rule.unit}` : ""}${rule.description ? `; ${rule.description}` : ""}`;
-        }
-        return `  ${field} — ${rule.name}: ${rule.choices.map(choiceCaption).join(" | ")}${rule.description ? `; ${rule.description}` : ""}`;
+    return Object.entries(SETTING_FLAGS).map(([flag, field]) => {
+        const rule = SETTINGS_SCHEMA[field];
+        const choices = rule.choices?.map(({ value }) => value).join("|");
+        const values = { integer: `${rule.minimum}–${rule.maximum}`, color: "RRGGBB", choice: choices }[rule.kind];
+        const defaultValue = CLI_DEFAULT_SETTINGS[field];
+        return `  ${flag} ${values} (default ${defaultValue})${rule.description ? ` · ${rule.description}` : ""}`;
     }).join("\n");
 }
 
 function usage() {
-    return `${APP_NAME} ${VERSION}\n\nUsage:\n  ${COMMAND} --help\n` +
-        `  ${COMMAND} --version\n` +
-        `  ${RUN_LINE}\n\nSettings (all ${Object.keys(SETTINGS_SCHEMA).length} required):\n` +
-        `${settingsHelp()}\n\nExample settings JSON (all required fields):\n${JSON.stringify(DEFAULT_SETTINGS, null, JSON_INDENT)}\n\nOptional run option:\n  timestamp — ${TIMESTAMP_FORM} in local time; default now\n\nPaths may be absolute or relative to the working directory. Settings accept a local file URL or path and must be UTF-8 JSON without a BOM.\n`;
+    return `${APP_NAME} ${VERSION}
+
+Usage
+  ${RUN_LINE}
+  ${MACHINE_LINE}
+  ${COMMAND} machine schema <request|result>
+  ${COMMAND} --help or --version
+
+Choose one destination
+  --output FILE.pdf         Combined PDF at the exact filename
+  --output-dir DIRECTORY    Separate PDFs in an existing directory (use --mode separate)
+  --beside-sources          Automatic placement and numbered filenames when needed
+
+Options
+  --order given|natural     Natural full-path order by default. Given order requires files.
+  --recursive               Include descendants of selected folders
+  --allow-partial           Proceed with admitted images if some inputs are refused
+  --settings FILE           Read page settings before applying flags
+  --timestamp ${TIMESTAMP_FORM}  Combined naming beside sources
+${settingsHelp()}
+
+Examples
+  ${COMMAND} convert --output "annex photos.pdf" --order given -- front.jpg -rear.jpg
+  ${COMMAND} plan --mode separate --output-dir converted "Trip photos"
+`;
 }
 
-function usageMessage(problem) {
-    return `${problem}\nUsage: ${RUN_LINE}\nRun with --help to see the settings.`;
+function requestError(code, field, message) {
+    return invalidRequest([{ code, stage: "request", field, params: {}, message }]);
 }
 
-function requestError(issue) {
-    const error = new OperationError(issue.message, { issues: [issue] });
-    return error;
-}
-
-function settingsFileError(id, params, diagnostic = null) {
-    return requestError({ ...issueMessage("settings-file", "request", id, params), ...(diagnostic ? { diagnostic } : {}) });
-}
-
-function parsedJSON(text, path) {
-    try { return JSON.parse(text); }
-    catch (error) {
-        const position = /position \d+|line \d+(?: column \d+)?/iu.exec(error.message);
-        throw settingsFileError(position ? "settingsFileInvalidJsonAt" : "settingsFileInvalidJson", { path, position: position?.[0] });
-    }
-}
-
-function jsonConfiguration(text, path) {
-    const value = parsedJSON(text, path);
-    if (!value || typeof value !== "object" || Array.isArray(value)) { throw settingsFileError("settingsFileNotObject", { path }); }
-    return value;
-}
-
-function configurationValues(configuration) {
-    const settings = { ...configuration };
-    delete settings.timestamp;
-    const validated = validateSettings(settings, "keys");
-    let timestamp = "";
-    if (Object.hasOwn(configuration, "timestamp")) {
-        try { timestamp = readTimestamp(configuration.timestamp); }
-        catch (error) { validated.issues.push({ code: "timestamp", field: "timestamp", stage: "request", params: {}, message: error.message }); }
-    }
-    if (validated.issues.length > 0) {
-        const error = new OperationError(issueMessages(validated.issues), { issues: validated.issues });
-        throw error;
-    }
-    return { settings: validated.settings, timestamp };
-}
-
-const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-function settingsBytes(path) {
-    try {
-        if (!fs.statSync(path).isFile()) { throw settingsFileError("settingsFileNotRegular", { path }); }
-        // eslint-disable-next-line no-bitwise -- O_NONBLOCK prevents a replaced FIFO from blocking before fstat.
-        const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0);
-        const file = fs.openSync(path, flags);
-        try {
-            if (!fs.fstatSync(file).isFile()) { throw settingsFileError("settingsFileNotRegular", { path }); }
-            return fs.readFileSync(file);
-        } finally { fs.closeSync(file); }
-    } catch (error) {
-        if (error.issues) { throw error; }
-        throw settingsFileError(error.code === "ENOENT" ? "settingsFileMissing" : "settingsFileUnreadable", { path }, { message: error.message });
-    }
-}
-
-function readSettingsFile(path) {
-    const data = settingsBytes(path);
-    if (data.length === 0) { throw settingsFileError("settingsFileEmpty", { path }); }
-    try {
-        const text = DECODER.decode(data);
-        if (text.startsWith("\uFEFF")) { throw settingsFileError("settingsFileBom", { path }); }
-        return jsonConfiguration(text, path);
-    } catch (error) {
-        if (error.issues) { throw error; }
-        throw settingsFileError("settingsFileNotUtf8", { path });
-    }
-}
-
-function settingsPath(value) {
+function jsonPath(value, field) {
     try { return localPath(value); }
-    catch (error) { throw settingsFileError("settingsFileNotLocal", { path: value }, { message: error.message }); }
+    catch { throw requestError("request-path", field, "The JSON file must use a local path or file URL."); }
 }
 
-function cliCommand(args) {
-    const parsed = parseArgs(args);
-    if (parsed.problem) { throw requestError({ code: "usage", stage: "request", params: {}, message: usageMessage(parsed.problem) }); }
-    if (parsed.kind === "help") { return { kind: "help", text: usage() }; }
-    if (parsed.kind === "version") { return { kind: "version", text: `${APP_NAME} ${VERSION}\n` }; }
-    const path = settingsPath(parsed.file);
-    return { kind: "run", invocation: { ...configurationValues(readSettingsFile(path)), inputItems: parsed.inputItems } };
+function hasOnly(record, allowed) {
+    return record && typeof record === "object" && !Array.isArray(record) && Object.keys(record).every((key) => allowed.includes(key));
 }
 
-module.exports = { cliCommand };
+const KIND_BY_FLAG = { "--output": "file", "--output-dir": "directory" };
+
+function checkInput(value) { return typeof value === "string" && value !== ""; }
+
+function destinationOf(value) {
+    if (hasOnly(value, ["kind"]) && value.kind === "beside-sources") { return AUTOMATIC_DESTINATION; }
+    if (hasOnly(value, ["kind", "path"]) && ["file", "directory"].includes(value.kind) && checkInput(value.path)) { return value; }
+    throw requestError("request-destination", "destination", "Provide a file or directory destination with a path, or choose beside-sources.");
+}
+
+function invocation(operation, { inputs, settings = {}, order = "natural", recursive = false, allowPartial = false, timestamp, destination }) {
+    if (!Array.isArray(inputs) || inputs.length === 0 || !inputs.every(checkInput)) {
+        throw requestError("request-inputs", "inputs", "Provide at least one nonempty input path.");
+    }
+    if (!["given", "natural"].includes(order)) { throw requestError("request-order", "order", "Choose given or natural order."); }
+    if (typeof recursive !== "boolean" || typeof allowPartial !== "boolean") {
+        throw requestError("request-type", typeof recursive === "boolean" ? "allowPartial" : "recursive", "Use a JSON boolean.");
+    }
+    return { operation, inputItems: inputs, order, recursive, allowPartial, settings: cliSettings(settings),
+        timestamp: timestamp === undefined ? undefined : requireTimestamp(timestamp), destination: destinationOf(destination) };
+}
+
+async function machineInvocation(command, signal) {
+    const request = await readJson(command.file === "-" ? null : jsonPath(command.file, "request"), "request", signal);
+    if (request.schemaVersion !== REQUEST_VERSION) {
+        throw requestError("request-version", "schemaVersion", `Use request schema version ${REQUEST_VERSION}.`);
+    }
+    const fields = ["schemaVersion", "inputs", "destination", "settings", "order", "recursive", "allowPartial", "timestamp"];
+    const unknown = Object.keys(request).find((key) => !fields.includes(key));
+    if (unknown !== undefined) { throw requestError("request-field", unknown, `Unknown request field ${JSON.stringify(unknown)}.`); }
+    return invocation(command.operation, request);
+}
+
+function flagSettings(flags) {
+    return Object.fromEntries(Object.entries(SETTING_FLAGS).filter(([flag]) => flags.has(flag)).map(([flag, field]) => {
+        const raw = flags.get(flag);
+        const value = SETTINGS_SCHEMA[field].kind === "integer" && /^\d+$/u.test(raw) ? Number(raw) : raw;
+        return [field, value];
+    }));
+}
+
+async function humanInvocation(command, signal) {
+    const { flags } = command;
+    const file = flags.get("--settings");
+    const settings = file === undefined ? {} : await readJson(jsonPath(file, "settings"), "settings", signal);
+    const kind = KIND_BY_FLAG[command.destination];
+    return invocation(command.operation, {
+        inputs: command.inputItems, settings: { ...settings, ...flagSettings(flags) },
+        destination: kind ? { kind, path: flags.get(command.destination) } : AUTOMATIC_DESTINATION,
+        order: flags.get("--order"), recursive: flags.has("--recursive"), allowPartial: flags.has("--allow-partial"),
+        timestamp: flags.get("--timestamp")
+    });
+}
+
+function cliInvocation(command, signal) {
+    if (command.problem) {
+        throw requestError("usage", "arguments", command.machine ? command.problem : `${command.problem} Run ${COMMAND} --help for usage.`);
+    }
+    return command.machine ? machineInvocation(command, signal) : humanInvocation(command, signal);
+}
+
+module.exports = { cliInvocation, usage };
