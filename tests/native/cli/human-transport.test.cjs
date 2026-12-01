@@ -15,11 +15,15 @@ const TIMEOUT = 30000;
 const WINDOWS = process.platform === "win32";
 
 function area(context) {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
-    context.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const env = { ...process.env, HOME: root, USERPROFILE: root, LOCALAPPDATA: root,
-        XDG_STATE_HOME: root, XDG_CONFIG_HOME: root };
-    return { root, env };
+    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
+    context.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+    const root = path.join(scratch, "case");
+    const home = path.join(scratch, "home");
+    fs.mkdirSync(root);
+    fs.mkdirSync(home);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home,
+        XDG_STATE_HOME: home, XDG_CONFIG_HOME: home };
+    return { root, home, env };
 }
 
 function cli(env, ...args) {
@@ -146,11 +150,11 @@ exec "$IFTP_NATIVE_VIPS" "$@"
 test("human conversion names the verified recovery and the retained workspace on separate streams", {
     skip: WINDOWS || process.getuid?.() === 0
 }, (context) => {
-    const { root, env } = area(context);
+    const { root, home, env } = area(context);
     const sourceFolder = path.join(root, "readonly");
     const state = process.platform === "darwin"
-        ? path.join(root, "Library", "Application Support", "Image Files to PDF", "Workspaces")
-        : path.join(root, "image-files-to-pdf", "workspaces");
+        ? path.join(home, "Library", "Application Support", "Image Files to PDF", "Workspaces")
+        : path.join(home, "image-files-to-pdf", "workspaces");
     const retained = path.join(state, "run-writer");
     fs.mkdirSync(retained, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(retained, "command-in-flight"), "Synthetic writer guard\n");
