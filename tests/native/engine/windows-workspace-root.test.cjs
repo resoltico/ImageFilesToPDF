@@ -37,7 +37,9 @@ function command(script) {
 }
 
 function acl(root) {
-    return command(`(Get-Acl -LiteralPath ${literal(root)}).Sddl`);
+    // Windows PowerShell can inherit PowerShell 7's module path in CI.
+    // Read the ACL through .NET without loading a shell module.
+    return command(`[IO.Directory]::GetAccessControl(${literal(root)}).GetSecurityDescriptorSddlForm('Access, Owner, Group')`);
 }
 
 test("Windows verifies existing private roots across helper instances and refuses foreign ACLs and reparse points without changing them",
