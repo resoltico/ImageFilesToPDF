@@ -13,6 +13,7 @@ function settings(overrides) {
         resolutionLimit: 300,
         quality: 92,
         mode: "combined",
+        imageMetadata: "preserve",
         background: "#FFFFFF",
         ...overrides
     };
@@ -25,6 +26,7 @@ test("normalizeSettings canonicalizes the dialog values", () => {
         resolutionLimit: 300,
         quality: 92,
         mode: "combined",
+        imageMetadata: "preserve",
         background: "#FFFFFF"
     });
 });
@@ -108,6 +110,6 @@ test("the vips vector is the hex it was made from", () => {
 });
 
 test("invalid settings are refused with every issue attached", () => {
-    assert.throws(() => normalizeSettings({}), (error) => Array.isArray(error.issues) && error.issues.length === 6 &&
+    assert.throws(() => normalizeSettings({}), (error) => Array.isArray(error.issues) && error.issues.length === 7 &&
         error.issues.every((issue) => issue.stage === "settings"));
 });

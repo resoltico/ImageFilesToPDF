@@ -35,21 +35,22 @@ run() {
     local stamp=$1
     shift
     write_config "$WORK/config.json" A4 Portrait "combined" "#FFFFFF" "$stamp"
-    node "$SCRIPT" --settings "$WORK/config.json" -- "$@" \
+    beside_conversion "$SCRIPT" "$WORK/config.json" "$@" \
         >"$WORK/receipt.json" 2>"$WORK/error.txt" || true
 }
 
 # A recovered PDF is named separately from failures, with the actual refusal.
 assert_recovery_report() {
-    node - "$WORK/error.txt" "$1" <<'NODE'
+    node - "$WORK/receipt.json" "$1" <<'NODE'
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const [file, recovery] = process.argv.slice(2);
-const text = fs.readFileSync(file, "utf8");
-assert.ok(text.includes(`Saved elsewhere:\n${recovery}\n`), text);
-const reason = text.split(`Saved elsewhere:\n${recovery}\n`)[1].split("\n")[0];
-assert.match(reason, /permission|denied|read.only|writ/iu);
-assert.doesNotMatch(text, /Could not convert:/u);
+const receipt = JSON.parse(fs.readFileSync(file, "utf8"));
+const [record] = receipt.documents;
+assert.equal(record.state, "recovered");
+assert.equal(record.recovery, recovery);
+assert.equal(record.output, undefined);
+assert.match(record.issues[0].diagnostic.message, /permission|denied|read.only|writ/iu);
 NODE
 }
 
@@ -112,11 +113,11 @@ for mode in combined separate; do
         esac
         BEFORE=$(stat -f '%d:%i:%z:%HT' "$BASE")
         write_config "$CASE/config.json" A4 Portrait "$mode" "#FFFFFF" 20260907_041414
-        node - "$SCRIPT" "$CASE/config.json" "$CASE/photo.png" "${BASE%.pdf} 2.pdf" > "$CASE/receipt.json" <<'NODE'
+        node - "$ROOT/tests/integration/lib/beside-request.cjs" "$SCRIPT" "$CASE/config.json" "$CASE/photo.png" "${BASE%.pdf} 2.pdf" > "$CASE/receipt.json" <<'NODE'
 const assert = require("node:assert/strict");
 const {spawnSync} = require("node:child_process");
-const [script,config,source,expected] = process.argv.slice(2);
-const result = spawnSync(process.execPath, [script,"--settings",config,"--",source], {encoding:"utf8",timeout:30000});
+const [requestModule,script,config,source,expected] = process.argv.slice(2);
+const result = spawnSync(process.execPath, [script,"machine","convert","--request","-"], {input:require(requestModule).besideRequest(config,[source]),encoding:"utf8",timeout:30000});
 assert.ifError(result.error);
 assert.equal(result.status,0,result.stderr);
 const receipt = JSON.parse(result.stdout);
@@ -173,8 +174,6 @@ run 20260907_090909 "$WORK/denied/photo.png"
 
 grep -q '"state":"denied"' "$WORK/receipt.json" ||
     fail "the system's own words are missing: $(cat "$WORK/error.txt")"
-grep -qiE 'drive|volume' "$WORK/error.txt" &&
-    fail "a cause was named that was not established: $(cat "$WORK/error.txt")"
 test -z "$(find "$WORK/denied" -name '*.pdf')" ||
     fail "something was left at the output path"
 assert_nothing_left_behind "$WORK/denied"

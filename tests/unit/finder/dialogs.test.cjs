@@ -39,8 +39,8 @@ test("collectDialogSettings asks for every setting", () => {
     app.nextAnswer = "92";
     const settings = collectDialogSettings(app);
 
-    assert.deepEqual(Object.keys(settings).sort(), ["background", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
-    assert.equal(app.listPrompts.length, 4);
+    assert.deepEqual(Object.keys(settings).sort(), ["background", "imageMetadata", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
+    assert.equal(app.listPrompts.length, 5);
 });
 
 test("every prompt actually asks something", () => {
@@ -102,4 +102,12 @@ test("list prompts identify the app and offer its options", () => {
     assert.equal(prompt.settings.withTitle, "Image Files to PDF");
     assert.equal(prompt.settings.withPrompt, "Paper size:");
     assert.deepEqual(prompt.settings.defaultItems, ["A4"]);
+});
+
+test("production settings continue to destination review before asking for consent", () => {
+    const app = createFakeApp();
+    app.nextAnswer = "92";
+    const settings = collectDialogSettings(app, undefined, { destinationReview: true });
+    assert.equal(settings.imageMetadata, "preserve");
+    assert.ok(app.dialogs.every(({ options }) => !options.buttons.includes("Create")));
 });

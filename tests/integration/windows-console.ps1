@@ -5,6 +5,7 @@ param(
     [string]$Command = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $Artifact = (Resolve-Path -LiteralPath $Artifact).Path
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-console-').FullName
 $env:IFTP_CONSOLE_FIXTURE = $work
@@ -77,10 +78,10 @@ try {
     if ($env:IFTP_CONSOLE_SCENARIO -eq 'Change') { $env:IMAGE_FILES_TO_PDF_VIPSHEADER = $override }
     else { $env:IMAGE_FILES_TO_PDF_VIPS = $override }
     if ($env:IFTP_CONSOLE_COMMAND) {
-        $process = Start-Process -FilePath $env:IFTP_CONSOLE_COMMAND -ArgumentList '--settings settings.json -- photo.png' -NoNewWindow -PassThru `
+        $process = Start-Process -FilePath $env:IFTP_CONSOLE_COMMAND -ArgumentList 'machine convert --request settings.json' -NoNewWindow -PassThru `
             -WorkingDirectory $env:IFTP_CONSOLE_FIXTURE -RedirectStandardOutput receipt.json -RedirectStandardError stderr.txt
     } else {
-        $arguments = '"{0}" --settings settings.json -- photo.png' -f $env:IFTP_CONSOLE_ARTIFACT
+        $arguments = '"{0}" machine convert --request settings.json' -f $env:IFTP_CONSOLE_ARTIFACT
         $process = Start-Process -FilePath $env:IFTP_CONSOLE_NODE -ArgumentList $arguments -NoNewWindow -PassThru `
             -WorkingDirectory $env:IFTP_CONSOLE_FIXTURE -RedirectStandardOutput receipt.json -RedirectStandardError stderr.txt
     }
@@ -144,8 +145,7 @@ function Test-InterruptedWriter($Node, $Writer, $Helper) {
     if (-not $Node.WaitForExit(10000) -or $Writer.HasExited) { throw 'The test did not leave a surviving native writer.' }
     if (-not $Helper.WaitForExit(10000)) { throw 'The PowerShell helper survived the crashed engine.' }
     $settings = Join-Path $work 'settings.json'
-    $source = Join-Path $work 'photo.png'
-    $result = & node $Artifact --settings $settings -- $source
+    $result = & node $Artifact machine convert --request $settings
     if ($LASTEXITCODE -ne 0) { throw 'The restarted CLI failed.' }
     $receipt = $result | ConvertFrom-Json
     $reported = $receipt.diagnostics | Where-Object {
@@ -210,7 +210,7 @@ $writer = $null
 $helper = $null
 try {
     [IO.File]::WriteAllText((Join-Path $work 'decoder.cs'), $decoder, $utf8)
-    [IO.File]::WriteAllText((Join-Path $work 'settings.json'), '{"mode":"combined","paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}', $utf8)
+    Write-BesideRequest (Join-Path $work 'settings.json') @((Join-Path $work 'photo.png'))
     & $env:IFTP_CONSOLE_VIPS black (Join-Path $work 'photo.png') 1600 1000
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the native fixture.' }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'

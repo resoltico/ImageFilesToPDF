@@ -204,6 +204,7 @@ function dataClasses(state) {
 }
 
 function createFoundation(options = {}) {
+    let turns = 0;
     const state = {
         uid: options.uid ?? 501,
         home: options.home ?? "/Users/test",
@@ -238,6 +239,8 @@ function createFoundation(options = {}) {
         } },
         NSDate: { dateWithTimeIntervalSinceNow: (seconds) => ({ seconds }) },
         NSRunLoop: { currentRunLoop: { runUntilDate() {
+            turns += 1;
+            if (turns > 100) { throw new Error("The fake Foundation run loop did not settle."); }
             // A pipe announces data it holds, or its end once the process has exited.
             for (const handle of state.handles) {
                 const readable = handle.chunks.length > 0 || !handle.owner.task.running;

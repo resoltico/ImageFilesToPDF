@@ -1,5 +1,8 @@
 # Verification contract
 
+See [verification evidence](QA-EVIDENCE.md) for individual runs, artifact
+digests and open acceptance checks.
+
 ## Scope and limits
 
 The Finder action requires macOS 13.5 or later and Node.js 26.13.1 or later.
@@ -21,6 +24,7 @@ rely on JXA `Progress` being visible or stoppable in the Shortcuts helper.
 ## Automated gates
 
 ```sh
+npm test
 npm run quality
 npm run test:integration:macos
 ```
@@ -28,8 +32,8 @@ npm run test:integration:macos
 `quality` checks syntax, executable registry, host globals, dynamic imports, toolchain and
 metadata consistency, document links and settings tables, ShellCheck/actionlint
 when available, ESLint, unit tests, coverage, mutation and distribution
-bytes and compiled dependency boundaries. Run `npm test` separately for the
-repository tests. They add real forbidden imports to isolated copies and require
+bytes and compiled dependency boundaries. `npm test` also runs the repository
+tests. They add real forbidden imports to isolated copies and require
 the production builder to reject peer and application-to-backend dependencies.
 The source gate still rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
@@ -38,13 +42,9 @@ Native harnesses may import the declared artifact reader. The export gate checks
 binding, including declared build and native probe entry points. It never rebuilds first: stale committed output must fail. Use
 `npm run build` to regenerate intentionally. Inspect discovered tests and all skips.
 
-Serialized receipts are checked against
-[the receipt schema](src/cli/receipt.schema.json), maintained with
-[HEADLESS.md](HEADLESS.md), using the pinned development-only Ajv. Unit negative
-controls cover rejected `reason`, conditional saved/recovered paths, optional
-record notes and nested stack omission. Actual CLI, naming and recovery receipts
-use the same validator in the native suites, separately from the source gate.
-Schema validity supplements pixel, file and ownership checks.
+Machine requests and results use the schemas emitted by the installed
+command. Validate real results, early refusals, diagnostics and nested stack
+omission. Keep private Finder pairing and message validation independent.
 
 The [pure module declaration](tools/pure-modules.mjs) supplies the unit scope,
 the pure modules plus the Finder action and its Shortcuts entry, and the one
@@ -53,9 +53,10 @@ unit test set the coverage and mutation gates run; repository tests run in
 JavaScript for Automation, so it is measured through the fakes in
 `tests/unit/ports`. The gate requires 100% line, branch and function coverage
 of every file in the scope, judged by [the coverage rule](tools/coverage.mjs)
-on Node's lcov record so a file no test loads fails it, and a mutation score
-of 100: every mutant is killed, and an equivalent mutant is removed by
-simplifying the code that admits it. The catalog
+on Node's lcov record so a file no test loads fails it, and a Stryker mutation
+score of 100. Review the report for survivors, uncovered mutants, timeouts and
+runtime errors. Record timeouts separately from assertion kills. Simplify the
+code that admits an equivalent mutant. The catalog
 tests check issue construction and explicit progress phase identifiers at the application
 boundary.
 
@@ -94,25 +95,39 @@ toolchain pins live in package.json, package-lock.json, .node-version and
 mise.toml; clean restores use `npm ci --ignore-scripts` with the declared npm
 version.
 
-The required GitHub Actions checks on `main` are source quality, macOS
-integration, Linux native CLI, and the Windows artifact, cards, arguments and
-console jobs.
+The [Quality workflow](.github/workflows/quality.yml) runs on pull requests,
+pushes to `main`, a weekly schedule, and manual dispatch. The source job runs
+both `npm test` and `npm run quality` against a clean restore. Native artifact
+jobs exercise the generated bundles for the run's source tree. Separate native
+coverage jobs run against the corresponding source. Local runs provide
+preflight and diagnostic evidence. Link to the hosted run for each candidate
+when reporting completion of the recurring matrix.
+
+[Branch protection](https://github.com/resoltico/ImageFilesToPDF/settings/branches)
+requires 20 Quality workflow checks on `main`. They cover source quality,
+macOS integration and coverage, Linux arm64 and x86-64 artifacts and coverage,
+Windows arm64 artifact, cards, arguments and console checks and their coverage
+counterparts, the Windows arm64 npm and x86-64 artifact jobs, both shared
+package jobs, and the merged native coverage gate. The active
+[ruleset](https://github.com/resoltico/ImageFilesToPDF/rules) also requires
+CodeQL results. The [release workflow](.github/workflows/release.yml) checks
+the tagged source and reruns the native artifact jobs.
 
 ## Native platform matrix
 
 | Target | Native tools and filesystem | Required checks |
 | --- | --- | --- |
-| macOS arm64 | macOS 26 CI and current macOS, local APFS, Homebrew libvips and pdfcpu | Committed Node bundle, APFS variants, a second volume, Apple-only HFS+/FAT/exFAT and JXA native probes, live Shortcuts |
+| macOS arm64 | macOS 26 CI and current macOS, local APFS, Homebrew libvips and pdfcpu | Committed Node bundle, APFS variants, a second volume, Apple-only HFS+/FAT/exFAT and JXA native probes |
 | Linux arm64 | Debian 13 Docker image with libvips, HEIF plugins and pdfcpu as [the image](tests/integration/linux-native.Dockerfile) pins them | Committed Node bundle on overlay and a distinct tmpfs device, terminal and crash lifecycle, npm route with the image's npm |
 | Linux x86-64 | The same Debian 13 image on an x86-64 runner, with its x86-64 pdfcpu | The same checks as Linux arm64 |
 | Windows arm64 | Windows 11 ARM runner, NTFS, PowerShell 7, the ARM64 libvips "all" build and x64 pdfcpu under emulation as [the tools script](tests/integration/windows-tools.ps1) pins them | Node from `.node-version`, PowerShell argv and encoding, console Ctrl+C, NTFS ownership and publication, cross-volume NTFS, FAT32 and exFAT publication, npm route and launchers |
-| Windows x86-64 | Windows Server 2025 runner, NTFS, the x64 libvips "all" build, qpdf and pdfcpu as the tools script pins them | Native CLI suite, npm route and launchers |
+| Windows x86-64 | Windows Server 2025 runner, NTFS, PowerShell 7, the x64 libvips "all" build, qpdf and pdfcpu as the tools script pins them | Native CLI suite and npm launchers, PowerShell Unicode arguments and UTF-8 redirection, oversized open-stdin refusal, private workspace ACL and identity, direct-console Ctrl+C |
 
 The pinned Windows variant lacks HEVC. Its negative HEIC case must keep the
 source intact and publish no PDF. The Linux variant lacks the Ultra HDR loader.
 The HDR and orientation
 fixture suite runs on macOS. Additional architectures and filesystem combinations
-need their own native evidence. The Windows artifact job mounts a fresh
+need their own native evidence. The Windows arm64 artifact job mounts a fresh
 NTFS test VHD to verify cross-volume publication. A separate job formats fresh
 FAT32 and exFAT VHDs. The console test starts a new console and emits a native
 Ctrl+C event to it.
@@ -125,14 +140,17 @@ broken receipt stream. Set `IFTP_SECOND_VOLUME` to exercise another device.
 reclamation, source replacement and native header-argument batching, using
 the Python standard library.
 
+The Linux deadline harness contains and reaps test-owned descendants, including
+detached native tools. The macOS and Windows fallback manages the direct child.
+Use a disposable containment boundary or ownership-verified cleanup for a
+forced stall involving a detached tool on those platforms. The production crash
+test intentionally lets a guarded writer survive its CLI long enough to verify
+that a later startup preserves its private workspace.
+
 ## Truncated image diagnostics
 
-The same 16-byte PNG prefix produces a VIPS `not enough data` warning on
-macOS and Windows (libvips 8.18.7), and `pngload: end of stream` on Debian
-(libvips 8.16.1). The truncated TIFF reports a TIFF directory read error on
-macOS and Debian. Windows can report `is not a known file format` for the same
-TIFF bytes. For that diagnostic the engine distinguishes damaged PNG, JPEG,
-TIFF and WebP by a complete format signature in the first 12 bytes. Admission
+When native diagnostics are ambiguous, the engine distinguishes damaged PNG,
+JPEG, TIFF and WebP by a complete format signature in the first 12 bytes. Admission
 reads that prefix through an identity- and version-checked read-only handle.
 Preparation uses the bytes collected while making the private copy. The native
 fixture requires `damaged` for all four truncated formats and `not-an-image`
@@ -158,6 +176,7 @@ relative to `tests/integration/`.
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
 | `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
+| `redesign.cjs` | Synthetic CLH exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
 | `posix-process.py` | Native Stop, crash, writer guard, helper exit, source replacement and argv batching |
 | `tests/native/` | Serve and the CLI as real processes, and the engine's adapters on the real filesystem with injected faults; also run on Linux and Windows |
@@ -232,9 +251,8 @@ variable detail must be selectable and scrollable.
 
 The engine uses one persistent PowerShell helper on Windows and one persistent
 osascript helper on macOS. The Windows process-budget check counts process
-starts during a 20-image separate run. Windows ARM measurements were 7.13, 7.42
-and 9.00 seconds for 20 documents, with one PowerShell process in each run.
-Native lifecycle checks cover Ctrl+C, helper exit and workspace retention
+starts during a 20-image separate run. Native lifecycle checks cover Ctrl+C,
+helper exit and workspace retention
 after a forced termination.
 
 The durable workspace root is `~/Library/Application Support/Image Files to PDF/Workspaces`
@@ -246,10 +264,8 @@ verified private work when Downloads is absent.
 Linux uses hard links for exclusive claims. macOS and Windows can also use
 exclusive rename from an owned staging copy. The native FAT32 and exFAT probes
 compare the engine result with the observed driver capability and confirm
-recovery when the driver refuses an exclusive rename. The macOS 27.2.1 arm64
-driver returned errno 45 on both filesystems, and both PDF modes recovered
-valid PDFs. Successful exclusive rename on a supporting macOS FAT32 driver
-remains unverified. Windows uses a no-replace, same-volume move. On FAT32 and exFAT
+recovery when the driver refuses an exclusive rename. Windows uses a
+no-replace, same-volume move. On FAT32 and exFAT
 the native move changes the stored file ID, so the engine checks that an open
 handle to the staging file identifies the entry at the destination. The card
 suite exercises an occupied name and a same-byte replacement.
@@ -257,22 +273,12 @@ suite exercises an occupied name and a same-byte replacement.
 The Windows artifact job creates dehydrated PNG and JPEG placeholders through
 the Cloud Files API and hydrates them through a local test provider. It checks
 the initial and final on-disk data sizes, fetch callbacks, source hashes and
-the saved two-page PDF. On the Windows 11 ARM runner, both fixtures hydrated
-on their first fetch, retained their placeholder state and kept their source
-bytes. Windows hydrates confirmed Cloud Files placeholders
+the saved two-page PDF. Windows hydrates confirmed Cloud Files placeholders
 before taking the admission snapshot because hydration can change NTFS change
 time. Capture still checks the admitted identity, version and image metadata.
 OneDrive remains unverified.
 
-## Preparation measurements
-
-On macOS 27.2.1 arm64 with Node.js 26.13.1, libvips 8.18.7 and pdfcpu 0.16.4,
-a synthetic corpus of 80 distinct 3000 × 2000 PNGs took 36.78 seconds on the
-original sequential artifact, 33.95 seconds on the sequential async engine, and
-28.68 seconds with bounded concurrent preparation. Each run used combined A4
-portrait output at 300 ppi. All three produced the same PDF name and 80 pages in
-natural order. Strict validation passed, and Poppler renders matched for every
-page.
+## Preparation bounds
 
 The engine starts up to four source captures and inspections per group, capped
 by the available processor count minus one with a minimum of one. The capture
@@ -296,58 +302,75 @@ through `IFTP_REJECTED_NODE`.
 ## npm distribution
 
 `tools/npm-package.mjs` derives the public manifest from `package.json` and
-packs the committed CLI artifact, README and LICENSE. Two packs of the same
-commit gave the same SHA-256, and the packed CLI is byte-identical to `dist/`.
-The native workflow packs one tarball and installs those bytes on every
-runner: macOS arm64, Linux arm64 and x86-64 with the npm that the Node image
-ships (11.20.0), and Windows arm64 and x86-64.
+packs the committed CLI artifact, README and LICENSE. The
+[native CLI workflow](.github/workflows/native-cli.yml) shares one tarball
+between its Linux and Windows artifact jobs. Linux uses the npm shipped in
+the Node image. The macOS integration suite packs the same committed inputs
+locally and installs the resulting tarball into its own private prefix.
 
-On both Windows architectures, Windows PowerShell 5.1 refused npm's `.ps1`
-launcher under the `Restricted` execution policy and ran it under `RemoteSigned`
-and `Bypass`. The `.cmd` launcher ran the command, a conversion and a
-missing-tool refusal. A console Ctrl+C through the `.cmd` launcher stopped the
-run at its checkpoint with a canceled receipt and exit 1 from Node, and
-`cmd.exe` exited with status 1 within 3 seconds, without a batch-job prompt.
-The check still ends `cmd.exe` if it waits, because it holds the redirected
-receipt open.
+The Windows launcher suite tests PowerShell execution policies and Ctrl+C
+through `.cmd`. It ends its `cmd.exe` child if it continues to hold the
+redirected receipt open.
 
 The release workflow attests and attaches the tarball and lists it in
 `SHA256SUMS`. Its npm job stages the tarball with `npm stage publish` through
 trusted publishing when the repository variable `NPM_TRUSTED_PUBLISHING` is
 `enabled`. The npm trusted publisher for the package is this workflow, with
-stage-publish permission only. Staging is unverified until the first staged
-release. Version 5.0.0 was published from its attested release tarball with
-the owner's two-factor approval; the registry's copy has the same SHA-1, an
-install from the registry ran a conversion on macOS, and npm renders the
-README's relative links as links to the GitHub repository.
+stage-publish permission only.
 
-## Live Shortcuts acceptance
+## Exact-destination and stdin checks
 
-The November 24, 2026 results are historical. On macOS 27.2.1 arm64, the
-results recorded in `516f73a` covered selection, settings correction and recall,
-keyboard navigation, completion, Stop, Downloads recovery and Show in Finder.
-The measured Stop feedback was 184 ms. The results recorded in `1cc4721`
-covered engine death during review and progress, helper exit, and reselection
-of the remembered Node executable.
+Exact-destination checks use generated PNG and PDF fixtures. The native
+CLI suite covers the installed schema constraints, exact-target races and
+occupied-target refusal on Windows runners as well as POSIX. A successful
+conversion initializes the workspace before the warm publication race. On
+Windows, four additional combined-mode races use fresh workspace roots and
+require a saved PDF
+and an `output-exists` result. Native tests verify ACLs, reject existing
+nonprivate or reparse roots, and interrupt creation after the filesystem
+call to check that the next process can use the private root. The native
+CLI tests also hold an oversized stdin writer open and require the child
+to exit before EOF. On unprivileged POSIX hosts they use a read-only
+directory to verify that plan and conversion refuse known denial before
+rendering. Late denial is checked separately against verified private
+recovery.
 
-On November 30, 2026, ShortcutsMacHelper launched Node and its osascript
-child from the earlier JXA committed at `95c90b7`. The running engine matched the
-embedded engine byte for byte. The first interaction attempt timed out.
-A retry on the same build verified Finder selection, settings correction and
-recall, completion, Downloads recovery, and Stop during image preparation.
-The 250 ms Stop target and live document-phase labels remain unverified on this
-build. Live form fallback and execution on macOS 13.5–14 also remain unverified.
+## Installed Finder Quick Action acceptance
+
+Run this manual acceptance before releasing the redesign and again for changes
+to the Finder workflow, installation, permissions or supported macOS floor.
+Run on the affected operating-system versions and installation routes. This
+check exercises invocation from Finder through an installed Shortcuts Quick Action.
+Hosted macOS CI verifies the client, paired engine and native form probes.
+
+Use an isolated macOS login. Install a disposable Quick Action using the
+[Finder setup instructions](README.md#install-in-shortcuts) and the complete
+candidate JXA.
+Use synthetic inputs and keep personal shortcuts and settings out of the
+test.
+
+In both PDF modes, select **Save to…** in the conversion form. Verify the
+native chooser returns the intended exact file or directory and the engine
+preview shows paths, source order and metadata policy. Switch modes after
+choosing a destination and verify the explicit destination is cleared and
+the preview refreshed. Cancel the chooser and
+check keyboard focus and the retained preview. Cancel the review and check that
+no PDF appears. Try an occupied target and verify its original bytes.
+
+In separate runs, reselect the current exact destination and reselect
+**Beside Sources** when it is already selected. Each action must leave the form
+open with its preview and produce no PDF. Select **Create** on the approved
+exact preview and verify the resulting PDF path and page count. Confirm that
+accepted preferences exclude explicit paths.
 
 The panel applies each accepted change to visible progress regardless of pipe
 read boundaries. A brief phase can fall between screen refreshes. For live phase
 verification, use an isolated test fixture that keeps each phase observable.
 
-Use an isolated test Shortcut containing the complete current artifact and
-synthetic inputs. Preserve the production Shortcut and restore only preferences
-changed by the test. Check Finder selection and running without files, the
-selection review, all six settings, keyboard navigation, Maximum resolution `1018`,
+Check Finder selection and running without files, the
+selection review, all seven settings, keyboard navigation, Maximum resolution `1018`,
 JPEG quality `101` and background `purple` reported together with other choices
-kept, the form note opening at its first line, Create/Cancel, remembered settings,
+kept, the form note opening at its first line, Preview/Create/Cancel, remembered settings,
 visible progress/Stop with disabled “Stopping…” feedback, document-level PDF
 phases without an image name, one headline above selectable details, Details then Back,
 no Details for a plain Stop,
@@ -364,8 +387,11 @@ osascript processes have exited after completion and after Stop.
 Force an unwritable destination inside the Shortcuts helper and verify the
 reported PDF in the system Downloads folder or durable workspace. Test the
 form fallback where native form capability is unavailable. Remove disposable test Shortcuts, or
-retain a clearly named harness with its inputs for repeatable retesting. A helper
-access timeout is an unperformed check, not a pass. Record artifact hash, host,
-commands, statuses, full failures and skips outside operational documentation.
-Passing evidence applies only to its actual inputs and artifact; a changed build
-needs new evidence.
+retain a clearly named harness with its inputs for repeatable retesting. Record
+a helper access timeout as an unperformed check.
+
+In [the evidence record](QA-EVIDENCE.md), name the candidate commit and both
+bundle SHA-256 digests, the operating-system build and architecture, and the
+installation route and login isolation used. Add the hosted run link or the
+local command, log or witnessed steps, and record successes, failures and skips.
+For uncommitted inputs, record the base commit and identify the tested snapshot.

@@ -1,0 +1,89 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync, spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { runChild, assertCompleted } = require("../../integration/lib/cli-diagnostics.cjs");
+
+const diagnostics = { context: "synthetic deadline control", cwd: process.cwd() };
+const posix = { skip: process.platform === "win32" };
+
+test("a deadline retains a late receipt but still fails the harness", posix, async () => {
+    const child = await runChild(process.execPath, ["-e", `
+        const hold = setInterval(() => {}, 1000);
+        process.on("SIGTERM", () => {
+            process.stdout.write('{"state":"canceled"}\\n');
+            process.stderr.write('settled after SIGTERM\\n');
+            process.exitCode = 1;
+            clearInterval(hold);
+        });
+    `], { timeout: 2500 });
+    assert.deepEqual([child.expired, child.escalated, child.status, child.signal], [true, false, 1, null]);
+    assert.equal(child.stdout, '{"state":"canceled"}\n');
+    assert.equal(child.stderr, "settled after SIGTERM\n");
+    assert.throws(() => assertCompleted(child, diagnostics), /"expired": true/u);
+    assert.doesNotThrow(() => assertCompleted({ ...child, expired: false }, diagnostics));
+});
+
+test("a child that ignores the deadline signal is escalated and reaped", posix, async () => {
+    const child = await runChild(process.execPath, ["-e", `
+        process.on("SIGTERM", () => process.stderr.write("ignoring SIGTERM\\n"));
+        setInterval(() => {}, 1000);
+    `], { timeout: 2500, grace: 1000 });
+    assert.deepEqual([child.expired, child.escalated, child.drainExpired, child.status, child.signal],
+        [true, true, false, null, "SIGKILL"]);
+    assert.equal(child.stderr, "ignoring SIGTERM\n");
+    if (process.platform !== "linux") {
+        assert.equal(child.containment.mode, "direct-child");
+        assert.throws(() => assertCompleted(child, diagnostics), /Detached descendants are not contained/u);
+    }
+});
+
+function stalledHeader(folder) {
+    const header = path.join(folder, "vipsheader");
+    const marker = path.join(folder, "tool.pid");
+    const source = path.join(folder, "stall.png");
+    const request = path.join(folder, "request.json");
+    execFileSync("vips", ["black", source, "24", "24", "--bands", "3"]);
+    fs.writeFileSync(header, `#!/bin/sh
+for arg in "$@"; do
+    case "$arg" in *stall.png) printf '%s\\n' "$$" > "$IFTP_TOOL_PID"; exec /bin/sleep 30;; esac
+done
+exec "$IFTP_REAL_HEADER" "$@"
+`, { mode: 0o700 });
+    const target = path.join(folder, "exact.pdf");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [source], destination: { kind: "file", path: target } }));
+    return { marker, request, target, env: { ...process.env, HOME: folder, IMAGE_FILES_TO_PDF_VIPSHEADER: header,
+        IFTP_TOOL_PID: marker, IFTP_REAL_HEADER: execFileSync("which", ["vipsheader"], { encoding: "utf8" }).trim() } };
+}
+
+test("Linux escalation reaps a detached native tool before an expired bundled CLI run settles", {
+    skip: process.platform !== "linux"
+}, async () => {
+    using folder = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-containment-"));
+    const { env, marker, request, target } = stalledHeader(folder.path);
+    const sibling = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const siblingClosed = once(sibling, "close");
+    try {
+        const artifact = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+        const result = await runChild(process.execPath, [artifact, "machine", "plan", "--request", request],
+            { env, cwd: folder.path, timeout: 6000, grace: 350 });
+        const tool = Number(fs.readFileSync(marker, "ascii"));
+        assert.ok(Number.isInteger(tool) && tool > 1);
+        assert.deepEqual([result.expired, result.escalated, result.signal, result.drainExpired], [true, true, "SIGKILL", false]);
+        assert.ok(result.containment.verified && result.containment.terminated >= 1);
+        assert.throws(() => process.kill(tool, 0), { code: "ESRCH" });
+        assert.equal(sibling.exitCode, null);
+        assert.equal(sibling.signalCode, null);
+        assert.ok(sibling.kill(0));
+        assert.ok(!fs.existsSync(target));
+        assert.throws(() => assertCompleted(result, diagnostics), /"expired": true/u);
+    } finally {
+        sibling.kill();
+        await siblingClosed;
+    }
+});

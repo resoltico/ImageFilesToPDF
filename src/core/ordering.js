@@ -83,7 +83,7 @@ function naturalCompare(left, right) {
  */
 function sortImageRecords(records) {
     return records.slice().sort(
-        (left, right) => naturalCompare(left.path, right.path)
+        (left, right) => naturalCompare(left.path, right.path) || compareText(left.path, right.path)
     );
 }
 

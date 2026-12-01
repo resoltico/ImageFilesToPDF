@@ -119,8 +119,9 @@ async function finishDocument(ports, plan, context, queue) {
     await ports.assemble(context.artifact.path);
     await validateDocument(ports, plan, context);
     Object.assign(context, { stage: "publication" });
-    const saved = await ports.publish(context.artifact.path, plan.destination);
-    Object.assign(context.record, { state: "saved", output: saved.path });
+    const saved = await ports.publish(context.artifact.path, plan.destination, plan.exactParent);
+    const output = saved.state === "saved" ? { output: saved.path } : {};
+    Object.assign(context.record, { state: saved.state, ...output });
     context.record.issues.push(...saved.issues);
     markFatal(context.record);
 }
@@ -188,7 +189,7 @@ function handleDocumentFailure(context, error) {
 async function executeDocument(ports, plan, documentIndex) {
     // The record gains its state when the document settles, before anyone reads it.
     const context = { documentIndex, artifact: null, stage: "allocation",
-        record: { sources: plan.sources.map((source) => source.path), pages: 0, issues: [] } };
+        record: { sources: plan.sources.map((source) => source.path), intended: plan.destination, pages: 0, issues: [] } };
     const queue = pageQueue(ports, context);
     try {
         context.artifact = ports.allocate(documentIndex);
@@ -205,7 +206,7 @@ async function executeDocument(ports, plan, documentIndex) {
 async function executeDocuments(ports, plans, records = []) {
     let stopped = false;
     for (const [index, plan] of plans.entries()) {
-        const record = stopped ? { state: "not-started", sources: plan.sources.map((source) => source.path), pages: 0, issues: [] }
+        const record = stopped ? { state: "not-started", sources: plan.sources.map((source) => source.path), intended: plan.destination, pages: 0, issues: [] }
             : await executeDocument(ports, plan, index);
         records.push(record);
         stopped ||= record.state === "canceled" || record.fatal || record.issues.some((issue) => issue.code === ISSUE.canceled);

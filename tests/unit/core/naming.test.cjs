@@ -1,8 +1,20 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { outputNameForCombined, outputNameForSeparate, stagedPdfPath, collisionPath, MAXIMUM_SUFFIX } = require("../../../src/core/naming.js");
+const { outputNameForCombined, outputNameForSeparate, stagedPdfPath, collisionPath, distinctTargets, MAXIMUM_SUFFIX } = require("../../../src/core/naming.js");
 const { documentPlan } = require("../../../src/core/document-plan.js");
+
+test("batch name allocation stops at the documented suffix budget", () => {
+    let last = "";
+    let attempts = 0;
+    assert.throws(() => distinctTargets(["/out/scan.pdf"], (candidate) => {
+        attempts += 1;
+        last = candidate;
+        return false;
+    }), /unique output filename/u);
+    assert.equal(attempts, 9999);
+    assert.equal(last, "/out/scan 9999.pdf");
+});
 
 test("combined names use the validated local timestamp and separate names use sanitized stems", () => {
     assert.equal(outputNameForCombined("20260904_070509"), "Images 2026-09-04 at 07.05.09.pdf");
@@ -57,4 +69,16 @@ test("one admitted image uses its name in both modes and ignores the timestamp",
     }
     assert.equal(documentPlan({ mode: "combined" }, [source, { ...source, path: "/out/other.jpg", originalName: "other.jpg" }], "20261113_010203")[0].destination,
         "/out/Images 2026-11-13 at 01.02.03.pdf");
+});
+
+test("numbered targets stay distinct from literals and from aliases in the destination", () => {
+    const taken = new Set();
+    const result = distinctTargets(["/out/Photo.pdf", "/out/photo 2.pdf", "/out/photo.pdf", "/out/photo.pdf"], (path) => {
+        const key = path.toLowerCase();
+        if (taken.has(key)) { return false; }
+        taken.add(key);
+        return true;
+    });
+    assert.deepEqual(result, ["/out/Photo.pdf", "/out/photo 2.pdf", "/out/photo 3.pdf", "/out/photo 4.pdf"]);
+    assert.throws(() => distinctTargets(["/out/name.pdf"], () => false), /unique/u);
 });

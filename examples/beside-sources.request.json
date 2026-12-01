@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "inputs": [
+    "materials/source/front.jpg",
+    "materials/source/rear.jpg"
+  ],
+  "timestamp": "20261130_120000",
+  "destination": {
+    "kind": "beside-sources"
+  }
+}

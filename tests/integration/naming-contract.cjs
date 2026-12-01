@@ -1,4 +1,5 @@
 "use strict";
+const { besideRequest } = require("./lib/beside-request.cjs");
 const {Buffer}=require("node:buffer");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
@@ -68,7 +69,7 @@ function assertSavedPdf(document,wanted) {
     execFileSync("qpdf",["--check",document.output],{stdio:"pipe"});
 }
 function invoke(operands) {
-    return spawnSync(process.execPath, [artifact, "--settings", settings, "--", ...operands], { encoding: "utf8", timeout: 60000 });
+    return spawnSync(process.execPath, [artifact, "machine", "convert", "--request", "-"], { input: besideRequest(settings, operands), encoding: "utf8", timeout: 60000 });
 }
 function convert(records,wanted,protectedFile=null) {
     const before=records.map(record=>hash(record.path));

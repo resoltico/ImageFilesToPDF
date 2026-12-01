@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $artifact = Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'
 $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "iftp-cloud-$([guid]::NewGuid())")
 $root = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'sync-root')
@@ -29,10 +30,9 @@ try {
     }
 
     $settings = Join-Path $work.FullName 'settings.json'
-    '{"mode":"combined","paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}' |
-        Set-Content -Encoding utf8NoBOM -LiteralPath $settings
+    Write-BesideRequest $settings @($root.FullName)
     $receiptFile = Join-Path $work.FullName 'receipt.json'
-    & node $artifact --settings $settings -- $root.FullName > $receiptFile
+    & node $artifact machine convert --request $settings > $receiptFile
     $status = $LASTEXITCODE
     foreach ($index in 0..1) { $null = $provider.FetchCount($index) }
     if ($status -ne 0) { throw "Placeholder folder conversion exited $status. $(Get-Content -Raw -LiteralPath $receiptFile)" }

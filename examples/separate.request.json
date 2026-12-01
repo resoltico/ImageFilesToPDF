@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "inputs": [
+    "materials/source"
+  ],
+  "recursive": true,
+  "settings": {
+    "mode": "separate",
+    "imageMetadata": "preserve"
+  },
+  "destination": {
+    "kind": "directory",
+    "path": "materials/converted"
+  }
+}

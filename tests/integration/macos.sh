@@ -33,7 +33,7 @@ grep -q "configuration reset required" "$WORK/config.err" ||
 
 # run_headless <config> <image>...
 run_headless() {
-    node "$SCRIPT" --settings "$1" -- "${@:2}" >/dev/null
+    beside_conversion "$SCRIPT" "$1" "${@:2}" >/dev/null
 }
 
 # ---------------------------------------------------------------------------
@@ -51,11 +51,11 @@ printf 'version: v0.16.3\n'
 SH
 chmod +x "$WORK/pdfcpu-old"
 if IMAGE_FILES_TO_PDF_PDFCPU="$WORK/pdfcpu-old" \
-    node "$SCRIPT" --settings "$WORK/combined.json" -- \
+    beside_conversion "$SCRIPT" "$WORK/combined.json" \
     "$WORK/page 2.png" >"$WORK/old.out" 2>"$WORK/old.err"; then
     fail "an unsupported pdfcpu release was accepted"
 fi
-grep -q "Version 0.16.4 or later is required" "$WORK/old.err" ||
+grep -q "Version 0.16.4 or later is required" "$WORK/old.out" ||
     fail "the release refusal did not explain the requirement"
 test ! -e "$WORK/Images 2026-09-04 at 01.02.03 2.pdf"
 
@@ -124,13 +124,13 @@ write_config "$WORK/heic.json" A4 Portrait "combined" "#FFFFFF" 20260904_070809
 run_headless "$WORK/heic.json" "$WORK/from iphone.heic"
 assert_valid_pdf "$WORK/from iphone.pdf"
 
-if node "$SCRIPT" --settings "$WORK/heic.json" -- \
+if beside_conversion "$SCRIPT" "$WORK/heic.json" \
     "$WORK/two page scan.tif" >"$WORK/multipage.receipt" 2>"$WORK/multipage.err"
 then
     fail "a two-page TIFF was accepted; page two would have been lost silently"
 fi
-grep -q "contains 2 images" "$WORK/multipage.err" ||
-    fail "the refusal did not say how many images: $(cat "$WORK/multipage.err")"
+grep -q "contains 2 images" "$WORK/multipage.receipt" ||
+    fail "the refusal did not say how many images: $(cat "$WORK/multipage.receipt")"
 node - "$WORK/multipage.receipt" <<'NODE'
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -144,7 +144,7 @@ NODE
 # ---------------------------------------------------------------------------
 
 write_config "$WORK/plain.json" A4 Portrait "combined" "#FFFFFF" 20260904_050607
-node "$SCRIPT" --settings "$WORK/plain.json" -- "$WORK/page 2.png" >/dev/null
+beside_conversion "$SCRIPT" "$WORK/plain.json" "$WORK/page 2.png" >/dev/null
 test -s "$WORK/page 2.pdf"
 
 # The source images must be untouched.

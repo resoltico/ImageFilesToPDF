@@ -170,3 +170,8 @@ test("an empty name sorts before any other", () => {
     assert.equal(naturalCompare("a", ""), 1);
     assert.equal(naturalCompare("", "1"), -1);
 });
+
+test("natural full-path ties are ordered by ordinal spelling", () => {
+    assert.deepEqual(sortImageRecords([{ path: "/case/a.png" }, { path: "/case/A.png" }]).map(({ path }) => path),
+        ["/case/A.png", "/case/a.png"]);
+});

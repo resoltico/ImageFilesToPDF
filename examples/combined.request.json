@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "inputs": [
+    "materials/source/front.jpg",
+    "materials/source/rear.jpg"
+  ],
+  "order": "given",
+  "settings": {
+    "mode": "combined",
+    "imageMetadata": "strip"
+  },
+  "destination": {
+    "kind": "file",
+    "path": "materials/converted/annex-photos.pdf"
+  }
+}

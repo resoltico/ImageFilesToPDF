@@ -2,29 +2,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execute: executeUseCase } = require("../../../src/application/workflow.js");
-const { makeJob } = require("../ports/fake-job.cjs");
+const { settings, fixture, exactFixture, workflowOptions } = require("../ports/fake-workflow.cjs");
 const { createProgress } = require("../ports/fake-progress.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { treeOf } = require("../ports/fake-tree.cjs");
-
 const { failedRun } = require("../../../src/core/outcomes.js");
-function run(app, invocation, { interaction, capabilities, progress = createProgress([]), ...extra }) {
-    return executeUseCase(invocation, { interaction: { acceptSettings: () => undefined, ...interaction }, progress, capabilities: () => capabilities,
-        operations: app.operations, conversion: () => makeJob(app).conversion,
-        reclaim: () => [], now: () => new Date(), close: () => undefined, ...extra });
-}
-
-function execute(app, invocation, options) {
-    return run(app, invocation, { interaction: { kind: "unattended" }, capabilities: options.capabilities, progress: options.report });
-}
-const settings = {paperSize:"A4",orientation:"Portrait",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
-
-function fixture(options = {}) {
-    const app = createConversionFixture({ files:["/source.png"], ...options });
-    const caps = {storage:app.storage,destinationNames:app.destinationNames,tree:treeOf({}),sources:app.sources,publication:app.publication};
-    return {app,caps};
-}
-
+const { UserCanceled } = require("../../../src/core/errors.js");
+const run = (app, invocation, options) => executeUseCase(invocation, workflowOptions(app, options));
+const execute = (app, invocation, { capabilities, report }) => run(app, invocation,
+    { interaction: { kind: "unattended" }, capabilities, progress: report });
 test("controller converts through the application ports and derives a complete receipt", async () => {
     const {app,caps}=fixture();
     const result=(await execute(app,{settings,timestamp:"",inputItems:["/source.png"]},{report:createProgress([]),capabilities:caps}));
@@ -35,7 +21,7 @@ test("controller converts through the application ports and derives a complete r
 
 test("refused selection and conversion failures remain incomplete", async () => {
     const {app,caps}=fixture({faults: { run: ([, operation]) => operation === "thumbnail" ? new Error("damage") : undefined }});
-    const result=(await execute(app,{settings,timestamp:"",inputItems:["/source.png","/notes.txt"]},{report:createProgress([]),capabilities:caps}));
+    const result=(await execute(app,{settings,allowPartial:true,timestamp:"",inputItems:["/source.png","/notes.txt"]},{report:createProgress([]),capabilities:caps}));
     assert.equal(result.state,"incomplete");
     assert.equal(result.documents[0].state,"failed");
     assert.equal(result.rejected.length,1);
@@ -130,6 +116,7 @@ test("review acceptance is recorded and cancellation creates no writable job", a
         assert.equal(receipt.documents.length, accept ? 1 : 0);
         assert.equal(receipt.reviewed, accept ? true : undefined);
         assert.equal(receipt.state, accept ? "incomplete" : "canceled");
+        assert.ok(!receipt.issues.some(({ code }) => code === "input-refused"));
     }
 });
 
@@ -242,4 +229,172 @@ test("inspection refusals replace admission candidates in an empty outcome", asy
     assert.equal(result.issues[0].code, "no-images");
     assert.deepEqual(result.rejected.map(({ path, stage }) => [path, stage]), [["/source.png", "inspection"]]);
     assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+});
+
+test("an exact plan and conversion share settings, order and destination before any workspace is opened", async () => {
+    const { app, caps, operations } = exactFixture();
+    const options = { capabilities: caps, operations, interaction: { kind: "unattended" }, reclaim: () => assert.fail("plan issued reclamation") };
+    const invocation = { settings, inputItems: ["/page10.png", "/page2.png", "/page2.png"], order: "given",
+        destination: { kind: "file", path: "/output/exact.pdf" } };
+    const result = await run(app, { ...invocation, operation: "plan" }, options);
+    assert.equal(result.state, "complete");
+    assert.deepEqual(result.plan.documents, [{ intended: "/output/exact.pdf", sources: ["/page10.png", "/page2.png"] }]);
+    assert.deepEqual(result.plan.duplicates, [{ path: "/page2.png", admitted: "/page2.png" }]);
+    assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+    const converted = await run(app, invocation, { ...options, reclaim: () => [] });
+    assert.deepEqual(converted.documents.map(({ intended, sources }) => ({ intended, sources })), result.plan.documents);
+    assert.equal(converted.documents[0].output, "/output/exact.pdf");
+});
+
+test("an advisory directory plan labels names provisional and conversion refuses any known occupied target before rendering", async () => {
+    const { app, caps, operations } = exactFixture({ occupied: (file) => file === "/output/page10.pdf" });
+    const invocation = { settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
+        destination: { kind: "directory", path: "/output/" } };
+    const options = { capabilities: caps, operations, interaction: { kind: "unattended" } };
+    const planned = await run(app, { ...invocation, operation: "plan" }, options);
+    assert.equal(planned.plan.provisionalNames, true);
+    assert.deepEqual(planned.plan.documents.map(({ intended }) => intended), ["/output/page2.pdf", "/output/page10.pdf"]);
+    assert.equal(planned.state, "complete");
+    const refused = await run(app, invocation, options);
+    assert.equal(refused.issues[0].code, "output-exists");
+    assert.deepEqual(refused.documents, []);
+    assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+});
+
+test("strict input failure keeps the ordered plan and gates conversion", async () => {
+    const { app, caps, operations } = exactFixture();
+    const request = { settings, inputItems: ["/notes.txt", "/page2.png"], destination: { kind: "file", path: "/output/target.pdf" } };
+    const options = { capabilities: caps, operations, interaction: { kind: "unattended" } };
+    const planned = await run(app, { ...request, operation: "plan" }, options);
+    assert.equal(planned.state, "incomplete");
+    assert.equal(planned.plan.rejected[0].path, "/notes.txt");
+    const refused = await run(app, request, options);
+    assert.deepEqual(refused.issues.map(({ code, stage }) => [code, stage]), [["input-refused", "selection"]]);
+    assert.deepEqual(refused.documents, []);
+    assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+});
+
+test("Finder can revise a preview and accepts only the final page settings", async () => {
+    const { app, caps, operations } = exactFixture();
+    const stamps = [];
+    const answer = (mode, destination) => ({ values: { ...settings, mode }, destination });
+    const answers = [
+        answer("combined", { kind: "file", path: "/output" }),
+        answer("combined", { kind: "file", path: "/output/unused.pdf" }),
+        answer("separate", { kind: "directory", path: "/output" })
+    ];
+    const previews = [];
+    const interaction = {
+        kind: "interactive",
+        settings(context, issues) { stamps.push(issues?.[0]?.code); return answers.shift(); },
+        preview(plan) { previews.push(plan.documents.map(({ intended }) => intended)); return previews.length === 2; },
+        acceptSettings(accepted) { stamps.push(accepted.mode); }
+    };
+    const receipt = await run(app, { inputItems: ["/page2.png"] }, { capabilities: caps, operations, interaction });
+    assert.deepEqual(previews, [["/output/unused.pdf"], ["/output/page2.pdf"]]);
+    assert.deepEqual(stamps, [undefined, "destination-filename", undefined, "separate"]);
+    assert.equal(receipt.documents[0].output, "/output/page2.pdf");
+});
+
+test("conversion opens the durable store and plans can run with its opening unavailable", async () => {
+    const { app, caps, operations } = exactFixture();
+    const accesses = [];
+    const request = { settings, inputItems: ["/page2.png"], destination: { kind: "file", path: "/out/target.pdf" } };
+    const options = {
+        capabilities: { ...caps, storage: undefined }, operations, interaction: { kind: "unattended" },
+        openStorage() { accesses.push("open"); return app.storage; },
+        reclaim(storage) { assert.equal(storage, app.storage); accesses.push("reclaim"); return []; }
+    };
+    assert.equal((await run(app, { ...request, operation: "plan" }, options)).state, "complete");
+    assert.deepEqual(accesses, []);
+    assert.equal((await run(app, request, options)).state, "complete");
+    assert.deepEqual(accesses, ["open", "reclaim"]);
+});
+
+test("a fault in Finder planning ends the run without asking for a correction", async () => {
+    const { app, caps, operations } = exactFixture({ occupied() { throw new TypeError("Occupancy port fault."); } });
+    let asks = 0;
+    const interaction = {
+        kind: "interactive",
+        settings() {
+            asks += 1;
+            assert.equal(asks, 1);
+            return { values: settings, destination: { kind: "file", path: "/out/target.pdf" } };
+        },
+        preview() { assert.fail("fault passed to preview"); }
+    };
+    const refused = await run(app, { inputItems: ["/page2.png"] }, { capabilities: caps, operations, interaction });
+    assert.equal(refused.issues[0].code, "fault");
+    assert.equal(refused.issues[0].message, "Occupancy port fault.");
+    assert.equal(asks, 1);
+});
+
+test("advisory runs retain empty, partial and occupied plans without authorizing work", async () => {
+    const cases = [
+        { inputItems: [], issues: ["no-images"], rejected: [], documents: [] },
+        { inputItems: ["/page2.png", "/notes.txt"], issues: [], rejected: ["/notes.txt"],
+            documents: [{ intended: "/out/result.pdf", sources: ["/page2.png"] }] },
+        { inputItems: ["/page2.png"], issues: ["output-exists"], rejected: [],
+            documents: [{ intended: "/out/result.pdf", sources: ["/page2.png"] }] }
+    ];
+    for (const [index, sample] of cases.entries()) {
+        const { app, caps, operations } = exactFixture({ occupied: () => index === 2 });
+        const result = await run(app, {
+            settings, inputItems: sample.inputItems, operation: "plan", allowPartial: true,
+            destination: { kind: "file", path: "/out/result.pdf" }
+        }, { capabilities: caps, operations, interaction: { kind: "unattended" }, reclaim: () => assert.fail("advisory reclamation") });
+        assert.equal(result.state, "incomplete");
+        assert.deepEqual(result.issues.map(({ code }) => code), sample.issues);
+        assert.deepEqual(result.plan.documents, sample.documents);
+        assert.deepEqual(result.plan.rejected.map(({ path }) => path), sample.rejected);
+        assert.deepEqual(result.documents, []);
+        assert.equal(result.elapsedMs, undefined);
+        assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+    }
+});
+
+test("Finder requires an issue-free preview even if an adapter accepts a conflict", async () => {
+    const { app, caps, operations } = exactFixture({ occupied: (file) => file.endsWith("/held.pdf") });
+    const drafts = ["/out/held.pdf", "/out/fresh.pdf"];
+    const notices = [];
+    const selected = [];
+    const interaction = {
+        kind: "interactive",
+        settings(context, issues) {
+            notices.push(issues?.map(({ code }) => code));
+            const path = drafts.shift();
+            assert.ok(path, "unexpected return to settings");
+            return { values: settings, destination: { kind: "file", path } };
+        },
+        preview({ documents }, issues) {
+            assert.equal(selected.length, 0, "settings must not be persisted before preview acceptance");
+            assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+            assert.equal(issues.length, documents[0].intended.endsWith("/held.pdf") ? 1 : 0);
+            return true;
+        },
+        acceptSettings(value) { selected.push(value); }
+    };
+    const result = await run(app, { inputItems: ["/page2.png"] }, { capabilities: caps, operations, interaction });
+    assert.deepEqual(notices, [undefined, ["output-exists"]]);
+    assert.deepEqual(selected, [settings]);
+    assert.equal(result.documents[0].output, "/out/fresh.pdf");
+});
+
+test("Stop during Finder preview planning settles without reopening settings", async () => {
+    const { app, caps, operations } = exactFixture({ inspectParent() { throw new UserCanceled(); } });
+    let attempts = 0;
+    const interaction = {
+        kind: "interactive",
+        settings() {
+            attempts += 1;
+            assert.equal(attempts, 1);
+            return { values: settings, destination: { kind: "file", path: "/out/target.pdf" } };
+        },
+        preview() { assert.fail("Stop reached consent"); },
+        acceptSettings() { assert.fail("Stop persisted settings"); }
+    };
+    const result = await run(app, { inputItems: ["/page2.png"] }, { capabilities: caps, operations, interaction });
+    assert.equal(result.state, "canceled");
+    assert.deepEqual(result.documents, []);
+    assert.equal(attempts, 1);
 });

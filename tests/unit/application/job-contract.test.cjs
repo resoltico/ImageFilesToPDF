@@ -88,30 +88,20 @@ test("page staging stays bounded across imports with long paths",async ()=>{
     assert.equal(imports.length,2);assert.ok(imports.every((command)=>command.reduce((bytes, argument) => bytes + Buffer.byteLength(argument) + 1, 0) <= 122880));
 });
 
-test("job accumulator outlives executor and workspace teardown faults",async ()=>{
-    const vm=require("node:vm");const fs=require("node:fs");const {createRequire}=require("node:module");
-    const jobPath=require.resolve("../../../src/application/job.js");const actualRequire=createRequire(jobPath);
-    const module={exports:{}};
-    vm.runInNewContext(fs.readFileSync(jobPath,"utf8"),{module,globalThis,require(name){
-        if(name==="./documents.js"){return {executeDocuments(ports,plans,records){records.push({state:"saved",sources:["/a/1.png"],pages:1,output:"/saved.pdf",issues:[]});throw new TypeError("executor bug");}};}
-        return actualRequire(name);
-    }}, {filename:jobPath});
-    const {job}=(await jobFixture("combined"));
+test("a confirmed PDF survives a later executor fault and workspace teardown failure", async () => {
+    const { runJob: executeJob } = require("../../../src/application/job.js");
+    const { job } = await jobFixture("separate");
+    job.plans = [
+        { sources: [imageOf("/a/1.png")], destination: "/a/1.pdf" },
+        { get sources() { throw new TypeError("executor bug"); } }
+    ];
     job.operations.removeWorkspace = () => { throw new Error("workspace teardown bug"); };
     const result = { documents: [], issues: [] };
-    await module.exports.runJob(job, [imageOf("/a/1.png")], result);
-    assert.deepEqual([result.documents[0].output,Array.from(result.issues,issue=>issue.stage)], ["/saved.pdf",["execution","cleanup"]]);
-});
-
-
-test("name-planning faults release the owned workspace before any PDF bytes",async ()=>{
-    const {job,app}=(await jobFixture("separate"));
-    job.destinationNames={groups(){throw new TypeError("namespace unavailable");}};
-    const result=(await runJob(job,[imageOf("/a/1.png"),imageOf("/a/2.png")]));
-    assert.equal(result.state,"incomplete");assert.deepEqual(result.documents,[]);
-    assert.ok(result.issues.some(issue=>issue.code==="fault"));
-    assert.ok(app.events.some(([event]) => event === "removeWorkspace"));
-    assert.ok(!app.commands.some(command=>command.includes("thumbnail")));
+    await executeJob(job, result);
+    assert.deepEqual(result.documents.map(({ output, state }) => [output, state]), [["/a/1.pdf", "saved"]]);
+    assert.deepEqual(result.issues.map(({ code, stage, message }) => [code, stage, message]), [
+        ["fault", "execution", "executor bug"], ["fault", "cleanup", "workspace teardown bug"]
+    ]);
 });
 
 
@@ -244,11 +234,4 @@ test("a prepared page of unknown size is removed before the document fails", asy
     const result = await runJob(job, [imageOf("/a/1.png")]);
     assert.equal(result.documents[0].state, "failed");
     assert.ok(app.events.some(([event, path]) => event === "removeFile" && /page/u.test(path)), JSON.stringify(app.events));
-});
-
-test("a failure before any document runs is an execution issue", async () => {
-    const { job } = await jobFixture("separate");
-    job.destinationNames = { groups() { throw new Error("names unavailable"); } };
-    const result = await runJob(job, [imageOf("/a/1.png")]);
-    assert.deepEqual(result.issues.map(({ stage, message }) => [stage, message]), [["execution", "names unavailable"]]);
 });

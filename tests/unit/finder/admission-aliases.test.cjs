@@ -57,7 +57,7 @@ test("one photograph under two names it can convert is converted once", async ()
         const { images, rejected } = (await collect(selection, tree));
 
         assert.equal(images.length, 1, selection.join(" then "));
-        assert.equal(images[0], selection[0], "under the name it was first asked for by");
+        assert.equal(images[0], "/a/A.jpg", "ordinal representative");
         assert.deepEqual(rejected, []);
     }
 });

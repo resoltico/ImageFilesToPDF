@@ -21,7 +21,7 @@ function settings(overrides) {
         orientation: "Portrait",
         resolutionLimit: 300,
         quality: 92,
-        mode: "combined",
+        mode: "combined", imageMetadata: "preserve",
         background: "#FFFFFF",
         ...overrides
     };

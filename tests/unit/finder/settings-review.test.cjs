@@ -51,7 +51,7 @@ test("fallback confirmation states the actual settings and count", () => {
         "Save to: /a/"
     ].join("\n"));
     assert.deepEqual(app.dialogs[0].options.buttons, ["Cancel", "Create"]);
-    confirmSettings(app, { ...SETTINGS, mode: "separate", paperSize: "Letter" }, CONTEXT);
+    confirmSettings(app, { ...SETTINGS, mode: "separate", imageMetadata: "preserve", paperSize: "Letter" }, CONTEXT);
     assert.match(app.dialogs[1].message, /^Create 2 single-page PDFs\?/u);
     assert.match(app.dialogs[1].message, /US Letter/u);
     confirmSettings(app, SETTINGS, {});

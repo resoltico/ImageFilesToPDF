@@ -37,6 +37,12 @@ test("summary distinguishes invalid, empty, stopped, failed and partially saved 
     assert.deepEqual(stopped.failures, []);
 });
 
+test("refusals without interactive review keep saved documents from looking like a complete run", () => {
+    const result = runOutcome([saved()], [{ path: "/in/no.png", code: "unreadable" }]);
+    assert.equal(summarizeRun(result).kind, "some-saved");
+    assert.equal(summarizeRun({ ...result, reviewed: true }).kind, "all-saved");
+});
+
 test("an aborted run with unattempted documents is summarized as stopped", () => {
     const summary = summarizeRun(runOutcome([saved(), { state: "not-started", sources: ["/later.png"], issues: [] }]));
     assert.equal(summary.kind, "stopped");

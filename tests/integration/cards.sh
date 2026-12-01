@@ -50,7 +50,7 @@ run() {
     shift 2
     write_config "$WORK/config.json" A4 Portrait "$mode" "#FFFFFF" "$stamp"
     RUN_STATUS=0
-    node "$SCRIPT" --settings "$WORK/config.json" -- "$@" \
+    beside_conversion "$SCRIPT" "$WORK/config.json" "$@" \
         >"$WORK/receipt.json" 2>"$WORK/error.txt" || RUN_STATUS=$?
 }
 

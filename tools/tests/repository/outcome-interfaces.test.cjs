@@ -8,7 +8,9 @@ const { completionMessage } = inspectModule(require.resolve("../../../src/finder
 const { exitCode } = require("../../../src/cli/exit-code.js");
 const { assertReceipt } = require("../../../tests/integration/lib/receipt.cjs");
 const { setupToolProblem, setupFailure } = require("../../../src/core/setup.js");
-const receiptSchema = require("../../../src/cli/receipt.schema.json");
+const { schemaText } = require("../../../src/cli/schemas.js");
+const { resultText } = require("../../../src/cli/receipt.js");
+const receiptSchema = JSON.parse(schemaText("result"));
 
 test("every declared run outcome has an exchange value, CLI status and Finder headline", () => {
     const expected = {
@@ -19,7 +21,7 @@ test("every declared run outcome has an exchange value, CLI status and Finder he
         "setup-failed": [3, "Setup failed."]
     };
     const kinds = Object.values(RUN_OUTCOME).sort();
-    assert.deepEqual([...receiptSchema.properties.state.enum].sort(), kinds);
+    assert.deepEqual([...receiptSchema.oneOf[0].properties.state.enum].sort(), kinds);
     assert.deepEqual(Object.keys(expected).sort(), kinds);
     const saved = { state: "saved", output: "/image.pdf", sources: ["/image.png"], pages: 1, issues: [] };
     const failure = { state: "failed", sources: ["/image.png"], pages: 0, issues: [] };
@@ -38,7 +40,7 @@ test("the installation hint is a separate setup issue in the exchange and Finder
     const missing = setupToolProblem("tool-missing", "pdfcpu");
     const { issues } = setupFailure([missing], "darwin");
     const receipt = runOutcome([], [], issues);
-    assertReceipt(receipt);
+    assertReceipt(JSON.parse(resultText("convert", receipt)));
     assert.equal(exitCode(receipt), 3);
     assert.deepEqual(receipt.issues.map(({ code }) => code), ["tool-missing", "install-hint"]);
     const text = completionMessage(receipt);
@@ -52,7 +54,7 @@ test("the CLI runtime guard includes the platform guide and preserves data-only 
     const candidate = guardedBundle("throw new Error('The unsupported runtime reached the bundle.');");
     for (const [platform, section] of [["darwin", "macos"], ["linux", "linux"], ["win32", "windows"]]) {
         const output = {};
-        const process = { platform, versions: { node: "25.9.0" } };
+        const process = { argv: ["node", "program", "machine", "convert"], platform, versions: { node: "25.9.0" } };
         const requireStub = (moduleName) => {
             assert.equal(moduleName, "node:fs");
             return { writeSync(stream, record) { output[stream] = record; } };
@@ -64,6 +66,6 @@ test("the CLI runtime guard includes the platform guide and preserves data-only 
         assert.deepEqual(receipt.issues[0].params, { minimum: "26.13.1", found: "25.9.0" });
         const wording = `Node.js 26.13.1 or later is required. Found Node.js 25.9.0. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#${section}).`;
         assert.equal(receipt.issues[0].message, wording);
-        assert.ok(output[2].includes(wording));
+        assert.equal(output[2], undefined);
     }
 });

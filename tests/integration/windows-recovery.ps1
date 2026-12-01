@@ -1,5 +1,6 @@
 param([string]$Artifact = (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'))
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $Artifact = (Resolve-Path -LiteralPath $Artifact).Path
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-recovery-').FullName
 $destination = [IO.Directory]::CreateDirectory((Join-Path $work 'destination'))
@@ -21,7 +22,7 @@ try {
     & vips black $source 64 48
     if ($LASTEXITCODE -ne 0) { throw 'The image fixture could not be created.' }
     $hash = (Get-FileHash -LiteralPath $source).Hash
-    [IO.File]::WriteAllText($settings, '{"mode":"combined","paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}')
+    Write-BesideRequest $settings @($source)
     $acl = Get-Acl -LiteralPath $destination.FullName
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'CreateFiles', 'None', 'None', 'Deny')
@@ -33,7 +34,7 @@ try {
     catch [UnauthorizedAccessException] { $denied = $true }
     if (-not $denied) { throw 'The test directory still allows file creation.' }
 
-    & node $Artifact --settings $settings -- $source > $receiptFile
+    & node $Artifact machine convert --request $settings > $receiptFile
     if ($LASTEXITCODE -ne 1) { throw 'Expected an incomplete run after the denied claim.' }
     $receipt = [IO.File]::ReadAllText($receiptFile, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json
     $document = $receipt.documents[0]

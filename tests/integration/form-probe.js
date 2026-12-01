@@ -7,6 +7,9 @@ const { WIDGETS } = require("../../src/finder/quick-action/appkit.js");
 const { appkitBridge } = require("../../src/finder/quick-action/objc-bridge.js");
 const { build: buildProgressPanel, allowWindows } = require("../../src/finder/quick-action/panel.js");
 const { detailsAlert, layoutDetails, runDetailsModal } = require("../../src/finder/quick-action/details-dialog.js");
+const { conversionForm } = require("../../src/finder/quick-action/conversion-form.js");
+const { DEFAULT_SETTINGS } = require("../../src/core/settings.js");
+const { chooseDestination } = require("../../src/finder/quick-action/save-destination.js");
 const { checkInvalidTint } = require("./lib/invalid-tint.js");
 const SMALLEST_VISIBLE_HEIGHT = 744;
 const PNG_TYPE = 4;
@@ -200,10 +203,67 @@ function checkModalScroll(appearance, initialize) {
     }
 }
 
+function checkChooserCancellation(mode, directory) {
+    const application = $.NSApplication.sharedApplication;
+    const panels = [];
+    const callback = ObjC.block(["void", ["id"]], () => {
+        const panel = application.modalWindow;
+        if (panel && !panel.isNil() && panel.visible) {
+            panels.push(ObjC.unwrap(panel.title));
+            application.stopModalWithCode(Number($.NSModalResponseCancel));
+        }
+    });
+    const timer = $.NSTimer.timerWithTimeIntervalRepeatsBlock(MODAL_SCROLL_DELAY, true, callback);
+    $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode);
+    const buttons = ["Save to…", "Beside Sources"];
+    const app = { displayDialog() { return { buttonReturned: buttons.shift() }; } };
+    const path = mode === "combined" ? `${directory}/annex.pdf` : directory;
+    try {
+        const result = chooseDestination(app, { mode }, { path });
+        requireNative(result.kind === "beside-sources", "Canceled native chooser did not restore the destination choices.");
+        requireNative(panels[0] === "Save to…", "Native chooser was not visible with its title.");
+    } finally {
+        // eslint-disable-next-line no-unused-expressions -- Native zero-argument method.
+        timer.invalidate;
+    }
+}
+
+function checkConversionForm() {
+    const bridge = appkitBridge(ObjC, $);
+    const application = $.NSApplication.sharedApplication;
+    const windows = [];
+    const focus = [];
+    const actions = [1002, Number($.NSModalResponseCancel), 1000, 1000];
+    const callback = ObjC.block(["void", ["id"]], () => {
+        const window = application.modalWindow;
+        if (!window || window.isNil() || !window.visible) { return; }
+        windows.push(window);
+        focus.push(window.initialFirstResponder);
+        application.stopModalWithCode(actions.shift());
+    });
+    const timer = $.NSTimer.timerWithTimeIntervalRepeatsBlock(MODAL_SCROLL_DELAY, true, callback);
+    $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode);
+    const editor = conversionForm(null);
+    try {
+        const submitted = editor.present(bridge, formSpec());
+        requireNative(submitted.destination.kind === "beside-sources", "Cancel changed the destination.");
+        const accepted = editor.preview({ settings: DEFAULT_SETTINGS, documents: [], provisionalNames: false }, []);
+        requireNative(accepted, "Create did not accept the current preview.");
+        requireNative(windows.length === 4 && ObjC.unwrap(windows[1].title) === "Save to…", "Save to… did not open the native chooser.");
+        requireNative(windows[0].isEqual(windows[2]) && windows[2].isEqual(windows[3]), "The conversion form was recreated.");
+        requireNative(focus[0].isEqual(focus[2]) && focus[2].isEqual(focus[3]), "The form's keyboard focus target changed.");
+    } finally {
+        // eslint-disable-next-line no-unused-expressions -- Native zero-argument method.
+        timer.invalidate;
+    }
+}
+
 function run(input) {
     requireNative(Boolean(appkitBridge(ObjC, $)), "Native UI frameworks are unavailable.");
     // eslint-disable-next-line no-unused-expressions -- Native zero-argument methods are getter accesses in JXA.
     $.NSApplication.sharedApplication;
+    for (const mode of ["combined", "separate"]) { checkChooserCancellation(mode, String(input[0])); }
+    checkConversionForm();
     const scenarios = scenariosFor(String(input[1]));
     for (const appearance of ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"]) {
         const name = ObjC.unwrap($[appearance]);

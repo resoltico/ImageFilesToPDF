@@ -83,6 +83,7 @@ jobs:
             vips --version
             pdfcpu version
             IFTP_SECOND_VOLUME=/dev/shm node tests/integration/native-cli.cjs
+            node tests/integration/redesign.cjs
             python3 tests/integration/posix-process.py
             node --test "tests/native/**/*.test.cjs"
           '
@@ -209,8 +210,7 @@ jobs:
           path: coverage.json
           if-no-files-found: error
 
-  # x86-64 is where most Windows users are; a smoke run of the npm route and
-  # the native CLI suite on the x64 builds of the same tools.
+  # Verify the packaged CLI and Windows safety and transport on x64 tools.
   windows-x64:
     if: ${{ !inputs.coverage }}
     needs: package
@@ -238,3 +238,12 @@ jobs:
         env:
           IFTP_HEVC_UNAVAILABLE: "1"
         run: node tests/integration/native-cli.cjs
+      - name: Verify PowerShell arguments and receipt encoding
+        if: ${{ !cancelled() }}
+        run: ./tests/integration/powershell.ps1
+      - name: Verify CLI transport and private workspace roots
+        if: ${{ !cancelled() }}
+        run: node --test tests/native/cli/cli.test.cjs tests/native/engine/windows-workspace-root.test.cjs
+      - name: Verify native console Ctrl+C Stop
+        if: ${{ !cancelled() }}
+        run: ./tests/integration/windows-console.ps1

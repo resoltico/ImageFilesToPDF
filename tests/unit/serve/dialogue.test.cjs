@@ -14,6 +14,13 @@ function started() {
     return state;
 }
 
+function settled(promise) {
+    const nextTurn = new Promise((resolve, reject) => {
+        setImmediate(() => reject(new Error("The dialogue did not settle its pending answer.")));
+    });
+    return Promise.race([promise, nextTurn]);
+}
+
 test("the message dialogue admits exactly one matching answer and latches Stop", async () => {
     let stopped = false;
     const queue = dialogue({
@@ -27,10 +34,10 @@ test("the message dialogue admits exactly one matching answer and latches Stop",
     assert.throws(() => queue.receive({ type: "settings" }), /out of order/u);
     const continuation = { type: "continue" };
     queue.receive(continuation);
-    assert.equal(await review, continuation);
+    assert.equal(await settled(review), continuation);
     const settings = queue.expect("settings-needed");
     queue.stop();
-    await assert.rejects(settings, UserCanceled);
+    await assert.rejects(settled(settings), UserCanceled);
     queue.stop();
     assert.throws(() => queue.expect("settings-invalid"), UserCanceled);
 });
@@ -46,8 +53,8 @@ test("the interaction translates structured progress and sends only review and s
     session.sink.pause();
     session.sink.close();
     assert.equal(await session.review({ count: 2 }), true);
-    assert.deepEqual(await session.settings({ count: 2 }), { mode: "separate" });
-    assert.deepEqual(await session.settings(null, [{ code: "choice" }]), { mode: "combined" });
+    assert.deepEqual((await session.settings({ count: 2 })).values, { mode: "separate" });
+    assert.deepEqual((await session.settings(null, [{ code: "choice" }])).values, { mode: "combined" });
     assert.deepEqual(events, [{ type: "progress", ...progress, total: 3 }, { type: "review", context: { count: 2 } },
         { type: "settings-needed", context: { count: 2 } }, { type: "settings-invalid", issues: [{ code: "choice" }] }]);
 });
@@ -69,4 +76,15 @@ test("a stop that rejects an unawaited question leaves no unhandled rejection", 
 test("settings requires the reply the conversation promised", async () => {
     const session = interactions(() => undefined, () => ({ type: "stop" }));
     await assert.rejects(() => session.settings({}), UserCanceled);
+});
+
+test("Finder preview requires a separate Create reply and supports editing", async () => {
+    const plan = { documents: [{ intended: "/out/sample.pdf" }] };
+    const decisions = [{ type: "change-destination" }, { type: "create" }];
+    const session = interactions(() => undefined, (event) => {
+        assert.deepEqual(event, { type: "preview", plan, issues: [] });
+        return decisions.shift();
+    });
+    assert.equal(await session.preview(plan, []), false);
+    assert.equal(await session.preview(plan, []), true);
 });

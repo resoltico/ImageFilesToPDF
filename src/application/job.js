@@ -6,7 +6,6 @@ const { calculatePageGeometry } = require("../core/geometry.js");
 const { isSeparateMode } = require("../core/settings.js");
 const { retainCandidate, clearRetention } = require("./workspace.js");
 const { executeDocuments } = require("./documents.js");
-const { documentPlan } = require("../core/document-plan.js");
 const { issuesOf } = require("../core/outcomes.js");
 const { registerArtifact, hasRetainedArtifacts } = require("../core/artifacts.js");
 const { stagedPdfPath } = require("../core/naming.js");
@@ -29,12 +28,12 @@ function unitsOf(settings, images) {
 /*
  * The invariants of a run, gathered once and passed as a unit.
  */
-async function createJob(operations, settings, timestamp, environment) {
+async function createJob(operations, settings, environment, plans) {
     const { storage, destinationNames, conversion, progress, publication, sources } = environment;
     return {
         operations,
         settings,
-        timestamp,
+        plans,
         conversion,
         geometry: calculatePageGeometry(settings),
         workspace: await operations.createWorkspace(storage),
@@ -86,7 +85,7 @@ function documentPorts(job) {
             requireReleasedResources(job);
             return validatePdf(job, staged, expected);
         },
-        publish: (staged, destination) => publishPdf(job, staged, destination),
+        publish: (staged, destination, exactParent) => publishPdf(job, staged, destination, exactParent),
         remove: (path) => removeOwned(job, path),
         prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.finished("progressPrepared"); } },
         completed: (record) => job.progress.finished(record.state === "saved" ? "progressSaved" : "progressFinished")
@@ -104,13 +103,8 @@ function cleanupJob(job, issues) {
     } catch (error) { issues.push(...issuesOf(error, "cleanup")); }
 }
 
-async function runJob(job, imageFiles, { documents, issues }) {
-    try {
-        // Combined documents take no name groups.
-        const groups = isSeparateMode(job.settings) ? job.destinationNames.groups(imageFiles, job.workspace) : null;
-        const plans = documentPlan(job.settings, imageFiles, job.timestamp, { nameGroups: groups, separateName: job.operations.outputName });
-        await executeDocuments(documentPorts(job), plans, documents);
-    }
+async function runJob(job, { documents, issues }) {
+    try { await executeDocuments(documentPorts(job), job.plans, documents); }
     catch (error) { issues.push(...issuesOf(error, "execution")); }
     finally { cleanupJob(job, issues); }
 }

@@ -19,7 +19,7 @@ const { windowsClaim } = require("../../../src/engine/platform/windows-claim.js"
 const { message } = require("../../../src/core/messages.js");
 
 const PUBLICATION = require.resolve("../../../src/engine/publication.js");
-const { probeGroups } = inspectModule(PUBLICATION, ["probeGroups"]);
+const { compareNames } = inspectModule(PUBLICATION, ["compareNames"]);
 const POSIX = process.platform !== "win32";
 const isMessage = (id) => (error) => error.message === message(id);
 
@@ -55,17 +55,17 @@ test("names compared in a folder are grouped, and a probe tampered with is refus
     const leftovers = () => fs.readdirSync(base).filter((name) => name.includes("ImageFilesToPDF-names"));
     assert.deepEqual(leftovers(), [], "the probe folder is removed");
     const id = files.directoryIdentity(`${base}/`);
-    const scope = sources(base, ["a.png", "b.png"]).map((source, index) => ({ source, index }));
-    assert.throws(() => probeGroups(files, "not-the-folder", scope, { next: 0 }), isMessage("destinationComparisonUnavailable"));
+    const tokens = (reserve) => ["a.pdf", "b.pdf"].map(reserve);
+    assert.throws(() => compareNames(files, `${base}/`, "not-the-folder", tokens), isMessage("destinationComparisonUnavailable"));
     const { readFileSync, openSync } = fs;
     context.mock.method(fs, "readFileSync", (file, ...rest) => (String(file).includes("ImageFilesToPDF-names") ? "tampered" : readFileSync(file, ...rest)));
-    assert.throws(() => probeGroups(files, id, scope, { next: 0 }), isMessage("destinationComparisonTokenUnverified"));
+    assert.throws(() => compareNames(files, `${base}/`, id, tokens), isMessage("destinationComparisonTokenUnverified"));
     context.mock.method(fs, "readFileSync", readFileSync);
     context.mock.method(fs, "openSync", (file, flags, ...rest) => {
         if (String(file).includes("ImageFilesToPDF-names") && flags === "wx") { throw Object.assign(new Error("device failed"), { code: "EIO" }); }
         return openSync(file, flags, ...rest);
     });
-    assert.throws(() => probeGroups(files, id, scope, { next: 0 }), { code: "EIO" });
+    assert.throws(() => compareNames(files, `${base}/`, id, tokens), { code: "EIO" });
     context.mock.method(fs, "openSync", openSync);
     // A marker replaced by another file, and the probe folder replaced by another folder.
     for (const tamper of ["marker", "folder"]) {
@@ -79,7 +79,7 @@ test("names compared in a folder are grouped, and a probe tampered with is refus
             }
             return text;
         });
-        assert.throws(() => probeGroups(files, id, scope, { next: 0 }), (error) => error.message === message("destinationComparisonDirectoryRemovalFailed") && error.issues.length >= 1, tamper);
+        assert.throws(() => compareNames(files, `${base}/`, id, tokens), (error) => error.message === message("destinationComparisonDirectoryRemovalFailed") && error.issues.length >= 1, tamper);
         context.mock.method(fs, "readFileSync", readFileSync);
     }
 });

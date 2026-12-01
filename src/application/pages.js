@@ -33,7 +33,7 @@ async function inspectInput(job, imageFile, capturedPath) {
     const source = await inspectCaptured(job, captured, imageFile.path);
     requireAdmission(imageFile, source);
     const placement = calculatePlacement(job.geometry, source);
-    const pass = canPassThrough(source, placement);
+    const pass = job.settings.imageMetadata !== "strip" && canPassThrough(source, placement);
     try { if (pass) { await job.conversion.checkDecode(captured.path); } }
     catch (error) { preparationFailure(error, imageFile); }
     return { captured, source, placement, pass };

@@ -23,6 +23,7 @@ done
 node "$ROOT/tests/integration/finder-engine.cjs"
 node "$ROOT/tests/integration/finder-pipe.cjs"
 node "$ROOT/tests/integration/native-cli.cjs"
+node "$ROOT/tests/integration/redesign.cjs"
 python3 "$ROOT/tests/integration/posix-process.py"
 node --test "$ROOT/tests/native/**/*.test.cjs"
 # A coverage run puts the source in the artifact's place; the npm route installs

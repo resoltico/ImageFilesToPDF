@@ -165,7 +165,7 @@ test("a parent made by someone else at the same moment is taken as made, unless 
     context.mock.method(fs, "mkdirSync", (target, options) => { mkdirSync(target, options); throw Object.assign(new Error("exists"), { code: "EEXIST" }); });
     createParent(real, `${made}/a/b/`);
     assert.ok(fs.statSync(`${made}/a/b`).isDirectory());
-    context.mock.method(fs, "mkdirSync", mkdirSync);
+    context.mock.restoreAll();
     // Missing when looked for, then something other than a folder once made.
     let looked = false;
     const swapped = { checked(file) {
@@ -214,7 +214,7 @@ test("a workspace whose owner cannot be told, or whose identity cannot be read, 
 test("the Windows helper's view of the root and of each workspace is taken", async (context) => {
     home(context);
     const files = localFilesystem(null, null);
-    const helper = (overrides) => ({ local: () => Promise.resolve(true), downloads: () => Promise.resolve(null), privateDirectory: () => Promise.resolve(true), startTime: () => Promise.resolve("start"), ...overrides });
+    const helper = (overrides) => ({ local: () => Promise.resolve(true), downloads: () => Promise.resolve(null), privateDirectory: (directory) => Promise.resolve(fs.mkdirSync(directory, { recursive: true, mode: 0o700 })), startTime: () => Promise.resolve("start"), ...overrides });
     await assert.rejects(store(context, { files, windows: helper({ local: () => Promise.resolve(false) }) }), isMessage("workspaceParentUnverified"));
     const unverified = { ...files, checked: (file) => (file.endsWith("Workspaces") || file.endsWith("workspaces") ? { kind: "directory", identity: "" } : files.checked(file)) };
     await assert.rejects(store(context, { files: unverified }), isMessage("workspaceStorageUnverified"));
@@ -251,7 +251,7 @@ test("a workspace removed after it was listed is nobody's concern, and a stop du
     context.mock.method(fs, "readdirSync", (target, ...rest) => (String(target).replaceAll("\\", "/") === root ? [path.basename(gone)] : readdirSync(target, ...rest)));
     assert.deepEqual(await workspaces.reclaim(), []);
     context.mock.method(fs, "readdirSync", readdirSync);
-    const helper = { local: () => Promise.resolve(true), downloads: () => Promise.resolve(null), privateDirectory: () => Promise.resolve(true), startTime: () => Promise.resolve("start") };
+    const helper = { local: () => Promise.resolve(true), downloads: () => Promise.resolve(null), privateDirectory: (directory) => Promise.resolve(fs.mkdirSync(directory, { recursive: true, mode: 0o700 })), startTime: () => Promise.resolve("start") };
     const watched = await store(context, { windows: helper });
     await watched.create();
     const stopping = await store(context, { windows: { ...helper, startTime: () => Promise.reject(new UserCanceled()) } });

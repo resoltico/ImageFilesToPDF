@@ -1,5 +1,6 @@
 "use strict";
 
+const assert = require("node:assert/strict");
 const { createFoundation, withFoundation } = require("./fake-foundation.cjs");
 const { engineSession } = require("../../../src/finder/quick-action/engine-client.js");
 const { MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
@@ -14,12 +15,20 @@ const NODE = `${BIN}/node`;
  */
 function scriptedChild({ output = [], answer = () => [], status = 0, diagnostic = "", inputBroken = false } = {}) {
     const queue = [...output];
+    let polls = 0;
     const child = {
         sent: [], inputFinished: false, closedCount: 0,
         send(text) { const event = JSON.parse(text); child.sent.push(event); queue.push(...answer(event)); },
         finishInput() { child.inputFinished = true; },
-        closed: () => queue.length === 0,
-        tick: () => queue.shift(),
+        closed() {
+            polls += 1;
+            assert.ok(polls <= 100, "The synthetic engine kept polling after the scripted exchange.");
+            return queue.length === 0;
+        },
+        tick() {
+            assert.ok(queue.length, "The synthetic engine has no further frame.");
+            return queue.shift();
+        },
         result: () => ({ status, diagnostic }),
         inputBroken: () => inputBroken,
         close() { child.closedCount += 1; }

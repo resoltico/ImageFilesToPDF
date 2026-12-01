@@ -30,7 +30,7 @@ vips copy "$WORK/tiny.svg" "$WORK/tiny.png"
 # render <stamp> <background> <image> <name>
 render() {
     write_config "$WORK/config.json" A4 Portrait "combined" "$2" "$1"
-    node "$SCRIPT" --settings "$WORK/config.json" -- "$3" \
+    beside_conversion "$SCRIPT" "$WORK/config.json" "$3" \
         >"$WORK/render-receipt.json" 2>"$WORK/render-stderr.txt"
     local pdf
     pdf=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).documents[0].output' "$WORK/render-receipt.json")

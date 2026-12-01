@@ -52,18 +52,19 @@ function runChild(argv, options) {
 }
 
 function commandSession() {
-    let stopping = false;
-    function requestStop() { stopping = true; }
+    const stop = new AbortController();
+    function requestStop() { stop.abort(); }
     for (const signal of SIGNALS) { process.on(signal, requestStop); }
     return {
-        stopped: () => stopping,
+        stopped: () => stop.signal.aborted,
+        signal: stop.signal,
         requestStop,
         fits,
         request(argv, options = {}) {
             if (!fits(argv)) { throw new OperationError(wording("commandArgumentBudgetExceeded")); }
             return runChild(argv, options);
         },
-        checkpoint() { if (stopping) { throw new UserCanceled(); } },
+        checkpoint() { if (stop.signal.aborted) { throw new UserCanceled(); } },
         close() { for (const signal of SIGNALS) { process.off(signal, requestStop); } }
     };
 }

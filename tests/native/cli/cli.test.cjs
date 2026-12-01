@@ -10,17 +10,16 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { Buffer } = require("node:buffer");
+const { once } = require("node:events");
 const { spawn } = require("node:child_process");
-const { message } = require("../../../src/core/messages.js");
 
 const CLI = path.resolve(__dirname, "../../../src/cli/entry.js");
 const PRELOAD = path.resolve(__dirname, "../faults/preload.cjs");
-// The command line names paths with forward slashes on every platform.
-const shown = (file) => file.replaceAll("\\", "/");
 
-function run(args, { fault, closeOutput = false } = {}) {
+function run(args, { fault, closeOutput = false, env = {} } = {}) {
     const child = spawn(process.execPath, [...(fault ? ["--require", PRELOAD] : []), CLI, ...args], {
-        stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) }
+        stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) }
     });
     let stdout = "";
     let stderr = "";
@@ -29,7 +28,7 @@ function run(args, { fault, closeOutput = false } = {}) {
     return new Promise((resolve) => { child.on("close", (status) => resolve({ status, stdout, stderr })); });
 }
 
-function settingsFile(context, content) {
+function requestFile(context, content) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-cli-"));
     context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
     const file = path.join(folder, "settings.json");
@@ -37,9 +36,9 @@ function settingsFile(context, content) {
     return { folder, file };
 }
 
-async function refusal(args, options) {
-    const result = await run(args, options);
-    assert.equal(result.status, 2, result.stderr);
+async function refusal(file, status, options) {
+    const result = await run(["machine", "plan", "--request", file], options);
+    assert.equal(result.status, status, result.stderr + result.stdout);
     return JSON.parse(result.stdout).issues[0];
 }
 
@@ -49,36 +48,113 @@ test("help that cannot be written ends with a failure status", async () => {
 });
 
 test("a synchronous receipt write failure keeps the report and ends with failure", async () => {
-    const result = await run(["--settings", ""], { fault: "stdout-write-throws" });
+    const result = await run(["machine", "convert"], { fault: "stdout-write-throws" });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /Standard output could not be completed\./u);
 });
 
-test("a settings file is refused for each way it can be wrong", async (context) => {
-    for (const [content, id] of [["[1,", "settingsFileInvalidJson"], ["\uFEFF{}", "settingsFileBom"]]) {
-        const { file } = settingsFile(context, content);
-        const issue = await refusal(["--settings", file, "--", "a.png"]);
-        assert.equal(issue.code, "settings-file");
-        assert.equal(issue.message, message(id, { path: shown(file) }), content);
+test("request validation refuses syntax, BOM, missing paths, and directories", async (context) => {
+    for (const [content, code] of [["[1,", "request-json"], ["\uFEFF{}", "request-encoding"], ["[]", "request-object"]]) {
+        const { file } = requestFile(context, content);
+        assert.equal((await refusal(file, 2)).code, code);
     }
-    const { file: missing } = settingsFile(context);
-    assert.equal((await refusal(["--settings", missing, "--", "a.png"])).message, message("settingsFileMissing", { path: shown(missing) }));
+    const { file, folder } = requestFile(context);
+    assert.equal((await refusal(file, 1)).code, "request-unreadable");
+    assert.equal((await refusal(folder, 1)).code, "request-not-regular");
 });
 
-test("a settings file that cannot be read is called unreadable", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (context) => {
-    const { file } = settingsFile(context, "{}");
+test("a request file that cannot be read is called unreadable", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (context) => {
+    const { file } = requestFile(context, "{}");
     fs.chmodSync(file, 0o000);
-    assert.equal((await refusal(["--settings", file, "--", "a.png"])).message, message("settingsFileUnreadable", { path: shown(file) }));
+    assert.equal((await refusal(file, 1)).code, "request-unreadable");
 });
 
-test("a settings file replaced between its check and its opening is refused", async (context) => {
-    const { file } = settingsFile(context, "{}");
-    const issue = await refusal(["--settings", file, "--", "a.png"], { fault: "settings-replaced" });
-    assert.equal(issue.message, message("settingsFileNotRegular", { path: shown(file) }));
+test("a request file replaced between its check and its opening is refused", async (context) => {
+    const { file } = requestFile(context, "{}");
+    assert.equal((await refusal(file, 1, { fault: "request-replaced" })).code, "request-not-regular");
 });
 
-test("a fault before the command starts still ends with a failure status", async () => {
-    const result = await run(["--version"], { fault: "signal-handlers" });
+test("machine CLI reports a fault before the command starts", async () => {
+    const result = await run(["machine", "plan"], { fault: "signal-handlers" });
+    assert.equal(result.status, 3);
+    assert.equal(JSON.parse(result.stdout).state, "setup-failed");
+});
+
+test("an oversized open stdin produces a complete refusal and exits without waiting for EOF", { timeout: 8000 }, async (context) => {
+    const { folder } = requestFile(context);
+    const cwd = path.join(folder, "case");
+    const state = path.join(folder, "state");
+    fs.mkdirSync(cwd);
+    const artifact = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+    const child = spawn(process.execPath, [artifact, "machine", "convert", "--request", "-"], {
+        cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: folder, USERPROFILE: folder,
+            LOCALAPPDATA: state, XDG_STATE_HOME: state }
+    });
+    context.after(() => { child.kill(); child.stdin.destroy(); });
+    const closed = once(child, "close");
+    const stdout = [];
+    child.stdout.on("data", (chunk) => stdout.push(chunk));
+    child.stderr.resume();
+    child.stdin.on("error", () => undefined);
+    child.stdin.write(Buffer.alloc(1048577, 32));
+    const [status, signal] = await closed;
+    assert.deepEqual([status, signal], [2, null]);
+    assert.ok(!child.stdin.writableEnded, "the caller never sent EOF");
+    const lines = Buffer.concat(stdout).toString("utf8").split("\n");
+    assert.equal(lines.length, 2);
+    assert.equal(lines[1], "");
+    const result = JSON.parse(lines[0]);
+    assert.equal(result.issues[0].code, "request-too-large");
+    assert.deepEqual(result.documents, []);
+    assert.deepEqual(fs.readdirSync(cwd), []);
+    for (const candidate of [state, path.join(folder, "Library", "Application Support", "Image Files to PDF"),
+        path.join(folder, "Downloads")]) {
+        assert.ok(!fs.existsSync(candidate), `The refusal created ${path.relative(folder, candidate)}.`);
+    }
+});
+
+test("advisory and conversion exact requests refuse a detectably unwritable parent before creating a candidate", {
+    skip: process.platform === "win32" || process.getuid?.() === 0
+}, async (context) => {
+    const { folder, file } = requestFile(context);
+    const output = path.join(folder, "denied");
+    const state = path.join(folder, "state");
+    const source = path.join(folder, "input.png");
+    fs.mkdirSync(output, { mode: 0o555 });
+    fs.writeFileSync(source, require("../../integration/lib/png-fixtures.cjs").pngFixtures().single);
+    assert.throws(() => fs.writeFileSync(path.join(output, "negative-control"), ""), { code: "EACCES" });
+    for (const mode of ["combined", "separate"]) {
+        const destination = mode === "combined" ? { kind: "file", path: path.join(output, "target.pdf") } : { kind: "directory", path: output };
+        fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, destination, inputs: [source], settings: { mode } }));
+        for (const verb of ["plan", "convert"]) {
+            const result = await run(["machine", verb, "--request", file], { env: { HOME: state, XDG_STATE_HOME: state } });
+            assert.equal(result.status, 1, result.stdout);
+            const receipt = JSON.parse(result.stdout);
+            const [issue] = receipt.issues;
+            assert.equal(issue.code, "destination-denied");
+            assert.equal(issue.stage, "planning");
+            assert.equal(path.resolve(issue.params.path), path.resolve(output));
+            if (verb === "convert") { assert.deepEqual(receipt.documents, []); }
+            assert.deepEqual(fs.readdirSync(output), []);
+            if (fs.existsSync(state)) {
+                assert.ok(!fs.readdirSync(state, { recursive: true }).some((entry) => path.basename(entry).startsWith("run-")));
+            }
+        }
+    }
+});
+
+
+test("unexpected receipt failure reports a diagnostic even with no stdout", async () => {
+    const result = await run(["machine", "plan"], { fault: "receipt-serialization-fails" });
     assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "The command failed unexpectedly. Injected: receipt serialization failed\n");
+});
+
+test("an unexpected command teardown failure leaves the existing receipt intact", async () => {
+    const result = await run(["machine", "plan"], { fault: "command-close-fails" });
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stdout).state, "invalid-request");
+    assert.equal(result.stderr, "The command failed unexpectedly. Injected: command teardown failed\n");
 });

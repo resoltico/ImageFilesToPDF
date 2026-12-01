@@ -24,7 +24,7 @@ test("every setting the pipeline needs has exactly one row", () => {
 
     assert.deepEqual(
         [...keys].sort(),
-        ["background", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]
+        ["background", "imageMetadata", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]
     );
     assert.equal(new Set(keys).size, keys.length, "no key may appear twice");
 });
@@ -61,7 +61,7 @@ test("named background presets preserve canonical values and custom-entry guidan
 test("grouping comes first, followed by page appearance and encoding", () => {
     assert.deepEqual(
         formSpec().rows.map((row) => row.key),
-        ["mode", "paperSize", "orientation", "background", "resolutionLimit", "quality"]
+        ["mode", "imageMetadata", "paperSize", "orientation", "background", "resolutionLimit", "quality"]
     );
 });
 
@@ -69,7 +69,7 @@ test("the defaults are the ones the dialogs would have offered first", () => {
     assert.deepEqual(defaultAnswers(), {
         paperSize: "A4",
         orientation: "Portrait",
-        mode: "combined",
+        mode: "combined", imageMetadata: "preserve",
         background: "#FFFFFF",
         resolutionLimit: "300",
         quality: "82"

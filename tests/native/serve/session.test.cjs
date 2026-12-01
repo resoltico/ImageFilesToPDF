@@ -47,7 +47,7 @@ function workArea(context) {
 function session(args, opening, answer = () => [], { fault, timeout } = {}) {
     const child = spawn(process.execPath, [...(fault ? ["--require", PRELOAD] : []), ENGINE, ...args], {
         stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) },
-        timeout, killSignal: "SIGKILL"
+        timeout: timeout ?? 30000, killSignal: "SIGKILL"
     });
     const received = [];
     let stderr = "";
@@ -74,6 +74,7 @@ test("a conversation asks for settings and ends with the receipt of a saved PDF"
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") { return [{ type: "settings", values: { ...DEFAULT_SETTINGS, quality: 500 } }]; }
         if (event.type === "settings-invalid") { return [{ type: "settings", values: DEFAULT_SETTINGS }]; }
+        if (event.type === "preview") { return [{ type: "create" }]; }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
@@ -99,6 +100,7 @@ test("Stop during the run ends it with what was done", async (context) => {
     const { image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") { return [{ type: "stop" }]; }
+        if (event.type === "preview") { return [{ type: "create" }]; }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
@@ -142,6 +144,7 @@ test("a message out of turn during the run is reported in the receipt", async (c
     const { image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") { return [{ type: "start", inputItems: [], toolPaths: {} }]; }
+        if (event.type === "preview") { return [{ type: "create" }]; }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
@@ -163,6 +166,7 @@ test("an engine whose client stops reading mid-run, or before the receipt, ends 
         const lines = createInterface({ input: child.stdout });
         lines.on("line", (line) => {
             const event = JSON.parse(line);
+            if (event.type === "preview") { child.stdin.write('{"type":"create"}\n'); }
             if (event.type === "settings-needed" && at === "progress") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
             if (event.type !== at || at === "progress" && event.phase !== "progressCreatingPdf") { return; }
             lines.close();
@@ -189,4 +193,36 @@ test("an engine that cannot read its input at all ends with a failure status", a
     });
     child.stdout.resume();
     assert.equal(await new Promise((resolve) => { child.on("close", resolve); }), 1);
+});
+
+test("paired engine previews exact destinations again after a mode change and waits for Create", async (context) => {
+    const { folder, image } = workArea(context);
+    const output = path.join(folder, "new-location");
+    const file = path.join(folder, "combined.pdf");
+    fs.mkdirSync(output);
+    const previews = [];
+    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
+        if (event.type === "settings-needed") {
+            return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: file } }];
+        }
+        if (event.type === "settings-invalid") {
+            return [{ type: "settings", values: { ...DEFAULT_SETTINGS, mode: "separate", imageMetadata: "strip" },
+                destination: { kind: "directory", path: output } }];
+        }
+        if (event.type === "preview") {
+            previews.push(event.plan);
+            assert.ok(!fs.existsSync(file));
+            assert.deepEqual(fs.readdirSync(output), []);
+            return [{ type: previews.length === 1 ? "change-destination" : "create" }];
+        }
+        return event.type === "outcome" ? null : [];
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(previews.length, 2);
+    assert.deepEqual(previews.map(({ settings }) => [settings.mode, settings.imageMetadata]), [["combined", "preserve"], ["separate", "strip"]]);
+    assert.equal(path.normalize(previews[0].documents[0].intended), file);
+    assert.equal(path.normalize(previews[1].documents[0].intended), path.join(output, "photo.pdf"));
+    const [{ output: actual }] = result.received.at(-1).receipt.documents;
+    assert.equal(path.normalize(actual), path.join(output, "photo.pdf"));
+    assert.ok(!fs.existsSync(file));
 });

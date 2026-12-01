@@ -74,7 +74,7 @@ Update with "npm install -g image-files-to-pdf@latest" and remove with
 for UTF-8 stdout redirection. See HEADLESS.md in the repository for settings and
 platform prerequisites.
 
-    image-files-to-pdf --settings settings.json -- "photo 1.jpg" folder
+    image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
 
 Install the Quick Action
 ========================
@@ -96,20 +96,22 @@ Use it
 ======
 
 Select images or folders in Finder and run Image Files to PDF. Review any items
-that cannot be included, choose the page settings, then click Create. Choose one
-PDF with a page for each image, or one PDF per image. PDFs of images found in a
-selected folder are saved in that folder; PDFs of images selected directly are
-saved beside them. Originals are never modified. If the saved settings cannot
-be read, choose Use Defaults or Cancel. Only confirming valid settings with
-Create replaces the saved settings.
+that cannot be included, then choose the page settings in the conversion
+form. Use Beside Sources for automatic placement or Save to… to choose a
+PDF filename in combined mode or a folder in separate mode. Review the
+engine preview in the form, then click Create. Exact targets refuse occupied names. Originals are never
+modified. If saved settings cannot be read, choose Use Defaults or Cancel.
+Only confirmed page settings are remembered. Destination choices apply to
+one run.
 
-Exactly one admitted image produces a PDF named after the image in either mode,
+With Beside Sources, exactly one admitted image produces a PDF named after the image in either mode,
 for example photo.pdf, then photo 2.pdf if occupied. A combined PDF of two or
 more images keeps the Images YYYY-MM-DD at HH.MM.SS.pdf name. HDR JPEG photos
 are converted as standard-range images without their gain maps.
 
-A JPEG that is embedded unchanged keeps its metadata, including any location,
-inside the PDF.
+Finder preserves metadata in eligible JPEGs by default. Choose Strip image
+metadata to re-encode those JPEGs without source metadata. The CLI defaults
+to stripping.
 
 If saving fails, the action attempts verified recovery in Downloads. It keeps
 the verified PDF in a private durable workspace when Downloads recovery cannot

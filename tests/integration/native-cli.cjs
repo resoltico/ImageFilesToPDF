@@ -6,6 +6,9 @@ const path = require("node:path");
 const { execFile, execFileSync, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
 const { fileURLToPath, pathToFileURL } = require("node:url");
+const { runChild, assertCompleted, failure } = require("./lib/cli-diagnostics.cjs");
+const { verifyExactMachine } = require("./lib/exact-machine.cjs");
+const { besideRequest } = require("./lib/beside-request.cjs");
 const { parseReceipt } = require("./lib/receipt.cjs");
 const heifFixtures = require("./lib/heif-fixtures.cjs");
 const { damagedSamples } = require("./lib/damaged-samples.cjs");
@@ -17,9 +20,17 @@ const windows = process.platform === "win32";
 const settings = { mode: "combined", paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, quality: 82, background: "#FFFFFF", timestamp: "20261029_012345" };
 const ROUNDS = 12;
 
-async function cli(args, cwd, expected = 0, { env = process.env, timeout = 90000 } = {}) {
-    const result = await run(process.execPath, [artifact, ...args], { cwd, env, encoding: "utf8", timeout }).catch((error) => error);
-    assert.equal(result.code ?? 0, expected, `${result.stderr}\n${result.stdout}`);
+function requestArgs(settingsFile, inputs, folder) {
+    const name = path.join(folder, `request-${process.hrtime.bigint()}.json`);
+    fs.writeFileSync(name, besideRequest(settingsFile, inputs));
+    return ["machine", "convert", "--request", name];
+}
+
+async function cli(settingsFile, inputs, cwd, { expected = 0, env = process.env, timeout = 90000, context = "conversion" } = {}) {
+    const result = await runChild(process.execPath, [artifact, ...requestArgs(settingsFile, inputs, cwd)], { cwd, env, timeout });
+    const diagnostics = { context, cwd };
+    assertCompleted(result, diagnostics);
+    if (result.status !== expected) { assert.fail(failure(result, diagnostics)); }
     assert.doesNotMatch(result.stderr, /\n\s+at\s+\S/u);
     return result.stdout;
 }
@@ -32,12 +43,11 @@ function config(folder, mode = "combined") {
 
 async function verifySetup(folder, photo) {
     const settingsFile = config(folder);
-    const args = ["--settings", settingsFile, "--", photo];
     const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
         key.toUpperCase() !== "PATH" && !key.startsWith("IMAGE_FILES_TO_PDF_")));
     const withoutTools = process.platform === "darwin" ? "/usr/bin:/bin" : path.join(folder, "empty-path");
     const withPath = (value) => ({ ...environment, PATH: value });
-    const all = parseReceipt(await cli(args, folder, 3, { env: withPath(withoutTools) }));
+    const all = parseReceipt(await cli(settingsFile, [photo], folder, { expected: 3, env: withPath(withoutTools) }));
     assert.equal(all.state, "setup-failed");
     assert.deepEqual(all.issues.slice(0, 3).map(({ code, params }) => [code, params]), [
         ["tool-missing", { name: "vips" }], ["tool-missing", { name: "vipsheader" }], ["tool-missing", { name: "pdfcpu" }]
@@ -54,7 +64,7 @@ async function verifySetup(folder, photo) {
             const source = execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim();
             fs.symlinkSync(source, path.join(tools, name));
         }
-        const missing = parseReceipt(await cli(args, folder, 3, { env: withPath(`${tools}:/usr/bin:/bin`) }));
+        const missing = parseReceipt(await cli(settingsFile, [photo], folder, { expected: 3, env: withPath(`${tools}:/usr/bin:/bin`) }));
         assert.deepEqual(missing.issues.map(({ code, params }) => [code, params]), [
             ["tool-missing", { name: "pdfcpu" }], ["install-hint", { platform: "darwin", packages: ["pdfcpu"] }]
         ]);
@@ -70,10 +80,34 @@ function verifyPdf(file, pages) {
     assert.equal(Number(execFileSync("qpdf", ["--show-npages", file], { encoding: "utf8" }).trim()), pages);
 }
 
+async function raceReplies(settingsFile, inputs, cwd, details) {
+    const contenders = [1, 2].map((contender) => cli(pathToFileURL(settingsFile).href, inputs, cwd,
+        { context: { phase: "beside-source publication race", ...details, contender } }));
+    const completed = await Promise.allSettled(contenders);
+    const errors = completed.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message);
+    assert.deepEqual(errors, [], errors.join("\n"));
+    return completed.flatMap(({ value }) => parseReceipt(value).documents);
+}
+
+function verifyRaceOutputs(docs, { dir, mode, first, second, base, photo }) {
+    assert.equal(docs.length, mode === "combined" ? 2 : 4);
+    assert.equal(new Set(docs.map((document) => document.output)).size, docs.length);
+    assert.ok(fs.statSync(path.join(dir, base)).isDirectory());
+    for (const document of docs) {
+        assert.equal(document.state, "saved");
+        assert.ok(document.sources.every((file) => [first, second].includes(file)));
+        assert.ok(fs.readdirSync(dir).includes(path.basename(document.output)));
+        verifyPdf(document.output, mode === "combined" ? 2 : 1);
+    }
+    assert.deepEqual(fs.readFileSync(first), fs.readFileSync(photo));
+    assert.deepEqual(fs.readFileSync(second), fs.readFileSync(photo));
+    assert.ok(!fs.readdirSync(dir).some((name) => name.startsWith(".ImageFilesToPDF-")));
+}
+
 async function verifyModes(folder, photo) {
     for (const mode of ["combined", "separate"]) {
         const settingsFile = config(folder, mode);
-        for (let round = 0; round < ROUNDS; round += 1) {
+        for (let round = 1; round <= ROUNDS; round += 1) {
             const dir = fs.mkdtempSync(path.join(folder, `${mode}-`));
             const first = path.join(dir, "A é photo.png");
             const second = path.join(dir, "-B's photo.png");
@@ -81,22 +115,9 @@ async function verifyModes(folder, photo) {
             fs.copyFileSync(photo, second);
             const base = mode === "combined" ? "Images 2026-10-29 at 01.23.45.pdf" : "A é photo.pdf";
             fs.mkdirSync(path.join(dir, base));
-            const args = ["--settings", pathToFileURL(settingsFile).href, "--", path.basename(first), path.basename(second)];
-            // Both exact artifacts race the same occupied name and the same first suffix.
-            const pair = await Promise.all([cli(args, dir), cli(args, dir)]);
-            const docs = pair.flatMap((stdout) => parseReceipt(stdout).documents);
-            assert.equal(docs.length, mode === "combined" ? 2 : 4);
-            assert.equal(new Set(docs.map((document) => document.output)).size, docs.length);
-            assert.ok(fs.statSync(path.join(dir, base)).isDirectory());
-            for (const document of docs) {
-                assert.equal(document.state, "saved");
-                assert.ok(document.sources.every((file) => [first, second].includes(file)));
-                assert.ok(fs.readdirSync(dir).includes(path.basename(document.output)));
-                verifyPdf(document.output, mode === "combined" ? 2 : 1);
-            }
-            assert.deepEqual(fs.readFileSync(first), fs.readFileSync(photo));
-            assert.deepEqual(fs.readFileSync(second), fs.readFileSync(photo));
-            assert.ok(!fs.readdirSync(dir).some((name) => name.startsWith(".ImageFilesToPDF-")));
+            // Both artifacts race the same occupied name and the same first suffix.
+            const docs = await raceReplies(settingsFile, [path.basename(first), path.basename(second)], dir, { mode, round });
+            verifyRaceOutputs(docs, { dir, mode, first, second, base, photo });
         }
     }
 }
@@ -115,7 +136,7 @@ async function verifyFormats(folder, photo) {
         inputs.push(file);
     }
     const expectedBytes = inputs.map((file) => fs.readFileSync(file));
-    const reply = parseReceipt(await cli(["--settings", config(folder), "--", ...inputs], folder));
+    const reply = parseReceipt(await cli(config(folder), inputs, folder));
     assert.equal(reply.state, "complete");
     verifyPdf(reply.documents[0].output, inputs.length);
     inputs.forEach((file, index) => assert.deepEqual(fs.readFileSync(file), expectedBytes[index]));
@@ -123,7 +144,7 @@ async function verifyFormats(folder, photo) {
 
 async function verifyDamage(folder) {
     const samples = damagedSamples(folder);
-    const result = parseReceipt(await cli(["--settings", config(folder), "--", ...Object.keys(samples)], folder, 1));
+    const result = parseReceipt(await cli(config(folder), Object.keys(samples), folder, { expected: 1 }));
     assert.deepEqual(result.documents, []);
     assert.deepEqual(Object.fromEntries(result.rejected.map(({ name, code }) => [name, code])), {
         "cut.jpg": "damaged", "cut.png": "damaged", "cut.tif": "damaged",
@@ -137,7 +158,7 @@ async function verifyDamage(folder) {
 async function verifyHevcRefusal(folder) {
     const file = path.join(folder, "unsupported codec.heic");
     fs.writeFileSync(file, heifFixtures.heic);
-    const result = parseReceipt(await cli(["--settings", config(folder), "--", file], folder, 1));
+    const result = parseReceipt(await cli(config(folder), [file], folder, { expected: 1 }));
     const [record] = result.documents;
     assert.equal(record.state, "failed");
     assert.ok(!fs.existsSync(path.join(folder, "unsupported codec.pdf")));
@@ -150,8 +171,7 @@ async function verifyPngCounts(folder) {
     const fixtures = pngFixtures();
     const files = Object.fromEntries(Object.keys(fixtures).map((key) => [key, path.join(folder, `${key}.png`)]));
     for (const [key, bytes] of Object.entries(fixtures)) { fs.writeFileSync(files[key], bytes); }
-    const args = ["--settings", settingsFile, "--", ...Object.values(files)];
-    const result = parseReceipt(await cli(args, folder, 1));
+    const result = parseReceipt(await cli(settingsFile, Object.values(files), folder, { expected: 1 }));
     assert.equal(result.documents.length, 1);
     assert.deepEqual(result.documents[0].sources, [files.single]);
     const codes = Object.fromEntries(result.rejected.map((item) => [path.basename(item.path, ".png"), item.code]));
@@ -171,7 +191,7 @@ async function verifyNamespace(folder, photo) {
     fs.mkdirSync(probe);
     const matches = fs.existsSync(path.join(scope, "NAME"));
     const separate = config(folder, "separate");
-    const result = parseReceipt(await cli(["--settings", separate, "--", jpeg, png], folder));
+    const result = parseReceipt(await cli(separate, [jpeg, png], folder));
     const expected = matches ? ["Photo-jpg.pdf", "photo-png.pdf"] : ["Photo.pdf", "photo.pdf"];
     assert.deepEqual(result.documents.map((document) => path.basename(document.output)).sort(), expected.sort());
 }
@@ -190,7 +210,7 @@ async function verifyExtensionCollisions(folder, photo) {
     const expected = [[same, ["inner.pdf", "inner 2.pdf"]], [mixed, ["a-png.pdf", "a-jpg.pdf", "a-png 2.pdf"]]];
     for (const [parent, names] of expected) {
         // Keep the conversions independent and check output paths in plan order.
-        const reply = parseReceipt(await cli(["--settings", separate, "--", parent], folder));
+        const reply = parseReceipt(await cli(separate, [parent], folder));
         assert.deepEqual(reply.documents.map((document) => path.basename(document.output)), names);
         for (const document of reply.documents) { verifyPdf(document.output, 1); }
     }
@@ -207,9 +227,9 @@ async function verifyLinkRefusal(folder, photo) {
     const link = path.join(selected, "linked");
     fs.symlinkSync(outside, link, windows ? "junction" : "dir");
     const combined = config(folder);
-    const result = parseReceipt(await cli(["--settings", combined, "--", selected], folder));
+    const result = parseReceipt(await cli(combined, [selected], folder));
     assert.deepEqual(result.documents[0].sources, [source]);
-    const refusal = parseReceipt(await cli(["--settings", combined, "--", path.join(link, "outside.png")], folder, 1));
+    const refusal = parseReceipt(await cli(combined, [path.join(link, "outside.png")], folder, { expected: 1 }));
     assert.equal(refusal.rejected[0].code, "link");
     assert.ok(!fs.existsSync(path.join(outside, "outside.pdf")));
 }
@@ -225,7 +245,7 @@ async function verifyMacPackages(folder, photo) {
         fs.copyFileSync(photo, path.join(bundle, "inner.png"));
     }
     const input = selected.replace(/^\/private(?=\/var\/)/u, "");
-    const result = parseReceipt(await cli(["--settings", config(folder), "--", input], folder));
+    const result = parseReceipt(await cli(config(folder), [input], folder));
     assert.deepEqual(result.documents[0].sources, [path.join(input, "visible.png")]);
     verifyPdf(result.documents[0].output, 1);
     assert.ok(!fs.existsSync(path.join(selected, "inner.pdf")));
@@ -234,21 +254,22 @@ async function verifyMacPackages(folder, photo) {
 
 async function verifyTransport(folder, photo) {
     const configFile = config(folder);
-    const plain = await run(process.execPath, [artifact, "--settings", configFile, photo], { cwd: folder, encoding: "utf8" });
-    const [saved] = parseReceipt(plain.stdout).documents;
-    assert.deepEqual(saved.sources, [photo]);
-    assert.ok(plain.stderr.includes(path.dirname(saved.output) + path.sep));
-    verifyPdf(saved.output, 1);
-    const broken = parseReceipt(await cli(["--settings", configFile, "--unknown", photo], folder, 2));
-    assert.equal(broken.issues[0].code, "usage");
-    const setup = parseReceipt(await cli(["--settings", configFile, "--", photo], folder, 3,
-        { env: { ...process.env, IMAGE_FILES_TO_PDF_VIPS: path.join(folder, "missing.exe") } }));
+    const plain = await run(process.execPath, [artifact, "convert", "--beside-sources", photo], { cwd: folder, encoding: "utf8" });
+    const saved = path.join(folder, "fixture.pdf");
+    assert.ok(plain.stdout.includes(saved));
+    assert.equal(plain.stderr, "");
+    verifyPdf(saved, 1);
+    const broken = await run(process.execPath, [artifact, "machine", "convert", "--unknown", photo], { cwd: folder, encoding: "utf8" }).catch((error) => error);
+    assert.equal(broken.code, 2);
+    assert.equal(parseReceipt(broken.stdout).issues[0].code, "usage");
+    const setup = parseReceipt(await cli(configFile, [photo], folder,
+        { expected: 3, env: { ...process.env, IMAGE_FILES_TO_PDF_VIPS: path.join(folder, "missing.exe") } }));
     assert.equal(setup.state, "setup-failed");
 
     const output = path.join(folder, "broken stream.pdf");
     const source = path.join(folder, "broken stream.png");
     fs.copyFileSync(photo, source);
-    const child = spawn(process.execPath, [artifact, "--settings", configFile, "--", source], { cwd: folder });
+    const child = spawn(process.execPath, [artifact, ...requestArgs(configFile, [source], folder)], { cwd: folder });
     child.stdout.destroy();
     child.stderr.setEncoding("utf8");
     let errors = "";
@@ -257,6 +278,22 @@ async function verifyTransport(folder, photo) {
     assert.equal(status, 1, errors);
     assert.match(errors, /Standard output could not be completed\./u);
     verifyPdf(output, 1);
+}
+
+async function exactSecondVolume(folder, photo, target) {
+    const output = path.join(target, "external exact.pdf");
+    const request = path.join(folder, "exact-volume.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [photo], destination: { kind: "file", path: output } }));
+    const args = [artifact, "machine", "convert", "--request", request];
+    const saved = parseReceipt((await run(process.execPath, args, { encoding: "utf8" })).stdout);
+    assert.equal(saved.documents[0].output, output);
+    verifyPdf(output, 1);
+    const original = fs.readFileSync(output);
+    const result = await run(process.execPath, args, { encoding: "utf8" }).catch((error) => error);
+    assert.equal(result.code, 1);
+    assert.equal(parseReceipt(result.stdout).issues[0].code, "output-exists");
+    assert.deepEqual(fs.readFileSync(output), original);
+    assert.deepEqual(fs.readdirSync(target).filter((name) => name.startsWith("external exact")), ["external exact.pdf"]);
 }
 
 async function verifySecondVolume(folder, photo, secondVolume) {
@@ -272,7 +309,7 @@ async function verifySecondVolume(folder, photo, secondVolume) {
         const intended = path.join(target.path, base);
         if (process.env.IFTP_CARD_VOLUME) { fs.writeFileSync(intended, "occupied", { flag: "wx" }); }
         // Sequentially exercise both modes against the same physical volume.
-        const result = parseReceipt(await cli(["--settings", config(folder, mode), "--", source], folder));
+        const result = parseReceipt(await cli(config(folder, mode), [source], folder));
         assert.equal(result.documents[0].state, "saved");
         verifyPdf(result.documents[0].output, 1);
         assert.deepEqual(fs.readFileSync(source), fs.readFileSync(photo));
@@ -281,6 +318,7 @@ async function verifySecondVolume(folder, photo, secondVolume) {
             assert.equal(result.documents[0].output, path.join(target.path, base.replace(/\.pdf$/u, " 2.pdf")));
         } else { assert.equal(result.documents[0].output, intended); }
     }
+    await exactSecondVolume(folder, photo, target.path);
     assert.ok(!fs.readdirSync(target.path).some((name) => name.startsWith(".ImageFilesToPDF-")));
     process.stdout.write(`Exclusive cross-volume publication passed in both modes (${process.env.IFTP_CARD_VOLUME ?? "normal volume"}).\n`);
 }
@@ -294,7 +332,7 @@ async function verifyWindowsLongArguments(folder, photo) {
     const filenames = Array.from({ length: count }, (unused, index) => filename(index));
     assert.ok(filenames.reduce((units, file) => units + file.length + 1, 0) > windowsLimit);
     for (const file of filenames) { fs.copyFileSync(photo, file); }
-    const result = parseReceipt(await cli(["--settings", config(folder), "--", input], folder, 0, { timeout: 900000 }));
+    const result = parseReceipt(await cli(config(folder), [input], folder, { timeout: 900000 }));
     const [document] = result.documents;
     assert.deepEqual(document.sources, filenames);
     verifyPdf(document.output, filenames.length);
@@ -309,28 +347,40 @@ async function verifySelection(folder, photo) {
     if (process.platform === "darwin") { await verifyMacPackages(folder, photo); }
 }
 
-async function main() {
-    const directory = fs.realpathSync(os.tmpdir());
-    using work = fs.mkdtempDisposableSync(path.join(directory, "iftp-native-"));
-    const photo = path.join(work.path, "fixture.png");
+async function secondVolumeIfConfigured(folder, photo) {
+    if (process.env.IFTP_SECOND_VOLUME) { await verifySecondVolume(folder, photo, process.env.IFTP_SECOND_VOLUME); }
+    else { process.stdout.write("Second-volume check requires IFTP_SECOND_VOLUME.\n"); }
+}
+
+async function checkedRun(folder) {
+    const photo = path.join(folder, "fixture.png");
     execFileSync("vips", ["black", photo, "64", "48", "--bands", "3"], { stdio: "pipe" });
-    if (process.env.IFTP_LONG_WINDOWS_ONLY) { await verifyWindowsLongArguments(work.path, photo); return; }
+    if (process.env.IFTP_LONG_WINDOWS_ONLY) { await verifyWindowsLongArguments(folder, photo); return; }
     if (process.env.IFTP_CROSS_VOLUME_ONLY) {
         assert.ok(process.env.IFTP_SECOND_VOLUME, "A distinct target device is required.");
-        await verifySecondVolume(work.path, photo, process.env.IFTP_SECOND_VOLUME);
+        await verifySecondVolume(folder, photo, process.env.IFTP_SECOND_VOLUME);
         return;
     }
-    await verifySetup(work.path, photo);
-    await verifyDamage(work.path);
-    await verifyFormats(work.path, photo);
-    if (process.env.IFTP_HEVC_UNAVAILABLE) { await verifyHevcRefusal(work.path); }
-    await verifyPngCounts(work.path);
-    await verifySelection(work.path, photo);
-    await verifyModes(work.path, photo);
-    await verifyTransport(work.path, photo);
-    if (process.env.IFTP_SECOND_VOLUME) { await verifySecondVolume(work.path, photo, process.env.IFTP_SECOND_VOLUME); }
-    else { process.stdout.write("Second-volume check requires IFTP_SECOND_VOLUME.\n"); }
+    await verifyExactMachine(artifact, folder, photo);
+    await verifySetup(folder, photo);
+    await verifyDamage(folder);
+    await verifyFormats(folder, photo);
+    if (process.env.IFTP_HEVC_UNAVAILABLE) { await verifyHevcRefusal(folder); }
+    await verifyPngCounts(folder);
+    await verifySelection(folder, photo);
+    await verifyModes(folder, photo);
+    await verifyTransport(folder, photo);
+    await secondVolumeIfConfigured(folder, photo);
     assert.equal(fileURLToPath(pathToFileURL(photo)), photo);
     process.stdout.write(`Native CLI on ${process.platform}/${process.arch} Node ${process.version}: still formats, ${ROUNDS} races per mode, Unicode, strict PDF checks, malformed request, unusable override and broken receipt.\n`);
+}
+
+async function main() {
+    const directory = fs.realpathSync(os.tmpdir());
+    const folder = fs.mkdtempSync(path.join(directory, "iftp-native-"));
+    await checkedRun(folder).then(() => fs.rmSync(folder, { recursive: true, force: true }), (error) => {
+        process.stderr.write(`Native CLI fixtures retained at ${folder}\n`);
+        throw error;
+    });
 }
 main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

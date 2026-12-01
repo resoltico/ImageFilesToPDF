@@ -149,3 +149,11 @@ const cut = start + Math.floor((end - start) / 2);
 fs.writeFileSync(process.argv[3], Buffer.concat([source.subarray(0, cut), source.subarray(end)]));
 JS
 }
+
+# Convert using a synthetic machine request with automatic placement.
+beside_conversion() {
+    local artifact=$1 settings=$2
+    shift 2
+    node "$ROOT/tests/integration/lib/beside-request.cjs" "$settings" "$@" |
+        node "$artifact" machine convert --request -
+}

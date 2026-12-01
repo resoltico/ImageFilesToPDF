@@ -143,3 +143,36 @@ test("acceptance is an engine-only frame with complete valid settings", () => {
     assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, quality: 101 } }),
         /message fields are invalid/u);
 });
+
+test("Finder preview validates exact destination drafts and ordered engine intent", () => {
+    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+    const submission = { type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: "/out/annex.pdf" } };
+    assert.deepEqual(decodeMessage("client", encodeMessage("client", submission)), submission);
+    for (const destination of [{ kind: "remote", path: "/out" }, { kind: "file" }, { kind: "beside-sources", path: "/out" }]) {
+        assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields/u);
+    }
+    const plan = { settings: DEFAULT_SETTINGS, destination: submission.destination, provisionalNames: false,
+        documents: [{ sources: ["/in/b.png", "/in/a.png"], intended: "/out/annex.pdf" }], rejected: [], skipped: [], duplicates: [{ path: "/in/c.png", admitted: "/in/a.png" }] };
+    const preview = { type: "preview", plan, issues: [] };
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", preview)), preview);
+    assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
+});
+
+test("the paired protocol accepts both placement choices and refuses a single bad entry in a valid preview", () => {
+    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+    const submission = { type: "settings", values: DEFAULT_SETTINGS };
+    for (const destination of [{ kind: "beside-sources" }, { kind: "directory", path: "/out" }]) {
+        assert.deepEqual(decodeMessage("client", encodeMessage("client", { ...submission, destination })).destination, destination);
+    }
+    for (const destination of [null, {}, { kind: "", path: "/out" }, { kind: "directory", path: 4 }]) {
+        assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields are invalid/u);
+    }
+    const entry = { sources: ["/in/a.png"], intended: "/out/a.pdf" };
+    const alias = { path: "/in/b.png", admitted: "/in/a.png" };
+    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, provisionalNames: false,
+        documents: [entry], duplicates: [alias], skipped: [], rejected: [] };
+    for (const changes of [{ duplicates: null }, { duplicates: [alias, { path: "/ignored.png" }] },
+        { documents: [entry, { ...entry, sources: [false] }] }]) {
+        assert.throws(() => encodeMessage("engine", { type: "preview", issues: [], plan: { ...plan, ...changes } }), /fields are invalid/u);
+    }
+});

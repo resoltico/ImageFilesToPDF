@@ -29,21 +29,20 @@ without trustworthy identities and version facts are outside the trust boundary.
 Convert stable sources in directories you trust.
 
 Separate-mode naming uses actual namespace lookups and native directory identity.
-Temporary comparison directories contain name tokens. An abrupt process end can
+Temporary comparison directories contain name tokens and are used only during conversion. Exact separate-mode comparisons run in the explicit destination. Plans do not create case-tree probes or reclaim workspaces. An abrupt process end can
 leave a comparison or staging directory on the destination volume.
 
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
-Only an observed existing entry triggers a suffix retry. The requested
+Automatic placement retries only an observed existing entry. An occupied exact target reports `output-exists` and keeps the existing entry. The requested
 destination must be readable and searchable so the tool can confirm the stored
 basename, size and identity in the claimed parent directory. Ordinary saves and
 Downloads recovery use the same confirmation, and a native claim handle stays
 open through verification. Cleanup issues are reported with confirmed paths. A possibly
 successful but unconfirmed claim leaves the public entry and private original in
 place. If even the original cannot be verified, the result reports uncertainty
-without supplying a recovery path. An unavailable exclusive route tries
-Downloads under the same rules, then keeps verified private work. Stop and
+without supplying a recovery path. For automatic placement an unavailable exclusive route tries Downloads under the same rules. Verified exact-mode recovery stays private. Stop and
 receipt transport failures preserve validated or confirmed files.
 
 Workspace metadata records process identity and retention before use. The
@@ -57,15 +56,16 @@ the recorded owner instance has ended.
 
 ## Embedded image metadata
 
-A standard-range RGB JPEG without an embedded color profile, upright and within
-the resolution limit is embedded byte for byte, including EXIF, GPS and other
-metadata inside it. A PDF made from such an image is not a metadata-free copy: review the source
-metadata before sharing it when location or camera details are sensitive. Every
-other image is re-encoded without its metadata. Ultra HDR JPEGs are normalized to
+The CLI defaults to `strip`, which re-encodes eligible JPEGs at the selected
+quality without copying source EXIF, GPS, XMP, IPTC or comments. With
+`preserve`, the Finder default, an upright standard-range RGB JPEG without
+an embedded color profile and within the resolution limit is embedded byte
+for byte, including its metadata. Images requiring normalization are
+re-encoded without source metadata. Ultra HDR JPEGs are normalized to
 their SDR base image; the gain map is excluded from pass-through and from the PDF.
 
 Finder preferences under `com.resoltico.ImageFilesToPDF` hold page settings and
-the executable locations chosen by the user. Invalid or unreadable settings
+the executable locations chosen by the user. Explicit destinations stay in the current run. Invalid or unreadable settings
 require an explicit choice to use defaults. Cancel leaves the record in place.
 
 ## Commands and trust

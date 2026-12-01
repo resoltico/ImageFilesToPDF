@@ -28,6 +28,14 @@ test("a drive root already supplies its directory separator and a trailing slash
     assert.equal((await selectedItems(tree, [{ path: "C:/" }], []))[0].kind, "directory");
 });
 
+test("natural selection prioritizes directories before paths, and given order retains explicit operands", async () => {
+    const tree = treeOf({ "/z-folder": [] });
+    const items = [{ path: "/c.png" }, { path: "/a.png" }, { path: "/z-folder" }];
+    const paths = (roots) => roots.map(({ path }) => path);
+    assert.deepEqual(paths(await selectedItems(tree, items, [], "natural")), ["/z-folder", "/a.png", "/c.png"]);
+    assert.deepEqual(paths(await selectedItems(tree, items, [], "given")), ["/c.png", "/a.png", "/z-folder"]);
+});
+
 test("one oversized page fails explicitly before import and releases the queue", async () => {
     const { ports, events, owned, plans } = fixture(1, { argv: 0 });
     const [record] = (await executeDocuments(ports, plans));
@@ -39,13 +47,28 @@ test("one oversized page fails explicitly before import and releases the queue",
 });
 
 test("merge assembles multiple levels and rejects a budget that cannot reduce even a pair", async () => {
-    const parts = Array.from({ length: 33 }, (unused, index) => `/work/part-${index}.pdf`);
+    const sources = Array.from({ length: 33 }, (unused, index) => `/work/part-${index}.pdf`);
+    let lengthReads = 0;
+    const parts = new Proxy(sources, { get(target, key, receiver) {
+        if (key === "length") {
+            lengthReads += 1;
+            assert.ok(lengthReads <= 256, "The assembly did not consume its part list.");
+        }
+        return Reflect.get(target, key, receiver);
+    } });
     const host = createConversionFixture({ files: parts });
     const job = makeJob(host);
     const staged = "/work/ready.pdf";
     job.parts.set(staged, []);
     await assert.rejects(() => assemblePdf(job, staged), /No PDF pages/u);
     job.parts.set(staged, parts.slice(0, 2));
+    let probes = 0;
+    const { phase } = job.progress;
+    job.progress.phase = (name) => {
+        probes += 1;
+        assert.ok(probes <= 3, "Assembly retried after exhausting its merge budget.");
+        phase(name);
+    };
     job.operations.fits = (argv) => argv.length === 8;
     await assert.rejects(() => assemblePdf(job, staged), /could not reduce/u);
     job.operations.fits = () => true;
@@ -78,6 +101,18 @@ test("eligible JPEG passes through only after full decode; a native issue withou
     const { run } = job.operations;
     job.operations.run = (argv, label) => { if (argv.includes("avg")) { throw new OperationError("Unreadable scan."); } return run(argv, label); };
     await assert.rejects(() => preparePage(job, source, 1), (error) => error.issues[0].code === "damaged" && error.issues[0].diagnostic.command === "");
+});
+
+test("strip disables byte-for-byte copying even for a JPEG otherwise eligible for pass-through", async () => {
+    const host = createConversionFixture({ files: ["/source.jpg"] });
+    Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
+    const source = imageOf("/source.jpg");
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48, gainMap: false });
+    const job = makeJob(host);
+    job.settings.imageMetadata = "strip";
+    await preparePage(job, source, 0);
+    assert.ok(host.commands.some((argv) => argv.includes("thumbnail")), "strip must re-encode");
+    assert.ok(!host.commands.some((argv) => argv.includes("avg")), "strip must skip the pass-through decode probe");
 });
 
 test("PNG count faults and damaged headers remain visible on the original source", async () => {

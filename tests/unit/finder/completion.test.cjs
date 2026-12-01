@@ -30,7 +30,11 @@ test("an incomplete run finishes with issues and a complete one only counts", ()
 // Paged dialogs stand in for the native alert: with no AppKit bridge, each answer is a button name.
 function scriptedApp(answers) {
     const seen = [];
-    return { seen, displayDialog(message, options) { seen.push({ message, options }); return { buttonReturned: answers.shift() }; } };
+    return { seen, displayDialog(message, options) {
+        assert.ok(answers.length, "The completion dialog reopened after the last scripted answer.");
+        seen.push({ message, options });
+        return { buttonReturned: answers.shift() };
+    } };
 }
 
 test("Show in Finder reveals every saved and recovered PDF", () => {

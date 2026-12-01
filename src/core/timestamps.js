@@ -19,9 +19,12 @@ function isTimestamp(value) {
     if (!match) { return false; }
     const { year, month, day, hour, minute, second } = match.groups;
     const date = new Date(0);
-    date.setFullYear(Number(year), Number(month) - 1, Number(day));
-    date.setHours(Number(hour), Number(minute), Number(second), 0);
-    return makeTimestamp(date) === value;
+    date.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+    date.setUTCHours(Number(hour), Number(minute), Number(second), 0);
+    return [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(),
+        date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()]
+        .every((part, index) => part === Number([year, month, day, hour, minute, second][index])) &&
+        match[0] === value;
 }
 
 function readTimestamp(value) {

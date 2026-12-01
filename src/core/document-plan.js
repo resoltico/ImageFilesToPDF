@@ -1,6 +1,7 @@
 "use strict";
 const { PDF_MODE } = require("./settings.js");
 const { outputNameForCombined, outputNameForSeparate, sourceExtension } = require("./naming.js");
+const { AUTOMATIC_DESTINATION } = require("./conversion-request.js");
 
 function documentSources(mode, sources) {
     if (sources.length === 0) { return []; }
@@ -17,9 +18,10 @@ function documentPreview(mode, sources) {
 }
 
 /** Name groups are filesystem equivalence classes, supplied by the host. */
-function documentPlan(settings, sources, timestamp, { nameGroups, separateName = outputNameForSeparate } = {}) {
+function documentPlan(settings, sources, timestamp, { nameGroups, separateName = outputNameForSeparate, destination = AUTOMATIC_DESTINATION } = {}) {
     const groups = documentSources(settings.mode, sources);
     if (groups.length === 0) { return []; }
+    if (destination.kind === "file") { return [{ sources: groups[0], destination: destination.path }]; }
     if (settings.mode !== PDF_MODE.separate) {
         const name = sources.length === 1 ? separateName(sources[0]) : outputNameForCombined(timestamp);
         return [{ sources: groups[0], destination: groups[0][0].folder + name }];
@@ -36,7 +38,8 @@ function documentPlan(settings, sources, timestamp, { nameGroups, separateName =
     }
     return groups.map((group, index) => {
         const [source] = group;
-        return { sources: group, destination: source.folder + separateName(source, extensions.get(nameGroups[index]).size > 1) };
+        const folder = destination.kind === "directory" ? `${destination.path.replace(/\/+$/u, "")}/` : source.folder;
+        return { sources: group, destination: folder + separateName(source, extensions.get(nameGroups[index]).size > 1) };
     });
 }
 module.exports = { documentPlan, documentPreview };

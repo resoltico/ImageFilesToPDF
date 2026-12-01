@@ -5,6 +5,7 @@ const { isUserCanceled } = require("../../core/errors.js");
 const { hostError } = require("../cancellation.js");
 const { collectInvocation } = require("./input.js");
 const { reviewSelection } = require("./settings-review.js");
+const { conversionForm } = require("./conversion-form.js");
 const { chooseSettings } = require("./settings-form.js");
 const { reportNoImages, reportResult } = require("./reporting.js");
 const { openPanel } = require("./panel.js");
@@ -99,15 +100,18 @@ function settledOutcome(ports, app, input, progress) {
         let lastContext = null;
         let previous = null;
         let remember = () => undefined;
+        const editor = ports.conversionForm?.(app);
         const hooks = {
             progress: progress.progress, stopped: progress.stopped,
             review(context) { progress.pause(); return ports.review(app, context); },
             acceptSettings(values) { remember(values); },
+            destination: editor?.destination,
+            preview: editor?.preview,
             settings(context, problems) {
                 progress.pause();
                 lastContext = context ?? lastContext;
-                const values = ports.settings(app, { ...lastContext, diagnostics: progress.diagnostics }, {
-                    problems, previous, onAccept: (save) => { remember = save; }
+                const values = ports.settings(app, { ...lastContext, diagnostics: progress.diagnostics, destinationReview: Boolean(editor) }, {
+                    problems, previous, present: editor && ((bridge, spec) => editor.present(bridge, spec, problems)), onAccept: (save) => { remember = save; }
                 });
                 previous = values;
                 return values;
@@ -131,6 +135,7 @@ const finder = {
     collect: collectInvocation,
     review: reviewSelection,
     settings: chooseSettings,
+    conversionForm,
     noImages: reportNoImages,
     result: reportResult,
     chooseExecutable, executableMemory,

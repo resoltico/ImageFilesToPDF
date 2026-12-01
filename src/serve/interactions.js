@@ -22,10 +22,11 @@ function interactions(send, ask) {
         sink: progressSink(send),
         async review(context) { return (await ask({ type: "review", context })).type === "continue"; },
         acceptSettings(values) { send({ type: "settings-accepted", values }); },
+        async preview(plan, issues) { return (await ask({ type: "preview", plan, issues })).type === "create"; },
         async settings(context, issues) {
             const answer = await ask(issues ? { type: "settings-invalid", issues } : { type: "settings-needed", context });
             if (answer.type !== "settings") { throw new UserCanceled(); }
-            return answer.values;
+            return answer;
         }
     };
 }

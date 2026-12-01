@@ -33,13 +33,14 @@ function combinations(choices) {
 }
 
 function everySettings() {
-    const rows = combinations([PAPERS, ORIENTATIONS, MODES, COLORS, NUMBERS]);
+    const rows = combinations([PAPERS, ORIENTATIONS, MODES, ["preserve", "strip"], COLORS, NUMBERS]);
 
-    return rows.map(([paperSize, orientation, mode, background, numbers]) =>
+    return rows.map(([paperSize, orientation, mode, imageMetadata, background, numbers]) =>
         normalizeSettings({
             paperSize,
             orientation,
             mode,
+            imageMetadata,
             background,
             resolutionLimit: numbers[0],
             quality: numbers[1]
@@ -53,7 +54,7 @@ test("a remembered run comes back as the settings it was", () => {
     // other five prove nothing.
     const all = everySettings();
 
-    assert.equal(all.length, 192, "every combination of these values, not one of them");
+    assert.equal(all.length, 384, "every combination of these values, not one of them");
 
     for (const settings of all) {
         const decoded = decodePreference(encode(settings));
@@ -71,7 +72,7 @@ test("what comes back is answers the form could have been given", () => {
     const settings = normalizeSettings({
         paperSize: "Letter",
         orientation: "Landscape",
-        mode: "separate",
+        mode: "separate", imageMetadata: "preserve",
         background: "#C7DAE8",
         resolutionLimit: 600,
         quality: 80
@@ -80,7 +81,7 @@ test("what comes back is answers the form could have been given", () => {
     assert.deepEqual(answersFromSettings(decodePreference(encode(settings)).settings), {
         paperSize: "Letter",
         orientation: "Landscape",
-        mode: "separate",
+        mode: "separate", imageMetadata: "preserve",
         background: "#C7DAE8",
         resolutionLimit: "600",
         quality: "80"
@@ -93,7 +94,7 @@ test("corrupt and incompatible settings are visibly distinguishable from absence
     const settings = normalizeSettings({
         paperSize: "A4",
         orientation: "Portrait",
-        mode: "combined",
+        mode: "combined", imageMetadata: "preserve",
         background: "#FFFFFF",
         resolutionLimit: 300,
         quality: 92

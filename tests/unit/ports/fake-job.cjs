@@ -10,6 +10,7 @@ const { beginPagePreparation } = require("../../../src/application/pages.js");
 const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { conversionOperations } = require("../../../src/backend/conversion.js");
 const { createJob: createApplicationJob, runJob: runApplicationJob } = require("../../../src/application/job.js");
+const { documentPlan } = require("../../../src/core/document-plan.js");
 const { runOutcome } = require("../../../src/core/outcomes.js");
 const { createProgress } = require("../../../src/application/progress.js");
 
@@ -65,15 +66,18 @@ async function preparePage(job, source, index) {
     finally { work.close(); }
 }
 
-function createJob(operations, settings, timestamp, { tools: executables, ...environment }) {
-    return createApplicationJob(operations, settings, timestamp, {
+async function createJob(operations, settings, timestamp, { tools: executables, ...environment }) {
+    const job = await createApplicationJob(operations, settings, {
         ...environment, progress: createProgress([]), conversion: conversionOperations(operations, executables)
-    });
+    }, []);
+    return { ...job, timestamp };
 }
 
 async function runJob(job, sources) {
     const documents = [], issues = [];
-    await runApplicationJob(job, sources, { documents, issues });
+    const nameGroups = job.settings.mode === "separate" ? job.destinationNames.groups(sources) : null;
+    job.plans = documentPlan(job.settings, sources, job.timestamp, { nameGroups, separateName: job.operations.outputName });
+    await runApplicationJob(job, { documents, issues });
     return runOutcome(documents, [], issues, job.progress.diagnostics);
 }
 

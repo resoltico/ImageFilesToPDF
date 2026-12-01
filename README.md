@@ -2,9 +2,7 @@
 
 A Finder Quick Action for macOS that turns images into PDFs, one image on each
 page: one PDF for the whole selection, or one PDF per image. Images are centered
-without cropping or enlargement, and originals are never modified. The command-line distribution uses the same conversion engine, with a JSON
-settings file and a JSON receipt; see
-[HEADLESS.md](HEADLESS.md).
+without cropping or enlargement, and originals are never modified. The command-line distribution uses the same planner and conversion engine. See [HEADLESS.md](HEADLESS.md) for human commands and the versioned JSON interface.
 
 Source and releases: https://github.com/resoltico/ImageFilesToPDF
 
@@ -75,13 +73,19 @@ installing and removing the action.
    selection.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder; choose **Continue** or **Cancel**.
-3. Choose the settings and click **Create**. The note above the controls says
-   how many PDFs and pages will be made and where they will be saved. If a
-   setting is wrong, every problem is listed at once and your draft is kept.
-4. Progress shows the current image during preparation and the PDF phase during
+3. In the conversion form, choose the settings and use **Save to…** or
+   **Beside Sources**. Combined mode opens a native PDF filename chooser.
+   Separate mode opens a native folder chooser. A mode change clears an
+   explicit destination.
+4. Review the engine's proposed PDFs, page order, and metadata policy in the
+   form. **Preview** checks the current draft. **Create** saves a draft the
+   engine has previewed. Changes require a fresh preview, and a reported
+   conflict must be corrected before saving. Separate filenames can be
+   provisional until conversion checks the destination filesystem.
+5. Progress shows the current image during preparation and the PDF phase during
    assembly, validation and saving. **Stop** takes effect at the next safe point
    and keeps every PDF already saved.
-5. Completion lists what was saved, where, and anything that failed.
+6. Completion lists what was saved, where, and anything that failed.
    **Show in Finder** reveals every saved or recovered PDF; **Details** shows
    technical diagnostics when available, and **Back** returns to the summary.
    A plain Stop does not offer empty Details.
@@ -92,7 +96,7 @@ installed copy of the action. If saved settings are unreadable or invalid, the
 action offers **Use Defaults** or **Cancel**. It replaces the saved record only
 after the engine accepts the settings submitted with **Create**. If the engine
 refuses a setting, the action reopens your submitted choices and shows the
-reason. Reset both preferences with the
+reason. Explicit destinations are per-run choices. Reset both preferences with the
 following command.
 
 ```sh
@@ -104,6 +108,7 @@ defaults delete com.resoltico.ImageFilesToPDF
 | Field | Setting | Values | Default |
 | --- | --- | --- | --- |
 | `mode` | PDF files | `combined`: one PDF, one image per page; `separate`: one PDF per image | `combined` |
+| `imageMetadata` | Image metadata | `preserve` for eligible JPEGs, or `strip` | `preserve` |
 | `paperSize` | Paper size | `A4` (595.28 × 841.89 pt) or `Letter` (US Letter, 612 × 792 pt) | `A4` |
 | `orientation` | Orientation | `Portrait` or `Landscape` | `Portrait` |
 | `resolutionLimit` | Maximum resolution | 72–1017 ppi | 300 |
@@ -134,7 +139,7 @@ refused. Overlapping selections, differently cased spellings and hard links are
 converted once. Pages follow the full path in natural order, so `2` comes before
 `10`, whatever order the items were selected in.
 
-A PDF made from images found in a selected folder is saved in that folder; one
+With **Beside Sources**, a PDF made from images found in a selected folder is saved in that folder; one
 made from an image selected directly is saved beside it. A combined PDF goes where
 the first image's PDF would go. When exactly one image can be included, either
 mode names the PDF after it, as in `photo.pdf`, with no date-time suffix. A combined
@@ -143,10 +148,10 @@ time. Separate PDFs take their images' names. Images with the same name stem and
 saved to the same folder, as in `photo-jpg.pdf` and `photo-png.pdf`. Two images named
 `inner.png` produce `inner.pdf` and `inner 2.pdf`. An existing name gets a
 number, as in `photo 2.pdf`; nothing is ever overwritten. Very long stems are
-shortened to leave room for collision numbers; see [Names and saving](HEADLESS.md#names-and-saving).
+shortened to leave room for collision numbers. **Save to…** protects occupied targets and keeps the requested destination. See [Names and saving](HEADLESS.md#names-and-saving).
 
 A standard-range RGB JPEG without an embedded color profile, upright, and no
-larger than the maximum resolution allows is embedded unchanged. Other images are rotated upright,
+larger than the maximum resolution allows is embedded unchanged with `preserve`. With `strip`, those JPEGs are re-encoded at the selected quality. Images requiring normalization are rotated upright,
 converted from their color profile to sRGB (untagged grayscale stays grayscale),
 flattened onto the page background where transparent, and downsampled where
 needed. PNG and TIFF are then stored losslessly; JPEG, HEIC/HEIF, WebP and AVIF
@@ -163,9 +168,7 @@ camera details, inside the PDF. Re-encoded images carry no metadata into the PDF
 Image Files to PDF processes selected images and images found in selected folders
 in private workspaces, and never opens an input image for writing. Nothing is sent
 over the network.
-If saving fails, the engine attempts verified recovery in the system's Downloads
-folder when available. Otherwise it keeps the verified PDF in private durable
-workspace storage. Completion reports the actual recovery location or explains
+If automatic placement fails, the engine attempts verified recovery in the system's Downloads folder when available. For explicit destinations, any verified recovery stays in a private workspace. Completion reports the actual recovery location or explains
 what could not be verified. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
@@ -186,10 +189,11 @@ global install, follow npm's guide to
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
 ```sh
-image-files-to-pdf --settings settings.json photo.jpg folder
+image-files-to-pdf convert --output "annex photos.pdf" --order given -- front.jpg rear.jpg
+image-files-to-pdf machine plan --request request.json
 ```
 
-See [HEADLESS.md](HEADLESS.md) for platform setup, settings and receipts.
+See [HEADLESS.md](HEADLESS.md) for platform setup, settings and machine results.
 
 ## Verify a download
 

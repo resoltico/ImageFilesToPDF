@@ -25,7 +25,7 @@ function fixture(count = 1, options = {}) {
         assemble: (staged) => { events.push(["assemble", staged]); },
         beforeValidation: () => { events.push(["retain"]); },
         validate: (staged, expected) => { events.push(["validate", staged, expected]); },
-        publish: (staged, path) => { events.push(["publish", staged, path]); owned.delete(staged); artifacts.get(staged).state="released"; return { path: `${path}.actual`, issues: [] }; },
+        publish: (staged, path) => { events.push(["publish", staged, path]); owned.delete(staged); artifacts.get(staged).state="released"; return { state: "saved", path: `${path}.actual`, issues: [] }; },
         remove: (path) => { events.push(["remove", path]); owned.delete(path); },
         prepared: () => { events.push(["prepared"]); },
         completed: () => { events.push(["saved"]); },

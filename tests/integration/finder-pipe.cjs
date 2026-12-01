@@ -16,6 +16,7 @@ function makeFixture(folder) {
     const marker = path.join(folder, "killed");
     const vips = path.join(folder, "vips-probe");
     const running = path.join(folder, "running");
+    const crash = path.join(folder, "crash-engine.cjs");
     const realVips = execFileSync("/usr/bin/which", ["vips"], { encoding: "utf8" }).trim();
     fs.writeFileSync(vips, '#!/bin/sh\ncase "$2" in */input-0) /usr/bin/touch "$IFTP_RUNNING"; IFS= read -r engine < "$IFTP_PID_FILE"; for n in 1 2 3 4 5 6 7 8 9 10; do /bin/kill -0 "$engine" 2>/dev/null || exit 1; /bin/sleep 0.2; done;; esac\nexec "$IFTP_VIPS" "$@"\n', { mode: 0o700 });
     const image = path.join(folder, "image.png");
@@ -23,8 +24,16 @@ function makeFixture(folder) {
     fs.mkdirSync(home);
     fs.writeFileSync(refused, "refused");
     execFileSync("vips", ["black", image, "64", "48", "--bands", "3"]);
-    fs.writeFileSync(node, '#!/bin/sh\nif [ "$#" = 2 ] && [ "$2" = --serve ]; then printf "%s" "$$" > "$IFTP_PID_FILE"; printf "%s\\n" "Diagnostic from killed engine" >&2; fi\nexec "$IFTP_ACTUAL_NODE" "$@"\n', { mode: 0o700 });
-    return { home, entry, node, pidFile, childrenFile, marker, vips, running, realVips, image, refused };
+    fs.writeFileSync(crash, `
+const fs = require("node:fs");
+fs.writeFileSync(process.env.IFTP_PID_FILE, String(process.pid));
+process.stderr.write("Diagnostic from killed engine\\n");
+setInterval(() => {
+    if (fs.existsSync(process.env.IFTP_CRASH_REQUEST)) { process.kill(process.pid, "SIGKILL"); }
+}, 10).unref();
+`);
+    fs.writeFileSync(node, '#!/bin/sh\nif [ "$#" = 2 ] && [ "$2" = --serve ]; then exec "$IFTP_ACTUAL_NODE" --require "$IFTP_CRASH_PRELOAD" "$@"; fi\nexec "$IFTP_ACTUAL_NODE" "$@"\n', { mode: 0o700 });
+    return { home, entry, node, pidFile, childrenFile, marker, crash, vips, running, realVips, image, refused };
 }
 
 async function buildHarness(entry, bundle) {
@@ -48,7 +57,6 @@ async function buildHarness(entry, bundle) {
                     const pid = Number(app.doShellScript("/bin/cat " + quote(pidFile)));
                     if (!Number.isInteger(pid) || pid <= 1) throw new Error("bad PID");
                     app.doShellScript("/bin/ps -axo pid=,ppid= | /usr/bin/awk '$2 == " + pid + " { print $1 }' > " + quote(childrenFile));
-                    if ($.kill(pid, 9) !== 0) throw new Error("kill failed");
                     app.doShellScript("/usr/bin/touch " + quote(marker));
                     for (let attempt = 0; attempt < 100 && $.kill(pid, 0) === 0; attempt += 1) {
                         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.01));
@@ -62,7 +70,8 @@ async function buildHarness(entry, bundle) {
                     application: () => app, openProgress: () => progress, collect: collectInvocation,
                     review() { if (mode === "review") killEngine(); },
                     settings() { return DEFAULT_SETTINGS; },
-                    runEngine(items, hooks) { return engineSession(bundle, items, hooks, { chosen: { node, vips }, home }); },
+                    runEngine(items, hooks) { return engineSession(bundle, items, { ...hooks, preview: (plan, issues) => issues.length === 0 },
+                        { chosen: { node, vips }, home }); },
                     result(app, outcome) { receipt = outcome; }
                 });
                 const restored = $.signal(13, original);
@@ -88,10 +97,12 @@ async function verifyChildren(pidFile, childrenFile) {
 }
 
 async function runScenario(fixture, mode, expected) {
-    const { entry, node, home, image, refused, pidFile, childrenFile, marker, running, vips, realVips } = fixture;
+    const { entry, node, home, image, refused, pidFile, childrenFile, marker, crash, running, vips, realVips } = fixture;
+    for (const file of [pidFile, childrenFile]) { fs.rmSync(file, { force: true }); }
     const result = spawnSync("/usr/bin/osascript", ["-l", "JavaScript", entry, mode, node, home, image, refused, pidFile, childrenFile, marker, running, String(expected), vips], {
         encoding: "utf8", timeout: 30000,
-        env: { ...process.env, HOME: home, IFTP_PID_FILE: pidFile, IFTP_ACTUAL_NODE: process.execPath, IFTP_VIPS: realVips, IFTP_RUNNING: running }
+        env: { ...process.env, HOME: home, IFTP_PID_FILE: pidFile, IFTP_ACTUAL_NODE: process.execPath, IFTP_VIPS: realVips, IFTP_RUNNING: running,
+            IFTP_CRASH_PRELOAD: crash, IFTP_CRASH_REQUEST: marker }
     });
     assert.ok(fs.existsSync(marker), `kill was not reached for ${mode}: ${JSON.stringify(result)}`);
     fs.unlinkSync(marker);

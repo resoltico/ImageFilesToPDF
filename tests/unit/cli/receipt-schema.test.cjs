@@ -1,91 +1,173 @@
 "use strict";
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { receiptText } = require("../../../src/cli/receipt.js");
+const Ajv = require("ajv/dist/2020");
 const { assertReceipt } = require("../../integration/lib/receipt.cjs");
-const schema = require("../../../src/cli/receipt.schema.json");
+const { runOutcome } = require("../../../src/core/outcomes.js");
 
-function receipt() {
-    return JSON.parse(receiptText({ state: "incomplete", documents: [{ state: "saved", sources: ["/photo.png"], pages: 1, issues: [], output: "/photo.pdf", fatal: false,
-        diagnostics: [{ code: "observer-fault", message: "Optional observer failed.", stack: "private" }] }],
-    rejected: [{ path: "/vector.png", name: "vector.png", code: "unsupported-content", stage: "inspection", reason: "Unsupported content.", diagnostic: { loader: "svgload", stack: "private" } }],
-    issues: [{ code: "fault", stage: "reporting", params: {}, message: "Useful message.", diagnostic: { stack: "private", nested: [{ stack: "private", text: "stack is text" }] } }],
-    diagnostics: [{ code: "workspace-retained", stage: "workspace", message: "Retained work.", diagnostic: { path: "/tmp/run-A12345" } }], elapsedMs: 1000, reviewed: true, extra: "private" }));
+const schemaText = (name) => require("../../../src/cli/schemas.js").schemaText(name);
+const resultText = (operation, result) => require("../../../src/cli/receipt.js").resultText(operation, result);
+
+function saved() {
+    return { state: "saved", sources: ["/photo.png"], intended: "/photo.pdf", pages: 1, issues: [], output: "/photo.pdf" };
 }
 
-test("the actual serialized receipt and documented receipt example satisfy the same schema", () => {
-    assertReceipt(receipt());
-    const text = fs.readFileSync(path.resolve(__dirname, "../../../HEADLESS.md"), "utf8");
-    const examples = [...text.matchAll(/```json\n(?<json>[\s\S]*?)\n```/gu)].map((match) => JSON.parse(match.groups.json)).filter((value) => Object.hasOwn(value, "state"));
-    assert.equal(examples.length, 1); examples.forEach(assertReceipt);
-    for (const field of Object.keys(schema.properties)) { assert.ok(text.includes(`| \`${field}\` |`), field); }
+test("machine schema validates an actual result and rejects missing or contradictory confirmation", () => {
+    const receipt = JSON.parse(resultText("convert", { ...runOutcome([saved()]), elapsedMs: 50 }));
+    assertReceipt(receipt);
+    assert.equal(receipt.elapsedMs, 50);
+    for (const change of [
+        (record) => { delete record.output; },
+        (record) => { delete record.intended; },
+        (record) => { record.recovery = "/elsewhere.pdf"; },
+        (record) => { record.pages = -1; },
+        (record) => { record.state = "not-started"; }
+    ]) {
+        const altered = JSON.parse(JSON.stringify(receipt));
+        change(altered.documents[0]);
+        assert.throws(() => assertReceipt(altered));
+    }
+    assertReceipt(JSON.parse(resultText("plan", runOutcome())));
 });
 
-test("independent receipt violations are refused rather than silently redefining the documented contract", () => {
-    const changes = [
-        (value) => { value.rejected[0].message = value.rejected[0].reason; delete value.rejected[0].reason; },
-        (value) => { value.rejected[0].message = "Competing field."; },
-        (value) => { delete value.documents[0].output; },
-        (value) => { value.documents[0].state = "recovered"; delete value.documents[0].output; },
-        (value) => { value.documents[0].state = "failed"; },
-        (value) => { value.documents[0].state = "failed"; delete value.documents[0].output; value.documents[0].recovery = null; },
-        (value) => { value.documents[0].fatal = "yes"; },
-        (value) => { value.issues[0].diagnostic.nested[0].stack = "private"; },
-        (value) => { value.documents[0].diagnostics[0].stack = "private"; },
-        (value) => { delete value.issues[0].params; },
-        (value) => { value.state = "cancelled"; }
-    ];
-    for (const change of changes) { const value = receipt(); change(value); assert.throws(() => assertReceipt(value)); }
-    const recovered = receipt(); recovered.documents[0].state = "recovered"; recovered.documents[0].recovery = "/tmp/kept.pdf"; delete recovered.documents[0].output;
-    assertReceipt(recovered);
-    const failed = receipt(); failed.documents[0].state = "failed"; delete failed.documents[0].output; assertReceipt(failed);
+test("request schema requires the version, explicit destination and ordered inputs", () => {
+    const validate = new Ajv({ allErrors: true }).compile(JSON.parse(schemaText("request")));
+    const good = { schemaVersion: 1, inputs: ["one.jpg", "two.jpg"], destination: { kind: "file", path: "out.pdf" }, settings: { quality: 92 } };
+    assert.equal(validate(good), true);
+    for (const patch of [{ schemaVersion: 2 }, { inputs: [] }, { destination: { kind: "file" } }, { settings: { typo: 1 } }, { recursive: "true" }]) {
+        assert.equal(validate({ ...good, ...patch }), false);
+    }
 });
 
-test("setup installation hints carry package data rather than pre-rendered text", () => {
-    const value = { state: "setup-failed", documents: [], rejected: [], diagnostics: [], issues: [
-        { code: "install-hint", stage: "setup", params: { platform: "darwin", packages: ["pdfcpu"] }, message: "Install pdfcpu." }
-    ] };
-    assertReceipt(value);
-    value.issues[0].params.hint = "Install pdfcpu.";
-    assert.throws(() => assertReceipt(value));
+
+test("the published schemas enforce placement combinations and document cardinality", () => {
+    const { installedSchemas } = require("../../integration/lib/exact-machine.cjs");
+    installedSchemas(schemaText);
 });
 
-test("runtime refusal receipts identify the detected version or examined paths", () => {
-    const value = { state: "setup-failed", documents: [], rejected: [], diagnostics: [], issues: [
-        { code: "runtime-unsupported", stage: "setup", params: { minimum: "26.13.1", found: "25.9.0" }, message: "Upgrade Node.js." }
-    ] };
-    assertReceipt(value);
-    delete value.issues[0].params.found;
-    assert.throws(() => assertReceipt(value));
-    value.issues[0] = { code: "runtime-unavailable", stage: "setup",
-        params: { minimum: "26.13.1", found: [{ path: "/tool/node", version: "25.9.0" }, { path: "/other/node" }] }, message: "Upgrade Node.js." };
-    assertReceipt(value);
-    delete value.issues[0].params.found[0].path;
-    assert.throws(() => assertReceipt(value));
+test("the request schema rejects incompatible JSON encodings of otherwise valid fields", () => {
+    const validate = new Ajv().compile(JSON.parse(schemaText("request")));
+    const request = { schemaVersion: 1, inputs: ["photo.png"], destination: { kind: "beside-sources" },
+        settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+            resolutionLimit: 300, quality: 82, background: "#FFFFFF" },
+        timestamp: "20261201_010203", order: "given", allowPartial: true, recursive: false };
+    assert.equal(validate(request), true);
+    for (const change of [{ schemaVersion: "1" }, { inputs: [""] }, { inputs: [12] }, { recursive: 1 },
+        { allowPartial: "true" }, { order: "folder" }, { unknown: true }, { timestamp: "2026-12-01" },
+        { destination: { kind: "beside-sources", path: "." } }, { destination: { kind: "file", path: "" } }]) {
+        assert.equal(validate({ ...request, ...change }), false, JSON.stringify(change));
+    }
+    for (const change of [{ imageMetadata: "copy" }, { paperSize: "A3" }, { orientation: "Other" },
+        { resolutionLimit: 71 }, { resolutionLimit: 1018 }, { quality: 1.5 }, { quality: 0 }, { quality: 101 },
+        { background: "#0BAD" }]) {
+        assert.equal(validate({ ...request, settings: { ...request.settings, ...change } }), false, JSON.stringify(change));
+    }
 });
 
-test("receipt projects declared Windows paths and strips internal data at each record boundary", () => {
-    const { nativeWindowsPath } = require("../../../src/cli/paths.js");
-    const outcome = {
-        state: "incomplete", reviewed: true, elapsedMs: 2000,
-        documents: [{ state: "saved", sources: ["C:/input/one.png"], output: "C:/out/one.pdf",
-            pages: 1, issues: [], private: true }],
-        rejected: [{ code: "unsupported-format", stage: "selection", name: "notes.txt",
-            path: "C:/input/notes.txt", reason: "Unsupported.", private: true }],
-        issues: [{ code: "fault", stage: "reporting", message: "Synthetic issue.", params: { folder: "C:/out/", stack: "secret" },
-            source: "C:/input/one.png", diagnostic: { nested: [{ path: "C:/in/one.png", stack: "secret" }] }, private: true }],
-        diagnostics: [{ code: "observer-fault", message: "A value containing the word stack." }]
-    };
-    const result = JSON.parse(receiptText(outcome, nativeWindowsPath));
+test("saved and recovered paths are disjoint, and declared result records reject unknown fields", () => {
+    const result = JSON.parse(resultText("convert", runOutcome([saved()])));
+    const [document] = result.documents;
+    const issue = { code: "output-exists", stage: "publication", params: { path: document.intended }, message: "Occupied." };
+    const incomplete = { ...result, state: "incomplete", issues: [issue] };
+    assertReceipt(incomplete);
+    for (const replacement of [
+        { ...document, output: 1 }, { ...document, recovery: "/unverified.pdf" },
+        { ...document, state: "recovered", recovery: "/private/held.pdf" },
+        { ...document, pages: 1.5 }, { ...document, sources: [""] }, { ...document, diagnostics: ["opaque"] },
+        { ...document, unknown: true }
+    ]) {
+        assert.throws(() => assertReceipt({ ...incomplete, documents: [replacement] }));
+    }
+    for (const field of ["code", "stage", "params", "message"]) {
+        const patch = { ...issue };
+        delete patch[field];
+        assert.throws(() => assertReceipt({ ...incomplete, issues: [patch] }));
+    }
+    assert.throws(() => assertReceipt({ ...incomplete, issues: [{ ...issue, params: [] }] }));
+    assert.throws(() => assertReceipt({ ...incomplete, diagnostics: [null] }));
+    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 2 }));
+    assert.throws(() => assertReceipt({ ...incomplete, state: "ready" }));
+});
+
+test("complete plan and conversion receipts exclude issues and rejected inputs", () => {
+    const issue = { code: "output-exists", stage: "publication", params: { path: "/photo.pdf" }, message: "Occupied." };
+    const refusal = { code: "missing", stage: "selection", path: "/absent.png", name: "absent.png", reason: "Missing." };
+    const envelope = { schemaVersion: 1, state: "complete", issues: [], diagnostics: [] };
+    const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+        resolutionLimit: 300, quality: 82, background: "#FFFFFF" }, destination: { kind: "beside-sources" },
+    provisionalNames: false, duplicates: [{ path: "/alias.png", admitted: "/photo.png" }], skipped: ["/note.txt"],
+    rejected: [], documents: [{ sources: ["/photo.png"], intended: "/photo.pdf" }] };
+    const planning = { ...envelope, operation: "plan", plan };
+    assertReceipt(planning);
+    assertReceipt({ ...planning, state: "incomplete", issues: [issue], plan: { ...plan, rejected: [refusal] } });
+    assert.throws(() => assertReceipt({ ...planning, issues: [issue] }));
+    for (const fields of [{ rejected: [refusal] }, { documents: [] }, { provisionalNames: "false" },
+        { duplicates: [{ path: "/alias.png" }] }, { skipped: [false] }]) {
+        assert.throws(() => assertReceipt({ ...planning, plan: { ...plan, ...fields } }));
+    }
+    const conversion = { ...envelope, operation: "convert", rejected: [], documents: [saved()] };
+    assertReceipt(conversion);
+    for (const fields of [{ issues: [issue] }, { rejected: [refusal] }, { documents: [{ ...saved(), issues: [issue] }] }]) {
+        assert.throws(() => assertReceipt({ ...conversion, ...fields }));
+    }
+});
+
+test("schemas advertise the version and reject records missing one independently required field", () => {
+    const schemas = new Ajv({ allErrors: true });
+    for (const name of ["request", "result"]) {
+        const schema = JSON.parse(schemaText(name));
+        assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
+        assert.equal(schema.title, `Image Files to PDF ${name} v1`);
+        schemas.compile(schema);
+    }
+    const result = { schemaVersion: 1, operation: "convert", state: "incomplete", issues: [], diagnostics: [], documents: [], rejected: [] };
     assertReceipt(result);
-    assert.equal(result.elapsed, "2 seconds");
-    assert.equal(result.documents[0].sources[0], "C:\\input\\one.png");
-    assert.equal(result.documents[0].output, "C:\\out\\one.pdf");
-    assert.equal(result.rejected[0].path, "C:\\input\\notes.txt");
-    assert.equal(result.issues[0].source, "C:\\input\\one.png");
-    assert.deepEqual(result.issues[0].params, { folder: "C:\\out\\" });
-    assert.deepEqual(result.issues[0].diagnostic, { nested: [{ path: "C:\\in\\one.png" }] });
-    assert.doesNotMatch(JSON.stringify(result), /"reviewed"|"elapsedMs"|"private"|"stack":/u);
+    for (const field of Object.keys(result)) {
+        const copy = { ...result };
+        delete copy[field];
+        assert.throws(() => assertReceipt(copy), field);
+    }
+    const selected = { code: "missing", stage: "selection", path: "/none.png", name: "none.png", reason: "Missing." };
+    assertReceipt({ ...result, rejected: [selected] });
+    for (const field of Object.keys(selected)) {
+        const copy = { ...selected };
+        delete copy[field];
+        assert.throws(() => assertReceipt({ ...result, rejected: [copy] }), field);
+    }
+});
+
+test("document issue and recovery constraints also apply within incomplete results", () => {
+    const result = { schemaVersion: 1, operation: "convert", state: "incomplete", issues: [], diagnostics: [], rejected: [] };
+    const issue = { code: "publish-failed", stage: "publication", params: {}, message: "Publication failed.", source: "/photo.png" };
+    const record = { state: "recovered", intended: "/out/result.pdf", sources: ["/photo.png"], pages: 1, issues: [issue],
+        recovery: "/private/result.pdf" };
+    assertReceipt({ ...result, documents: [record] });
+    for (const fields of [{ recovery: undefined }, { issues: [{ ...issue, source: 3 }] }, { state: "failed" }]) {
+        assert.throws(() => assertReceipt(JSON.parse(JSON.stringify({ ...result, documents: [{ ...record, ...fields }] }))));
+    }
+});
+
+test("request schemas require their envelope and distinguish custom colors from the preset menu", () => {
+    const validate = new Ajv().compile(JSON.parse(schemaText("request")));
+    const request = { schemaVersion: 1, inputs: ["image.png"], destination: { kind: "beside-sources" },
+        order: "natural", settings: { background: " #C7DAE8 " } };
+    assert.equal(validate(request), true);
+    for (const field of ["schemaVersion", "inputs", "destination"]) {
+        const incomplete = { ...request };
+        delete incomplete[field];
+        assert.equal(validate(incomplete), false, field);
+    }
+    const exact = { ...request, destination: { kind: "directory", path: "/out" } };
+    delete exact.settings;
+    assert.equal(validate(exact), false);
+    assert.equal(validate({ ...exact, settings: { mode: "separate" } }), true);
+});
+
+test("the result contract rejects an unknown document state even without a path claim", () => {
+    const receipt = { schemaVersion: 1, operation: "convert", state: "incomplete", issues: [], diagnostics: [], rejected: [],
+        documents: [{ state: "garbled", sources: ["/in/a.png"], pages: 0, intended: "/out/a.pdf", issues: [] }] };
+    assert.throws(() => assertReceipt(receipt));
+    receipt.documents[0].state = "failed";
+    assertReceipt(receipt);
 });

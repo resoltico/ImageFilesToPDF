@@ -275,3 +275,28 @@ test("teardown after a bridge throws a non-error value retains both diagnostics"
     assert.throws(session(engine, hooks()).run, (error) =>
         error.diagnostic.earlier === "Unknown error" && error.diagnostic.message === "Could not close the watcher.");
 });
+
+test("the paired client forwards exact intent and only sends Create after preview consent", () => {
+    const destination = { kind: "file", path: "/out/report.pdf" };
+    const plan = { settings: DEFAULT_SETTINGS, destination, documents: [{ intended: destination.path, sources: ["/in/a.png"] }],
+        provisionalNames: false, rejected: [], skipped: [], duplicates: [] };
+    for (const decision of [true, false, undefined, "Create", null]) {
+        const engine = scriptedChild({
+            output: [line(HELLO)],
+            answer: ({ type }) => ({
+                start: [line({ type: "settings-needed", context: CONTEXT })],
+                settings: [line({ type: "preview", plan, issues: [] })],
+                create: [line({ type: "settings-accepted", values: DEFAULT_SETTINGS }), line(OUTCOME)],
+                "change-destination": [line(OUTCOME)],
+                stop: [line(OUTCOME)]
+            })[type] ?? []
+        });
+        const choice = hooks({ destination: () => destination, ...(decision === null ? {} : {
+            preview(observed) { assert.deepEqual(observed, plan); return decision; }
+        }) });
+        assert.deepEqual(session(engine, choice).run(), RECEIPT);
+        assert.deepEqual(engine.sent[1].destination, destination);
+        const expected = new Map([[true, "create"], [false, "change-destination"]]);
+        assert.equal(engine.sent[2].type, expected.get(decision) ?? "stop");
+    }
+});

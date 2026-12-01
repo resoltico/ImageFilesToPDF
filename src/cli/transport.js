@@ -1,25 +1,99 @@
 "use strict";
+
 const { Buffer } = require("node:buffer");
 const { stdout, stderr } = require("node:process");
-const { reportText } = require("../core/run-report.js");
+const { errorMessage } = require("../core/errors.js");
+const { message } = require("../core/messages.js");
+const { progressText } = require("../core/progress.js");
+const { formatDuration, plural } = require("../core/formatting.js");
+const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { exitCode } = require("./exit-code.js");
-const { receiptText, displayPath } = require("./receipt.js");
+const { resultText, displayPath } = require("./receipt.js");
 
 function write(stream, text) {
     return new Promise((resolve) => {
-        // Node emits stream errors after the callback. Keep the listener for the invocation.
-        // Keep stream failures local so neither prose nor a failed receipt triggers a second receipt.
-        stream.on("error", () => resolve(false));
+        // Stream errors can follow the write callback. Keep the listener for the invocation.
+        stream.once("error", () => resolve(false));
         try { stream.write(Buffer.from(text, "utf8"), (error) => resolve(!error)); }
         catch { resolve(false); }
     });
 }
 
-async function report(result, output = stdout, errors = stderr) {
-    const prose = await write(errors, `${reportText(result, true, displayPath)}\n`);
-    const receipt = await write(output, receiptText(result));
-    if (!receipt) { await write(errors, "Standard output could not be completed.\n"); }
-    return prose && receipt ? exitCode(result) : 1;
+const HEXADECIMAL = 16;
+
+function safe(text) {
+    return String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => `\\u{${character.codePointAt(0).toString(HEXADECIMAL)}}`);
 }
 
-module.exports = { report, write };
+function humanPath(path) { return safe(displayPath(path)); }
+
+function effectiveSettings(settings) {
+    return Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
+        const value = [settings[field], unit].filter(Boolean).join(" ");
+        const hint = kind === "integer" && description ? ` (${description})` : "";
+        return `  ${name} — ${safe(value)}${hint}`;
+    });
+}
+
+function humanResult(operation, result) {
+    const { plan, documents, elapsedMs } = result;
+    if (operation === "plan") {
+        if (!plan) { return ""; }
+        const ordered = plan.documents.flatMap(({ intended, sources }) => [
+            `Planned PDF ${humanPath(intended)}`, ...sources.map((source) => `  ${humanPath(source)}`)
+        ]);
+        return [`Plan includes ${plural(plan.documents.length, "PDF")}.`, "Effective page settings", ...effectiveSettings(plan.settings),
+            ...(plan.provisionalNames ? ["Separate filenames are provisional until conversion checks the destination filesystem."] : []),
+            ...ordered, ...plan.duplicates.map(({ path, admitted }) => `Duplicate ${humanPath(path)} (using ${humanPath(admitted)})`),
+            ...plan.skipped.map((path) => `Skipped ${humanPath(path)}`)].join("\n");
+    }
+    let heading = "noPdfCreated";
+    if (documents.some((document) => document.output)) { heading = "reportSaved"; }
+    else if (documents.some((document) => document.recovery)) { heading = "reportRecoveries"; }
+    return [message(heading),
+        ...documents.flatMap(({ output, recovery }) => [output && humanPath(output), recovery && `Recovery ${humanPath(recovery)}`].filter(Boolean)),
+        ...(elapsedMs === undefined ? [] : [message("reportElapsed", { time: formatDuration(elapsedMs) })])].join("\n");
+}
+
+function humanIssues(result) {
+    const issues = [...result.issues, ...result.documents.flatMap((document) => document.issues)];
+    return [...issues.map((issue) => issue.source ? `${humanPath(issue.source)} — ${safe(issue.message)}` : safe(issue.message)),
+        ...result.rejected.map(({ path, name, reason }) => `${humanPath(path || name)} — ${safe(reason)}`),
+        ...result.diagnostics.filter(({ stage }) => stage === "workspace").map(({ message: wording, diagnostic }) =>
+            `${safe(wording)} ${humanPath(diagnostic.path)}`)].join("\n");
+}
+
+async function report({ operation, machine }, result, output = stdout, errors = stderr) {
+    if (machine) {
+        if (await write(output, resultText(operation, result))) { return exitCode(result); }
+        await write(errors, "Standard output could not be completed.\n");
+        return 1;
+    }
+    const text = humanResult(operation, result);
+    const diagnostics = humanIssues(result);
+    const sent = !text || await write(output, `${text}\n`);
+    const reported = !diagnostics || await write(errors, `${diagnostics}\n`);
+    return sent && reported ? exitCode(result) : 1;
+}
+
+function reportUnexpectedFailure(error) {
+    return write(stderr, `${message("commandFailedUnexpectedly", { detail: safe(errorMessage(error)) })}\n`);
+}
+
+function terminalProgress(stream = stderr) {
+    if (!stream.isTTY) { return undefined; }
+    let prior = "";
+    let failed = false;
+    stream.on("error", () => { failed = true; });
+    return {
+        start: () => undefined, pause: () => undefined, close: () => undefined,
+        report(event) {
+            const { wording, detailText } = progressText(event);
+            if (failed || wording === prior) { return; }
+            prior = wording;
+            stream.write(`${[wording, detailText].filter(Boolean).map(safe).join(" · ")}\n`);
+        }
+    };
+}
+
+module.exports = { report, reportUnexpectedFailure, write, terminalProgress };

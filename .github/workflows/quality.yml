@@ -15,10 +15,10 @@ on:
 permissions:
   contents: read
 
-# A newer push supersedes a pull request's earlier run. Runs on main are never
-# cancelled: every merged commit gets a complete verdict.
+# A newer push supersedes a pull request's earlier run. Other events get their
+# own groups so queued runs cannot replace one another.
 concurrency:
-  group: quality-${{ github.event.pull_request.number || github.ref }}
+  group: quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -35,6 +35,7 @@ jobs:
           cache: npm
       - run: npm install --global "$(node --print 'require("./package.json").packageManager')"
       - run: npm ci --ignore-scripts
+      - run: npm test
       # `quality` deliberately does not build first: it verifies the committed
       # artifact against src/, so a stale dist/ fails here instead of shipping.
       - run: npm run quality

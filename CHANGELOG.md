@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
-- The CLI reports omitted items as issues even if every planned PDF was saved. Its receipt stays incomplete and it exits 1.
-- Finder previews use the conversion plan for both PDF modes. Mode switching updates the number of PDFs, pages and intended folders immediately.
-- Finder offers Use Defaults when saved settings are unreadable or invalid. Engine refusals reopen the attempted settings, and only accepted settings are remembered.
+- Replace settings-only CLI calls with `convert` or `plan` and an explicit destination. Scripts must use versioned `machine` requests and results. See [Command line](HEADLESS.md).
+- CLI folders scan one level unless recursive. Input refusals block publication unless partial conversion is allowed. Given order requires explicit files.
+- The CLI strips source image metadata by default and re-encodes eligible JPEGs. Opt into preserve for byte-for-byte embedding. Finder keeps preserve as its default.
+- Plans report effective settings, page order, duplicates, refusals and destination intent without PDF or case-tree writes.
+- Save to an exact PDF filename or existing output directory. Occupied exact targets refuse without suffixing or Downloads recovery. Choose beside-source placement to keep automatic naming.
+- Finder adds native Save to… file and folder choosers. Select Create after reviewing the engine's plan. Previous saved settings require Use Defaults or Cancel.
+- Finder reopens attempted settings after refusal and remembers only accepted page settings.
 - Finder requires the paired embedded engine before sending the selection. Late connection faults preserve any confirmed result received from the engine.
 - Finder renders progress changes even when the engine sends them together. A complete receipt takes priority over a Stop requested during the same read.
 - Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable even if the private original changes during cleanup.

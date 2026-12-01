@@ -76,7 +76,7 @@ test("only active conversations expose Stop, including review and correction", (
 
 test("delayed prompts and acceptance do not change a stopped conversation", () => {
     const session = conversation();
-    for (const type of ["hello", "start", "stop", "review", "settings-needed", "settings-invalid", "settings-accepted", "progress"]) {
+    for (const type of ["hello", "start", "stop", "review", "settings-needed", "settings-invalid", "settings-accepted", "preview", "progress"]) {
         session.accept(type);
     }
     assert.equal(session.stopping, true);
