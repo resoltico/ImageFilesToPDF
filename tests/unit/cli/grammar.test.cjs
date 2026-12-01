@@ -50,7 +50,9 @@ test("human argument errors identify the offending option and how to fix it", ()
         [["convert", "--output", "a.pdf", "--output-dir", "folder", "a.png"], /Choose one of --output, --output-dir or --beside-sources/u],
         [["plan", "--beside-sources"], /at least one input path/u]
     ]) {
-        assert.match(parseArgs(args).problem, expected, args.join(" "));
+        const command = parseArgs(args);
+        assert.equal(command.operation, args[0]);
+        assert.match(command.problem, expected, args.join(" "));
     }
 });
 

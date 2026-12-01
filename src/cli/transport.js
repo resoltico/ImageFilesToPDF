@@ -57,7 +57,7 @@ function humanIssues(result) {
     return [...issues.map((issue) => issue.source ? `${humanPath(issue.source)} — ${safe(issue.message)}` : safe(issue.message)),
         ...result.rejected.map(({ path, name, reason }) => `${humanPath(path || name)} — ${safe(reason)}`),
         ...result.diagnostics.filter(({ stage }) => stage === "workspace").map(({ message: wording, diagnostic }) =>
-            `${safe(wording)} ${humanPath(diagnostic?.path ?? "")}`)].join("\n");
+            `${safe(wording)} ${humanPath(diagnostic.path)}`)].join("\n");
 }
 
 async function report({ operation, machine }, result, output = stdout, errors = stderr) {

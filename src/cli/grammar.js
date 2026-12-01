@@ -23,7 +23,7 @@ function machineArgs(args) {
     return { kind: "run", operation, machine: true, file };
 }
 
-function humanArgs(operation, args) {
+function humanArgs(args) {
     const flags = new Map();
     const inputItems = [];
     let operandsOnly = false;
@@ -46,7 +46,7 @@ function humanArgs(operation, args) {
     const destinations = ["--output", "--output-dir", "--beside-sources"].filter((flag) => flags.has(flag));
     if (destinations.length !== 1) { return { problem: "Choose one of --output, --output-dir or --beside-sources." }; }
     if (inputItems.length === 0) { return { problem: "Provide at least one input path." }; }
-    return { kind: "run", operation, inputItems, flags, destination: destinations[0] };
+    return { kind: "run", inputItems, flags, destination: destinations[0] };
 }
 
 function parseArgs(args) {
@@ -56,7 +56,7 @@ function parseArgs(args) {
     if (verb === "machine") { return machineArgs(rest); }
     if (OPERATIONS.has(verb)) {
         if (rest.length === 1 && ["--help", "-h"].includes(rest[0])) { return { kind: "help" }; }
-        return humanArgs(verb, rest);
+        return { operation: verb, ...humanArgs(rest) };
     }
     return { problem: "Choose convert, plan or machine." };
 }
