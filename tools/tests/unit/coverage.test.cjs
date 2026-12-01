@@ -63,12 +63,12 @@ const SOURCE = [
     ""
 ].join("\n");
 
-function recorded(runs) {
+function recorded(runs, source = SOURCE) {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-coverage-test-"));
     const folder = path.join(outer, "checkout");
     const coverage = path.join(outer, "v8");
     fs.mkdirSync(path.join(folder, "src"), { recursive: true });
-    fs.writeFileSync(path.join(folder, "src", "pick.js"), SOURCE);
+    fs.writeFileSync(path.join(folder, "src", "pick.js"), source);
     fs.writeFileSync(path.join(outer, "outside.js"), "\"use strict\";\n");
     for (const flag of runs) {
         const result = spawnSync(process.execPath, [path.join(folder, "src", "pick.js"), flag], { env: { ...process.env, NODE_V8_COVERAGE: coverage } });
@@ -106,6 +106,27 @@ test("what ran on any machine ran, though a process that took a branch need not 
     // "a" leaves the right side of || at zero; "b" runs it at its parent's count, which V8 does not report.
     const { gaps } = await gapsAfter(["a"], ["b", "c"]);
     assert.deepEqual(gaps, ["src/pick.js:7: line not run", "src/pick.js:7: function never never called"]);
+});
+
+test("the raw range between an always-throwing catch and its finally is not a branch", async (context) => {
+    const source = `
+"use strict";
+let closed = 0;
+async function read(fail) {
+    try {
+        await Promise.resolve();
+        if (fail) { throw new Error("read"); }
+        return 1;
+    } catch (error) {
+        throw error;
+    } finally { closed += 1; }
+}
+Promise.allSettled([read(false), read(true)]).then(() => { require("node:assert/strict").equal(closed, 2); });
+`;
+    const { readV8Coverage, nativeGaps } = await load();
+    const { outer, folder, coverage } = recorded([""], source);
+    context.after(() => fs.rmSync(outer, { recursive: true }));
+    assert.deepEqual(nativeGaps([readV8Coverage(coverage, folder)], ["src/pick.js"], () => source), []);
 });
 
 test("a file in scope that no process loaded is named", async () => {

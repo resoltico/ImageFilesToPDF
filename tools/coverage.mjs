@@ -88,7 +88,12 @@ function addScript(record, functions) {
         const [whole, ...blocks] = entry.ranges;
         // The script itself is the unnamed range at offset 0, not a function of the source.
         if (whole.startOffset > 0) { record.functions.set(whole.startOffset, entry.functionName || "(anonymous)"); }
-        if (entry.isBlockCoverage) { for (const block of blocks) { record.branches.add(block.startOffset); } }
+        if (entry.isBlockCoverage) {
+            for (const { startOffset, endOffset } of blocks) {
+                // V8 can report a block containing only whitespace, such as the space before finally.
+                if (record.source.slice(startOffset, endOffset).trim() !== "") { record.branches.add(startOffset); }
+            }
+        }
     }
 }
 
@@ -108,7 +113,8 @@ export function readV8Coverage(directory, checkout) {
             const relative = relativeTo(root, file);
             if (!relative.startsWith("../") && !path.isAbsolute(relative)) {
                 if (!files.has(relative)) {
-                    files.set(relative, { ran: new Uint8Array(fs.readFileSync(file, "utf8").length), branches: new Set(), functions: new Map() });
+                    const source = fs.readFileSync(file, "utf8");
+                    files.set(relative, { source, ran: new Uint8Array(source.length), branches: new Set(), functions: new Map() });
                 }
                 addScript(files.get(relative), script.functions);
             }
