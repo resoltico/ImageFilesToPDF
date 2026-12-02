@@ -66,16 +66,21 @@ test("a discovered folder replaced after listing cannot contribute a child with 
     const replacement = await tree.inspect(`${area.fresh}/page.png`);
     assert.notEqual(original.identity, replacement.identity);
     assert.deepEqual(stable.images.map(({ identity }) => identity), [original.identity]);
+    const { lstatSync } = fs;
     const raced = { ...tree, async entries(directory, expected, explicit) {
         const listing = await tree.entries(directory, expected, explicit);
-        if (directory === area.nested) { replaceWith(area, area.nested); }
+        if (directory === area.nested) {
+            // Hold the root observation stable so refusal must come from the listed folder.
+            const observedRoot = lstatSync(area.root, { bigint: true });
+            replaceWith(area, area.nested);
+            context.mock.method(fs, "lstatSync", (target, options) => target === area.root ? observedRoot : lstatSync(target, options));
+        }
         return listing;
     } };
     const result = await select(raced, area.root);
     assert.deepEqual(result.images, []);
     assert.deepEqual(result.skipped, []);
-    // The replacement also changed the containing root directory.
-    assert.deepEqual(result.rejected.map(({ code, path: file }) => [file, code]), [[area.root, "folder-changed"]]);
+    assert.deepEqual(result.rejected.map(({ code, path: file }) => [file, code]), [[area.nested, "folder-changed"]]);
 });
 
 test("an already listed parent that becomes platform-hidden is skipped unless explicitly selected",

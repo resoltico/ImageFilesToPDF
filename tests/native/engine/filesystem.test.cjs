@@ -313,13 +313,17 @@ test("a replacement at descent cannot introduce source candidates", async (conte
     fs.mkdirSync(nested);
     fs.writeFileSync(`${nested}/original.png`, "original");
     const { tree } = localFilesystem(null, null);
+    const { lstatSync } = fs;
     const replace = () => {
+        // Isolate the child's identity check from filesystem-specific updates to its parent.
+        const observedRoot = lstatSync(root, { bigint: true });
         fs.renameSync(nested, `${root}/renamed`);
         fs.mkdirSync(nested);
         fs.writeFileSync(`${nested}/injected.png`, "replacement");
+        context.mock.method(fs, "lstatSync", (target, options) => target === root ? observedRoot : lstatSync(target, options));
     };
     assert.deepEqual(await walkAtEntry(tree, root, nested, replace), {
-        found: [], skipped: [], refused: [{ path: root, code: "folder-changed" }]
+        found: [], skipped: [], refused: [{ path: nested, code: "folder-changed" }]
     });
 });
 
