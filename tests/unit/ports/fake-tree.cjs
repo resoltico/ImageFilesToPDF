@@ -3,9 +3,8 @@
 /*
  * A filesystem tree the walk can be driven against.
  *
- * Shaped like the real one: entries() lists a folder or answers null when it
- * cannot be read, and inspect() says what a path is and which file it is in
- * one answer, because that is what one call to attributesOfItemAtPath gives.
+ * Shaped like the real tree: an opened listing provides names and inspection
+ * of those names. Direct inspection resolves a separately selected path.
  *
  * Identity defaults to the path, which is what a filesystem where every name
  * is its own file would say. A test that wants two names to be one file --
@@ -14,7 +13,10 @@
  */
 function treeOf(shape, kinds = {}, identities = {}) {
     return {
-        entries: (path) => shape[path] ?? null,
+        entries(folder) {
+            const names = shape[folder];
+            return names ? { names, validate: () => null, inspect: (name) => this.inspect(this.standardize(`${folder}/${name}`)) } : { kind: "unreadable" };
+        },
 
         inspect(path) {
             const kind = kinds[path] ?? (shape[path] ? "directory" : "file");

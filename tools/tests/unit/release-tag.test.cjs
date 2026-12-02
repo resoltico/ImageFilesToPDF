@@ -51,3 +51,15 @@ test("a tag cannot be checked while the version files disagree", async () => {
         /versions disagree/u
     );
 });
+
+test("the newest dated changelog entry must match the tag", async () => {
+    const { checkReleaseTag } = await loadConsistency();
+    const prefix = "# Changelog\n\n## [Unreleased]\n\n### [9.9.9] - 2026-01-01\n\n";
+    for (const changelog of [prefix, `${prefix}## [1.2.3]\n`]) {
+        await assert.rejects(() => checkReleaseTag("v1.2.3", fakeRepo({ "CHANGELOG.md": changelog })), /newest dated entry/u);
+    }
+    const older = "## [1.2.2] - 2026-01-01\n";
+    const current = "## [1.2.3] - 2026-02-01\n";
+    await assert.rejects(() => checkReleaseTag("v1.2.3", fakeRepo({ "CHANGELOG.md": prefix + older + current })), /newest dated changelog entry is 1\.2\.2/u);
+    assert.equal(await checkReleaseTag("v1.2.3", fakeRepo({ "CHANGELOG.md": prefix + current + older })), "1.2.3");
+});

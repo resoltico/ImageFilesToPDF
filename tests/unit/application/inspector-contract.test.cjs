@@ -63,7 +63,7 @@ test("ordinary candidates are inspected in bounded batches before producing admi
     const host = createConversionFixture({ files: ["/a.png", "/b.png"] });
     const job = makeJob(host);
     const selection = { images: ["/a.png", "/b.png"].map((path) => ({ path, originalName: path.slice(1), folder: "/" })), rejected: [], selectedFolders: 0 };
-    const result = (await inspectCandidates(conversionOperations(host.operations, job.tools), selection, { sources: job.sources, progress: createProgress([]) }));
+    const result = (await inspectCandidates(conversionOperations(host.operations, job.tools), selection, { sources: job.sources, progress: createProgress([]), order: "given" }));
     assert.equal(result.images.length, 2);
     assert.equal(result.images[0].admission.identity, "/a.png");
     assert.ok(host.commands.some((command) => command.slice(1).join(" ") === "-a /a.png /b.png"));

@@ -149,7 +149,7 @@ function runQuickAction(input, ports = finder) {
     if (!report) { return undefined; }
     if (report.state === "canceled" && report.documents.length === 0 && report.issues.every(({ code }) => code === "canceled")) { return undefined; }
     report.diagnostics.push(...progress.diagnostics);
-    if (report.issues.length === 1 && report.issues[0].code === "no-images") { return ports.noImages(app, report.rejected, report.diagnostics); }
+    if (report.issues.length === 1 && report.issues[0].code === "no-images") { return ports.noImages(app, report); }
     try { return ports.result(app, report); }
     catch (caught) {
         const error = hostError(caught);

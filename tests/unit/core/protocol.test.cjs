@@ -6,9 +6,11 @@ const { encodeMessage, decodeMessage, requireHello } = require("../../../src/cor
 const { validateMessage } = inspectModule(require.resolve("../../../src/core/protocol.js"), ["validateMessage"]);
 
 const settings = { mode: "combined" };
-const context = { count: 1, selectedFolders: 0, previews: { combined: { pages: 1, documents: 1, folders: ["/photos"] }, separate: { pages: 1, documents: 1, folders: ["/photos"] } }, rejected: [] };
+const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+const evidence = { duplicates: [], skipped: [] };
+const context = { ...evidence, count: 1, selectedFolders: 0, previews: { combined: { pages: 1, documents: 1, folders: ["/photos"] }, separate: { pages: 1, documents: 1, folders: ["/photos"] } }, rejected: [] };
 const issue = { code: "tool-missing", stage: "setup", params: {}, message: "A required tool is missing.", diagnostic: { stack: "private", detail: true } };
-const receipt = { state: "setup-failed", documents: [], rejected: [], issues: [issue], diagnostics: [] };
+const receipt = { ...evidence, settings: null, state: "setup-failed", documents: [], rejected: [], issues: [issue], diagnostics: [] };
 const client = [
     { type: "start", inputItems: ["/photos/one.png"], toolPaths: { vips: "/my tools/vips", pdfcpu: "/bin/pdfcpu" } },
     { type: "continue" }, { type: "cancel" }, { type: "settings", values: settings }, { type: "stop" }
@@ -84,7 +86,7 @@ test("outcomes and review contexts reject malformed nested records", () => {
     const recovered = { state: "recovered", sources: ["/photo.png"], recovery: "/home/Downloads/photo.pdf", pages: 1, issues: [issue] };
     const failed = { state: "failed", sources: ["/photo.png"], pages: 0, issues: [issue] };
     const refused = { path: "/notes.pdf", code: "unsupported-format", stage: "selection", name: "notes.pdf", reason: "Unsupported.", diagnostic: {} };
-    const asOutcome = (documents) => ({ type: "outcome", receipt: { ...receipt, state: "incomplete", documents, rejected: [refused] } });
+    const asOutcome = (documents) => ({ type: "outcome", receipt: { ...receipt, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [refused] } });
     assert.doesNotThrow(() => validateMessage("engine", asOutcome([saved, recovered, failed])));
     assert.doesNotThrow(() => validateMessage("engine", { type: "review", context: { ...context, rejected: [refused] } }));
     for (const record of [
@@ -107,7 +109,7 @@ test("a line that is not JSON is refused in the catalog's words", () => {
 
 test("every list entry, every document state and the output rule are checked", () => {
     assert.throws(() => decodeMessage("client", JSON.stringify({ type: "start", inputItems: ["/a.png", 5], toolPaths: {} })), /fields are invalid/u);
-    const outcome = (documents) => JSON.stringify({ type: "outcome", receipt: { state: "incomplete", documents, rejected: [], issues: [], diagnostics: [] } });
+    const outcome = (documents) => JSON.stringify({ type: "outcome", receipt: { ...evidence, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [], issues: [], diagnostics: [] } });
     const document = (state, extra = {}) => ({ state, sources: ["/a.png"], pages: 1, issues: [], ...extra });
     for (const state of ["failed", "canceled", "not-started"]) { assert.equal(decodeMessage("engine", outcome([document(state)])).type, "outcome"); }
     assert.equal(decodeMessage("engine", outcome([document("saved", { output: "/a.pdf" })])).type, "outcome");
@@ -136,7 +138,6 @@ test("progress distinguishes image detail, operation counts and malformed mixtur
 });
 
 test("acceptance is an engine-only frame with complete valid settings", () => {
-    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
     const accepted = { type: "settings-accepted", values: DEFAULT_SETTINGS };
     assert.deepEqual(decodeMessage("engine", encodeMessage("engine", accepted)), accepted);
     assert.throws(() => validateMessage("client", accepted), /message type is invalid/u);
@@ -145,21 +146,19 @@ test("acceptance is an engine-only frame with complete valid settings", () => {
 });
 
 test("Finder preview validates exact destination drafts and ordered engine intent", () => {
-    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
     const submission = { type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: "/out/annex.pdf" } };
     assert.deepEqual(decodeMessage("client", encodeMessage("client", submission)), submission);
     for (const destination of [{ kind: "remote", path: "/out" }, { kind: "file" }, { kind: "beside-sources", path: "/out" }]) {
         assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields/u);
     }
     const plan = { settings: DEFAULT_SETTINGS, destination: submission.destination, provisionalNames: false,
-        documents: [{ sources: ["/in/b.png", "/in/a.png"], intended: "/out/annex.pdf" }], rejected: [], skipped: [], duplicates: [{ path: "/in/c.png", admitted: "/in/a.png" }] };
+        documents: [{ sources: ["/in/b.png", "/in/a.png"], intended: "/out/annex.pdf" }] };
     const preview = { type: "preview", plan, issues: [] };
     assert.deepEqual(decodeMessage("engine", encodeMessage("engine", preview)), preview);
     assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
 });
 
 test("the paired protocol accepts both placement choices and refuses a single bad entry in a valid preview", () => {
-    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
     const submission = { type: "settings", values: DEFAULT_SETTINGS };
     for (const destination of [{ kind: "beside-sources" }, { kind: "directory", path: "/out" }]) {
         assert.deepEqual(decodeMessage("client", encodeMessage("client", { ...submission, destination })).destination, destination);
@@ -168,11 +167,37 @@ test("the paired protocol accepts both placement choices and refuses a single ba
         assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields are invalid/u);
     }
     const entry = { sources: ["/in/a.png"], intended: "/out/a.pdf" };
-    const alias = { path: "/in/b.png", admitted: "/in/a.png" };
     const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, provisionalNames: false,
-        documents: [entry], duplicates: [alias], skipped: [], rejected: [] };
-    for (const changes of [{ duplicates: null }, { duplicates: [alias, { path: "/ignored.png" }] },
+        documents: [entry] };
+    for (const changes of [{ duplicates: null }, { skipped: [] },
         { documents: [entry, { ...entry, sources: [false] }] }]) {
         assert.throws(() => encodeMessage("engine", { type: "preview", issues: [], plan: { ...plan, ...changes } }), /fields are invalid/u);
+    }
+});
+
+test("selection evidence is closed and confirmed receipts require canonical settings", () => {
+    const duplicate = { path: "/in/b.png", admitted: "/in/a.png", kind: "image" };
+    const skip = { path: "/in/.quiet.png", code: "hidden" };
+    const selection = { duplicates: [duplicate], skipped: [skip] };
+    const saved = { state: "saved", sources: ["/in/a.png"], output: "/out/a.pdf", pages: 1, issues: [] };
+    const recovered = { state: "recovered", sources: ["/in/a.png"], recovery: "/work/a.pdf", pages: 1, issues: [] };
+    const reviewed = { type: "review", context: { ...context, ...selection } };
+    const outcome = { type: "outcome", receipt: { ...receipt, ...selection, state: "incomplete", documents: [saved, recovered], settings: DEFAULT_SETTINGS, issues: [] } };
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", reviewed)).context.skipped, [skip]);
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", outcome)).receipt, outcome.receipt);
+    for (const patch of [
+        { duplicates: [duplicate, { path: "/in/unknown.png" }] }, { duplicates: false },
+        { duplicates: [{ ...duplicate, kind: "other" }] }, { duplicates: [{ path: duplicate.path, admitted: duplicate.admitted }] },
+        { skipped: [skip, { ...skip, code: "unclassified" }] }, { skipped: false },
+        { skipped: [{ ...skip, unexpected: true }] }, { settings: null }, { settings: { ...DEFAULT_SETTINGS, background: "ffffff" } }
+    ]) {
+        assert.throws(() => encodeMessage("engine", { ...outcome, receipt: { ...outcome.receipt, ...patch } }), /fields are invalid/u);
+    }
+    const failed = { state: "failed", sources: ["/in/a.png"], pages: 0, issues: [] };
+    assert.equal(decodeMessage("engine", encodeMessage("engine", {
+        ...outcome, receipt: { ...receipt, state: "incomplete", documents: [failed] }
+    })).receipt.settings, null);
+    for (const [documents, state] of [[[saved], "incomplete"], [[recovered], "incomplete"], [[], "complete"]]) {
+        assert.throws(() => encodeMessage("engine", { ...outcome, receipt: { ...receipt, documents, state } }), /fields are invalid/u);
     }
 });

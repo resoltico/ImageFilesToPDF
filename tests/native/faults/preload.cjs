@@ -32,8 +32,12 @@ const FAULTS = {
     },
     "receipt-serialization-fails"() {
         const { stringify } = JSON;
+        let first = true;
         JSON.stringify = (value, ...args) => {
-            if (value?.schemaVersion === 1 && value.operation === "plan") { throw new Error("Injected: receipt serialization failed"); }
+            if (first && value?.schemaVersion === 2 && value.operation === "plan") {
+                first = process.env.IFTP_TEST_PERSIST_FAILURE === "1";
+                throw new Error("Injected: receipt serialization failed");
+            }
             return stringify(value, ...args);
         };
     },

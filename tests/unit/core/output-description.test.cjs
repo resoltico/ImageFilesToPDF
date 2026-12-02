@@ -10,7 +10,7 @@ const {
 } = require("../../../src/core/output-description.js");
 
 test("selection context preserves provenance and deduplicates ordered destinations", () => {
-    assert.deepEqual(selectionContext({ images: [] }), {
+    assert.deepEqual(selectionContext({ images: [], rejected: [], duplicates: [], skipped: [] }), {
         ...previewContext(0)
     });
     const rejected = [{ path: "/a/bad", reason: "unreadable folder" }];
@@ -18,7 +18,7 @@ test("selection context preserves provenance and deduplicates ordered destinatio
     assert.deepEqual(selectionContext({
         images: [{ folder: "/a/" }, { folder: "/b/" }, { folder: "/a/" }],
         selectedFolders: 2,
-        rejected
+        rejected, duplicates: [], skipped: []
     }), previewContext(3, ["/a/", "/b/"], { selectedFolders: 2, rejected }));
 });
 

@@ -3,7 +3,7 @@ const { stdin, stdout, stderr, versions } = require("node:process");
 const { VERSION } = require("../core/product.js");
 const { conversation } = require("../core/session.js");
 const { decodeMessage } = require("../core/protocol.js");
-const { runOutcome } = require("../core/outcomes.js");
+const { failedRun, runOutcome } = require("../core/outcomes.js");
 const { commandSession } = require("../engine/processes.js");
 const { convert } = require("../engine/convert.js");
 const { dialogue } = require("./dialogue.js");
@@ -28,6 +28,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
     const queue = dialogue(commands, protocol);
     let fault = null;
     let finishing = false;
+    let receipt = null;
     const incoming = relayClient(queue, read, protocol).catch((error) => { if (!finishing) { fault = error; } });
     try {
         const session = interactions((event) => {
@@ -40,16 +41,19 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
             if (!await send(event)) { queue.stop(); }
             return reply;
         });
-        const receipt = await convertRun({ inputItems, order: "natural", recursive: true }, commands, { session, toolPaths });
-        if (!fault) { return receipt; }
-        const issue = { ...issueMessage("protocol", "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
-        return { ...receipt, ...runOutcome(receipt.documents, receipt.rejected, [...receipt.issues, issue], receipt.diagnostics) };
+        receipt = await convertRun({ inputItems, order: "natural", recursive: true }, commands, { session, toolPaths });
+        if (fault) {
+            const issue = { ...issueMessage("protocol", "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
+            receipt = { ...receipt, ...runOutcome(receipt.documents, receipt.rejected, [...receipt.issues, issue], receipt.diagnostics) };
+        }
     } finally {
         finishing = true;
         read.close();
         await incoming;
-        commands.close();
+        try { commands.close(); }
+        catch (error) { receipt = failedRun(error, receipt); }
     }
+    return receipt;
 }
 
 async function exchange(send, read, errors, convertRun) {

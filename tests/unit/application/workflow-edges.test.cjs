@@ -11,7 +11,9 @@ const { publishPdf } = require("../../../src/application/publish.js");
 const { keep } = require("../../../src/application/recovery.js");
 const { unconfirmedClaim } = require("../../../src/application/publication-name.js");
 const { createProgress } = require("../ports/fake-progress.cjs");
-const { OperationError } = require("../../../src/core/errors.js");
+const { execute } = require("../../../src/application/workflow.js");
+const { settings, fixture: conversionFixture, workflowOptions } = require("../ports/fake-workflow.cjs");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { treeOf } = require("../ports/fake-tree.cjs");
 const { fixture } = require("../application/fixture-documents.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
@@ -20,7 +22,7 @@ const { makeJob, imageOf, preparePage } = require("../ports/fake-job.cjs");
 test("a drive root already supplies its directory separator and a trailing slash requires a directory", async () => {
     const tree = treeOf({ "C:/": ["p.png"] });
     tree.standardize = (value) => value === "C:/" ? value : value.replace(/\/+$/u, "");
-    tree.entries = (value) => value === "C:/" ? ["p.png"] : [];
+    tree.entries = (value) => ({ names: value === "C:/" ? ["p.png"] : [], validate: () => null, inspect: (name) => tree.inspect(`C:/${name}`) });
     tree.inspect = (value) => ({ kind: value === "C:/" ? "directory" : "file", identity: value });
     const selection = (await collectImageFiles({ fileKind: () => "file" }, [{ path: "C:/" }, { path: "C:/readme/" }], tree));
     assert.deepEqual(selection.images.map((entry) => entry.folder), ["C:/"]);
@@ -123,7 +125,7 @@ test("PNG count faults and damaged headers remain visible on the original source
     const selection = { images: [source], rejected: [] };
     for (const error of [new OperationError("Cannot count"), new OperationError("Bad PNG", { issues: [{ code: "damaged", message: "Bad PNG", diagnostic: { detail: "test" } }] })]) {
         const sources = { ...host.sources, pngCount() { throw error; } };
-        const result = (await inspectCandidates(conversionOperations(host.operations, tools), selection, { sources, progress }));
+        const result = (await inspectCandidates(conversionOperations(host.operations, tools), selection, { sources, progress, order: "given" }));
         assert.equal(result.rejected[0].code, "damaged");
         assert.equal(result.rejected[0].path, source.path);
     }
@@ -179,7 +181,7 @@ test("ambiguous batched vips headers are confirmed individually", async () => {
     };
     const { tools } = makeJob(host);
     const result = (await inspectCandidates(conversionOperations(operations, tools), { images: files.map(imageOf), rejected: [] },
-        { sources: host.sources, progress: createProgress([]) }));
+        { sources: host.sources, progress: createProgress([]), order: "given" }));
     assert.deepEqual(result.images.map((image) => image.path), files);
     assert.equal(host.commands.filter((command) => command.includes("-a")).length, 2);
 });
@@ -211,7 +213,6 @@ test("a blank native destination detail falls back to the operation error", asyn
 });
 
 test("missing an individual native operation fails before reclamation or selection", async () => {
-    const { execute } = require("../../../src/application/workflow.js");
     const host = createConversionFixture();
     const { storage, publication, sources, destinationNames } = host;
     const tree = treeOf({});
@@ -233,7 +234,6 @@ test("missing an individual native operation fails before reclamation or selecti
 
 test("a mixed resource cleanup error keeps cancellation and takes an independent diagnostic snapshot", () => {
     const { requireReleasedResources } = require("../../../src/application/owned-cleanup.js");
-    const { UserCanceled } = require("../../../src/core/errors.js");
     const cleanup = { code: "cleanup", stage: "cleanup", message: "A temporary file could not be removed." };
     const canceled = { code: "canceled", stage: "cleanup", message: "User canceled." };
     const job = { cleanupIssues: [cleanup, canceled] };
@@ -258,4 +258,45 @@ test("a selected package may carry a trailing slash", async () => {
     tree.inspect = (value) => ({ kind: "package", identity: value });
     const roots = await selectedItems(tree, [{ path: "/p/Book.photoslibrary/" }], []);
     assert.equal(roots[0].kind, "package");
+});
+
+test("an early plan fault retains observed omissions without claiming a plan", async () => {
+    const { app, caps } = conversionFixture({ files: ["/album/ok.png"] });
+    const sample = treeOf({ "/album": [".hidden.png", "ok.png", "z-unexamined.png"] });
+    const tree = { ...sample, inspect(path) {
+        if (path === "/album/z-unexamined.png") { throw new UserCanceled(); }
+        return sample.inspect(path);
+    } };
+    const result = await execute({ operation: "plan", settings, inputItems: ["/album"], recursive: true },
+        workflowOptions(app, { capabilities: { ...caps, tree }, interaction: { kind: "unattended" } }));
+    assert.equal(result.state, "canceled");
+    assert.equal(result.plan, undefined);
+    assert.equal(result.settings, null);
+    assert.deepEqual(result.duplicates, []);
+    assert.deepEqual(result.skipped, [{ path: "/album/.hidden.png", code: "hidden" }]);
+    assert.deepEqual(result.rejected, []);
+});
+
+test("an invalidated branch withholds its images while strict and partial rules still apply", async () => {
+    const parent = "/album/parent";
+    const nested = "/album/parent/nested";
+    const source = "/album/safe.png";
+    for (const [kind, allowPartial, expectedState] of [
+        ["hidden", false, "complete"], ["changed", false, "incomplete"], ["changed", true, "incomplete"]
+    ]) {
+        const { app, caps } = conversionFixture({ files: ["/album/parent/early.png", "/album/parent/nested/late.png", source] });
+        const sample = treeOf({ "/album": ["parent", "safe.png"], [parent]: ["early.png", "nested"], [nested]: ["late.png"] });
+        const tree = { ...sample, entries(path) {
+            const listing = sample.entries(path);
+            if (path !== nested) { return listing; }
+            let checks = 0;
+            return { ...listing, validate: () => { checks += 1; return checks === 2 ? { kind, path: parent } : null; } };
+        } };
+        const result = await execute({ settings, inputItems: ["/album"], recursive: true, allowPartial },
+            workflowOptions(app, { capabilities: { ...caps, tree }, interaction: { kind: "unattended" } }));
+        assert.equal(result.state, expectedState);
+        assert.deepEqual(result.rejected.map(({ code }) => code), kind === "changed" ? ["folder-changed"] : []);
+        assert.deepEqual(result.skipped, kind === "hidden" ? [{ code: "hidden", path: parent }] : []);
+        assert.deepEqual(result.documents.flatMap(({ sources }) => sources), kind === "hidden" || allowPartial ? [source] : []);
+    }
 });

@@ -140,15 +140,39 @@ test("a settings question that cannot be written ends the run with its input sti
     assert.ok(!result.received.some(({ type }) => type === "settings-needed" || type === "outcome"));
 });
 
-test("a message out of turn during the run is reported in the receipt", async (context) => {
-    const { image } = workArea(context);
-    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
+test("a message out of turn during the run preserves selection evidence in the receipt", async (context) => {
+    const { folder, image } = workArea(context);
+    fs.writeFileSync(path.join(folder, ".hidden.png"), "This must never be opened.");
+    const opening = [{ type: "start", inputItems: [folder, image], toolPaths: toolPaths() }];
+    const result = await session(["--serve"], opening, (event) => {
         if (event.type === "settings-needed") { return [{ type: "start", inputItems: [], toolPaths: {} }]; }
-        if (event.type === "preview") { return [{ type: "create" }]; }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.received.at(-1).receipt.issues.some((issue) => issue.code === "protocol"));
+    const { receipt } = result.received.at(-1);
+    assert.ok(receipt.issues.some((issue) => issue.code === "protocol"));
+    assert.deepEqual(receipt.skipped.map(({ path: omitted, code }) => [path.basename(omitted), code]), [[".hidden.png", "hidden"]]);
+    assert.deepEqual(receipt.duplicates.map(({ path: duplicate }) => path.basename(duplicate)), ["photo.png"]);
+    assert.equal(receipt.settings, null);
+    assert.deepEqual(receipt.documents, []);
+});
+
+test("engine teardown after a save retains the confirmed output, settings and selection", async (context) => {
+    const { folder, image } = workArea(context);
+    const opening = [{ type: "start", inputItems: [image, image], toolPaths: toolPaths() }];
+    const result = await session(["--serve"], opening, (event) => {
+        if (event.type === "settings-needed") { return [{ type: "settings", values: DEFAULT_SETTINGS }]; }
+        if (event.type === "preview") { return [{ type: "create" }]; }
+        return event.type === "outcome" ? null : [];
+    }, { fault: "command-close-fails" });
+    assert.equal(result.status, 0, result.stderr);
+    const { receipt } = result.received.at(-1);
+    assert.equal(receipt.state, "incomplete");
+    assert.ok(receipt.issues.some((issue) => /command teardown failed/u.test(issue.message)));
+    assert.deepEqual(receipt.settings, DEFAULT_SETTINGS);
+    assert.equal(receipt.duplicates.length, 1);
+    assert.ok(fs.existsSync(path.join(folder, "photo.pdf")));
+    assert.equal(path.basename(receipt.documents[0].output), "photo.pdf");
 });
 
 test("without --serve the engine does nothing and says so by its status", async () => {

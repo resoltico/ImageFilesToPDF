@@ -11,10 +11,10 @@ async function selectedItems(tree, items, rejected, order) {
         else {
             const absolute = tree.standardize(path);
             if (!inspected.has(absolute)) { inspected.set(absolute, await tree.inspect(absolute)); }
-            const { kind, identity } = inspected.get(absolute);
+            const { kind, identity, version } = inspected.get(absolute);
             if (path.endsWith("/") && !["directory", "package"].includes(kind)) {
                 rejected.push(selectionRefusal(path, "not-a-folder", path));
-            } else { roots.push({ path: absolute, kind, identity }); }
+            } else { roots.push({ path: absolute, kind, identity, version }); }
         }
     }
     if (order === "given") { return roots; }

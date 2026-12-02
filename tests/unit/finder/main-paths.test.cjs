@@ -129,7 +129,7 @@ test("a run that throws for want of a tool still offers the choice", () => {
 test("no images is its own report, and a canceled result report stays silent", () => {
     const none = ports({ runEngine: () => ({ ...completeRun(), issues: [{ code: "no-images" }], rejected: ["r"] }) });
     assert.equal(runQuickAction([], none), "no images");
-    assert.deepEqual(none.events.at(-1), ["noImages", ["r"]]);
+    assert.deepEqual(none.events.at(-1), ["noImages", { state: "complete", documents: [], rejected: ["r"], issues: [{ code: "no-images" }], diagnostics: ["panel"] }]);
     assert.equal(runQuickAction([], ports({ result() { throw new UserCanceled(); } })), undefined);
 });
 

@@ -73,7 +73,7 @@ test("what a selected path is, is asked once", async () => {
     // twice is one selection: it is settled once and not asked again.
     const asked = [];
     const tree = {
-        entries: (path) => (path === "/Trip" ? ["a.png"] : null),
+        entries(path) { return path === "/Trip" ? { names: ["a.png"], validate: () => null, inspect: (name) => this.inspect(`/Trip/${name}`) } : { kind: "unreadable" }; },
         inspect: (path) => {
             asked.push(path);
 

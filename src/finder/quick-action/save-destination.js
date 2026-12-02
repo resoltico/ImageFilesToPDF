@@ -3,6 +3,7 @@
 const { APP_NAME } = require("../../core/product.js");
 const { AUTOMATIC_DESTINATION } = require("../../core/conversion-request.js");
 const { isSeparateMode } = require("../../core/settings.js");
+const { describeOmissions } = require("../../core/selection-policy.js");
 const { message } = require("../../core/messages.js");
 const { plural } = require("../../core/formatting.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
@@ -50,20 +51,20 @@ function chooseDestination(app, settings, draft,
     }
 }
 
-function previewText(plan, issues) {
+function previewText(plan, selection = {}) {
     const metadata = plan.settings.imageMetadata === "strip" ? "Image metadata will be stripped."
         : "Eligible JPEGs will keep their image metadata.";
     return [
         metadata,
         ...(plan.provisionalNames ? ["Filenames are provisional until conversion checks the destination filesystem."] : []),
         ...plan.documents.map(({ intended, sources }) => `${intended}\n${sources.join("\n")}`),
-        ...issues.map((issue) => issue.message)
-    ].join("\n\n");
+        describeOmissions(selection)
+    ].filter(Boolean).join("\n\n");
 }
 
-function confirmPreview(app, plan, issues) {
+function confirmPreview(app, plan, issues, selection) {
     const count = plan.documents.length;
-    const detail = previewText(plan, issues);
+    const detail = [previewText(plan, selection), ...issues.map((issue) => issue.message)].join("\n\n");
     const buttons = [...(issues.length ? [] : ["Create"]), "Change Settings or Destination", "Cancel"];
     const answer = buttons[showDetails(app, { title: APP_NAME, summary: issues.length ? message("finishedWithIssues") : `Review ${plural(count, "PDF")} before saving.`, detail, buttons })];
     if (answer === "Create") { return true; }

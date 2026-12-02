@@ -239,7 +239,7 @@ test("an exact plan and conversion share settings, order and destination before 
     const result = await run(app, { ...invocation, operation: "plan" }, options);
     assert.equal(result.state, "complete");
     assert.deepEqual(result.plan.documents, [{ intended: "/output/exact.pdf", sources: ["/page10.png", "/page2.png"] }]);
-    assert.deepEqual(result.plan.duplicates, [{ path: "/page2.png", admitted: "/page2.png" }]);
+    assert.deepEqual(result.duplicates, [{ path: "/page2.png", admitted: "/page2.png", kind: "image" }]);
     assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
     const converted = await run(app, invocation, { ...options, reclaim: () => [] });
     assert.deepEqual(converted.documents.map(({ intended, sources }) => ({ intended, sources })), result.plan.documents);
@@ -267,7 +267,7 @@ test("strict input failure keeps the ordered plan and gates conversion", async (
     const options = { capabilities: caps, operations, interaction: { kind: "unattended" } };
     const planned = await run(app, { ...request, operation: "plan" }, options);
     assert.equal(planned.state, "incomplete");
-    assert.equal(planned.plan.rejected[0].path, "/notes.txt");
+    assert.equal(planned.rejected[0].path, "/notes.txt");
     const refused = await run(app, request, options);
     assert.deepEqual(refused.issues.map(({ code, stage }) => [code, stage]), [["input-refused", "selection"]]);
     assert.deepEqual(refused.documents, []);
@@ -346,7 +346,7 @@ test("advisory runs retain empty, partial and occupied plans without authorizing
         assert.equal(result.state, "incomplete");
         assert.deepEqual(result.issues.map(({ code }) => code), sample.issues);
         assert.deepEqual(result.plan.documents, sample.documents);
-        assert.deepEqual(result.plan.rejected.map(({ path }) => path), sample.rejected);
+        assert.deepEqual(result.rejected.map(({ path }) => path), sample.rejected);
         assert.deepEqual(result.documents, []);
         assert.equal(result.elapsedMs, undefined);
         assert.ok(!app.events.some(([event]) => event === "createWorkspace"));

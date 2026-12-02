@@ -25,10 +25,14 @@ function identity(stats) {
     return stats?.ino > NO_INODE ? `${stats.dev}:${stats.ino}` : "";
 }
 
+function entryVersion(stats) {
+    return [stats.mtimeNs, stats.ctimeNs, stats.birthtimeNs, stats.size].join(":");
+}
+
 function fileFacts(stats) {
     const id = stats?.isFile() ? identity(stats) : "";
     if (!id) { throw new OperationError(message("sourceIdentityUnverified")); }
-    return { identity: id, size: String(stats.size), version: [stats.mtimeNs, stats.ctimeNs, stats.birthtimeNs, stats.size].join(":") };
+    return { identity: id, size: String(stats.size), version: entryVersion(stats) };
 }
 
 function sameFile(left, right) { return left.identity === right.identity && left.version === right.version; }
@@ -48,14 +52,18 @@ function kindOf(stats) {
     return stats.isFile() ? "file" : "other";
 }
 
-async function macKind(mac, prefixes, leaf, leafKind) {
+function validMacFacts(record) {
+    return typeof record?.package === "boolean" && typeof record.alias === "boolean" && typeof record.hidden === "boolean";
+}
+
+async function macAttributes(mac, { prefixes, leaf, kind }) {
     // checkedPath already verifies the two macOS system symlinks by their exact targets.
     const paths = [...prefixes.filter((part) => !MAC_SYSTEM_ALIASES.has(part)), leaf];
     const records = await mac.request({ type: "packages", paths });
-    if (!Array.isArray(records) || records.length !== paths.length || records.some((record) =>
-        typeof record?.package !== "boolean" || typeof record?.alias !== "boolean")) { return "unexaminable"; }
-    if (records.some((record) => record.alias)) { return "link"; }
-    return records.some((record) => record.package) ? "package" : leafKind;
+    if (!Array.isArray(records) || records.length !== paths.length || !records.every(validMacFacts)) { return { kind: "unexaminable" }; }
+    const { hidden } = records.at(-1);
+    if (records.some((record) => record.alias)) { return { kind: "link", hidden }; }
+    return { kind: records.some((record) => record.package) ? "package" : kind, hidden };
 }
 
 function checkedPath(file) {
@@ -71,7 +79,7 @@ function checkedPath(file) {
         }
     }
     const stats = fs.lstatSync(leaf, BIGINT);
-    return { stats, kind: kindOf(stats), prefixes, leaf, identity: identity(stats) };
+    return { stats, kind: kindOf(stats), prefixes, leaf, identity: identity(stats), version: entryVersion(stats) };
 }
 
 function changedSource(file) {
@@ -132,10 +140,14 @@ function readPrefix(fd, size) {
     return bytes;
 }
 
-function listedMacKind(record, kind) {
-    if (typeof record?.package !== "boolean" || typeof record?.alias !== "boolean") { return "unexaminable"; }
-    if (record.alias) { return "link"; }
-    return record.package ? "package" : kind;
+function listedMacAttributes(record, kind) {
+    if (!validMacFacts(record)) { return { kind: "unexaminable" }; }
+    const attributes = { kind, hidden: record.hidden };
+    if (kind === "file" || kind === "directory") {
+        if (record.alias) { attributes.kind = "link"; }
+        else if (record.package) { attributes.kind = "package"; }
+    }
+    return attributes;
 }
 
 function sourceOperations(checkedSource, hydrateCloudFile) {
@@ -164,8 +176,9 @@ function sourceOperations(checkedSource, hydrateCloudFile) {
         } finally { fs.closeSync(fd); }
     }
 
-    async function admissionFacts(file) {
+    async function admissionFacts(file, selected) {
         const before = await facts(file);
+        if (selected?.version !== undefined && !sameFile(selected, before)) { throw changedSource(file); }
         if (!hydrateCloudFile || !await hydrateCloudFile(file)) { return before; }
         const after = await facts(file);
         if (before.identity !== after.identity || before.size !== after.size) { throw changedSource(file); }
@@ -204,56 +217,147 @@ function sourceOperations(checkedSource, hydrateCloudFile) {
     return { facts: admissionFacts, capture, readable, prefix, pngCount: (file) => withSource(file, (fd, opened) => readPng(fd, Number(opened.size))) };
 }
 
+function pathFailure(error) {
+    if (isUserCanceled(error)) { throw error; }
+    const kind = { ENOENT: "missing", ENOTDIR: "missing", EACCES: "unreadable", EPERM: "unreadable" }[error.code];
+    return { kind: kind ?? "unexaminable" };
+}
+
+function observe(file) {
+    try { return checkedPath(file); }
+    catch (error) { return pathFailure(error); }
+}
+
+async function addMacFacts(mac, children) {
+    const observed = [...children.values()].filter(({ entry }) => entry.stats);
+    if (observed.length === 0) { return true; }
+    const records = await mac.request({ type: "packages", paths: observed.map(({ file }) => file) });
+    if (!Array.isArray(records) || records.length !== observed.length) { return false; }
+    observed.forEach((child, index) => {
+        child.attributes = listedMacAttributes(records[index], child.entry.kind);
+    });
+    return true;
+}
+
+async function addWindowsFacts(windows, directory, children) {
+    const listed = await windows.entries(directory);
+    if (!Array.isArray(listed)) { return false; }
+    const byName = new Map();
+    for (const fact of listed) {
+        if (typeof fact?.name !== "string" || byName.has(fact.name)) { return false; }
+        byName.set(fact.name, fact.hidden);
+    }
+    for (const [name, child] of children) {
+        const hidden = byName.get(name);
+        child.attributes = typeof hidden === "boolean" ? { kind: child.entry.kind, hidden } : { kind: "unexaminable" };
+    }
+    return true;
+}
+
+function matchesDirectory(current, expected) {
+    return current.kind === "directory" && Boolean(expected.identity) && sameFile(current, expected);
+}
+
+function listedEntry({ file, entry, attributes }) {
+    if (!entry.stats) { return { kind: entry.kind }; }
+    const current = observe(file);
+    if (!entry.identity) { return { kind: "unexaminable" }; }
+    if (current.kind !== entry.kind || !sameFile(current, entry)) { return { kind: "changed" }; }
+    return { kind: entry.kind, identity: entry.identity, version: entry.version, ...attributes };
+}
+
+async function readChildren(directory, { mac, windows }) {
+    const children = new Map(storedNames(directory).map((name) => {
+        const file = standardize(`${directory}/${name}`);
+        return [name, { file, entry: observe(file) }];
+    }));
+    if (mac && !await addMacFacts(mac, children)) { return null; }
+    if (windows && !await addWindowsFacts(windows, directory, children)) { return null; }
+    return children;
+}
+
+function directoryListing(children, branch, validate) {
+    async function checkStats() {
+        const changed = branch.find((folder) => !matchesDirectory(observe(folder.path), folder));
+        if (!changed) { return null; }
+        return await validate() ?? { kind: "changed", path: changed.path };
+    }
+    return {
+        names: [...children.keys()],
+        validate,
+        async inspect(name) {
+            const before = await checkStats();
+            if (before) { return { folder: before.kind, path: before.path }; }
+            const child = listedEntry(children.get(name));
+            const after = await checkStats();
+            return after ? { folder: after.kind, path: after.path } : child;
+        }
+    };
+}
+
+function activeFolders(directory, expected, explicit) {
+    const branch = [{ ...expected, path: directory, explicit }];
+    let { parent } = expected;
+    while (parent) {
+        branch.push({ ...parent, explicit: !parent.parent });
+        ({ parent } = parent);
+    }
+    return branch.reverse();
+}
+
 function localFilesystem(windows, mac) {
-    const folderFacts = new Map();
     const checked = (file) => checkedPath(file);
-    async function checkedSource(file, listed = false) {
+    async function checkedSource(file) {
         if (windows && !await windows.local(file)) { return { kind: "unexaminable" }; }
         const found = checked(file);
-        if (!mac || !["file", "directory"].includes(found.kind)) { return found; }
-        const prior = listed ? folderFacts.get(file) : null;
-        if (prior?.identity === found.identity && prior.changed === found.stats.ctimeNs) { return { ...found, kind: prior.kind }; }
-        return { ...found, kind: await macKind(mac, found.prefixes, found.leaf, found.kind) };
+        if (mac && ["file", "directory"].includes(found.kind)) {
+            return { ...found, ...await macAttributes(mac, found) };
+        }
+        return found;
     }
 
     async function inspect(file) {
         try {
-            const found = await checkedSource(file, true);
-            return { kind: found.kind, identity: found.identity, hidden: found.hidden };
-        } catch (error) {
-            if (isUserCanceled(error)) { throw error; }
-            const kind = { ENOENT: "missing", ENOTDIR: "missing", EACCES: "unreadable", EPERM: "unreadable" }[error.code];
-            return { kind: kind ?? "unexaminable" };
-        }
+            const { kind, identity: id, version } = await checkedSource(file);
+            return { kind, identity: id, version };
+        } catch (error) { return pathFailure(error); }
     }
 
-    async function rememberDirectoryFacts(directory, names) {
-        const children = names.flatMap((name) => {
-            const file = standardize(`${directory}/${name}`);
-            try {
-                const found = checked(file);
-                return ["file", "directory"].includes(found.kind) ? [{ file, ...found }] : [];
-            } catch { return []; }
-        });
-        if (children.length === 0) { return; }
-        const records = await mac.request({ type: "packages", paths: children.map(({ file }) => file) });
-        if (!Array.isArray(records) || records.length !== children.length) { throw new Error("The macOS directory facts were incomplete."); }
-        children.forEach(({ file, identity: id, stats, kind }, index) =>
-            folderFacts.set(file, { identity: id, changed: stats.ctimeNs, kind: listedMacKind(records[index], kind) }));
+    async function folderProblem(directory, expected, explicit) {
+        const found = await checkedSource(directory);
+        if (found.kind === "unexaminable" || !expected.identity) { return "unreadable"; }
+        if (found.kind !== "directory" || found.identity !== expected.identity) { return "changed"; }
+        const hidden = !explicit && (windows ? await windows.hidden(directory) : found.hidden);
+        if (!explicit && windows && typeof hidden !== "boolean") { return "unreadable"; }
+        if (!matchesDirectory(checked(directory), found)) { return "changed"; }
+        if (hidden) { return "hidden"; }
+        return matchesDirectory(found, expected) ? null : "changed";
     }
 
-    async function entries(directory) {
-        try {
-            if ((await checkedSource(directory, true)).kind !== "directory") { return null; }
-            const names = storedNames(directory);
-            if (mac) { await rememberDirectoryFacts(directory, names); }
-            if (!windows) { return names; }
-            const listed = await windows.entries(directory);
-            const visible = new Set(listed.filter((entry) => entry.hidden === false).map((entry) => entry.name));
-            return names.filter((name) => visible.has(name));
-        } catch (error) {
-            if (isUserCanceled(error)) { throw error; }
+    async function entries(directory, expected, explicit) {
+        const branch = activeFolders(directory, expected, explicit);
+        async function validate() {
+            for (const folder of branch) {
+                try {
+                    const kind = await folderProblem(folder.path, folder, folder.explicit);
+                    if (kind) { return { kind, path: folder.path }; }
+                } catch (error) {
+                    if (isUserCanceled(error)) { throw error; }
+                    return { kind: "unreadable", path: folder.path };
+                }
+            }
             return null;
+        }
+        try {
+            const problem = await validate();
+            if (problem) { return problem; }
+            const children = await readChildren(directory, { mac, windows });
+            if (!children) { return { kind: "unreadable", path: directory }; }
+            if (!matchesDirectory(checked(directory), expected)) { return { kind: "changed", path: directory }; }
+            return directoryListing(children, branch, validate);
+        } catch (error) {
+            if (isUserCanceled(error)) { throw error; }
+            return { kind: "unreadable", path: directory };
         }
     }
 

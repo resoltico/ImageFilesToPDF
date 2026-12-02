@@ -2,10 +2,12 @@
 
 const { Buffer } = require("node:buffer");
 const { stdout, stderr } = require("node:process");
+const { failedRun } = require("../core/outcomes.js");
 const { errorMessage } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { progressText } = require("../core/progress.js");
 const { formatDuration, plural } = require("../core/formatting.js");
+const { describeOmissions } = require("../core/selection-policy.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { exitCode } = require("./exit-code.js");
 const { resultText, displayPath } = require("./receipt.js");
@@ -37,22 +39,22 @@ function effectiveSettings(settings) {
 
 function humanResult(operation, result) {
     const { plan, documents, elapsedMs } = result;
+    const omissions = describeOmissions(result, humanPath);
     if (operation === "plan") {
-        if (!plan) { return ""; }
+        if (!plan) { return omissions; }
         const ordered = plan.documents.flatMap(({ intended, sources }) => [
             `Planned PDF ${humanPath(intended)}`, ...sources.map((source) => `  ${humanPath(source)}`)
         ]);
         return [`Plan includes ${plural(plan.documents.length, "PDF")}.`, "Effective page settings", ...effectiveSettings(plan.settings),
             ...(plan.provisionalNames ? ["Separate filenames are provisional until conversion checks the destination filesystem."] : []),
-            ...ordered, ...plan.duplicates.map(({ path, admitted }) => `Duplicate ${humanPath(path)} (using ${humanPath(admitted)})`),
-            ...plan.skipped.map((path) => `Skipped ${humanPath(path)}`)].join("\n");
+            ...ordered, omissions].filter(Boolean).join("\n");
     }
     let heading = "noPdfCreated";
     if (documents.some((document) => document.output)) { heading = "reportSaved"; }
     else if (documents.some((document) => document.recovery)) { heading = "reportRecoveries"; }
     return [message(heading),
         ...documents.flatMap(({ output, recovery }) => [output && humanPath(output), recovery && `Recovery ${humanPath(recovery)}`].filter(Boolean)),
-        ...(elapsedMs === undefined ? [] : [message("reportElapsed", { time: formatDuration(elapsedMs) })])].join("\n");
+        omissions, ...(elapsedMs === undefined ? [] : [message("reportElapsed", { time: formatDuration(elapsedMs) })])].filter(Boolean).join("\n");
 }
 
 function humanIssues(result) {
@@ -63,9 +65,15 @@ function humanIssues(result) {
             `${safe(wording)} ${humanPath(diagnostic.path)}`)].join("\n");
 }
 
+function machineReport(operation, result) {
+    try { return { text: resultText(operation, result), status: exitCode(result) }; }
+    catch (error) { return { text: resultText(operation, failedRun(error, result)), status: 1 }; }
+}
+
 async function report({ operation, machine }, result, output = stdout, errors = stderr) {
     if (machine) {
-        if (await write(output, resultText(operation, result))) { return exitCode(result); }
+        const { text, status } = machineReport(operation, result);
+        if (await write(output, text)) { return status; }
         await write(errors, "Standard output could not be completed.\n");
         return 1;
     }

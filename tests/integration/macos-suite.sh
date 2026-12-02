@@ -8,8 +8,10 @@ cleanup() {
 }
 trap cleanup EXIT
 NODE=$(node -p process.execPath)
-node_directory=$(dirname "$NODE")
-export PATH="$node_directory:$PATH"
+# Keep the selected npm on PATH while pinning Node even after a fixture changes cwd.
+mkdir "$owned/bin"
+ln -s "$NODE" "$owned/bin/node"
+export PATH="$owned/bin:$PATH"
 original_home="$HOME"
 export HOME="$owned"
 mkdir "$HOME/Downloads"

@@ -23,7 +23,7 @@ test("core owns file-selection policy and its receipt codes",()=>{
 
 test("every selection refusal code reads as a full sentence",()=>{
     assert.deepEqual(Object.keys(SELECTION_REASONS),["folder","given-order-folder","unsupported-format","not-a-file","not-a-path","remote-url","not-a-folder",
-        "package","link","special-file","unreadable","unexaminable","empty-folder"]);
+        "package","link","special-file","unreadable","unexaminable","folder-changed","empty-folder"]);
     for(const code of Object.keys(SELECTION_REASONS)) { assert.match(selectionRefusal("/x",code).reason,/^[A-Z].*\.$/u,code); }
 });
 
@@ -43,4 +43,16 @@ test("proven absent and inaccessible paths are classified before extensions", ()
     assert.equal(selectionReason("unreadable", "/blocked.txt", false), "unreadable");
     assert.equal(selectionReason("unexaminable", "/unknown", false), "unexaminable");
     assert.equal(selectionRefusal("/missing", "not-a-path").reason, "No file or folder exists at this path.");
+});
+
+
+test("classified skip details use the catalog's reason for each code", () => {
+    const { describeOmissions } = require("../../../src/core/selection-policy.js");
+    const { supportedFormatList } = require("../../../src/core/formats.js");
+    const { message } = require("../../../src/core/messages.js");
+    const skipped = [["hidden", "skipHidden"], ["link", "selectionLink"], ["package", "selectionPackage"],
+        ["unsupported-format", "selectionUnsupportedFormat"], ["recursion-disabled", "skipRecursionDisabled"]];
+    const detail = describeOmissions({ skipped: skipped.map(([code]) => ({ path: `/selection/${code}`, code })) });
+    assert.deepEqual(detail.split("\n"), skipped.map(([code, wording]) =>
+        `Skipped /selection/${code} — ${message(wording, { formats: supportedFormatList() })}`));
 });

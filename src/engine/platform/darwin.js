@@ -12,10 +12,10 @@ ObjC.bindFunction("strerror", ["char *", ["int"]]);
 ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]]);
 function facts(path) {
     const url = $.NSURL.fileURLWithPath($(path));
-    const values = url.resourceValuesForKeysError($([$.NSURLIsPackageKey, $.NSURLIsAliasFileKey]), Ref());
+    const values = url.resourceValuesForKeysError($([$.NSURLIsPackageKey, $.NSURLIsAliasFileKey, $.NSURLIsHiddenKey]), Ref());
     if (!values || values.isNil()) return null;
     const property = (key) => ObjC.unwrap(values.objectForKey(key));
-    return { package: property($.NSURLIsPackageKey), alias: property($.NSURLIsAliasFileKey) };
+    return { package: property($.NSURLIsPackageKey), alias: property($.NSURLIsAliasFileKey), hidden: property($.NSURLIsHiddenKey) };
 }
 function answer(request) {
     if (request.type === "packages") return request.paths.map(facts);

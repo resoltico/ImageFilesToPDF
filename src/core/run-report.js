@@ -4,6 +4,7 @@ const { basename } = require("./paths.js");
 const { isWorkspaceName } = require("./workspaces.js");
 const { summarizeRun } = require("./run-summary.js");
 const { supportedFormatList } = require("./formats.js");
+const { describeOmissions } = require("./selection-policy.js");
 const { message } = require("./messages.js");
 
 const canonicalPath = (path) => path;
@@ -81,7 +82,7 @@ function workspaceText(diagnostics, renderPath = canonicalPath) {
 // Elapsed time is the last section of the command-line report.
 function reportText(result, includeHeadline = true, renderPath = canonicalPath) {
     const elapsed = result.elapsedMs === undefined ? "" : formatDuration(result.elapsedMs);
-    return [summaryText(summarizeRun(result), includeHeadline, renderPath), workspaceText(result.diagnostics, renderPath), elapsed ? message("reportElapsed", { time: elapsed }) : ""].filter(Boolean).join("\n\n");
+    return [summaryText(summarizeRun(result), includeHeadline, renderPath), describeOmissions(result, renderPath), workspaceText(result.diagnostics, renderPath), elapsed ? message("reportElapsed", { time: elapsed }) : ""].filter(Boolean).join("\n\n");
 }
 
 function noImagesHeadline(rejected) {

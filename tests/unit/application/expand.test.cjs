@@ -9,8 +9,17 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { imagesInFolder } = require("../../../src/application/expand.js");
+const { imagesInFolder: expand } = require("../../../src/application/expand.js");
 const { treeOf } = require("../ports/fake-tree.cjs");
+
+async function imagesInFolder(tree, folder, recursive) {
+    const problems = [], skipped = [];
+    const found = await expand(tree, { path: folder }, recursive, {
+        skip: (path, code) => skipped.push({ path, code }),
+        refuse: (path, code) => problems.push({ path, code })
+    });
+    return { found, skipped, problems };
+}
 
 test("images are found through every subfolder, in one list", async () => {
     const tree = treeOf({
@@ -45,7 +54,7 @@ test("a link with an image's name is still a link", async () => {
     );
 
     assert.equal(
-        (await imagesInFolder(tree, "/t", true)).code,
+        (await imagesInFolder(tree, "/t", true)).problems[0].code,
         "empty-folder"
     );
 });
@@ -58,13 +67,13 @@ test("a link is not followed, however it is reached", async () => {
         { "/t/elsewhere": "link" }
     );
 
-    assert.equal((await imagesInFolder(tree, "/t", true)).code, "empty-folder");
+    assert.equal((await imagesInFolder(tree, "/t", true)).problems[0].code, "empty-folder");
 });
 
 test("a folder that cannot be read says so", async () => {
     const tree = treeOf({ "/t": ["locked"] }, { "/t/locked": "directory" });
 
-    assert.equal((await imagesInFolder(tree, "/nope", true)).code, "unreadable");
+    assert.equal((await imagesInFolder(tree, "/nope", true)).problems[0].code, "unreadable");
 });
 
 test("a folder holding nothing to convert says that, not nothing", async () => {
@@ -73,7 +82,7 @@ test("a folder holding nothing to convert says that, not nothing", async () => {
     const tree = treeOf({ "/t": ["notes.txt"] });
 
     assert.equal(
-        (await imagesInFolder(tree, "/t", true)).code,
+        (await imagesInFolder(tree, "/t", true)).problems[0].code,
         "empty-folder"
     );
 });
@@ -84,7 +93,6 @@ test("visible special files are reported before extension filtering while hidden
     const result = (await imagesInFolder(tree, "/t", true));
     assert.deepEqual(result.found.map(({ path }) => path), ["/t/a.png"]);
     assert.deepEqual(result.problems, [{ path: "/t/device", code: "special-file" }, { path: "/t/pipe.png", code: "special-file" }]);
-    assert.deepEqual(result.skipped, ["/t/.hidden.png", "/t/alias.png"]);
-    assert.equal(result.code, "");
-    assert.equal((await imagesInFolder(treeOf({ "/t": ["pipe"] }, { "/t/pipe": "other" }), "/t", true)).code, "");
+    assert.deepEqual(result.skipped, [{ path: "/t/.hidden.png", code: "hidden" }, { path: "/t/alias.png", code: "link" }]);
+
 });

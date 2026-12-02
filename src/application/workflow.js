@@ -3,10 +3,10 @@
 const { message, issueMessage } = require("../core/messages.js");
 const { OperationError, UserCanceled } = require("../core/errors.js");
 const { inspectCandidates } = require("./source-inspection.js");
-const { collectImageFiles, uniqueImages } = require("./admission.js");
+const { collectImageFiles } = require("./admission.js");
 const { makeTimestamp } = require("../core/timestamps.js");
 const { createJob, unitsOf, runJob } = require("./job.js");
-const { selectionContext } = require("../core/selection-policy.js");
+const { selectionContext, selectionEvidence } = require("../core/selection-policy.js");
 const { validateSettings } = require("../core/settings.js");
 const { AUTOMATIC_DESTINATION, destinationIssues, resolvedDestination, invalidRequest } = require("../core/conversion-request.js");
 const { ISSUE, RUN_OUTCOME, runOutcome, noImagesIssue, issuesOf } = require("../core/outcomes.js");
@@ -32,27 +32,23 @@ async function prepare(options, advisory) {
 async function select(invocation, { operations, progress }, { tree, sources, conversion }, run) {
     progress.phase("progressFindingImages");
     const selected = await collectImageFiles(operations, invocation.inputItems.map(operations.resolve), tree,
-        { order: invocation.order, recursive: invocation.recursive });
-    run.rejected = selected.rejected;
-    return uniqueImages(await inspectCandidates(conversion, selected, { sources, progress }), invocation.order);
+        { order: invocation.order, recursive: invocation.recursive, evidence: run.selection });
+    return inspectCandidates(conversion, selected, { sources, progress, order: invocation.order });
 }
 
-function describePlan(settings, destination, selection, planned) {
+function describePlan(settings, destination, planned) {
     return {
         settings, destination, provisionalNames: planned.provisionalNames,
         documents: planned.documents.map((document) => ({
             sources: document.sources.map((source) => source.path), intended: document.destination
-        })),
-        duplicates: selection.duplicates,
-        skipped: selection.skipped,
-        rejected: selection.rejected
+        }))
     };
 }
 
 function requestPlan(invocation, selection, ports, advisory) {
     const { settings, destination, timestamp } = invocation;
     const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory }, ports);
-    return { ...planned, description: describePlan(settings, destination, selection, planned) };
+    return { ...planned, description: describePlan(settings, destination, planned) };
 }
 
 function normalizeIntent(request, operations) {
@@ -108,7 +104,7 @@ async function interactiveRequest(selection, options, ports, run) {
 
 async function executePlan(settings, environment, options, { run, planned }) {
     const { operations, now, progress } = options;
-    Object.assign(run, { stage: "execution" });
+    Object.assign(run, { stage: "execution", settings });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });
     const started = now();
@@ -125,7 +121,6 @@ async function processRequest(invocation, options, run) {
     const environment = await prepare(options, advisory);
     run.stage = "selection";
     const selection = await select(invocation, options, environment, run);
-    Object.assign(run, { rejected: selection.rejected });
     if (selection.images.length === 0) {
         run.issues.push(noImagesIssue());
         if (!advisory) { return; }
@@ -153,14 +148,14 @@ async function finish(run, { now, progress, close }) {
 }
 
 async function execute(invocation, options) {
-    const run = { stage: "setup", documents: [], rejected: [], issues: [] };
+    const run = { stage: "setup", documents: [], selection: selectionEvidence(), settings: null, issues: [] };
     try { await processRequest(invocation, options, run); }
     catch (error) { run.issues.push(...issuesOf(error, run.stage)); }
     finally { await finish(run, options); }
-    const outcome = runOutcome(run.documents, run.rejected, run.issues, options.progress.diagnostics);
-    if (run.plan && run.issues.length === 0 && run.rejected.length === 0) { outcome.state = RUN_OUTCOME.complete; }
+    const outcome = runOutcome(run.documents, run.selection.rejected, run.issues, options.progress.diagnostics);
+    if (run.plan && run.issues.length === 0 && run.selection.rejected.length === 0) { outcome.state = RUN_OUTCOME.complete; }
     return {
-        ...outcome,
+        ...outcome, ...run.selection, settings: run.settings,
         ...(run.plan ? { plan: run.plan } : {}),
         ...(run.reviewed ? { reviewed: true } : {}),
         ...(run.elapsedMs === undefined ? {} : { elapsedMs: run.elapsedMs })

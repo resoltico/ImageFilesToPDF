@@ -152,15 +152,20 @@ function Read-StartTime($pidValue) {
     finally { $process.Dispose() }
 }
 
+function Read-Hidden($path) {
+    return [bool]([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::Hidden)
+}
+
 function Read-Entries($directory) {
     return ,@([IO.Directory]::EnumerateFileSystemEntries($directory) | ForEach-Object {
-        @{ name = [IO.Path]::GetFileName($_); hidden = [bool]([IO.File]::GetAttributes($_) -band [IO.FileAttributes]::Hidden) }
+        @{ name = [IO.Path]::GetFileName($_); hidden = Read-Hidden $_ }
     })
 }
 
 function Answer($request) {
     switch ($request.type) {
         'volume' { return [string]([IO.DriveInfo]::new($request.root).DriveType) }
+        'hidden' { return Read-Hidden $request.path }
         'entries' { return ,(Read-Entries $request.directory) }
         'downloads' { return Read-Downloads }
         'privateDirectory' { return Ensure-PrivateDirectory $request.path }

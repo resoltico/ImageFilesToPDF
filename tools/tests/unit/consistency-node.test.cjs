@@ -35,11 +35,6 @@ const DISAGREEMENTS = [
         "INSTALL.txt: 9.9.9"
     ],
     [
-        "CHANGELOG.md",
-        "# Changelog\n\n## [9.9.9] - 2026-01-01\n",
-        "CHANGELOG.md (newest entry): 9.9.9"
-    ],
-    [
         "package-lock.json",
         JSON.stringify({ version: "9.9.9", packages: { "": { version: "1.2.3" } } }),
         "package-lock.json: 9.9.9"
@@ -78,16 +73,11 @@ test("each file that states the version is compared, and named", async () => {
         )));
 });
 
-test("only a bracketed top-level heading states the version", async () => {
+test("local consistency accepts a provisional version ahead of the changelog", async () => {
     const { checkVersion } = await loadConsistency();
-
-    // Two things must not be read as the newest release: a "### [9.9.9]"
-    // subheading, which contains "## [9.9.9]" without the line-start anchor,
-    // and the Unreleased section that Keep a Changelog puts above it.
-    await assert.doesNotReject(() => checkVersion(fakeRepo({
-        "CHANGELOG.md": "# Changelog\n\n## [Unreleased]\n\n### [9.9.9] draft\n\n"
-            + "## [1.2.3] - 2026-01-01\n"
-    })));
+    assert.equal(await checkVersion(fakeRepo({
+        "CHANGELOG.md": "# Changelog\n\n## [Unreleased]\n\n## [1.2.2] - 2026-01-01\n"
+    })), "1.2.3");
 });
 
 test("a Node pin disagreement names the file that disagrees", async () => {

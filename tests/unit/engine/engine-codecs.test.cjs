@@ -60,7 +60,7 @@ test("native helper launch declarations use pinned absolute macOS executables an
     assert.deepEqual(args.slice(0,-1), ["-NoLogo","-NoProfile","-NonInteractive","-OutputFormat","Text","-EncodedCommand"]);
     const script = Buffer.from(args.at(-1), "base64").toString("utf16le");
     for (const token of ["UTF8Encoding", "OpenStandardInput", "OpenStandardOutput", "SetConsoleCtrlHandler",
-        "'volume'", "'entries'", "'downloads'", "'privateDirectory'", "'startTime'", "'move'"]) { assert.ok(script.includes(token), token); }
+        "'volume'", "'entries'", "'hidden'", "'downloads'", "'privateDirectory'", "'startTime'", "'move'"]) { assert.ok(script.includes(token), token); }
 });
 
 test("a helper reply that is not JSON is refused in the catalog's words", () => {

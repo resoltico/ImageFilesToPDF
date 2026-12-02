@@ -1,23 +1,21 @@
 "use strict";
 
 const { message } = require("../core/messages.js");
-const { selectionReason, selectionRefusal } = require("../core/selection-policy.js");
+const { selectionReason, selectionRefusal, selectionEvidence, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { basename, dirname } = require("../core/paths.js");
 const { sortImageRecords } = require("../core/ordering.js");
 const { imagesInFolder } = require("./expand.js");
 const { selectedItems } = require("./selection.js");
 
-function record(path, folder, identity) {
-    return { path, originalName: basename(path), folder, identity };
+function record(path, folder, { identity, version }) {
+    return { path, originalName: basename(path), folder, identity, version };
 }
 
-async function admitFolder(tree, path, outcome, recursive) {
-    const found = await imagesInFolder(tree, path, recursive);
-    outcome.skipped.push(...found.skipped);
-    for (const problem of found.problems) { outcome.rejected.push(selectionRefusal(problem.path, problem.code)); }
-    if (found.code) { outcome.rejected.push(selectionRefusal(path, found.code)); }
+async function admitFolder(tree, root, outcome, recursive) {
+    const { path } = root;
+    const found = await imagesInFolder(tree, root, recursive, outcome);
     const folder = path.endsWith("/") ? path : `${path}/`;
-    for (const image of found.found) { outcome.images.push(record(image.path, folder, image.identity)); }
+    for (const image of found) { outcome.images.push(record(image.path, folder, image)); }
 }
 
 async function reasonFor(app, root) {
@@ -27,45 +25,55 @@ async function reasonFor(app, root) {
 }
 
 async function admit(app, tree, root, outcome) {
-    const { path, kind, identity } = root;
+    const { path, kind } = root;
     if (kind === "directory") {
         if (outcome.order === "given") { outcome.rejected.push(selectionRefusal(path, "given-order-folder")); }
-        else { await admitFolder(tree, path, outcome, outcome.recursive); }
+        else { await admitFolder(tree, root, outcome, outcome.recursive); }
     } else {
         const code = await reasonFor(app, root);
         if (code) { outcome.rejected.push(selectionRefusal(path, code)); }
-        else { outcome.images.push(record(path, dirname(path), identity)); }
+        else { outcome.images.push(record(path, dirname(path), root)); }
     }
 }
 
 /** Collect candidates with their provenance. Content inspection decides which identities qualify. */
-async function collectImageFiles(app, inputItems, tree, { order, recursive } = {}) {
+async function collectImageFiles(app, inputItems, tree, { order, recursive, evidence = selectionEvidence() } = {}) {
     if (!tree) { throw new Error(message("filesystemCapabilitiesMissing")); }
-    const outcome = { order, recursive, images: [], rejected: [], skipped: [], duplicates: [] };
+    const seenSkips = new Set();
+    const outcome = {
+        ...evidence, order, recursive, images: [],
+        skip(path, code) {
+            if (!seenSkips.has(path)) { seenSkips.add(path); evidence.skipped.push({ path, code }); }
+        },
+        refuse(path, code) { evidence.rejected.push(selectionRefusal(path, code)); }
+    };
     const roots = await selectedItems(tree, inputItems, outcome.rejected, order);
     const seenFolders = new Set();
     for (const root of roots) {
         if (seenFolders.has(root.path)) {
-            outcome.duplicates.push({ path: root.path, admitted: root.path });
+            outcome.duplicates.push({ path: root.path, admitted: root.path, kind: DUPLICATE_KIND.folder });
         } else {
             await admit(app, tree, root, outcome);
             if (root.kind === "directory" && order !== "given") { seenFolders.add(root.path); }
         }
     }
     const { images, rejected, skipped, duplicates } = outcome;
-    return { images, rejected, duplicates, skipped: [...new Set(skipped)], selectedFolders: seenFolders.size };
+    return { images, rejected, duplicates, skipped, selectedFolders: seenFolders.size };
 }
 
-function uniqueImages(selection, order) {
+function admittedImages(selection, order) {
     const identities = new Map();
-    const duplicates = [...selection.duplicates];
-    for (const image of selection.images) {
-        const id = image.admission.identity;
-        if (identities.has(id)) { duplicates.push({ path: image.path, admitted: identities.get(id).path }); }
-        else { identities.set(id, image); }
-    }
-    const unique = [...identities.values()];
-    return { ...selection, duplicates, images: order === "given" ? unique : sortImageRecords(unique) };
+    return {
+        add(image) {
+            const id = image.admission.identity;
+            if (identities.has(id)) { selection.duplicates.push({ path: image.path, admitted: identities.get(id).path, kind: DUPLICATE_KIND.image }); }
+            else { identities.set(id, image); }
+        },
+        finish() {
+            const unique = [...identities.values()];
+            return { ...selection, images: order === "given" ? unique : sortImageRecords(unique) };
+        }
+    };
 }
 
-module.exports = { collectImageFiles, uniqueImages };
+module.exports = { collectImageFiles, admittedImages };

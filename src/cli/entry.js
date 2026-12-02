@@ -30,9 +30,15 @@ async function main() {
     if (Object.hasOwn(text, command.kind)) { return await write(stdout, text[command.kind]()) ? 0 : 1; }
     const contract = { operation: command.operation ?? "convert", machine: command.machine };
     const { commands, failure } = openCommands();
-    if (failure) { return report(contract, failure); }
-    try { return await report(contract, await result(command, commands)); }
-    finally { commands.close(); }
+    let outcome = failure ?? await result(command, commands);
+    let teardownFailed = false;
+    try { commands?.close(); }
+    catch (error) {
+        teardownFailed = true;
+        outcome = failedRun(error, outcome);
+    }
+    const status = await report(contract, outcome);
+    return teardownFailed ? 1 : status;
 }
 
 main().then((code) => { process.exitCode = code; }, (error) => {

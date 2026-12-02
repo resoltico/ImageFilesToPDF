@@ -91,11 +91,24 @@ Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
 
 Folder inputs scan one level by default. Use `--recursive` to include
-descendants. Walks skip hidden entries, links, packages and files with
-unsupported extensions. Explicit hidden images are assessed individually.
+descendants. Walks skip dot-hidden names, macOS hidden items and Windows
+entries with the Hidden attribute, as well as links, packages and files with
+unsupported extensions. Explicitly selected hidden images and folders are
+assessed individually. The scan checks each selected or discovered directory
+against the identity and metadata observed before entry. Each listing binds
+its children to that directory. The scan checks identities and metadata while
+inspecting names and refreshes native policy for the active directory chain
+at entry, before consuming a listing and before accepting its candidates.
+A discovered ancestor verified as newly hidden is skipped. A changed
+directory is refused and an unavailable directory is reported as unreadable.
+A failed check stops that branch and discards its tentative image candidates.
+Skips and refusals already observed remain in the report. An unaffected
+branch or separately selected path keeps its own observation. These are
+handoff checks and do not provide an atomic filesystem snapshot.
 Natural order sorts full paths with an ordinal tie-break. `--order given`
 requires explicit file operands and uses the first admitted occurrence of
-each identity. Plans show admitted order, duplicates, skips and refusals.
+each identity. Repeated folders and admitted image identities, including hard
+links and folder overlap, can omit operands without failing the run.
 
 By default, an input refusal prevents publication. `--allow-partial` permits
 saving the admitted images and yields an incomplete result. It still requires
@@ -140,7 +153,8 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 ## Machine interface
 
 Use the dedicated JSON interface from scripts. These commands expose the
-installed request and result schemas.
+installed schemas. Image Files to PDF 6.0.0 accepts request schema v1 and emits
+result schema v2. Validate each independently.
 
 ```sh
 image-files-to-pdf machine schema request
@@ -181,25 +195,52 @@ Other destinations use `{"kind":"directory","path":"materials/converted"}`
 with `"settings":{"mode":"separate"}`, or `{"kind":"beside-sources"}`.
 Optional `settings`, `order`, `recursive`, `allowPartial` and `timestamp`
 follow the rules above. The request schema checks placement and timestamp
-compatibility with the effective PDF mode. The runtime validates calendar
-dates, resolves local paths, and checks filesystem rules. A request has no
-effect on Finder preferences.
+compatibility with the effective PDF mode. For an exact file destination, the
+schema accepts a `file://` prefix or checks for a nonempty filename stem
+followed by `.pdf` in any letter case. The lexical check recognizes forward
+slashes as separators. A backslash can be a POSIX filename byte or a Windows
+separator. The runtime resolves the destination and checks the decoded
+basename, byte limit, local URL authority, platform path rules and filesystem.
+A structurally valid platform-specific path or file URL can therefore be
+refused. The runtime also validates calendar dates. A request has no effect on
+Finder preferences.
 
-Each handled machine operation writes one versioned, newline-terminated JSON
-result to stdout. The schema describes the early-refusal variants as well
-as successful plans and conversions. Each planned or attempted document has
-at least one source. A saved or recovered PDF has at least one prepared
-page. Failures and cancellations can have zero prepared pages. Read the operation and state alongside
-the exit status. Issues include a stable code, stage, optional field and
-parameters. A conversion includes rejected inputs, ordered document outcomes,
-and integer `elapsedMs` when timed. Each document identifies its source paths,
-prepared pages and intended target. Use `output` for its confirmed saved path
-and `recovery` for a verified recovered PDF. Plans include effective settings
-and ordered intended paths, or `plan: null` when planning could not start.
+Each handled machine operation writes one newline-terminated JSON result with
+`schemaVersion: 2` and `toolVersion`, the product version printed by
+`--version`. Both plan and convert have required top-level selection arrays.
 
-A failure in the CLI's result transport can prevent a complete JSON result.
-An unexpected transport or shutdown failure exits 1 and reports the error on
-stderr when available. It leaves any previously delivered result intact.
+| Field | Contents |
+| --- | --- |
+| `duplicates` | `{path, admitted, kind}` maps a repeated selection to its first occurrence. |
+| `skipped` | `{path, code}` identifies a folder entry skipped as `hidden`, `link`, `package`, `unsupported-format` or `recursion-disabled`. Hidden takes precedence. |
+| `rejected` | Refused entries and their reasons. Visible unreadable, unexaminable and special entries are refusals. |
+
+For `kind: "image"`, `admitted` is the path of the first admitted image
+identity. For `kind: "folder"`, `admitted` is the path of the first folder
+selection considered, even if it yielded no admitted images or was refused.
+Repeated folders are recorded once per repeated operand.
+
+These arrays describe decisions made in that operation. Early failures and
+Stop may leave some entries unexamined. Empty arrays mean no such decisions
+were recorded. Duplicates and skips are informational, so exit 0 means the
+admitted selection completed. If every supplied operand must appear in the
+PDFs, use explicit files and check the conversion's confirmed source lists
+and omission arrays. A separate advisory plan can differ if sources change.
+
+A plan contains effective settings, ordered documents and destination intent,
+or `plan: null` if planning did not produce a description. A conversion's
+`settings` is null until execution starts and then preserves the complete
+normalized settings passed to execution. Confirmed saved and recovered
+documents always have settings. Conversions also carry ordered document
+outcomes and integer `elapsedMs` when timed. Each document identifies its
+sources, prepared pages and intended target. A saved or recovered PDF has at
+least one prepared page. Failed and canceled work can have zero. Use `output`
+for a confirmed saved path and `recovery` for a verified recovered PDF.
+
+Read the operation and state alongside the exit status. Issues include a
+stable code, stage, optional field and parameters. A handled reporting or
+shutdown fault is included in the machine result when possible. A broken
+result stream or abrupt termination can prevent a complete JSON result.
 
 For the human CLI, readable results and full saved paths go to stdout.
 Diagnostics and terminal progress go to stderr. Redirected output has no

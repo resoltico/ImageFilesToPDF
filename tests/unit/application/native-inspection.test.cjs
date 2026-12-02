@@ -43,7 +43,7 @@ function fixture(paths, options = {}) {
             return options.read(argv[1], argv.slice(2));
         }
     };
-    return { commands, events, counts, inspect: async () => (await inspectCandidates(conversionOperations(operations, tools), selection, { sources, progress })), operations, sources };
+    return { commands, events, counts, inspect: async () => (await inspectCandidates(conversionOperations(operations, tools), selection, { sources, progress, order: "given" })), operations, sources };
 }
 
 test("headers confirm just the reported optional fields in their original order across bounded batches", async () => {

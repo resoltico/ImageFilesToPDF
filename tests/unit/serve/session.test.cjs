@@ -45,6 +45,10 @@ function connect(convertRun) {
     };
 }
 
+function savedOutcome(selection) {
+    return { ...runOutcome([saved], selection.rejected), duplicates: selection.duplicates, skipped: selection.skipped, settings: DEFAULT_SETTINGS };
+}
+
 function conversion(selection, process) {
     return async (invocation, commands, { session, toolPaths }) => {
         assert.deepEqual(invocation.inputItems, start.inputItems);
@@ -56,7 +60,7 @@ function conversion(selection, process) {
             assert.deepEqual(chosen.settings, DEFAULT_SETTINGS);
             session.acceptSettings(chosen.settings);
             await process?.(commands, session.sink);
-            return runOutcome([saved], selection.rejected);
+            return savedOutcome(selection);
         } catch (error) { return failedRun(error); }
     };
 }
@@ -77,7 +81,7 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     pipe.send(settings);
     assert.deepEqual((await pipe.next("settings-accepted")).values, DEFAULT_SETTINGS);
     assert.deepEqual(await pipe.next("progress"), { type: "progress", done: 1, total: 1, images: 1, phase: "progressSaved" });
-    assert.deepEqual((await pipe.next("outcome")).receipt, runOutcome([saved], [refused]));
+    assert.deepEqual((await pipe.next("outcome")).receipt, savedOutcome({ ...context, rejected: [refused] }));
     await pipe.close();
 });
 

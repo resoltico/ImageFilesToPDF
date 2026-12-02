@@ -3,6 +3,7 @@ const { message } = require("../core/messages.js");
 const { isUserCanceled } = require("../core/errors.js");
 const { failureIssues, ISSUE } = require("../core/outcomes.js");
 const { sourceIssue, sourceFileIssue, sourceIssues, sourceRefusal } = require("../core/source-policy.js");
+const { admittedImages } = require("./admission.js");
 const ACCESS_CHECK_INTERVAL = 32;
 
 function expectedFailure(error) {
@@ -20,49 +21,50 @@ async function fileCandidates(ports, images, rejected) {
             else { candidates.push({ source, file }); }
         } catch (error) {
             expectedFailure(error);
-            rejected.push(sourceRefusal(source.path, sourceIssue("unreadable", { unavailable: true }, { message: error.message })));
+            const [issue] = error.issues ?? [];
+            rejected.push(sourceRefusal(source.path, issue ?? sourceIssue("unreadable", { unavailable: true }, { message: error.message })));
         }
     }
     return candidates;
 }
 
-async function inspectBatch(ports, batch, completed) {
-    try { return await ports.inspect(batch); }
+async function inspectBatch(ports, batch, completed, includeResult) {
+    let facts = null;
+    try { facts = await ports.inspect(batch); }
     catch (error) {
         expectedFailure(error);
-        const results = [];
         for (const [index, entry] of batch.entries()) {
             ports.checked(completed + index);
-            results.push(await ports.inspectOne(entry));
+            includeResult(entry, await ports.inspectOne(entry));
         }
-        return results;
+        return;
     }
+    if (facts.length !== batch.length) { throw new Error(message("inspectionIncomplete")); }
+    batch.forEach((entry, index) => includeResult(entry, facts[index]));
 }
 
 function include(checked, entry, image, rejected) {
     const issues = sourceIssues(image);
     if (issues.length > 0) { rejected.push(sourceRefusal(entry.source.path, issues[0])); }
     else {
-        checked.push({ ...entry.source, admission: { identity: entry.file.identity, version: entry.file.version, image } });
+        checked.add({ ...entry.source, admission: { identity: entry.file.identity, version: entry.file.version, image } });
     }
 }
 
 /** Content refusals are settled before consent. Capture inspection remains independent. */
-async function inspectSelection(ports, selection) {
+async function inspectSelection(ports, selection, order) {
     if (selection.images.length === 0) { return selection; }
-    const rejected = [...selection.rejected];
-    const images = [];
+    const { rejected } = selection;
+    const images = admittedImages(selection, order);
     ports.begin(selection.images.length);
     const candidates = await fileCandidates(ports, selection.images, rejected);
     let completed = selection.images.length - candidates.length;
     ports.checked(completed);
     for (const batch of ports.batches(candidates)) {
-        const facts = await inspectBatch(ports, batch, completed);
-        if (facts.length !== batch.length) { throw new Error(message("inspectionIncomplete")); }
-        batch.forEach((entry, index) => include(images, entry, facts[index], rejected));
+        await inspectBatch(ports, batch, completed, (entry, facts) => include(images, entry, facts, rejected));
         completed += batch.length;
         ports.checked(completed);
     }
-    return { ...selection, images, rejected };
+    return images.finish();
 }
 module.exports = { inspectSelection };

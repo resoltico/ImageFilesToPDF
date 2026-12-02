@@ -2,10 +2,14 @@
 
 ## [Unreleased]
 
-- Replace settings-only CLI calls with `convert` or `plan` and an explicit destination. Scripts must use versioned `machine` requests and results. See [Command line](HEADLESS.md).
+- Replace settings-only CLI calls with `convert` or `plan` and an explicit destination. Scripts use request v1 and must read result v2. See [Command line](HEADLESS.md).
+- Read the product version and selection evidence at the top level of machine results. Conversion receipts also report the normalized settings once execution starts.
 - CLI folders scan one level unless recursive. Input refusals block publication unless partial conversion is allowed. Given order requires explicit files.
 - The CLI strips source image metadata by default and re-encodes eligible JPEGs. Opt into preserve for byte-for-byte embedding. Finder keeps preserve as its default.
-- Plans report effective settings, page order, duplicates, refusals and destination intent without PDF or case-tree writes.
+- Plans report effective settings, page order and destination intent without PDF or case-tree writes. Plan and conversion report their own duplicates, classified skips and refusals.
+- Folder scans bind names and identities to the observed directory and recheck ancestor eligibility without per-entry native metadata requests.
+- Repeated folders identify the first selection considered, even when it yielded no images.
+- Folder scans report macOS and Windows hidden entries and other skip reasons. CLI reports and Finder preview and completion show omissions without changing success for admitted inputs.
 - Save to an exact PDF filename or existing output directory. Occupied exact targets refuse without suffixing or Downloads recovery. Choose beside-source placement to keep automatic naming.
 - Finder adds native Save to… file and folder choosers. Select Create after reviewing the engine's plan. Previous saved settings require Use Defaults or Cancel.
 - Finder reopens attempted settings after refusal and remembers only accepted page settings.

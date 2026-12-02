@@ -12,6 +12,10 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { execFileSync } = require("node:child_process");
+const { imagesInFolder } = require("../../../src/application/expand.js");
+const { darwinHelper } = require("../../../src/engine/platform/darwin.js");
+const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { Buffer } = require("node:buffer");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
@@ -29,6 +33,10 @@ function folder(context) {
     return made.replaceAll("\\", "/");
 }
 
+async function openFolder(tree, directory, explicit = true) {
+    return tree.entries(directory, await tree.inspect(directory), explicit);
+}
+
 function source(context, content = "0123456789") {
     const file = `${folder(context)}/source.bin`;
     fs.writeFileSync(file, content);
@@ -37,7 +45,7 @@ function source(context, content = "0123456789") {
 
 // A macOS helper's answers, for the cases about what it answers.
 const answering = (reply) => ({ request: ({ paths }) => Promise.resolve(reply(paths)) });
-const plain = answering((paths) => paths.map(() => ({ package: false, alias: false })));
+const plain = answering((paths) => paths.map(() => ({ hidden: false, package: false, alias: false })));
 
 const isMessage = (id, params = {}) => (error) => error.message === message(id, params);
 
@@ -68,7 +76,8 @@ test("a folder is not a source, and a folder that is not one has no identity", a
     await assert.rejects(files.sources.facts(`${base}/missing`), isMessage("sourceAttributesUnavailable"));
     assert.throws(() => files.directoryIdentity(source(context)), (error) => error.message.startsWith(message("destinationDirectoryUnverified", { directory: "" }).slice(0, 20)));
     assert.equal(identity({ ino: 0n, dev: 1n }), "", "a filesystem without inode numbers gives no identity");
-    assert.equal(await files.tree.entries(source(context)), null, "a file lists nothing");
+    const file = source(context);
+    assert.deepEqual(await openFolder(files.tree, file), { kind: "changed", path: file }, "a file lists nothing");
 });
 
 test("a source that grows, shrinks or is replaced while it is read is refused as changed", async (context) => {
@@ -131,7 +140,7 @@ test("a capture onto a name already taken fails as a capture, and a stop is not 
     const stopping = localFilesystem({ local: () => Promise.reject(new UserCanceled()) }, null);
     await assert.rejects(stopping.sources.capture(file, `${folder(context)}/out`), { name: "UserCanceled" });
     await assert.rejects(stopping.tree.inspect(file), { name: "UserCanceled" });
-    await assert.rejects(stopping.tree.entries(path.dirname(file)), { name: "UserCanceled" });
+    await assert.rejects(stopping.tree.entries(path.dirname(file), { identity: "selected" }, true), { name: "UserCanceled" });
     const { readSync } = fs;
     context.mock.method(fs, "readSync", () => { throw Object.assign(new Error("device failed"), { code: "EIO" }); });
     const facts = await files.sources.facts(file);
@@ -151,30 +160,30 @@ test("the macOS helper's word on packages and aliases is taken, and a muddled an
     const base = folder(context);
     fs.writeFileSync(`${base}/a.png`, "x");
     const kind = async (helper) => (await localFilesystem(null, helper).tree.inspect(`${base}/a.png`)).kind;
-    assert.equal(await kind(answering((paths) => paths.map((entry, index) => ({ package: false, alias: index === paths.length - 1 })))), "link");
+    assert.equal(await kind(answering((paths) => paths.map((entry, index) => ({ hidden: false, package: false, alias: index === paths.length - 1 })))), "link");
     assert.equal(await kind(answering(() => [])), "unexaminable");
-    assert.equal(await kind(answering((paths) => paths.map(() => ({ package: "no", alias: false })))), "unexaminable");
+    assert.equal(await kind(answering((paths) => paths.map(() => ({ hidden: false, package: "no", alias: false })))), "unexaminable");
     assert.equal(await kind(plain), "file");
     const listing = (reply) => localFilesystem(null, answering(reply));
-    const remembered = listing((paths) => paths.map((entry) => ({ package: entry.endsWith(".app"), alias: entry.endsWith("alias") })));
+    const remembered = listing((paths) => paths.map((entry) => ({ hidden: false, package: entry.endsWith(".app"), alias: entry.endsWith("alias") })));
     fs.mkdirSync(`${base}/Thing.app`);
     fs.writeFileSync(`${base}/alias`, "");
-    assert.deepEqual((await remembered.tree.entries(base)).sort(), ["Thing.app", "a.png", "alias"]);
-    assert.equal((await remembered.tree.inspect(`${base}/Thing.app`)).kind, "package");
-    assert.equal((await remembered.tree.inspect(`${base}/alias`)).kind, "link");
+    const opened = await openFolder(remembered.tree, base);
+    assert.deepEqual(opened.names.sort(), ["Thing.app", "a.png", "alias"]);
+    assert.deepEqual([(await opened.inspect("Thing.app")).kind, (await opened.inspect("alias")).kind], ["package", "link"]);
     // The folder's own check is answered plainly; only what is said about its children is odd.
-    const childrenOnly = (record) => listing((paths) => paths.map((entry) => (path.dirname(entry) === base ? record : { package: false, alias: false })));
+    const childrenOnly = (record) => listing((paths) => paths.map((entry) => (path.dirname(entry) === base ? record : { package: false, alias: false, hidden: false })));
     for (const record of [{ package: 1, alias: false }, { package: false, alias: "no" }, null]) {
         const odd = childrenOnly(record);
-        await odd.tree.entries(base);
-        assert.equal((await odd.tree.inspect(`${base}/a.png`)).kind, "unexaminable", JSON.stringify(record));
+        const openedOdd = await openFolder(odd.tree, base);
+        assert.equal((await openedOdd.inspect("a.png")).kind, "unexaminable", JSON.stringify(record));
     }
     let asked = 0;
-    const notList = listing((paths) => { asked += 1; return asked === 1 ? paths.map(() => ({ package: false, alias: false })) : {}; });
-    assert.equal(await notList.tree.entries(base), null, "an answer that is not a list lists nothing");
-    assert.equal(await listing(() => []).tree.entries(base), null, "an incomplete answer lists nothing");
+    const notList = listing((paths) => { asked += 1; return asked <= 2 ? paths.map(() => ({ hidden: false, package: false, alias: false })) : {}; });
+    assert.deepEqual(await openFolder(notList.tree, base), { kind: "unreadable", path: base }, "an answer that is not a list lists nothing");
+    assert.deepEqual(await openFolder(listing(() => []).tree, base), { kind: "unreadable", path: base }, "an incomplete answer lists nothing");
     fs.mkdirSync(`${base}/empty`);
-    assert.deepEqual(await localFilesystem(null, plain).tree.entries(`${base}/empty`), [], "an empty folder asks nothing more");
+    assert.deepEqual((await openFolder(localFilesystem(null, plain).tree, `${base}/empty`)).names, [], "an empty folder asks nothing more");
 });
 
 test("a child that disappears while its folder is listed is left out", async (context) => {
@@ -186,8 +195,68 @@ test("a child that disappears while its folder is listed is left out", async (co
         if (String(file).endsWith("goes.png")) { throw Object.assign(new Error("gone"), { code: "ENOENT" }); }
         return lstatSync(file, ...rest);
     });
-    const listed = await localFilesystem(null, plain).tree.entries(base);
-    assert.deepEqual(listed.sort(), ["goes.png", "stays.png"], "the listing names it; its facts are not remembered");
+    const listed = await openFolder(localFilesystem(null, plain).tree, base);
+    assert.deepEqual(listed.names.sort(), ["goes.png", "stays.png"]);
+    assert.deepEqual(await listed.inspect("goes.png"), { kind: "missing" });
+});
+
+test("Windows listing reconciliation retains hidden facts and refuses uncertain visible names", async (context) => {
+    const base = folder(context);
+    for (const name of ["visible.png", "hidden.png", "malformed.png", "omitted.png", "changed.png"]) {
+        fs.writeFileSync(`${base}/${name}`, "fixture");
+    }
+    const native = {
+        local: () => true,
+        entries: () => [
+            { name: "visible.png", hidden: false }, { name: "hidden.png", hidden: true },
+            { name: "malformed.png", hidden: 0 }, { name: "changed.png", hidden: false }
+        ]
+    };
+    const { tree, sources } = localFilesystem(native, null);
+    const listed = await openFolder(tree, base);
+    assert.equal(listed.names.length, 5);
+    fs.appendFileSync(`${base}/changed.png`, " selection changed");
+    const { inspect } = listed;
+    assert.equal((await inspect("changed.png")).kind, "changed");
+    for (const name of ["malformed.png", "omitted.png"]) {
+        assert.equal((await inspect(name)).kind, "unexaminable", name);
+    }
+    assert.equal((await inspect("hidden.png")).hidden, true);
+    assert.equal((await tree.inspect(`${base}/hidden.png`)).kind, "file");
+    const selected = await inspect("visible.png");
+    assert.equal(selected.kind, "file");
+    fs.appendFileSync(`${base}/visible.png`, " admission changed");
+    await assert.rejects(() => sources.facts(`${base}/visible.png`, selected), /changed after selection/u);
+});
+
+test("malformed Windows listings fail closed, including ambiguous names", async (context) => {
+    const base = folder(context);
+    fs.writeFileSync(`${base}/photo.png`, "fixture");
+    for (const reply of [{}, [null], [{ name: "photo.png", hidden: true }, { name: "photo.png", hidden: false }]]) {
+        const { tree } = localFilesystem({ local: () => true, entries: () => reply }, null);
+        assert.deepEqual(await openFolder(tree, base), { kind: "unreadable", path: base });
+    }
+});
+
+test("macOS does not transfer a listed symlink’s hidden facts to a replacement", { skip: !POSIX }, async (context) => {
+    const base = folder(context);
+    const link = `${base}/link`;
+    fs.symlinkSync(`${base}/missing`, link);
+    const requests = [];
+    const helper = answering((paths) => {
+        requests.push(paths);
+        return paths.map((file) => ({ package: false, alias: file === link, hidden: file === link }));
+    });
+    const { tree } = localFilesystem(null, helper);
+    assert.equal((await tree.inspect(link)).kind, "link");
+    assert.deepEqual(requests, []);
+    const listed = await openFolder(tree, base);
+    assert.deepEqual(listed.names, ["link"]);
+    assert.equal((await listed.inspect("link")).hidden, true);
+    fs.unlinkSync(link);
+    fs.symlinkSync(`${base}/also-missing`, link);
+    assert.deepEqual(await listed.inspect("link"), { folder: "changed", path: base });
+    assert.ok(requests.some((paths) => paths.length === 1 && paths[0] === link));
 });
 
 test("names that are not text, or not ordinary, are not listed", { skip: process.platform !== "linux" }, async (context) => {
@@ -195,13 +264,104 @@ test("names that are not text, or not ordinary, are not listed", { skip: process
     fs.writeFileSync(Buffer.concat([Buffer.from(`${base}/`), Buffer.from([0xff, 0x2e, 0x70])]), "");
     fs.writeFileSync(`${base}/�.png`, "");
     fs.writeFileSync(`${base}/plain.png`, "");
-    assert.deepEqual(await localFilesystem(null, null).tree.entries(base), ["plain.png"]);
+    assert.deepEqual((await openFolder(localFilesystem(null, null).tree, base)).names, ["plain.png"]);
 });
 
 test("on Windows, names Windows cannot reach in the ordinary way are not listed", { skip: POSIX }, async (context) => {
     const base = folder(context);
     fs.writeFileSync(path.toNamespacedPath(`${base}/trailing.`), "");
     fs.writeFileSync(`${base}/plain.png`, "");
-    const names = await localFilesystem(null, null).tree.entries(base);
+    const { names } = await openFolder(localFilesystem(null, null).tree, base);
     assert.deepEqual(names, ["plain.png"]);
+});
+
+async function walkAtEntry(tree, root, nested, change) {
+    const evidence = { skipped: [], refused: [] };
+    const checkedTree = { ...tree, entries(directory, discovered, explicit) {
+        if (directory === nested) { change(); }
+        return tree.entries(directory, discovered, explicit);
+    } };
+    const found = await imagesInFolder(checkedTree, { ...await tree.inspect(root), path: root }, true, {
+        skip: (file, code) => evidence.skipped.push({ path: file, code }),
+        refuse: (file, code) => evidence.refused.push({ path: file, code })
+    });
+    return { found, ...evidence };
+}
+
+for (const host of ["darwin", "win32"]) {
+    test(`native ${host} rechecks hidden status at descent and still accepts a hidden explicit root`, { skip: process.platform !== host }, async (context) => {
+        const root = folder(context);
+        const nested = `${root}/nested`;
+        fs.mkdirSync(nested);
+        fs.writeFileSync(`${nested}/page.png`, "fixture");
+        const mac = host === "darwin" ? darwinHelper() : null;
+        const windows = host === "win32" ? windowsNative({ stopped: () => false }) : null;
+        context.after(() => (mac ?? windows).close());
+        const { tree } = localFilesystem(windows, mac);
+        const hide = () => host === "darwin" ? execFileSync("chflags", ["hidden", nested])
+            : execFileSync("attrib.exe", ["+h", path.win32.normalize(nested)]);
+        assert.deepEqual(await walkAtEntry(tree, root, nested, hide), {
+            found: [], skipped: [{ path: nested, code: "hidden" }], refused: [{ path: root, code: "empty-folder" }]
+        });
+        assert.deepEqual((await openFolder(tree, nested)).names, ["page.png"]);
+    });
+}
+
+test("a replacement at descent cannot introduce source candidates", async (context) => {
+    const root = folder(context);
+    const nested = `${root}/nested`;
+    fs.mkdirSync(nested);
+    fs.writeFileSync(`${nested}/original.png`, "original");
+    const { tree } = localFilesystem(null, null);
+    const { lstatSync } = fs;
+    const replace = () => {
+        // Isolate the child's identity check from filesystem-specific updates to its parent.
+        const observedRoot = lstatSync(root, { bigint: true });
+        fs.renameSync(nested, `${root}/renamed`);
+        fs.mkdirSync(nested);
+        fs.writeFileSync(`${nested}/injected.png`, "replacement");
+        context.mock.method(fs, "lstatSync", (target, options) => target === root ? observedRoot : lstatSync(target, options));
+    };
+    assert.deepEqual(await walkAtEntry(tree, root, nested, replace), {
+        found: [], skipped: [], refused: [{ path: nested, code: "folder-changed" }]
+    });
+});
+
+test("an unchanged directory can be entered, and a contents change at entry is refused", async (context) => {
+    const root = folder(context);
+    const nested = `${root}/nested`;
+    fs.mkdirSync(nested);
+    fs.writeFileSync(`${nested}/page.png`, "fixture");
+    const { tree } = localFilesystem(null, null);
+    const discovered = await tree.inspect(nested);
+    assert.deepEqual((await tree.entries(nested, discovered, false)).names, ["page.png"]);
+    fs.writeFileSync(`${nested}/late.png`, "fixture");
+    fs.utimesSync(nested, new Date(0), new Date(0));
+    assert.deepEqual(await tree.entries(nested, discovered, false), { kind: "changed", path: nested });
+    fs.renameSync(nested, `${root}/renamed`);
+    assert.deepEqual(await tree.entries(nested, discovered, false), { kind: "unreadable", path: nested });
+});
+
+test("a discovered folder must stay stable while native metadata and names are read", async (context) => {
+    const base = folder(context);
+    const nested = `${base}/nested`;
+    fs.mkdirSync(nested);
+    fs.writeFileSync(`${nested}/page.png`, "fixture");
+    let hidden = () => null;
+    let list = () => assert.fail("An unverified directory was enumerated.");
+    const { tree } = localFilesystem({ local: () => true, hidden: () => hidden(), entries: () => list() }, null);
+    const discovered = await tree.inspect(nested);
+    assert.deepEqual(await tree.entries(nested, discovered, false), { kind: "unreadable", path: nested });
+
+    const change = () => fs.utimesSync(nested, new Date(0), new Date(0));
+    hidden = () => { change(); return false; };
+    assert.deepEqual(await tree.entries(nested, discovered, false), { kind: "changed", path: nested });
+
+    const beforeListing = await tree.inspect(nested);
+    hidden = () => false;
+    list = () => {
+        fs.writeFileSync(`${nested}/late.png`, "fixture");
+        return [{ name: "page.png", hidden: false }];
+    };
+    assert.deepEqual(await tree.entries(nested, beforeListing, false), { kind: "changed", path: nested });
 });

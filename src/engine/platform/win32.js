@@ -38,6 +38,7 @@ function windowsNative(commands) {
             return ["Fixed", "Removable"].includes(await volumes.get(key));
         },
         entries: (directory) => value("entries", { directory: path.win32.normalize(directory) }),
+        hidden: (file) => value("hidden", { path: path.win32.toNamespacedPath(file) }),
         downloads: () => value("downloads"),
         startTime: (pid) => value("startTime", { pid }),
         hydrateCloudFile: (file) => value("hydrateCloudFile", { path: path.win32.toNamespacedPath(file) }),

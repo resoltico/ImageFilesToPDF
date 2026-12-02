@@ -1,6 +1,7 @@
 "use strict";
 const { message } = require("./messages.js");
 const { supportsNode } = require("./runtime.js");
+const { SKIP_CODES, DUPLICATE_KIND } = require("./selection-policy.js");
 const { RUN_OUTCOME } = require("./outcomes.js");
 const { PDF_MODE, validateSettings } = require("./settings.js");
 const { isPhase } = require("./progress.js");
@@ -45,14 +46,25 @@ function document(value) {
 const documents = (value) => Array.isArray(value) && value.every(document);
 const preview = (value) => fields(value, { required: { documents: count, pages: count, folders: strings } });
 const previews = (value) => fields(value, { required: Object.fromEntries(Object.values(PDF_MODE).map((mode) => [mode, preview])) });
+const selection = {
+    rejected: refusals,
+    duplicates: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { path: text, admitted: text, kind: (kind) => Object.values(DUPLICATE_KIND).includes(kind) } })),
+    skipped: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { path: text, code: (code) => SKIP_CODES.includes(code) } }))
+};
 const context = (value) => fields(value, {
-    required: { count, selectedFolders: count, previews, rejected: refusals },
+    required: { count, selectedFolders: count, previews, ...selection },
     optional: { diagnostics: records }
 });
+function effectiveSettings(value) {
+    const { settings } = validateSettings(value);
+    return Boolean(settings && value.background === settings.background);
+}
 const receipt = (value) => fields(value, {
-    required: { state, documents, rejected: refusals, issues, diagnostics: records },
+    required: { state, documents, ...selection, issues, diagnostics: records,
+        settings: (settings) => settings === null || effectiveSettings(settings) },
     optional: { elapsedMs: count, reviewed: boolean }
-});
+}) && (value.settings !== null || (value.state !== RUN_OUTCOME.complete &&
+    value.documents.every(({ state: kind }) => kind !== "saved" && kind !== "recovered")));
 
 function progressDetail(value) {
     return fields(value, { required: { done: count, total: count } }) ||
@@ -65,11 +77,9 @@ function destination(value) {
 }
 
 const plan = (description) => fields(description, {
-    required: { settings: (settings) => Boolean(validateSettings(settings).settings), destination,
+    required: { settings: effectiveSettings, destination,
         documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: strings, intended: text } })),
-        provisionalNames: boolean, duplicates: (value) => Array.isArray(value) &&
-            value.every((duplicate) => fields(duplicate, { required: { path: text, admitted: text } })),
-        skipped: strings, rejected: refusals }
+        provisionalNames: boolean }
 });
 
 const MESSAGES = {

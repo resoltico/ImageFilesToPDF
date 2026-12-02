@@ -1,4 +1,4 @@
-IMAGE FILES TO PDF 5.0.0 - INSTALLATION
+IMAGE FILES TO PDF 6.0.0 - INSTALLATION
 
 Source, releases and build attestation:
 
@@ -72,7 +72,8 @@ which comes with Node.js:
 Update with "npm install -g image-files-to-pdf@latest" and remove with
 "npm uninstall -g image-files-to-pdf". On Windows use PowerShell 7.4 or later
 for UTF-8 stdout redirection. See HEADLESS.md in the repository for settings and
-platform prerequisites.
+platform prerequisites. Machine commands accept request schema v1 and emit
+result schema v2.
 
     image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
 
@@ -99,7 +100,8 @@ Select images or folders in Finder and run Image Files to PDF. Review any items
 that cannot be included, then choose the page settings in the conversion
 form. Use Beside Sources for automatic placement or Save to… to choose a
 PDF filename in combined mode or a folder in separate mode. Review the
-engine preview in the form, then click Create. Exact targets refuse occupied names. Originals are never
+engine preview in the form, then click Create. The preview and completion
+show repeated and skipped entries. Exact targets refuse occupied names. Originals are never
 modified. If saved settings cannot be read, choose Use Defaults or Cancel.
 Only confirmed page settings are remembered. Destination choices apply to
 one run.

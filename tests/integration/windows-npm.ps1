@@ -36,9 +36,11 @@ try {
     $photo = Join-Path $work 'photo.png'
     & vips black $photo 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the fixture.' }
-    foreach ($schemaName in 'request','result') {
-        $schema = (& $cmd machine schema $schemaName) | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0 -or $schema.title -notmatch "$schemaName v1$") { throw "Missing installed $schemaName schema." }
+    foreach ($expected in ([ordered]@{ request = 1; result = 2 }).GetEnumerator()) {
+        $schema = (& $cmd machine schema $expected.Key) | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $schema.title -ne "Image Files to PDF $($expected.Key) v$($expected.Value)") {
+            throw "Missing installed $($expected.Key) schema v$($expected.Value)."
+        }
     }
     $settings = Join-Path $work 'settings.json'
     Write-BesideRequest $settings @($photo) 'separate'
@@ -47,6 +49,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Conversion through the .cmd launcher exited $LASTEXITCODE." }
     $receipt = $utf8.GetString([IO.File]::ReadAllBytes($receiptFile)) | ConvertFrom-Json
     if ($receipt.state -ne 'complete' -or -not [IO.File]::Exists($receipt.documents[0].output)) { throw 'The conversion receipt is not complete.' }
+    if ($receipt.schemaVersion -ne 2 -or $receipt.toolVersion -ne $version -or $receipt.settings.mode -ne 'separate') {
+        throw 'The packaged conversion has inconsistent provenance.'
+    }
     & pdfcpu validate --mode=strict $receipt.documents[0].output
     if ($LASTEXITCODE -ne 0) { throw 'The PDF failed strict validation.' }
 
@@ -61,6 +66,9 @@ try {
     } finally { $env:PATH = $savedPath }
     if ($status -ne 3) { throw "Missing tools exited $status, not 3." }
     $refusal = $utf8.GetString([IO.File]::ReadAllBytes($refusalFile)) | ConvertFrom-Json
+    if ($refusal.schemaVersion -ne 2 -or $refusal.toolVersion -ne $version -or $null -ne $refusal.settings) {
+        throw 'The packaged setup refusal has inconsistent provenance.'
+    }
     $codes = @($refusal.issues | ForEach-Object { $_.code }) -join ','
     if ($codes -ne 'tool-missing,tool-missing,tool-missing,install-hint') { throw "Unexpected setup issues: $codes" }
 
