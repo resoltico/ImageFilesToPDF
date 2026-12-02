@@ -15,15 +15,17 @@ Keep optional platform packages enabled: the pinned esbuild installation uses
 them. No development package is a runtime dependency of the generated JXA.
 
 The `glob` and `minimatch` overrides in `package.json` form a compatible pair and
-address GHSA-g3hv-75wg-m249 and GHSA-3g3m-2fjr-6pw4. Update them together; remove
-them only when upstream ESLint and Stryker ranges exclude the affected versions.
+address GHSA-g3hv-75wg-m249, GHSA-3g3m-2fjr-6pw4, and GHSA-3924-r96c-gp9w. Update
+them together and remove them when upstream ESLint and Stryker ranges exclude
+the affected versions.
 The `qs` override addresses GHSA-6pq8-jhm2-2vcw in `typed-rest-client`; remove it
 when the upstream range excludes affected versions.
 
 | Command | Purpose |
 | --- | --- |
-| `npm run build` | Regenerate JXA and checksum manifest |
-| `npm run quality` | Full source/test/mutation/freshness gate without rebuilding |
+| `npm run build` | Regenerate both standalone bundles and their checksum manifest |
+| `npm test` | Run unit and repository tests |
+| `npm run quality` | Check source, unit coverage, fuzzing, mutation, and artifact freshness |
 | `npm run test:fuzz` | Property tests of trust-boundary parsers at 2,000 cases each; `IFTP_FC_SEED` reproduces a run |
 | `npm run test:integration:macos` | Real macOS/backend/filesystem/renderer suites |
 | `npm run release` | Local build followed by the full quality gate; does not publish |
@@ -110,9 +112,9 @@ the sibling repository.
   Machine plan and convert emit one schema-versioned result without stack
   keys. Discover the schemas with the installed command. See [HEADLESS.md](HEADLESS.md).
 - Documents: README (users), INSTALL.txt (release asset), HEADLESS.md (command
-  line), SECURITY.md (trust and file safety), QA.md (verification) and this file,
-  with matching section order in both repositories. Documents describe the current
-  state only; history belongs in `CHANGELOG.md`.
+  line), SECURITY.md (trust and file safety), QA.md (verification), and this file.
+  Documents describe the current state. Record product release notes in
+  `CHANGELOG.md`.
 
 ## Tests and build
 
@@ -187,18 +189,21 @@ First-party source, tests, tools and docs are covered by the canonical root
 its license and corresponding-source notice, and releases include the complete
 license.
 
-Release publication requires separate authorization. Local builds may use a provisional version while changes remain under
-Unreleased. An authorized `v<version>` tag must match the repository's
-version declarations and the newest dated changelog heading.
-Pushing it triggers `.github/workflows/release.yml`, which requires the quality gate,
-macOS and native CLI qualification, verifies both committed artifacts, rebuilds and
-compares bytes, then attests both bundles, the manifest, `INSTALL.txt` and `LICENSE`.
-The publish job rechecks checksums, attestations and tag identity. Its release
-helpers remain dependency-free and it does not restore an npm cache.
+Release publication requires separate authorization. A `v<version>` tag must
+match the version declarations and the newest dated changelog heading. Push the
+tag from the exact merged `main` commit to start the
+[release workflow](.github/workflows/release.yml). It runs source, macOS, and
+native CLI qualification, verifies the committed bundles, and reproduces them
+on a clean runner. It packs the npm tarball once and verifies and attests every
+release asset before publishing the GitHub release.
+
+When `NPM_TRUSTED_PUBLISHING` is `enabled`, the workflow stages that same tarball
+on npm with stage-only trusted publishing. A package maintainer reviews the
+stage and approves it with two-factor authentication. Verify that the GitHub
+release and the approved npm version are both public. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
 
 Release notes are extracted from `CHANGELOG.md`. Follow its writing rules in
-`AGENTS.md`; do not maintain a second release-summary source. Editing source or
-committing to `main` does not authorize a version bump, tag or release.
+`AGENTS.md`. Keep the changelog as the single source for the public release summary.
 
 ## Contribution terms
 

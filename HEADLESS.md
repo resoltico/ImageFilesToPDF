@@ -18,9 +18,8 @@ the command. It runs as `node Image-Files-to-PDF.cjs` wherever the tools are
 installed, but npm is the supported install: it puts the command on `PATH`,
 adds the Windows launchers, and handles updates and removal.
 
-Tested platforms are listed in [the platform matrix](QA.md#native-platform-matrix).
-Other platforms that Node.js supports are expected to work where libvips and
-pdfcpu are installed.
+See [the platform matrix](QA.md#native-platform-matrix) for the tested operating
+systems, architectures, and filesystems.
 
 ## Installing the tools
 
@@ -28,16 +27,13 @@ pdfcpu are installed.
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
   `brew install node vips pdfcpu`.
-- **MacPorts** provides the tools with `sudo port install vips pdfcpu`.
-  Use the official Node.js installer while `nodejs26` is at 26.13.0, below
-  the 26.13.1 minimum.
+- **MacPorts** provides the backends with `sudo port install vips pdfcpu`.
+  See [macOS setup](README.md#macos) for choosing a Node.js installation.
 - **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.13.1),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu binaries](https://github.com/pdfcpu/pdfcpu/releases).
 
-Put the executable directories on `PATH`. The macOS 13.5 Finder floor is
-derived from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list).
-Finder execution on macOS 13.5–14 has not been tested.
+Put the executable directories on `PATH`.
 
 ### Linux
 
@@ -53,11 +49,9 @@ the codecs you need, and stable pdfcpu 0.16.4 or later for your architecture
 or supported emulation. Put the executable directories on `PATH`. The
 engine uses the built-in Windows PowerShell 5.1 helper for platform queries.
 
-npm installs a PowerShell and a Command Prompt launcher for the command.
-Windows PowerShell's default `Restricted` execution policy refuses the
-PowerShell launcher, as it refuses npm's own; PowerShell 7 and the
-`RemoteSigned` policy run it. Through the Command Prompt launcher, Ctrl+C stops
-the conversion safely and the command exits with status 1.
+npm installs `.ps1` and `.cmd` launchers. Use `image-files-to-pdf.cmd` in
+PowerShell if its execution policy blocks the `.ps1` launcher. On a Windows
+console, Ctrl+C stops conversion through the `.cmd` launcher and returns exit 1.
 
 See [the platform matrix](QA.md#native-platform-matrix) for tested combinations.
 For Finder, follow [the shortcut installation instructions](INSTALL.txt).
@@ -169,8 +163,10 @@ image-files-to-pdf machine convert --request - < request.json
 ```
 
 Use `machine convert --request request.json` with a regular file on Windows
-as well. PowerShell 7.4+ can redirect native stdout as bytes. Read
-`$LASTEXITCODE` or `$?` immediately in the corresponding shell.
+as well. PowerShell 7.4 or later can redirect native stdout as bytes. Read
+`$LASTEXITCODE` immediately in PowerShell, `%ERRORLEVEL%` in Command Prompt,
+or `$?` in a POSIX shell.
+[PowerShell redirection documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection#redirecting-output-from-native-commands)
 
 A request is one UTF-8 JSON object without a BOM, with at most 1 MiB of input.
 Surrounding whitespace is allowed. Duplicate keys, malformed UTF-8 or JSON,

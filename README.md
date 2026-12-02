@@ -1,10 +1,26 @@
 # Image Files to PDF
 
-A Finder Quick Action for macOS that turns images into PDFs, one image on each
-page: one PDF for the whole selection, or one PDF per image. Images are centered
-without cropping or enlargement, and originals are never modified. The command-line distribution uses the same planner and conversion engine. See [HEADLESS.md](HEADLESS.md) for human commands and the versioned JSON interface.
+A Finder Quick Action and command-line tool that turn images into PDFs, with
+one image on each page. Combine a selection into one PDF or make one PDF per
+image. Both interfaces center each image without cropping or enlargement and
+leave the originals untouched.
 
 Source and releases: https://github.com/resoltico/ImageFilesToPDF
+
+## Finder and CLI compared
+
+| Capability | Finder Quick Action | Command line |
+| --- | --- | --- |
+| Platform | macOS with Shortcuts | macOS, Linux, and Windows |
+| Input | Finder files and folders | Explicit paths or local file URLs |
+| Folder depth | Recursive | One level by default, with optional recursion |
+| Page order | Natural order by full path | Natural order by full path, or given order for explicit files |
+| Eligible JPEG metadata | Kept by default | Stripped by default |
+| Destination | Native Save to… chooser or Beside Sources | Exact filename, existing output folder, or beside sources |
+| Review and reporting | Interactive preview and confirmation, with a completion summary | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
+
+Both use the same conversion engine. See [the CLI guide](HEADLESS.md) for
+commands and machine results.
 
 ## Requirements
 
@@ -22,9 +38,10 @@ conversion engine. Setup checks all three backend commands before inspecting ima
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
   `brew install node vips pdfcpu`. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
-- **MacPorts** provides the tools with `sudo port install vips pdfcpu`.
-  Its `nodejs26` port is at 26.13.0 as of 2026-11-24. Use the official Node.js
-  installer until that port meets the 26.13.1 minimum. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/)
+- **MacPorts** provides the backends with `sudo port install vips pdfcpu`.
+  Check `port info nodejs26` against the 26.13.1 minimum. Use the
+  upstream Node.js installer if the port is below the minimum or unavailable
+  for your macOS version. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/)
 - **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.13.1),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu release binaries](https://github.com/pdfcpu/pdfcpu/releases).
@@ -61,6 +78,8 @@ See [Windows CLI setup](HEADLESS.md#windows).
 3. Add **Run JavaScript for Mac Automation** and replace its example code with
    the complete JXA file.
 4. Name the shortcut **Image Files to PDF**.
+5. If Finder omits it from Quick Actions, enable the shortcut under Finder
+   extensions in System Settings. [Apple Shortcuts guide](https://support.apple.com/guide/shortcuts-mac/apd163eb9f95/mac)
 
 To install a newer build, replace the entire pasted script.
 [INSTALL.txt](INSTALL.txt) has plain-text steps for verifying a download,
@@ -68,9 +87,8 @@ installing and removing the action.
 
 ## Use it
 
-1. Select images or folders in Finder and run **Image Files to PDF**. Run
-   without files, for example from the menu bar, it uses Finder's current
-   selection.
+1. Select images or folders in Finder and run **Image Files to PDF**. If the
+   shortcut receives no files, it uses the current Finder selection.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder; choose **Continue** or **Cancel**.
 3. In the conversion form, choose the settings and use **Save to…** or
@@ -79,9 +97,10 @@ installing and removing the action.
    explicit destination.
 4. Review the engine's proposed PDFs, page order, and metadata policy in the
    form. **Preview** checks the current draft. **Create** saves a draft the
-   engine has previewed. Changes require a fresh preview, and a reported
-   conflict must be corrected before saving. Separate filenames can be
-   provisional until conversion checks the destination filesystem.
+   engine has previewed. Changing the draft switches the action back to
+   **Preview**. A confirmed exact-name conflict requires correction. Separate
+   filenames can be provisional, and the preview can flag occupied candidates.
+   Conversion determines the final names and checks them again.
 5. Progress shows the current image during preparation and the PDF phase during
    assembly, validation and saving. **Stop** takes effect at the next safe point
    and keeps every PDF already saved.
@@ -135,9 +154,10 @@ Selected folders are searched recursively. The search skips dot-hidden and
 macOS-hidden entries,
 packages, links and regular files with unsupported names. It reports visible
 pipes, sockets and devices, and entries it cannot read or examine. A
-hidden image selected directly is included; a selected link or package is
-refused. Overlapping selections, differently cased spellings and hard links are
-converted once. Preview and completion list duplicates and skipped entries. Pages follow the full path in natural order, so `2` comes before
+hidden image or folder selected directly is assessed. A selected link or
+package is refused. Overlapping selections, case aliases and hard links are
+deduplicated by identity. Preview and completion list duplicates and skipped
+entries. Pages follow the full path in natural order, so `2` comes before
 `10`, whatever order the items were selected in.
 
 With **Beside Sources**, a PDF made from images found in a selected folder is saved in that folder; one
@@ -166,17 +186,16 @@ remaining work.
 **A JPEG embedded unchanged keeps its metadata**, including any location or
 camera details, inside the PDF. Re-encoded images carry no metadata into the PDF.
 
-Image Files to PDF processes selected images and images found in selected folders
-in private workspaces, and never opens an input image for writing. Nothing is sent
-over the network.
+Image Files to PDF processes selected images in private workspaces and opens
+inputs read-only. The conversion engine makes no network requests. Windows
+may hydrate cloud placeholders through the registered provider during inspection.
 If automatic placement fails, the engine attempts verified recovery in the system's Downloads folder when available. For explicit destinations, any verified recovery stays in a private workspace. Completion reports the actual recovery location or explains
 what could not be verified. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
 
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
-Windows, and on other platforms that Node.js supports where libvips and pdfcpu
-are installed. Install Node.js 26.13.1 or later, libvips and stable pdfcpu
+Windows. Install Node.js 26.13.1 or later, libvips and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
 then install the command with npm, which comes with Node.js:
 

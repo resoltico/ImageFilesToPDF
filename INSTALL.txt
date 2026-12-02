@@ -25,8 +25,9 @@ Homebrew supports macOS 15 and later on Apple Silicon.
 
     brew install node vips pdfcpu
 
-MacPorts provides vips and pdfcpu. Use the official Node.js installer while
-the nodejs26 port is at 26.13.0, below the 26.13.1 minimum.
+MacPorts provides vips and pdfcpu. Check "port info nodejs26" against the
+runtime requirement above. Use the upstream Node.js installer if the port
+is below the minimum or unavailable for your macOS version.
 
     sudo port install vips pdfcpu
 
@@ -88,6 +89,8 @@ Install the Quick Action
    Image-Files-to-PDF.jxa. In a repository checkout, that file is at
    dist/Image-Files-to-PDF.jxa.
 6. Name the shortcut "Image Files to PDF".
+7. If Finder omits it from Quick Actions, enable the shortcut under Finder
+   extensions in System Settings.
 
 To install a newer build, replace the complete pasted script so the Finder
 client and embedded engine stay paired. Download checksums verify the artifact
@@ -100,24 +103,26 @@ Select images or folders in Finder and run Image Files to PDF. Review any items
 that cannot be included, then choose the page settings in the conversion
 form. Use Beside Sources for automatic placement or Save to… to choose a
 PDF filename in combined mode or a folder in separate mode. Review the
-engine preview in the form, then click Create. The preview and completion
-show repeated and skipped entries. Exact targets refuse occupied names. Originals are never
-modified. If saved settings cannot be read, choose Use Defaults or Cancel.
+engine preview in the form, then click Create. Changes to the draft switch
+the action back to Preview. The preview and completion show repeated and
+skipped entries. Exact targets refuse occupied names. The originals stay
+untouched. If saved settings cannot be read, choose Use Defaults or Cancel.
 Only confirmed page settings are remembered. Destination choices apply to
 one run.
 
 With Beside Sources, exactly one admitted image produces a PDF named after the image in either mode,
 for example photo.pdf, then photo 2.pdf if occupied. A combined PDF of two or
-more images keeps the Images YYYY-MM-DD at HH.MM.SS.pdf name. HDR JPEG photos
+more images uses the name Images YYYY-MM-DD at HH.MM.SS.pdf. HDR JPEG photos
 are converted as standard-range images without their gain maps.
 
 Finder preserves metadata in eligible JPEGs by default. Choose Strip image
 metadata to re-encode those JPEGs without source metadata. The CLI defaults
 to stripping.
 
-If saving fails, the action attempts verified recovery in Downloads. It keeps
-the verified PDF in a private durable workspace when Downloads recovery cannot
-be confirmed. Completion reports the actual location or any remaining uncertainty.
+If saving beside sources fails, the action can recover a verified PDF to
+Downloads. When that recovery is unavailable, or when an explicit destination
+fails, a verified PDF can remain in a private workspace. Completion reports
+the actual location or any remaining uncertainty.
 
 README.md in the repository describes the settings, supported images and output
 in full. HEADLESS.md describes command-line use.
