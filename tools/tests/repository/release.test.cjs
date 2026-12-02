@@ -21,7 +21,7 @@ test("artifact is standalone, scoped, licensed, deterministic, and current", asy
     checkBanner(release);
     const tree = parseScript(release, 2022);
     assert.ok(tree.body.some((node) => node.type === "FunctionDeclaration" && node.id.name === "run"));
-    assert.equal(commentsIn(release, 2022).length, 1);
+    assert.equal(commentsIn(release, 2022).length, 2, "the first-party banner and the Unicode data notice");
     assert.deepEqual(await renderArtifacts(), artifacts);
     assert.equal(await readFile(nodeArtifactPath, "utf8"), artifacts[nodeArtifactName]);
     assert.match(artifacts[nodeArtifactName], /^#!\/usr\/bin\/env node\n/u);
