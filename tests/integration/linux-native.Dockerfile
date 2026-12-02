@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The Node image digest is a multi-architecture index; pdfcpu is chosen per
 # architecture by its own stage, each pinned by checksum.
-FROM node:26.13.1-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS base
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libvips-tools=8.16.1-1+deb13u2 libheif-plugin-x265 libheif-plugin-libde265 libheif-plugin-aomenc libheif-plugin-dav1d \
     qpdf poppler-utils python3 xz-utils && rm -rf /var/lib/apt/lists/*

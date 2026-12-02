@@ -18,11 +18,11 @@ function Add-Tool([string]$Url, [string]$Sha256, [string]$Name) {
 # emulation on ARM64.
 switch ($env:PROCESSOR_ARCHITECTURE) {
     'ARM64' {
-        Add-Tool 'https://github.com/libvips/build-win64-mxe/releases/download/v8.18.8/vips-dev-arm64-all-8.18.8.zip' '19de43ce4b7909567a2bdf39bea5e29a5e4ad2e3f88d7772525a35cc947c6e48' 'vips'
+        Add-Tool 'https://github.com/libvips/build-win64-mxe/releases/download/v8.19.0/vips-dev-arm64-all-8.19.0.zip' '276f5ca89395cfd158a1463f2617230b67194b82ef2f800eb5eec97aec7ae791' 'vips'
         Add-Tool 'https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc-arm64.zip' '2b5d7740a2513d8a841116692dc2cf7efe83f35262386ebab18bed35fbf15ab1' 'qpdf'
     }
     'AMD64' {
-        Add-Tool 'https://github.com/libvips/build-win64-mxe/releases/download/v8.18.8/vips-dev-x64-all-8.18.8.zip' 'c80b24bda79039d17407d2fd8235044e99b9534995e8bffa7488e1c25dd07c30' 'vips'
+        Add-Tool 'https://github.com/libvips/build-win64-mxe/releases/download/v8.19.0/vips-dev-x64-all-8.19.0.zip' '93ec360ed025340fc50772a1cf708713c2b2f0031f79aaa56887073ec9ca49e9' 'vips'
         Add-Tool 'https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc64.zip' 'db87077e683630c1217e0e8f9a20a9749d952ab676e881c3689187763a5de25d' 'qpdf'
     }
     default { throw "No pinned tools for $env:PROCESSOR_ARCHITECTURE." }
