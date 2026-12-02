@@ -162,6 +162,17 @@ test("a human plan that cannot write to standard output exits with failure", { t
     assert.ok(!fs.existsSync(target));
 });
 
+test("an unavailable destination reports selection omissions without a plan", (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "image.png");
+    const target = path.join(root, "missing", "planned.pdf");
+    const result = cli(env, "plan", "--output", target, source, source);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, `Duplicate ${source} (using ${source}).\n`);
+    assert.match(result.stderr, /^The destination directory could not be verified:/u);
+    assert.deepEqual(fs.readdirSync(root), ["image.png"]);
+});
+
 test("the saved Unicode path can be copied from redirected human output", (context) => {
     const { root, env } = area(context);
     const source = image(root, "image.png");
