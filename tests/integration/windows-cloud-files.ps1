@@ -1,7 +1,8 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $artifact = Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'
-$work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "iftp-cloud-$([guid]::NewGuid())")
+# The Cloud Files filter requires NTFS. A hosted runner's RUNNER_TEMP can be on ReFS.
+$work = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA "iftp-cloud-$([guid]::NewGuid())")
 $root = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'sync-root')
 $provider = $null
 $passed = $false
@@ -11,6 +12,9 @@ try {
     $jpeg = Join-Path $work.FullName 'original.jpg'
     & vips black $png 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the PNG fixture.' }
+    $volume = Get-Volume -FilePath $png
+    if ($volume.FileSystem -ne 'NTFS') { throw "Cloud Files fixtures require NTFS. Found $($volume.FileSystem) at $($work.FullName)." }
+    Write-Output "Cloud Files fixture volume $($volume.DriveLetter): is $($volume.FileSystem)."
     & vips copy $png $jpeg
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the JPEG fixture.' }
     $originals = @($png, $jpeg)
