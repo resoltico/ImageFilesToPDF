@@ -15,12 +15,17 @@ const timestamp = "20261130_112233";
 
 test("an advisory exact directory plan accounts for within-batch collisions without touching the namespace", () => {
     const ports = { outputName: () => "photo.pdf", destinationNames: { inspectParent: () => "verified",
-        groups: () => assert.fail("plan compared names in the destination"), distinct: () => assert.fail("plan occupied names") } };
+        groups: () => assert.fail("plan compared names in the destination"), distinct: () => assert.fail("plan allocated names"),
+        occupied: (path) => path === "/out/photo.pdf" } };
     const plan = planDocuments(settings, { images }, { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true }, ports);
     assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo.pdf", "/out/photo 2.pdf"]);
     assert.equal(plan.provisionalNames, true);
+    assert.deepEqual(plan.issues, []);
+    assert.deepEqual(plan.diagnostics, [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/photo.pdf" },
+        message: "The provisional PDF destination is currently occupied: /out/photo.pdf. Conversion will check the final name." }]);
     const automatic = planDocuments(settings, { images }, { destination: { kind: "beside-sources" }, timestamp, advisory: true }, ports);
     assert.deepEqual(automatic.documents.map(({ destination }) => destination), ["/a/photo.pdf", "/b/photo.pdf"]);
+    assert.deepEqual(automatic.diagnostics, []);
 });
 
 test("an unavailable or replaced explicit parent aborts before the planner hands execution a target", () => {
@@ -38,7 +43,7 @@ test("read-only estimates account for secondary collisions after extension disam
     const records = ["photo.jpg", "photo.png", "photo-jpg 2.png", "photo-jpg.png"].map((originalName) => ({ originalName, folder: "/source/" }));
     const plan = planDocuments(settings, { images: records },
         { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true },
-        { outputName: outputNameForSeparate, destinationNames: { inspectParent: () => "verified" } });
+        { outputName: outputNameForSeparate, destinationNames: { inspectParent: () => "verified", occupied: () => false } });
     assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo-jpg.pdf", "/out/photo-png.pdf", "/out/photo-jpg 2.pdf", "/out/photo-jpg 3.pdf"]);
 });
 
@@ -112,7 +117,7 @@ test("advisory batches group names in the destination where the files will actua
         { originalName: "other.png", path: "/a/other.png", folder: "/a/" }
     ];
     const ports = { outputName: outputNameForSeparate, destinationNames: {
-        inspectParent(directory) { assert.equal(directory, "/out/"); return "folder"; }
+        inspectParent(directory) { assert.equal(directory, "/out/"); return "folder"; }, occupied: () => false
     } };
     const automatic = planDocuments(settings, { images: records }, {
         destination: { kind: "beside-sources" }, timestamp, advisory: true
@@ -124,6 +129,43 @@ test("advisory batches group names in the destination where the files will actua
     }, ports);
     assert.deepEqual(exact.documents.map(({ destination }) => destination),
         ["/out/photo-jpg.pdf", "/out/photo-png.pdf", "/out/other-jpg.pdf", "/out/other-png.pdf"]);
+});
+
+test("case and Unicode-equivalent advisory candidates can resolve to different final names", () => {
+    const records = ["Café.png", "CAFE\u0301.png"].map((originalName) => ({ originalName, folder: "/a/" }));
+    const destination = { kind: "directory", path: "/out" };
+    const outputName = ({ originalName }) => originalName.replace(/\.png$/u, ".pdf");
+    const occupied = (path) => path === "/out/CAFE\u0301.pdf";
+    const destinationNames = { inspectParent: () => "directory", occupied, groups: () => [0, 0],
+        distinct: (folder, id, targets) => [targets[0], `${folder}CAFE\u0301 2.pdf`] };
+    const plan = (advisory) => planDocuments(settings, { images: records }, { destination, timestamp, advisory }, { destinationNames, outputName });
+    assert.deepEqual(plan(true).diagnostics.map(({ params }) => params.path), ["/out/CAFE\u0301.pdf"]);
+    assert.deepEqual(plan(false).issues, []);
+    assert.deepEqual(plan(false).diagnostics, []);
+    assert.deepEqual(plan(false).documents.map((document) => document.destination), ["/out/Café.pdf", "/out/CAFE\u0301 2.pdf"]);
+    destinationNames.occupied = () => true;
+    assert.equal(plan(false).issues.length, 2, "execution checks occupation even after plan");
+});
+
+test("provisional observation errors are distinguished from occupation and unexpected failures", () => {
+    const destination = { kind: "directory", path: "/out" };
+    let failure = new Error("Metadata is inaccessible");
+    const names = { inspectParent: () => "folder", occupied() { throw failure; } };
+    const plan = () => planDocuments(settings, { images }, { destination, timestamp, advisory: true },
+        { outputName: () => "photo.pdf", destinationNames: names });
+    for (const code of ["EACCES", "EPERM", "ENOTDIR", "ENAMETOOLONG", "EIO"]) {
+        failure.code = code;
+        const observed = plan();
+        assert.deepEqual(observed.issues, []);
+        assert.deepEqual(observed.diagnostics.map(({ code: note, message }) => [note, message]), [
+            ["provisional-occupancy-unavailable", "The provisional PDF destination could not be checked: /out/photo.pdf. Conversion will check the final name."],
+            ["provisional-occupancy-unavailable", "The provisional PDF destination could not be checked: /out/photo 2.pdf. Conversion will check the final name."]
+        ]);
+    }
+    failure.code = "UNEXPECTED";
+    assert.throws(plan, (error) => error === failure);
+    failure = null;
+    assert.throws(plan, (error) => error === null);
 });
 
 test("a single separate name is definite and reports an occupied exact target before work", () => {

@@ -13,7 +13,7 @@ export const BUNDLE_OPTIONS = {
     target: FINDER_JAVASCRIPTCORE,
     minifyWhitespace: true,
     minifyIdentifiers: false,
-    legalComments: "none",
+    legalComments: "inline",
     write: false,
     metafile: true
 };

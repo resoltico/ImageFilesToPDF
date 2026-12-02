@@ -2,15 +2,17 @@
 
 const { Buffer } = require("node:buffer");
 const { stdout, stderr } = require("node:process");
-const { failedRun } = require("../core/outcomes.js");
+const { failedRun, RUN_OUTCOME } = require("../core/outcomes.js");
 const { errorMessage } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { progressText } = require("../core/progress.js");
 const { formatDuration, plural } = require("../core/formatting.js");
 const { describeOmissions } = require("../core/selection-policy.js");
+const { planDiagnosticLines } = require("../core/plan-diagnostics.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { exitCode } = require("./exit-code.js");
-const { resultText, displayPath } = require("./receipt.js");
+const { resultText, displayPath: nativePath } = require("./receipt.js");
+const { displayPath, visibleText: safe } = require("../core/display-path.js");
 
 function write(stream, text) {
     return new Promise((resolve) => {
@@ -21,13 +23,7 @@ function write(stream, text) {
     });
 }
 
-const HEXADECIMAL = 16;
-
-function safe(text) {
-    return String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => `\\u{${character.codePointAt(0).toString(HEXADECIMAL)}}`);
-}
-
-function humanPath(path) { return safe(displayPath(path)); }
+function humanPath(path) { return displayPath(nativePath(path)); }
 
 function effectiveSettings(settings) {
     return Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
@@ -59,8 +55,12 @@ function humanResult(operation, result) {
 
 function humanIssues(result) {
     const issues = [...result.issues, ...result.documents.flatMap((document) => document.issues)];
-    return [...issues.map((issue) => issue.source ? `${humanPath(issue.source)} — ${safe(issue.message)}` : safe(issue.message)),
+    return [...issues.map((issue) => {
+        const wording = typeof issue.params?.path === "string" ? issue.message : safe(issue.message);
+        return issue.source ? `${humanPath(issue.source)} — ${wording}` : wording;
+    }),
         ...result.rejected.map(({ path, name, reason }) => `${humanPath(path || name)} — ${safe(reason)}`),
+        ...planDiagnosticLines(result.diagnostics, humanPath),
         ...result.diagnostics.filter(({ stage }) => stage === "workspace").map(({ message: wording, diagnostic }) =>
             `${safe(wording)} ${humanPath(diagnostic.path)}`)].join("\n");
 }
@@ -77,7 +77,7 @@ async function report({ operation, machine }, result, output = stdout, errors = 
         await write(errors, "Standard output could not be completed.\n");
         return 1;
     }
-    const text = humanResult(operation, result);
+    const text = result.state === RUN_OUTCOME.invalidRequest ? "" : humanResult(operation, result);
     const diagnostics = humanIssues(result);
     const sent = !text || await write(output, `${text}\n`);
     const reported = !diagnostics || await write(errors, `${diagnostics}\n`);
@@ -96,10 +96,10 @@ function terminalProgress(stream = stderr) {
     return {
         start: () => undefined, pause: () => undefined, close: () => undefined,
         report(event) {
-            const { wording, detailText } = progressText(event);
+            const { wording, detailText } = progressText(event, humanPath);
             if (failed || wording === prior) { return; }
             prior = wording;
-            stream.write(`${[wording, detailText].filter(Boolean).map(safe).join(" · ")}\n`);
+            stream.write(`${[safe(wording), detailText].filter(Boolean).join(" · ")}\n`);
         }
     };
 }

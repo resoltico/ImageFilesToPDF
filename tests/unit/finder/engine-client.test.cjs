@@ -301,19 +301,26 @@ test("the paired client forwards exact intent and only sends Create after previe
     const destination = { kind: "file", path: "/out/report.pdf" };
     const plan = { settings: DEFAULT_SETTINGS, destination, documents: [{ intended: destination.path, sources: ["/in/a.png"] }],
         provisionalNames: false };
+    const diagnostic = { code: "provisional-output-occupied", stage: "planning", params: { path: destination.path }, message: "Occupied." };
     for (const decision of [true, false, undefined, "Create", null]) {
         const engine = scriptedChild({
             output: [line(HELLO)],
             answer: ({ type }) => ({
                 start: [line({ type: "settings-needed", context: CONTEXT })],
-                settings: [line({ type: "preview", plan, issues: [] })],
+                settings: [line({ type: "preview", plan, issues: [], diagnostics: [diagnostic] })],
                 create: [line({ type: "settings-accepted", values: DEFAULT_SETTINGS }), line(OUTCOME)],
                 "change-destination": [line(OUTCOME)],
                 stop: [line(OUTCOME)]
             })[type] ?? []
         });
         const choice = hooks({ destination: () => destination, ...(decision === null ? {} : {
-            preview(observed) { assert.deepEqual(observed, plan); return decision; }
+            preview(observed, issues, context, diagnostics) {
+                assert.deepEqual(observed, plan);
+                assert.deepEqual(issues, []);
+                assert.deepEqual(context, CONTEXT);
+                assert.deepEqual(diagnostics, [diagnostic]);
+                return decision;
+            }
         }) });
         assert.deepEqual(session(engine, choice).run(), RECEIPT);
         assert.deepEqual(engine.sent[1].destination, destination);

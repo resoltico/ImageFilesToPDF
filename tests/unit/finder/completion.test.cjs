@@ -132,7 +132,7 @@ test("technical details keep what explains a fault, drop stacks and blanks, and 
         { code: "bare", stage: "run" },
         { code: "observer-fault", message: "a\rb\r\nc", stack: "at x", blank: " " }
     );
-    assert.equal(technicalDetails(result), "code: canceled\nnote: kept\ncode: bare\nstage: run\ncode: observer-fault\nmessage: a\nb\nc\n" +
+    assert.equal(technicalDetails(result), "code: canceled\nnote: kept\ncode: bare\nstage: run\ncode: observer-fault\nmessage: a\\u{d}b\\u{d}\\u{a}c\n" +
         "code: observer-fault\nstage: observer\nmessage: draw failed");
 });
 

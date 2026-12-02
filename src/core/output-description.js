@@ -3,6 +3,7 @@ const { PDF_MODE } = require("./settings.js");
 
 const { basename } = require("./paths.js");
 const { plural } = require("./formatting.js");
+const { displayPath } = require("./display-path.js");
 
 /*
  * What will be created, said before anything is.
@@ -68,7 +69,7 @@ function destinationSummary(context, mode) {
     }
 
     if (folders.length === 1) {
-        return `Save to: ${folders[0]}`;
+        return `Save to: ${displayPath(folders[0])}`;
     }
 
     return "Separate PDFs save in each folder you selected, or " +
@@ -81,7 +82,7 @@ function formSummary(context, mode) {
     const { folders } = context.previews[mode];
     let destination = "the source folder";
     if (folders.length > 1) { destination = plural(folders.length, "folder"); }
-    else if (folders.length > 0) { const name = basename(folders[0]); destination = name ? `${name}/` : "/"; }
+    else if (folders.length > 0) { const name = basename(folders[0]); destination = name ? displayPath(`${name}/`) : "/"; }
     return `${plural(count, "image")} → ${outputSummary(mode, context)}, saved in ${destination}`;
 }
 

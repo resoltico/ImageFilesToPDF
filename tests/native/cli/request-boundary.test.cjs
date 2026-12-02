@@ -84,10 +84,10 @@ test("human plans preserve settings from a local file URL and apply typed flags"
 
 test("a malformed human invocation directs the user to usage", (context) => {
     const { run } = fixture(context);
-    for (const [command, stdout] of [["convert", "No PDF was created.\n"], ["plan", ""]]) {
+    for (const command of ["convert", "plan"]) {
         const result = run([command, "--output", "planned.pdf", "--bad-option", "source.png"]);
         assert.equal(result.status, 2, result.stderr + result.stdout);
-        assert.equal(result.stdout, stdout);
+        assert.equal(result.stdout, "");
         assert.match(result.stderr, /Unknown option --bad-option\./u);
         assert.match(result.stderr, /Run image-files-to-pdf --help for usage\./u);
     }

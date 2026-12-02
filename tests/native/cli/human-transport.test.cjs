@@ -75,16 +75,73 @@ test("human plan lists effective settings, provisional paths, duplicates and ski
     assert.deepEqual(fs.readdirSync(root).sort(), ["album", "output", "settings.json"]);
 });
 
-test("invalid human requests report only available work on standard output and refusals on standard error", (context) => {
+test("invalid human requests report on standard error with empty standard output", (context) => {
     const { root, env } = area(context);
     const args = ["--output", path.join(root, "new.pdf"), "--orientation", "sideways", path.join(root, "image.png")];
-    for (const [verb, expected] of [["plan", ""], ["convert", "No PDF was created.\n"]]) {
+    for (const verb of ["plan", "convert"]) {
         const run = cli(env, verb, ...args);
         assert.equal(run.status, 2);
-        assert.equal(run.stdout, expected);
+        assert.equal(run.stdout, "");
         assert.equal(run.stderr, "`orientation` must be one of: Portrait, Landscape.\n");
     }
+    const usage = cli(env, "convert", "--bogus");
+    assert.equal(usage.status, 2);
+    assert.equal(usage.stdout, "");
+    assert.match(usage.stderr, /^Unknown option --bogus\./u);
     assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test("human planning distinguishes a control from literal escape spelling while machine paths remain raw", { skip: WINDOWS }, (context) => {
+    const { root, env } = area(context);
+    const control = image(root, "row\n.png");
+    const literal = image(root, "row\\u{a}.png");
+    const mixed = image(root, "אב-regular.png");
+    const target = path.join(root, "result\n.pdf");
+    const args = ["--output", target, "--order", "given", control, literal, mixed];
+    const human = cli(env, "plan", ...args);
+    assert.equal(human.status, 0, human.stderr);
+    assert.ok(human.stdout.includes(`  ${root}/row\\u{a}.png\n  ${root}/row\\\\u{a}.png\n  \u2068${mixed}\u2069\n`));
+    fs.writeFileSync(target, "occupied fixture");
+    const occupied = cli(env, "plan", ...args);
+    assert.equal(occupied.status, 1);
+    assert.equal(occupied.stderr, `The requested PDF destination is occupied: ${root}/result\\u{a}.pdf.\n`);
+    const request = path.join(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [control, literal, mixed],
+        order: "given", destination: { kind: "file", path: target } }));
+    const machine = cli(env, "machine", "plan", "--request", request);
+    assert.equal(machine.status, 1);
+    const receipt = JSON.parse(machine.stdout);
+    assert.deepEqual(receipt.plan.documents, [{ intended: target, sources: [control, literal, mixed] }]);
+    assert.equal(receipt.issues[0].params.path, target);
+});
+
+test("provisional occupation is advisory and late occupation still prevents an exact batch write", (context) => {
+    const { root, env } = area(context);
+    const inputs = [image(root, "front.png"), image(root, "rear.png")];
+    const output = path.join(root, "out");
+    fs.mkdirSync(output);
+    const request = path.join(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs,
+        settings: { mode: "separate" }, destination: { kind: "directory", path: output } }));
+    const before = cli(env, "machine", "plan", "--request", request);
+    assert.equal(before.status, 0);
+    assert.deepEqual(JSON.parse(before.stdout).diagnostics, []);
+    const target = path.join(output, "front.pdf");
+    fs.writeFileSync(target, "occupied fixture");
+    const after = cli(env, "machine", "plan", "--request", request);
+    const warning = JSON.parse(after.stdout);
+    assert.deepEqual([after.status, warning.schemaVersion, warning.state, warning.plan.provisionalNames, warning.issues], [0, 2, "complete", true, []]);
+    assert.deepEqual(warning.diagnostics.map(({ code, params }) => [code, params.path]), [["provisional-output-occupied", target]]);
+    const human = cli(env, "plan", "--mode", "separate", "--output-dir", output, ...inputs);
+    assert.equal(human.status, 0);
+    assert.equal(human.stderr, `The provisional PDF destination is currently occupied: ${target}. Conversion will check the final name.\n`);
+    const converted = cli(env, "machine", "convert", "--request", request);
+    assert.equal(converted.status, 1);
+    const result = JSON.parse(converted.stdout);
+    assert.deepEqual(result.documents, []);
+    assert.deepEqual(result.issues.map(({ code }) => code), ["output-exists"]);
+    assert.equal(fs.readFileSync(target, "utf8"), "occupied fixture");
+    assert.deepEqual(fs.readdirSync(output), ["front.pdf"]);
 });
 
 test("a human plan that cannot write to standard output exits with failure", { timeout: TIMEOUT }, async (context) => {
@@ -105,10 +162,10 @@ test("a human plan that cannot write to standard output exits with failure", { t
     assert.ok(!fs.existsSync(target));
 });
 
-test("human conversion reports the saved exact filename without progress on redirected streams", (context) => {
+test("the saved Unicode path can be copied from redirected human output", (context) => {
     const { root, env } = area(context);
     const source = image(root, "image.png");
-    const target = path.join(root, "report.pdf");
+    const target = path.join(root, "été.pdf");
     const run = cli(env, "convert", "--output", target, source);
     assert.equal(run.status, 0, run.stderr);
     const [heading, saved, elapsed, trailing] = run.stdout.split("\n");
@@ -117,7 +174,8 @@ test("human conversion reports the saved exact filename without progress on redi
     assert.match(elapsed, /^Elapsed: \d/u);
     assert.equal(trailing, "");
     assert.equal(run.stderr, "");
-    assert.equal(execFileSync("qpdf", ["--show-npages", target], { encoding: "utf8" }).trim(), "1");
+    assert.ok(fs.existsSync(saved), "the copied stdout line opens the saved PDF");
+    assert.equal(execFileSync("qpdf", ["--show-npages", saved], { encoding: "utf8" }).trim(), "1");
 });
 
 test("a native preparation refusal names the source and produces no PDF", { skip: WINDOWS }, (context) => {

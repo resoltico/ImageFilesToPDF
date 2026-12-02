@@ -3,6 +3,7 @@ const { SETTINGS_SCHEMA, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIss
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
 const { formSummary } = require("../../core/output-description.js");
+const { displayPath } = require("../../core/display-path.js");
 
 function controlFor(field) {
     const rule = SETTINGS_SCHEMA[field];
@@ -125,7 +126,7 @@ const CANCEL_BUTTON = "Cancel";
 
 function invitation(context = {}, mode = PDF_MODE.combined) {
     const folders = context.previews?.[mode].folders ?? [];
-    return [formSummary(context, mode), folders.length > 0 ? `Save locations:\n${folders.join("\n")}` : ""].filter(Boolean).join("\n\n");
+    return [formSummary(context, mode), folders.length > 0 ? `Save locations:\n${folders.map(displayPath).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 // The message line names what to do; the scrollable note lists each problem before the usual note.

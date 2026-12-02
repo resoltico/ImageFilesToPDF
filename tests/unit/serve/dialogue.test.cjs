@@ -81,10 +81,11 @@ test("settings requires the reply the conversation promised", async () => {
 test("Finder preview requires a separate Create reply and supports editing", async () => {
     const plan = { documents: [{ intended: "/out/sample.pdf" }] };
     const decisions = [{ type: "change-destination" }, { type: "create" }];
+    const diagnostics = [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/sample.pdf" }, message: "Occupied." }];
     const session = interactions(() => undefined, (event) => {
-        assert.deepEqual(event, { type: "preview", plan, issues: [] });
+        assert.deepEqual(event, { type: "preview", plan, issues: [], ...(decisions.length === 2 ? {} : { diagnostics }) });
         return decisions.shift();
     });
     assert.equal(await session.preview(plan, []), false);
-    assert.equal(await session.preview(plan, []), true);
+    assert.equal(await session.preview(plan, [], diagnostics), true);
 });

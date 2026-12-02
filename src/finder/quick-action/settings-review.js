@@ -11,6 +11,7 @@ const {
     PAGE_LAYOUT_NOTE
 } = require("../../core/output-description.js");
 const { basename, dirname } = require("../../core/paths.js");
+const { displayPath } = require("../../core/display-path.js");
 
 /*
  * The two questions an interactive run asks besides its settings.
@@ -41,9 +42,9 @@ function confirmAction(app, message, button, summary = REVIEW_SUMMARY) {
  */
 // The name leads so the reason reads beside it; a deep path follows on its own line.
 function refusalLines(entry) {
-    if (!entry.path) { return `${entry.name}: ${entry.reason}`; }
+    if (!entry.path) { return `${displayPath(entry.name)}: ${entry.reason}`; }
     const path = entry.path.replace(/(?<=.)\/+$/u, "");
-    return `${basename(path)}: ${entry.reason}\nin ${dirname(path)}`;
+    return `${displayPath(basename(path))}: ${entry.reason}\nin ${displayPath(dirname(path))}`;
 }
 
 function reviewSelection(app, context) {

@@ -3,6 +3,7 @@ const { formatList } = require("./formatting.js");
 const { issueMessage, message } = require("./messages.js");
 const { INSTALL_GUIDES } = require("./installation-guide.js");
 const { MINIMUM_NODE_VERSION } = require("./product.js");
+const { displayPath } = require("./display-path.js");
 
 // Whether a Node.js version string is at least the product's floor.
 function supportsNode(version) {
@@ -20,7 +21,7 @@ function runtimeUnavailableIssue(found) {
     const params = { minimum: MINIMUM_NODE_VERSION, found };
     const id = found.length > 0 ? "runtimeUnavailableFound" : "runtimeUnavailable";
     const list = formatList(found.map(({ path, version }) =>
-        version ? message("runtimePathVersion", { path, version }) : path));
+        version ? message("runtimePathVersion", { path, version }) : displayPath(path)));
     return { ...issueMessage("runtime-unavailable", "setup", id, { ...params, list, guide: INSTALL_GUIDES.darwin }), params };
 }
 

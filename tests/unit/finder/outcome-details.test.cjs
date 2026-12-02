@@ -6,12 +6,13 @@ const { runOutcome, issuesOf }=require("../../../src/core/outcomes.js");
 const { sourceIssues }=require("../../../src/core/source-policy.js");
 const { completionMessage }=inspectModule(require.resolve("../../../src/finder/quick-action/completion.js"), ["completionMessage"]);
 const { showDetails } = require("../../../src/finder/quick-action/details-dialog.js");
+const { displayPath } = require("../../../src/core/display-path.js");
 const { detailPages } = inspectModule(require.resolve("../../../src/finder/quick-action/details-dialog.js"), ["detailPages"]);
 const { createFakeObjC }=require("../ports/fake-objc.cjs");
 const { createFakeApp }=require("../ports/fake-app.cjs");
 
 function assertOutcomeText(message) {
-    assert.match(message,/1 saved; 1 recovered/u);
+    assert.match(message,/1 PDF saved; 1 PDF recovered/u);
     assert.match(message,/\/recovery\/b\.pdf/u);
     assert.match(message,/Not started: 1/u);
     assert.doesNotMatch(message,/backend command/u);
@@ -23,12 +24,13 @@ test("recovery and prepared pages cannot be mistaken for publication",()=>{
         {state:"recovered",sources:["b"],pages:1,recovery:"/recovery/b.pdf",issues:[{code:"publication",message:"denied",diagnostic:{command:"backend command"}}]},
         {state:"failed",sources:["c"],pages:0,issues:[]},
         {state:"not-started",sources:["d"],pages:0,issues:[]}];
-    const result={...runOutcome(documents,[{name:"link",reason:"refused"}],[{message:"setup"}]),elapsedMs: 3000};
+    const result={...runOutcome(documents,[{name:"link",reason:"refused"}],[{message:"setup"}]),elapsedMs: 3000, duplicates: [{ path: "/p/other.png", admitted: "/p/each.png", kind: "image" }],
+        skipped: [{ path: "/p/notes.txt", code: "unsupported-format" }, { path: "/p/.hidden.png", code: "hidden" }]};
     result.diagnostics.push({code:"observer-fault",message:"optional progress"});
     const message=completionMessage(result);
     assertOutcomeText(message);
     assert.match(message,/Not included from your selection:/u);
-    assert.match(message,/^1 saved; 1 recovered; 1 failed; 1 not started; 1 not included\.$/mu);
+    assert.match(message,/^1 PDF saved; 1 PDF recovered; 1 PDF failed; 1 PDF not started; 1 refused input; 1 duplicate; 2 skips\.$/mu);
     assert.match(message,/Elapsed: 3 seconds\n\nImage Files to PDF \S+$/u, "the dialog ends with elapsed time, then the version");
 });
 
@@ -60,6 +62,23 @@ test("native details preserve selectable text and action response",()=>{
     assert.equal(alert.informativeText,"Summary");
     assert.equal(alert.accessoryView.documentView.string,"Full /path");
     assert.equal(alert.accessoryView.documentView.selectable,true);
+});
+
+test("fallback wrapping preserves escape tokens, graphemes and direction isolation", () => {
+    const literal = "\\\\u{a}";
+    const combined = "ה\u05b0";
+    const prefix = "x".repeat(74);
+    const path = displayPath(`${prefix}\\u{a}-${combined}.png`);
+    const lines = detailPages(`Review\n${path}`)[0].split("\n");
+    assert.deepEqual(lines, ["Review", `\u2068${prefix}\u2069`, `\u2068${literal}-${combined}.png\u2069`]);
+    const [ordinary] = detailPages(`${"x".repeat(77)}${combined}`);
+    assert.equal(ordinary, `${"x".repeat(77)}\n${combined}`);
+    const [mixed] = detailPages(`${"x".repeat(75)}\\u{202e}${"y".repeat(75)}`);
+    assert.equal(mixed, `${"x".repeat(75)}\n\\u{202e}${"y".repeat(70)}\n${"y".repeat(5)}`);
+    const [withSuffix] = detailPages(`\u2068${"א".repeat(77)}\u2069 ${"z".repeat(80)}`);
+    assert.equal(withSuffix, `\u2068${"א".repeat(77)}\u2069 \n${"z".repeat(78)}\nzz`);
+    const [wide] = detailPages(`א${"\u05b0".repeat(82)}`);
+    assert.equal(wide, `א${"\u05b0".repeat(82)}`);
 });
 
 

@@ -155,6 +155,9 @@ test("Finder preview validates exact destination drafts and ordered engine inten
         documents: [{ sources: ["/in/b.png", "/in/a.png"], intended: "/out/annex.pdf" }] };
     const preview = { type: "preview", plan, issues: [] };
     assert.deepEqual(decodeMessage("engine", encodeMessage("engine", preview)), preview);
+    const warning = { ...preview, diagnostics: [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/annex.pdf" }, message: "Occupied." }] };
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", warning)), warning);
+    assert.throws(() => encodeMessage("engine", { ...preview, diagnostics: [{}] }), /fields/u);
     assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
 });
 

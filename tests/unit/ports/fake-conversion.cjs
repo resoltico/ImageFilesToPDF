@@ -188,7 +188,7 @@ function createConversionFixture(options = {}) {
         capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: [] }; },
         prefix: () => [], pngCount: () => fixture.pages ?? 1
     };
-    return Object.assign(fixture, { operations, storage, publication, sources, destinationNames: { groups: nameGroups } });
+    return Object.assign(fixture, { operations, storage, publication, sources, destinationNames: { groups: nameGroups, occupied } });
 }
 
 module.exports = { createConversionFixture };

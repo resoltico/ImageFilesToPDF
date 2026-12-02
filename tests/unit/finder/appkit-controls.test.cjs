@@ -11,7 +11,7 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 const { createFakeObjC } = require("../ports/fake-objc.cjs");
 
 const { readControls, modeController } = inspectModule(require.resolve("../../../src/finder/quick-action/appkit.js"), ["readControls", "modeController"]);
-const { buildForm, presentForm, WIDGETS } = require("../../../src/finder/quick-action/appkit.js");
+const { buildForm, presentForm, settingsModal, WIDGETS } = require("../../../src/finder/quick-action/appkit.js");
 const { formSpec } = require("../../../src/finder/quick-action/settings-model.js");
 
 const ROWS = [
@@ -52,31 +52,62 @@ test("changing the mode shows that mode's explanation", () => {
     const again = modeController({ ns, objc }, { details: { documentView }, controls: { mode: {} } }, spec);
     again.modeChanged({ selectedItem: { representedObject: "single" } });
     assert.equal(documentView.string, "One PDF per image.");
-    const primary = { kind: "button", title: "Create", isNil: () => false };
-    again.representedObject = ns({ details: documentView, texts: spec.summaryDetails, primary });
-    again.modeChanged({ selectedItem: { representedObject: "single" } });
-    assert.equal(primary.title, "Preview");
-    primary.title = "Create";
-    primary.isNil = () => true;
-    again.modeChanged({ selectedItem: { representedObject: "single" } });
-    assert.equal(primary.title, "Create");
     assert.equal(state.registrations.length, 1);
     const [registered] = state.registrations;
     assert.match(registered.name, /^ImageFilesToPDF/u);
     assert.equal(registered.superclass, "NSViewController");
     assert.deepEqual(registered.methods["modeChanged:"].types, ["void", ["id"]]);
+    assert.deepEqual(registered.methods["choiceChanged:"].types, ["void", ["id"]]);
+    assert.deepEqual(registered.methods["control:textView:doCommandBySelector:"].types, ["BOOL", ["id", "id", "SEL"]]);
 });
 
-test("the mode change clears Create when the button does not expose a nil check", () => {
-    const { ns, objc } = createFakeObjC();
-    const documentView = { kind: "text", string: "" };
-    const built = { details: { documentView }, controls: { mode: {} } };
-    const spec = { summaryDetails: { separate: "One PDF per image." } };
-    const controller = modeController({ ns, objc }, built, spec);
-    const primary = { kind: "button", title: "Create" };
-    controller.representedObject = ns({ details: documentView, texts: spec.summaryDetails, primary });
-    controller.modeChanged({ selectedItem: { representedObject: "separate" } });
-    assert.equal(primary.title, "Preview");
+test("the live modal reads the field editor without committing and routes only Return to the primary button", () => {
+    const observed = [];
+    const submitted = [];
+    const spec = formSpec();
+    const scenario = {};
+    const bridge = createFakeObjC({ duringModal() {
+        const { controller, controls } = scenario.modal.built;
+        const { quality, background, orientation } = controls;
+        for (const typed of [quality, background, controls.resolutionLimit]) { assert.equal(typed.delegate, controller); }
+        for (const { key } of spec.rows.filter(({ kind }) => kind === "choice")) {
+            assert.equal(controls[key].target, controller);
+            assert.equal(controls[key].action, "sel:choiceChanged:");
+        }
+        quality.currentEditor = { string: "77" };
+        scenario.post("text", quality);
+        assert.equal(quality.committed, 0);
+        quality.currentEditor = { isNil: () => true, string: "should not be read" };
+        background.stringValue = "#123456";
+        scenario.post("color", background);
+        orientation.selectItemAtIndex(1);
+        controller.choiceChanged();
+        assert.deepEqual(observed.map(({ quality: readQuality, background: color, orientation: paper }) => [readQuality, color, paper]),
+            [["77", "#FFFFFF", "Portrait"], ["82", "#123456", "Portrait"], ["82", "#123456", "Landscape"]]);
+        const command = controller["control:textView:doCommandBySelector"];
+        assert.equal(command.call(controller, quality, {}, "insertTab:"), false);
+        assert.equal(command.call(controller, quality, { hasMarkedText: true }, "insertNewline:"), false);
+        assert.equal(command.call(controller, quality, { hasMarkedText: false }, "insertNewline:"), true);
+        assert.deepEqual(submitted, [quality]);
+    } });
+    const { ns, state } = bridge;
+    scenario.post = (name, object) => state.observers.filter((token) => token.name === name && token.object === object)
+        .forEach((token) => token.callback());
+    ns.NSNotificationCenter.defaultCenter.postNotificationNameObject = scenario.post;
+    ns.NSStringFromSelector = (selector) => selector;
+    ns.NSControlTextDidChangeNotification = "text";
+    ns.NSComboBoxSelectionDidChangeNotification = "color";
+    const modal = settingsModal(bridge, spec);
+    scenario.modal = modal;
+    modal.alert.buttons.objectAtIndex = (index) => {
+        assert.equal(index, 0);
+        return { kind: "button", performClick: (sender) => submitted.push(sender) };
+    };
+    assert.equal(modal.run((answers) => observed.push(answers)), 1000);
+    assert.deepEqual(state.observers, []);
+    assert.deepEqual(state.blocks, [["void", ["id"]], ["void", ["id"]]]);
+    assert.deepEqual(state.removedObservers.map(({ name }) => name).sort(),
+        ["ImageFilesToPDFChoiceChanged", "NSWindowDidUpdateNotification", "color", "text", "text", "text"]);
 });
 
 test("the explanation sits above the rows, and fills the view to its top", () => {

@@ -119,7 +119,12 @@ failure can leave earlier confirmed output.
 A plan is advisory. It reports effective settings, source order, grouping
 and destination intent without making PDFs, probing names in the case tree or
 reclaiming workspaces. The human plan lists every effective page setting.
-Separate filenames can be provisional. Windows may
+Separate filenames can be provisional. A read-only check reports occupied
+provisional candidates as `provisional-output-occupied` diagnostics, or
+`provisional-occupancy-unavailable` if the check cannot establish occupancy.
+Each diagnostic records its observed candidate in `params.path`. These
+diagnostics leave plan status unchanged. Conversion resolves and checks
+the final names independently. Windows may
 hydrate cloud placeholders during inspection. Conversion rechecks inputs and
 destinations and verifies private source captures before rendering.
 
@@ -243,8 +248,11 @@ shutdown fault is included in the machine result when possible. A broken
 result stream or abrupt termination can prevent a complete JSON result.
 
 For the human CLI, readable results and full saved paths go to stdout.
-Diagnostics and terminal progress go to stderr. Redirected output has no
-progress, and control characters in displayed dynamic text are escaped.
+Diagnostics and terminal progress go to stderr. Invalid invocations and
+settings leave stdout empty. Redirected output has no progress. Path text
+escapes controls and literal escape syntax, and isolates right-to-left text
+from surrounding wording. Use the machine result for exact path values when
+the display includes escapes or direction marks.
 
 | Exit | Meaning |
 | --- | --- |
