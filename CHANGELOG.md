@@ -2,26 +2,26 @@
 
 ## [Unreleased]
 
-- Replace settings-only CLI calls with `convert` or `plan` and an explicit destination. Scripts use request v1 and must read result v2. See [Command line](HEADLESS.md).
-- Read the product version and selection evidence at the top level of machine results. Conversion receipts also report the normalized settings once execution starts.
+## [6.0.0] - 2026-12-02
+
+- Use `convert` or `plan` with an explicit destination. For JSON, switch scripts to `machine convert` or `machine plan` with request v1 and result v2. See [Command line](HEADLESS.md).
+- Move the timestamp out of the settings file. Use `--timestamp` or the top-level machine request field for combined PDFs saved beside sources.
+- Read `toolVersion`, duplicates, skips and refusals in machine results. Conversion receipts include intended targets, settings once execution starts, and integer `elapsedMs` when timed.
 - CLI folders scan one level unless recursive. Input refusals block publication unless partial conversion is allowed. Given order requires explicit files.
 - The CLI strips source image metadata by default and re-encodes eligible JPEGs. Opt into preserve for byte-for-byte embedding. Finder keeps preserve as its default.
-- Plans report effective settings, page order and destination intent without PDF or case-tree writes. Plan and conversion report their own duplicates, classified skips and refusals.
-- Separate-output previews report occupied provisional paths. Conversion checks the final names and keeps exact-output protection.
-- Finder and human CLI reports escape ambiguous path text. Invalid human requests send diagnostics to stderr and leave stdout empty.
-- Folder scans bind names and identities to the observed directory and recheck ancestor eligibility without per-entry native metadata requests.
-- Repeated folders identify the first selection considered, even when it yielded no images.
-- Folder scans report macOS and Windows hidden entries and other skip reasons. CLI reports and Finder preview and completion show omissions without changing success for admitted inputs.
-- Save to an exact PDF filename or existing output directory. Occupied exact targets refuse without suffixing or Downloads recovery. Choose beside-source placement to keep automatic naming.
-- Finder adds native Save to… file and folder choosers. Select Create after reviewing the engine's plan. Previous saved settings require Use Defaults or Cancel.
-- Finder reopens attempted settings after refusal and remembers only accepted page settings.
-- Finder switches Create to Preview while an edit makes the previous preview stale. Completion counts PDFs, refused inputs, duplicates and skips separately.
+- Plans report effective settings, source order and intended paths without writing PDFs or filename probes. A separate-output plan reports occupied provisional names as advice.
+- Save to an exact PDF filename or existing output directory. Known exact collisions refuse the request. Beside-source placement keeps automatic naming and Downloads recovery.
+- Finder and human CLI reports escape unsafe path text and preserve ordinary Unicode paths for copying. Invalid human requests exit 2 with diagnostics on stderr and empty stdout.
+- Folder scans report hidden entries and other omissions, discard tentative images from changed branches, and identify the first occurrence of a repeated folder selection.
+- Finder offers native Save to… choosers and asks for Create after preview. Editing a setting refreshes the action to Preview until the edited draft is reviewed.
+- Finder remembers accepted page settings. If a preference record is incompatible or unreadable, choose Use Defaults or Cancel.
+- Finder completion counts PDFs, refused inputs, duplicates and skips separately.
 - Finder requires the paired embedded engine before sending the selection. Late connection faults preserve any confirmed result received from the engine.
 - Finder renders progress changes even when the engine sends them together. A complete receipt takes priority over a Stop requested during the same read.
 - Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable even if the private original changes during cleanup.
 - Stop during publication reports only a verified saved or recovered path. If neither path can be verified, the receipt preserves the cancellation and the verification fault.
 - Keep workspace diagnostics on empty selections and preserve confirmed PDFs, elapsed time and diagnostics through late failures.
-- Verify production dependency boundaries through the artifact build. Use npm 12.2.3 and restore refreshed development dependencies with `npm ci --ignore-scripts`.
+- Direct local npm packing on Windows uses the selected npm installation. Contributors use npm 12.2.3 and restore development dependencies with `npm ci --ignore-scripts`.
 
 ## [5.0.0] - 2026-11-28
 
