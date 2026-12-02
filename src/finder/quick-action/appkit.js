@@ -227,6 +227,7 @@ const ADD_ROW = {
 const DETAIL_GAP = 10;
 
 const FORM_ACTIONS_CLASS = "ImageFilesToPDFSettingsActions";
+const CHOICE_CHANGED = "ImageFilesToPDFChoiceChanged";
 
 function modeController(bridge, built, spec) {
     const { ns, objc } = bridge;
@@ -237,8 +238,14 @@ function modeController(bridge, built, spec) {
                 const state = this.representedObject;
                 const mode = sender.selectedItem.representedObject;
                 state.objectForKey("details").string = state.objectForKey("texts").objectForKey(mode);
-                const primary = state.objectForKey("primary");
-                if (primary && !primary.isNil?.()) { primary.title = "Preview"; }
+            } },
+            "choiceChanged:": { types: ["void", ["id"]], implementation() {
+                ns.NSNotificationCenter.defaultCenter.postNotificationNameObject(CHOICE_CHANGED, this);
+            } },
+            "control:textView:doCommandBySelector:": { types: ["BOOL", ["id", "id", "SEL"]], implementation(control, editor, command) {
+                if (objc.unwrap(ns.NSStringFromSelector(command)) !== "insertNewline:" || editor.hasMarkedText) { return false; }
+                this.representedObject.objectForKey("primary").performClick(control);
+                return true;
             } }
         } });
         controllerClass = ns.NSClassFromString(FORM_ACTIONS_CLASS);
@@ -308,26 +315,56 @@ const WIDGETS = {
 
 const FIRST_BUTTON = 1000;
 
-function readControls(bridge, spec, controls) {
+function readControls(bridge, spec, controls, commit = true) {
     const answers = {};
 
     for (const row of spec.rows) {
         const control = controls[row.key];
 
-        if (row.kind !== "choice") {
+        if (row.kind === "choice") {
+            answers[row.key] = row.options[Number(control.indexOfSelectedItem)].value;
+        } else {
+            if (commit) {
+                // eslint-disable-next-line no-unused-expressions -- Native zero-argument methods are getter accesses in JXA.
+                control.validateEditing;
+            }
 
-            // eslint-disable-next-line no-unused-expressions -- Native zero-argument methods are getter accesses in JXA.
-            control.validateEditing;
-        }
-
-        answers[row.key] = row.kind === "choice" ? row.options[Number(control.indexOfSelectedItem)].value : String(bridge.objc.unwrap(control.stringValue));
-        if (row.kind === "color") {
-            const option = row.options[Number(control.indexOfSelectedItem)];
-            if (option && answers[row.key] === option.label) { answers[row.key] = option.value; }
+            const editor = commit ? null : control.currentEditor;
+            const text = editor && !editor.isNil?.() ? editor.string : control.stringValue;
+            answers[row.key] = String(bridge.objc.unwrap(text));
+            if (row.kind === "color") {
+                const option = row.options[Number(control.indexOfSelectedItem)];
+                if (option && answers[row.key] === option.label) { answers[row.key] = option.value; }
+            }
         }
     }
 
     return answers;
+}
+
+function runWithEdits(bridge, { spec, built, primary }, run, changed) {
+    const { ns, objc } = bridge;
+    const { controller, controls } = built;
+    controller.representedObject = ns({ primary });
+    const center = ns.NSNotificationCenter.defaultCenter;
+    const callback = objc.block(["void", ["id"]], () => changed(readControls(bridge, spec, controls, false)));
+    const tokens = [];
+    const observe = (name, object) => tokens.push(center.addObserverForNameObjectQueueUsingBlock(name, object, ns(), callback));
+    try {
+        observe(CHOICE_CHANGED, controller);
+        for (const { key, kind } of spec.rows) {
+            const control = controls[key];
+            if (kind === "choice") {
+                control.target = controller;
+                control.action = ns.NSSelectorFromString("choiceChanged:");
+            } else {
+                control.delegate = controller;
+                observe(ns.NSControlTextDidChangeNotification, control);
+                if (kind === "color") { observe(ns.NSComboBoxSelectionDidChangeNotification, control); }
+            }
+        }
+        return run();
+    } finally { for (const token of tokens) { center.removeObserver(token); } }
 }
 
 function settingsModal(bridge, spec, widgets = WIDGETS) {
@@ -337,8 +374,9 @@ function settingsModal(bridge, spec, widgets = WIDGETS) {
     alert.accessoryView = view;
     const focus = spec.rows.find((row) => row.invalid) ?? spec.rows.find((row) => row.kind === "number");
     alert.window.initialFirstResponder = controls[focus.key];
+    const run = () => runDetailsModal(bridge, alert, [built.details]);
     return { built, alert,
-        run: () => runDetailsModal(bridge, alert, [built.details]),
+        run: (changed) => changed ? runWithEdits(bridge, { spec, built, primary: alert.buttons.objectAtIndex(0) }, run, changed) : run(),
         answers: () => readControls(bridge, spec, controls) };
 }
 

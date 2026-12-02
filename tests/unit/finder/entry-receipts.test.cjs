@@ -44,7 +44,7 @@ test("interactive Create produces no return value or stray text output",async ()
     const [,completion]=state.alerts;
     assert.equal(completion.informativeText,"Created 1 PDF.");
     assert.doesNotMatch(completion.accessoryView.documentView.string,/Created 1 PDF\./u);
-    assert.match(completion.accessoryView.documentView.string,/^1 saved\.$/mu);
+    assert.match(completion.accessoryView.documentView.string,/^1 PDF saved\.$/mu);
 });
 
 test("interactive errors are presented and cancellation stays silent",async ()=>{

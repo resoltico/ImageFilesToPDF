@@ -8,43 +8,63 @@ const { settingsModal } = require("./appkit.js");
 const { MODAL_UNAVAILABLE } = require("./objc-bridge.js");
 const { nativeDestination, chooseDestination, confirmPreview, previewText } = require("./save-destination.js");
 const { readAnswers } = require("./settings-model.js");
+const { displayPath } = require("../../core/display-path.js");
 
 const FIRST_BUTTON = 1000;
 const ACTIONS = ["submit", "cancel", "choose", "automatic"];
-const MODE_CHANGED = "PDF mode changed. Review the new destination before creating PDFs.";
+const STALE_PREVIEW = "The previous preview is stale. Preview the current draft before creating PDFs.";
 
 function openDraft(bridge, spec, createModal = settingsModal) {
-    const texts = { combined: MODE_CHANGED, separate: MODE_CHANGED };
     const modal = createModal(bridge, {
         ...spec, detail: "Choose the settings and destination, then preview.",
-        summaryDetails: texts,
         buttons: ["Preview", "Cancel", "Save to…", "Beside Sources"]
     });
     const details = modal.built.details.documentView;
     const primary = modal.alert.buttons.objectAtIndex(0);
-    modal.built.controller.representedObject = bridge.ns({ details, texts, primary });
     return {
-        show(note, label) {
+        show(note, label, onEdit) {
             details.string = note;
             primary.title = label;
-            const response = modal.run();
+            const openingMode = modal.answers().mode;
+            let modeChanged = false;
+            const response = modal.run((answers) => {
+                modeChanged ||= answers.mode !== openingMode;
+                const current = onEdit(answers, modeChanged);
+                if (bridge.objc.unwrap(primary.title) !== current.label) { primary.title = current.label; }
+                if (bridge.objc.unwrap(details.string) !== current.note) { details.string = current.note; }
+            });
             if (response === MODAL_UNAVAILABLE) { return null; }
             const action = ACTIONS[response - FIRST_BUTTON] ?? "cancel";
             if (action === "cancel") { throw new UserCanceled(); }
             return { action, primary: bridge.objc.unwrap(primary.title), answers: modal.answers(),
-                modeChanged: bridge.objc.unwrap(details.string) === MODE_CHANGED };
+                modeChanged };
         },
         choose: (settings, draft) => nativeDestination(bridge, isSeparateMode(settings), draft)
     };
 }
 
 function displayDraft(destination, review, issues) {
-    const path = destination.path ?? "Beside Sources";
+    const path = destination.path ? displayPath(destination.path) : "Beside Sources";
     return [`Destination: ${path}`, review, issues && issueMessages(issues)].filter(Boolean).join("\n\n");
 }
 
 function sameDraft(left, right) {
     return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function matchesDraft(submitted, settings, destination, changedMode) {
+    return !changedMode && sameDraft(submitted, { settings, destination });
+}
+
+function draftFeedback({ submitted, destination, note, problems, primary }) {
+    return (answers, changedMode) => {
+        const current = readAnswers(answers);
+        const target = changedMode ? AUTOMATIC_DESTINATION : destination;
+        if (submitted && !matchesDraft(submitted, current.settings, target, changedMode)) {
+            return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems) };
+        }
+        return { label: primary, note: displayDraft(target, note, problems) };
+    };
 }
 
 function conversionForm(app, open = openDraft) {
@@ -77,13 +97,14 @@ function conversionForm(app, open = openDraft) {
         let note = review;
         for (;;) {
             const primary = ready ? "Create" : "Preview";
-            const next = modal.show(displayDraft(destination, note, problems), primary);
+            const feedback = draftFeedback({ submitted, destination, note, problems, primary });
+            const next = modal.show(displayDraft(destination, note, problems), primary, feedback);
             if (!next) { return null; }
 
             const result = readDraft(next);
             const { draft, changedMode, refresh } = result;
             if (draft) {
-                const matches = !changedMode && sameDraft(submitted, { settings: draft.settings, destination });
+                const matches = matchesDraft(submitted, draft.settings, destination, changedMode);
                 if (draft.action === "submit") {
                     const create = ready && next.primary === "Create" && matches;
                     return { ...draft, create };
@@ -113,10 +134,10 @@ function conversionForm(app, open = openDraft) {
         destination(settings) {
             return modal ? destination : chooseDestination(app, settings, destination);
         },
-        preview(plan, issues, selection) {
-            if (!modal) { return confirmPreview(app, plan, issues, selection); }
+        preview(plan, issues, selection, diagnostics) {
+            if (!modal) { return confirmPreview(app, plan, issues, { selection, diagnostics }); }
             const submitted = { settings: plan.settings, destination };
-            const draft = edit({ review: previewText(plan, selection), issues, submitted });
+            const draft = edit({ review: previewText(plan, selection, diagnostics), issues, submitted });
             if (!draft) { throw new UserCanceled(); }
             if (draft.create) { return true; }
             pending = draft;

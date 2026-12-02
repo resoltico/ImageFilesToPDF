@@ -7,6 +7,7 @@ const { distinctTargets } = require("../core/naming.js");
 const { issueMessage, message } = require("../core/messages.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { OperationError } = require("../core/errors.js");
+const { provisionalOccupancy } = require("../core/plan-diagnostics.js");
 
 function directoryOf(destination) {
     return destination.kind === "file" ? dirname(destination.path) : `${destination.path.replace(/\/+$/u, "")}/`;
@@ -26,6 +27,16 @@ function parentOf(names, path) {
 function collisionIssues(names, documents) {
     return documents.filter(({ destination }) => names.occupied(destination))
         .map(({ destination: path }) => issueMessage(ISSUE.outputExists, "publication", "outputExists", { path }));
+}
+
+function occupancyDiagnostics(names, documents) {
+    return documents.flatMap(({ destination: path }) => {
+        try { return names.occupied(path) ? [provisionalOccupancy(path, true)] : []; }
+        catch (error) {
+            if (!["EACCES", "EPERM", "ENOTDIR", "ENAMETOOLONG", "EIO"].includes(error?.code)) { throw error; }
+            return [provisionalOccupancy(path, false)];
+        }
+    });
 }
 
 /** Plan estimates use ordinal name equivalence. Execution measures the actual filesystem. */
@@ -65,13 +76,14 @@ function planDocuments(settings, selection, { destination, timestamp, advisory }
         documents = documents.map((document, index) => ({ ...document, destination: distinct[index] }));
     }
     const issues = exact && !provisionalNames ? collisionIssues(names, documents) : [];
+    const diagnostics = provisionalNames ? occupancyDiagnostics(names, documents) : [];
     if (!advisory && exact) {
         if (exactParent !== parentOf(names, folder)) {
             throw new OperationError(message("destinationChanged", { path: folder }));
         }
         documents = documents.map((document) => ({ ...document, exactParent }));
     }
-    return { documents, issues, provisionalNames };
+    return { documents, issues, diagnostics, provisionalNames };
 }
 
 module.exports = { planDocuments };

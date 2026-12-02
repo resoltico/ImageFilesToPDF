@@ -78,7 +78,7 @@ async function confirmDraft(answer, selection, options, ports) {
     if (!draft.request) { return draft; }
     const { request, preview } = draft;
     if (preview) {
-        const accepted = await options.interaction.preview(preview.description, preview.issues);
+        const accepted = await options.interaction.preview(preview.description, preview.issues, preview.diagnostics);
         if (!accepted || preview.issues.length > 0) { return { issues: preview.issues }; }
     }
     options.interaction.acceptSettings(settings);
@@ -132,7 +132,10 @@ async function processRequest(invocation, options, run) {
     if (strict) { run.issues.push(issueMessage("input-refused", "selection", "strictInputRefusal")); }
     const planned = requestPlan(request, selection, ports, advisory || strict);
     run.issues.push(...planned.issues);
-    if (advisory) { run.plan = planned.description; }
+    if (advisory) {
+        run.plan = planned.description;
+        options.progress.diagnostics.push(...planned.diagnostics);
+    }
     if (advisory || run.issues.length > 0) { return; }
 
     await executePlan(request.settings, environment, options, { run, planned });

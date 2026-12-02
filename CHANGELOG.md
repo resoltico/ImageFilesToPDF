@@ -7,12 +7,15 @@
 - CLI folders scan one level unless recursive. Input refusals block publication unless partial conversion is allowed. Given order requires explicit files.
 - The CLI strips source image metadata by default and re-encodes eligible JPEGs. Opt into preserve for byte-for-byte embedding. Finder keeps preserve as its default.
 - Plans report effective settings, page order and destination intent without PDF or case-tree writes. Plan and conversion report their own duplicates, classified skips and refusals.
+- Separate-output previews report occupied provisional paths. Conversion checks the final names and keeps exact-output protection.
+- Finder and human CLI reports escape ambiguous path text. Invalid human requests send diagnostics to stderr and leave stdout empty.
 - Folder scans bind names and identities to the observed directory and recheck ancestor eligibility without per-entry native metadata requests.
 - Repeated folders identify the first selection considered, even when it yielded no images.
 - Folder scans report macOS and Windows hidden entries and other skip reasons. CLI reports and Finder preview and completion show omissions without changing success for admitted inputs.
 - Save to an exact PDF filename or existing output directory. Occupied exact targets refuse without suffixing or Downloads recovery. Choose beside-source placement to keep automatic naming.
 - Finder adds native Save to… file and folder choosers. Select Create after reviewing the engine's plan. Previous saved settings require Use Defaults or Cancel.
 - Finder reopens attempted settings after refusal and remembers only accepted page settings.
+- Finder switches Create to Preview while an edit makes the previous preview stale. Completion counts PDFs, refused inputs, duplicates and skips separately.
 - Finder requires the paired embedded engine before sending the selection. Late connection faults preserve any confirmed result received from the engine.
 - Finder renders progress changes even when the engine sends them together. A complete receipt takes priority over a Stop requested during the same read.
 - Ordinary saves and Downloads recovery use the same claim verification. Confirmed paths remain reportable even if the private original changes during cleanup.

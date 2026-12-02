@@ -2,6 +2,7 @@
 const { APP_NAME, VERSION } = require("../../core/product.js");
 const { summarizeRun } = require("../../core/run-summary.js");
 const { headline, reportText } = require("../../core/run-report.js");
+const { displayPath } = require("../../core/display-path.js");
 
 // The dialog adds the version after the elapsed time; the command line has --version for that.
 function completionMessage(result, includeHeadline = true) {
@@ -16,8 +17,8 @@ function revealOutputs(paths) {
 function diagnosticLines(value, label = "") {
     // Values arrive through JSON, so an absent value is null, never undefined.
     if (value === null || (typeof value === "string" && value.trim() === "")) { return []; }
-    if (typeof value !== "object") { return [`${label}${String(value).replace(/\r\n?/gu, "\n")}`]; }
-    return Object.entries(value).filter(([key]) => key !== "stack").flatMap(([key, entry]) => diagnosticLines(entry, `${label}${key}: `));
+    if (typeof value !== "object") { return [`${label}${displayPath(value)}`]; }
+    return Object.entries(value).filter(([key]) => key !== "stack").flatMap(([key, entry]) => diagnosticLines(entry, `${label}${displayPath(key)}: `));
 }
 
 function hasDiagnostic(entry) {

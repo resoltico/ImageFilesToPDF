@@ -73,7 +73,7 @@ function reply(hooks, event, context) {
     try {
         if (event.type === "review") { hooks.review(event.context); return { type: "continue" }; }
         if (event.type === "preview") {
-            const decision = hooks.preview?.(event.plan, event.issues, context);
+            const decision = hooks.preview?.(event.plan, event.issues, context, event.diagnostics);
             if (decision === true) { return { type: "create" }; }
             return { type: decision === false ? "change-destination" : "stop" };
         }

@@ -307,6 +307,9 @@ packs the committed CLI artifact, README and LICENSE. The
 between its Linux and Windows artifact jobs. Linux uses the npm shipped in
 the Node image. The macOS integration suite packs the same committed inputs
 locally and installs the resulting tarball into its own private prefix.
+For a direct Windows pack, put the pinned npm's `npm.cmd` on `PATH` or set
+`npm_execpath` to the pinned installation's `npm-cli.js`. The helper also
+uses `npm_execpath` when called from an npm script.
 
 The Windows launcher suite tests PowerShell execution policies and Ctrl+C
 through `.cmd`. It ends its `cmd.exe` child if it continues to hold the

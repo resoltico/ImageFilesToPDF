@@ -252,9 +252,9 @@ test("an advisory directory plan labels names provisional and conversion refuses
         destination: { kind: "directory", path: "/output/" } };
     const options = { capabilities: caps, operations, interaction: { kind: "unattended" } };
     const planned = await run(app, { ...invocation, operation: "plan" }, options);
-    assert.equal(planned.plan.provisionalNames, true);
+    assert.deepEqual([planned.plan.provisionalNames, planned.state], [true, "complete"]);
     assert.deepEqual(planned.plan.documents.map(({ intended }) => intended), ["/output/page2.pdf", "/output/page10.pdf"]);
-    assert.equal(planned.state, "complete");
+    assert.deepEqual(planned.diagnostics.map(({ code, params }) => [code, params.path]), [["provisional-output-occupied", "/output/page10.pdf"]]);
     const refused = await run(app, invocation, options);
     assert.equal(refused.issues[0].code, "output-exists");
     assert.deepEqual(refused.documents, []);

@@ -93,7 +93,7 @@ const MESSAGES = {
         progress: { required: { done: count, total: count, images: count, phase: isPhase }, optional: { detail: progressDetail } },
         review: { required: { context } }, "settings-needed": { required: { context } },
         "settings-invalid": { required: { issues } },
-        preview: { required: { plan, issues } },
+        preview: { required: { plan, issues }, optional: { diagnostics: issues } },
         "settings-accepted": { required: { values: (value) => Boolean(validateSettings(value).settings) } },
         outcome: { required: { receipt } }
     }

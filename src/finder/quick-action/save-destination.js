@@ -8,6 +8,8 @@ const { message } = require("../../core/messages.js");
 const { plural } = require("../../core/formatting.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
 const { dirname, basename } = require("../../core/paths.js");
+const { displayPath } = require("../../core/display-path.js");
+const { planDiagnosticLines } = require("../../core/plan-diagnostics.js");
 const { showDetails } = require("./details-dialog.js");
 const { appkitBridge } = require("./objc-bridge.js");
 
@@ -51,20 +53,21 @@ function chooseDestination(app, settings, draft,
     }
 }
 
-function previewText(plan, selection = {}) {
+function previewText(plan, selection, diagnostics) {
     const metadata = plan.settings.imageMetadata === "strip" ? "Image metadata will be stripped."
         : "Eligible JPEGs will keep their image metadata.";
     return [
         metadata,
         ...(plan.provisionalNames ? ["Filenames are provisional until conversion checks the destination filesystem."] : []),
-        ...plan.documents.map(({ intended, sources }) => `${intended}\n${sources.join("\n")}`),
-        describeOmissions(selection)
+        ...planDiagnosticLines(diagnostics),
+        ...plan.documents.map(({ intended, sources }) => [intended, ...sources].map(displayPath).join("\n")),
+        describeOmissions(selection ?? {})
     ].filter(Boolean).join("\n\n");
 }
 
-function confirmPreview(app, plan, issues, selection) {
+function confirmPreview(app, plan, issues, { selection, diagnostics } = {}) {
     const count = plan.documents.length;
-    const detail = [previewText(plan, selection), ...issues.map((issue) => issue.message)].join("\n\n");
+    const detail = [previewText(plan, selection, diagnostics), ...issues.map((issue) => issue.message)].join("\n\n");
     const buttons = [...(issues.length ? [] : ["Create"]), "Change Settings or Destination", "Cancel"];
     const answer = buttons[showDetails(app, { title: APP_NAME, summary: issues.length ? message("finishedWithIssues") : `Review ${plural(count, "PDF")} before saving.`, detail, buttons })];
     if (answer === "Create") { return true; }

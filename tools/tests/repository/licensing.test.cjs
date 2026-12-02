@@ -33,6 +33,18 @@ test("the standalone artifact preserves licensing and its matching source locati
     }
 });
 
+test("the Unicode data permission notice travels with each standalone bundle", async () => {
+    const [cli, finder] = await Promise.all(["dist/Image-Files-to-PDF.cjs", "dist/Image-Files-to-PDF.jxa"].map(read));
+    for (const [bundle, copies] of [[cli, 1], [finder, 2]]) {
+        const notices = bundle.split("UNICODE LICENSE V3").slice(1);
+        assert.equal(notices.length, copies);
+        for (const notice of notices) {
+            assert.match(notice, /Copyright (?:©|\\xA9) [\d-]+ Unicode, Inc\./u);
+            assert.ok(notice.includes("authorization of the copyright holder."));
+        }
+    }
+});
+
 test("the full license is uploaded, attested and verified as a release asset", async () => {
     const workflow = await read(".github/workflows/release.yml");
 

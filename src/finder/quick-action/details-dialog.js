@@ -1,5 +1,6 @@
 "use strict";
 const { appkitBridge, MODAL_UNAVAILABLE } = require("./objc-bridge.js");
+const { FIRST_STRONG_ISOLATE, POP_DIRECTIONAL_ISOLATE } = require("../../core/display-path.js");
 
 const DETAIL_HEIGHT = 140;
 const DETAIL_WIDTH = 470;
@@ -26,16 +27,34 @@ function makeDetails(ns, text, rect) {
 
 const DETAIL_COLUMNS = 78;
 const DETAIL_LINES = 14;
+const SPLIT_PAIR_LENGTH = 2;
+const graphemes = new Intl.Segmenter("en-US");
+
+function detailLines(line) {
+    const wrapped = [];
+    const tokens = line.split(/(?<escape>\\+u\{[0-9a-f]+\})/gu).flatMap((part, index) => index % SPLIT_PAIR_LENGTH
+        ? [part] : Array.from(graphemes.segment(part), ({ segment }) => segment));
+    let segment = "";
+    let width = 0;
+    let isolated = false;
+    for (const token of tokens) {
+        if (token === FIRST_STRONG_ISOLATE || token === POP_DIRECTIONAL_ISOLATE) {
+            isolated = token === FIRST_STRONG_ISOLATE;
+        } else {
+            if (width && width + token.length > DETAIL_COLUMNS) {
+                wrapped.push(isolated ? segment + POP_DIRECTIONAL_ISOLATE : segment);
+                segment = isolated ? FIRST_STRONG_ISOLATE : "";
+                width = 0;
+            }
+            width += token.length;
+        }
+        segment += token;
+    }
+    return [...wrapped, segment];
+}
 
 function detailPages(text) {
-    const lines = String(text).split("\n").flatMap((line) => {
-        const chars = Array.from(line);
-        const wrapped = [];
-        for (let offset = 0; offset < chars.length; offset += DETAIL_COLUMNS) {
-            wrapped.push(chars.slice(offset, offset + DETAIL_COLUMNS).join(""));
-        }
-        return wrapped.length > 0 ? wrapped : [""];
-    });
+    const lines = String(text).split("\n").flatMap(detailLines);
     const pages = [];
     for (let offset = 0; offset < lines.length; offset += DETAIL_LINES) {
         pages.push(lines.slice(offset, offset + DETAIL_LINES).join("\n"));

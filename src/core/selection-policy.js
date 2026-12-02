@@ -35,15 +35,15 @@ const SKIP_CODES = Object.freeze(Object.keys(SKIP_REASONS));
 
 function selectionEvidence() { return { duplicates: [], skipped: [], rejected: [] }; }
 
-function describeOmissions({ duplicates = [], skipped = [] }, renderPath = (path) => path) {
+function describeOmissions({ duplicates = [], skipped = [] }, renderPath) {
     return [
         ...duplicates.map(({ path, admitted, kind }) => message(
             kind === DUPLICATE_KIND.folder ? "selectionRepeatedFolder" : "selectionDuplicate",
-            { path: renderPath(path), admitted: renderPath(admitted) }
+            { path, admitted }, renderPath
         )),
         ...skipped.map(({ path, code }) => message("selectionSkipped", {
-            path: renderPath(path), reason: message(SKIP_REASONS[code], { formats: supportedFormatList() })
-        }))
+            path, reason: message(SKIP_REASONS[code], { formats: supportedFormatList() })
+        }, renderPath))
     ].join("\n");
 }
 

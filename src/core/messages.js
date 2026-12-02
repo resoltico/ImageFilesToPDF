@@ -1,5 +1,7 @@
 "use strict";
 
+const { displayPath } = require("./display-path.js");
+
 const EN_US = "en-US";
 const plurals = new Intl.PluralRules(EN_US);
 
@@ -12,6 +14,8 @@ const MESSAGES = Object.freeze({
     destinationUnavailable: "The destination directory could not be verified: {path}.",
     destinationChanged: "The destination directory changed after planning: {path}.",
     outputExists: "The requested PDF destination is occupied: {path}.",
+    provisionalOutputOccupied: "The provisional PDF destination is currently occupied: {path}. Conversion will check the final name.",
+    provisionalOccupancyUnavailable: "The provisional PDF destination could not be checked: {path}. Conversion will check the final name.",
     strictInputRefusal: "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion.",
     givenOrderFolder: "Given order requires explicit image files.",
     progressCheckingTools: "Checking required tools",
@@ -44,12 +48,14 @@ const MESSAGES = Object.freeze({
     operationValidatingPdf: "validating PDF",
     progressCount: "{done} of {total}",
     progressImage: "{index} of {total} — {name}",
-    reportCountSaved: "{count} saved",
-    reportCountRecovered: "{count} recovered",
-    reportCountFailed: "{count} failed",
-    reportCountCanceled: "{count} canceled",
-    reportCountNotStarted: "{count} not started",
-    reportCountNotIncluded: "{count} not included",
+    reportCountSaved: Object.freeze({ one: "{count} PDF saved", other: "{count} PDFs saved" }),
+    reportCountRecovered: Object.freeze({ one: "{count} PDF recovered", other: "{count} PDFs recovered" }),
+    reportCountFailed: Object.freeze({ one: "{count} PDF failed", other: "{count} PDFs failed" }),
+    reportCountCanceled: Object.freeze({ one: "{count} PDF canceled", other: "{count} PDFs canceled" }),
+    reportCountNotStarted: Object.freeze({ one: "{count} PDF not started", other: "{count} PDFs not started" }),
+    reportCountRefused: Object.freeze({ one: "{count} refused input", other: "{count} refused inputs" }),
+    reportCountDuplicates: Object.freeze({ one: "{count} duplicate", other: "{count} duplicates" }),
+    reportCountSkips: Object.freeze({ one: "{count} skip", other: "{count} skips" }),
     pdfMergeNotReduced: "PDF merge could not reduce the input groups.",
     pdfPagesMissing: "No PDF pages were prepared.",
     inspectionIncomplete: "Image inspection did not account for every source.",
@@ -238,12 +244,14 @@ function messageTemplate(id, params = {}) {
     return typeof entry === "string" ? entry : entry[plurals.select(params.count)];
 }
 
-function renderTemplate(template, params) {
-    return template.replace(/\{(?<name>\w+)\}/gu, (token, name) => String(params[name]));
+function renderTemplate(template, params, value = (name) => params[name]) {
+    return template.replace(/\{(?<name>\w+)\}/gu, (token, name) => String(value(name)));
 }
 
-function message(id, params = {}) {
-    return renderTemplate(messageTemplate(id, params), params);
+const PATH_PARAMS = new Set(["path", "folder", "directory", "admitted"]);
+
+function message(id, params = {}, renderPath = displayPath) {
+    return renderTemplate(messageTemplate(id, params), params, (name) => PATH_PARAMS.has(name) ? renderPath(params[name]) : params[name]);
 }
 
 function issueMessage(code, stage, id, params = {}) {
