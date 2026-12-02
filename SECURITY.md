@@ -89,18 +89,17 @@ them before sharing.
 
 ## Distribution integrity
 
-The release workflow requires the generated artifact to reproduce the committed
+The release workflow requires the generated artifacts to reproduce the committed
 bytes, verifies checksums and build attestations before publication, and checks
-that the tag still names the commit being released. Both bundles, the checksum manifest,
-installation instructions and license are attestation subjects.
+that the tag still names the commit being released. Attestations cover both bundles,
+the npm tarball, the checksum manifest, installation instructions, and license.
 
 Finder verifies the discovered or chosen Node runtime and checks the embedded
 engine's bytes in its private Application Support directory before launching it.
 The client requires the build's private pairing identity before sending the
 selection. Engine cache entries remain available across build identities so one
 invocation can launch while another materializes its own engine. Paired builds
-store their files in the Builds subdirectory of the engine cache. Older releases
-only clean engine files in its parent directory.
+store their files in the Builds subdirectory of the engine cache.
 
 [README.md](README.md#verify-a-download) describes download verification.
 Checksums and attestations do not verify a copy pasted into Shortcuts; replace it

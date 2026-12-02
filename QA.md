@@ -1,8 +1,5 @@
 # Verification contract
 
-See [verification evidence](QA-EVIDENCE.md) for individual runs, artifact
-digests and open acceptance checks.
-
 ## Scope and limits
 
 The Finder action requires macOS 13.5 or later and Node.js 26.13.1 or later.
@@ -29,12 +26,12 @@ npm run quality
 npm run test:integration:macos
 ```
 
-`quality` checks syntax, executable registry, host globals, dynamic imports, toolchain and
-metadata consistency, document links and settings tables, ShellCheck/actionlint
-when available, ESLint, unit tests, coverage, mutation and distribution
-bytes and compiled dependency boundaries. `npm test` also runs the repository
-tests. They add real forbidden imports to isolated copies and require
-the production builder to reject peer and application-to-backend dependencies.
+`quality` checks syntax, executable registry, host globals, dynamic imports,
+toolchain and metadata consistency, document links and settings tables,
+ShellCheck and actionlint when available, ESLint, unit coverage, fuzzing, mutation,
+distribution bytes, and compiled dependency boundaries. `npm test` runs unit
+and repository tests. The repository tests add forbidden imports to isolated
+copies and require the production builder to reject peer and application-to-backend dependencies.
 The source gate still rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
@@ -170,13 +167,13 @@ relative to `tests/integration/`.
 | `volumes.sh` | CLI across APFS and HFS+ in both modes |
 | `cards.sh` | Independent FAT32 and exFAT rename probes, occupied-name protection, and publication or validated recovery in both modes |
 | `damaged.sh` | Damaged-source refusal, JPEG entropy warnings in pass-through/re-encode, and combined/separate behavior |
-| `form.sh` | Production-renderer probe, native geometry/accessibility, shown modal scrollers at zero without fighting later scrolling, Stop button role/feedback and invalid-control pixel/negative controls in both appearances, PNG previews |
+| `form.sh` | Native AppKit layout and accessibility, live draft edits and Return, exact Unicode path copying, modal scrolling, Stop feedback, invalid-control rendering in both appearances |
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
 | `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
-| `redesign.cjs` | Synthetic CLH exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
+| `redesign.cjs` | Synthetic exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
 | `posix-process.py` | Native Stop, crash, writer guard, helper exit, source replacement and argv batching |
 | `tests/native/` | Serve and the CLI as real processes, and the engine's adapters on the real filesystem with injected faults; also run on Linux and Windows |
@@ -296,7 +293,7 @@ pdfcpu when the two libvips tools are present. Node.js 24.21.0, 25.9.0 and 26.1.
 are refusal probes. The CLI must give exit 3, the detected version and a
 schema-valid receipt. Finder checks both discovery adapters against registered
 and conventional directories, remembered paths, failed capability probes, and
-reselection. The Finder probe checks old runtimes when their paths are supplied
+reselection. The Finder probe checks below-minimum runtimes when their paths are supplied
 through `IFTP_REJECTED_NODE`.
 
 ## npm distribution
@@ -315,11 +312,8 @@ The Windows launcher suite tests PowerShell execution policies and Ctrl+C
 through `.cmd`. It ends its `cmd.exe` child if it continues to hold the
 redirected receipt open.
 
-The release workflow attests and attaches the tarball and lists it in
-`SHA256SUMS`. Its npm job stages the tarball with `npm stage publish` through
-trusted publishing when the repository variable `NPM_TRUSTED_PUBLISHING` is
-`enabled`. The npm trusted publisher for the package is this workflow, with
-stage-publish permission only.
+The release workflow attests the tarball and lists it in `SHA256SUMS`. The same
+tarball goes to GitHub and npm staging. See [release publication](CONTRIBUTING.md#documentation-and-releases).
 
 ## Exact-destination and stdin checks
 
@@ -340,8 +334,8 @@ recovery.
 
 ## Installed Finder Quick Action acceptance
 
-Run this manual acceptance before releasing the redesign and again for changes
-to the Finder workflow, installation, permissions or supported macOS floor.
+Run this manual acceptance before publishing a release that changes the Finder
+workflow, installation, permissions, or supported macOS floor.
 Run on the affected operating-system versions and installation routes. This
 check exercises invocation from Finder through an installed Shortcuts Quick Action.
 Hosted macOS CI verifies the client, paired engine and native form probes.
@@ -393,8 +387,8 @@ form fallback where native form capability is unavailable. Remove disposable tes
 retain a clearly named harness with its inputs for repeatable retesting. Record
 a helper access timeout as an unperformed check.
 
-In [the evidence record](QA-EVIDENCE.md), name the candidate commit and both
-bundle SHA-256 digests, the operating-system build and architecture, and the
-installation route and login isolation used. Add the hosted run link or the
-local command, log or witnessed steps, and record successes, failures and skips.
-For uncommitted inputs, record the base commit and identify the tested snapshot.
+Record this candidate's commit, both bundle SHA-256 digests, the operating-system
+build and architecture, and the installation route and login isolation used in
+the release preparation record. Include the hosted run link or the local
+command, log, or witnessed steps, with outcomes and skips. Identify the base
+commit and tested snapshot for uncommitted inputs.
