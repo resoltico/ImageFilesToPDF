@@ -2,6 +2,7 @@
 const { OperationError, errorMessage, commandOf, isUserCanceled } = require("./errors.js");
 
 /** @typedef {{state:"saved"|"recovered"|"failed"|"canceled"|"not-started", sources:string[], pages:number, issues:Object[], output?:string, recovery?:string, fatal?:boolean, diagnostics?:Object[]}} DocumentOutcome */
+const { selectionEvidence } = require("./selection-policy.js");
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
     cleanup: "cleanup", outputExists: "output-exists", publication: "publication", recovery: "recovery" });
@@ -50,7 +51,7 @@ function noImagesIssue() {
 
 function failedRun(error, outcome = null) {
     if (outcome && isUserCanceled(error)) { return outcome; }
-    return { ...outcome, ...runOutcome(outcome?.documents ?? [], outcome?.rejected ?? [],
+    return { ...selectionEvidence(), settings: null, ...outcome, ...runOutcome(outcome?.documents ?? [], outcome?.rejected ?? [],
         [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []) };
 }
 

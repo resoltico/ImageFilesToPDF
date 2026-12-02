@@ -113,10 +113,10 @@ function conversionForm(app, open = openDraft) {
         destination(settings) {
             return modal ? destination : chooseDestination(app, settings, destination);
         },
-        preview(plan, issues) {
-            if (!modal) { return confirmPreview(app, plan, issues); }
+        preview(plan, issues, selection) {
+            if (!modal) { return confirmPreview(app, plan, issues, selection); }
             const submitted = { settings: plan.settings, destination };
-            const draft = edit({ review: previewText(plan, []), issues, submitted });
+            const draft = edit({ review: previewText(plan, selection), issues, submitted });
             if (!draft) { throw new UserCanceled(); }
             if (draft.create) { return true; }
             pending = draft;

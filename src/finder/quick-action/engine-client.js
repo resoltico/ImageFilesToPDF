@@ -3,6 +3,7 @@ const { VERSION } = require("../../core/product.js");
 const { supportsNode, runtimeUnavailableIssue } = require("../../core/runtime.js");
 const { OperationError, errorMessage, isUserCanceled } = require("../../core/errors.js");
 const { message } = require("../../core/messages.js");
+const { runOutcome } = require("../../core/outcomes.js");
 const { conversation } = require("../../core/session.js");
 const { encodeMessage, decodeMessage, requireHello } = require("../../core/protocol.js");
 const { startChild } = require("./engine-child.js");
@@ -68,11 +69,11 @@ function wire(child, pulse) {
     };
 }
 
-function reply(hooks, event) {
+function reply(hooks, event, context) {
     try {
         if (event.type === "review") { hooks.review(event.context); return { type: "continue" }; }
         if (event.type === "preview") {
-            const decision = hooks.preview?.(event.plan, event.issues);
+            const decision = hooks.preview?.(event.plan, event.issues, context);
             if (decision === true) { return { type: "create" }; }
             return { type: decision === false ? "change-destination" : "stop" };
         }
@@ -85,13 +86,14 @@ function reply(hooks, event) {
     }
 }
 
-function routeEvent(event, hooks, session, messages) {
+function routeEvent(event, hooks, { session, messages, observed }) {
     try { session.accept(event.type); }
     catch (cause) { throw new OperationError(message("engineMessageOrder"), { cause }); }
+    observed.context = event.context ?? observed.context;
     if (event.type === "progress") { hooks.progress(event); return; }
     if (session.stopping) { return; }
     if (event.type === "settings-accepted") { hooks.acceptSettings(event.values); return; }
-    const response = reply(hooks, event);
+    const response = reply(hooks, event, observed.context);
     session.accept(response.type);
     messages.send(response);
 }
@@ -134,6 +136,12 @@ function finishOutcome(child, messages, session, event) {
     return event.receipt;
 }
 
+function observedReceipt(context) {
+    if (!context) { return undefined; }
+    const { duplicates, skipped, rejected, diagnostics } = context;
+    return { ...runOutcome([], rejected, [], diagnostics), duplicates, skipped, settings: null };
+}
+
 function complete(child, messages, request, { hooks, session, identity }) {
     const hello = messages.receive();
     if (!hello) { throw sessionFailure(child); }
@@ -141,13 +149,19 @@ function complete(child, messages, request, { hooks, session, identity }) {
     session.accept("hello");
     session.accept("start");
     messages.send(request);
-    let event = messages.receive();
-    while (event && event.type !== "outcome") {
-        routeEvent(event, hooks, session, messages);
-        event = messages.receive();
+    const observed = {};
+    try {
+        let event = messages.receive();
+        while (event && event.type !== "outcome") {
+            routeEvent(event, hooks, { session, messages, observed });
+            event = messages.receive();
+        }
+        if (!event) { throw sessionFailure(child, undefined, observedReceipt(observed.context)); }
+        return finishOutcome(child, messages, session, event);
+    } catch (error) {
+        if (!observed.context || error?.outcome) { throw error; }
+        throw sessionFailure(child, error, observedReceipt(observed.context));
     }
-    if (!event) { throw sessionFailure(child); }
-    return finishOutcome(child, messages, session, event);
 }
 
 // launch and materialize are the native child and engine file; tests pass stand-ins.

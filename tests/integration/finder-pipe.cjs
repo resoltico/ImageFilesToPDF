@@ -18,7 +18,26 @@ function makeFixture(folder) {
     const running = path.join(folder, "running");
     const crash = path.join(folder, "crash-engine.cjs");
     const realVips = execFileSync("/usr/bin/which", ["vips"], { encoding: "utf8" }).trim();
-    fs.writeFileSync(vips, '#!/bin/sh\ncase "$2" in */input-0) /usr/bin/touch "$IFTP_RUNNING"; IFS= read -r engine < "$IFTP_PID_FILE"; for n in 1 2 3 4 5 6 7 8 9 10; do /bin/kill -0 "$engine" 2>/dev/null || exit 1; /bin/sleep 0.2; done;; esac\nexec "$IFTP_VIPS" "$@"\n', { mode: 0o700 });
+    // Keep the synthetic decoder in flight until the test kills its engine.
+    // A fixed delay can let conversion finish before the client polls again.
+    fs.writeFileSync(vips, `#!/bin/sh
+case "$2" in
+    */input-0)
+        /usr/bin/touch "$IFTP_RUNNING"
+        engine=$(/bin/cat "$IFTP_PID_FILE")
+        attempt=0
+        while [ "$attempt" -lt 200 ]; do
+            case "$(/bin/ps -o stat= -p "$engine" 2>/dev/null)" in
+                ""|*Z*) exit 1 ;;
+            esac
+            attempt=$((attempt + 1))
+            /bin/sleep 0.1
+        done
+        exit 1
+        ;;
+esac
+exec "$IFTP_VIPS" "$@"
+`, { mode: 0o700 });
     const image = path.join(folder, "image.png");
     const refused = path.join(folder, "refused.txt");
     fs.mkdirSync(home);
@@ -114,6 +133,7 @@ async function runScenario(fixture, mode, expected) {
     assert.equal(restored, expected);
     assert.match(receipt.issues[0].message, /did not complete the session/u);
     assert.equal(receipt.issues[0].diagnostic.status, 9);
+    assert.ok(!fs.existsSync(path.join(path.dirname(image), "image.pdf")), "The interrupted fixture published a PDF.");
     assert.match(receipt.issues[0].diagnostic.message, /Diagnostic from killed engine/u);
     process.stdout.write(`${JSON.stringify({ mode, initialDisposition: expected, restored, hostExit: result.status, engineStatus: receipt.issues[0].diagnostic.status, remainingChildren })}\n`);
 }

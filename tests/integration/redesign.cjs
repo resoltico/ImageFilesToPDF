@@ -11,6 +11,7 @@ const { setTimeout } = require("node:timers");
 const { once } = require("node:events");
 const Ajv = require("ajv/dist/2020");
 const { runChild, assertCompleted, failure } = require("./lib/cli-diagnostics.cjs");
+const { hiddenSelection, exactFilename } = require("./lib/selection-evidence.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
 
 const artifact = path.resolve(process.argv[2] ?? "dist/Image-Files-to-PDF.cjs");
@@ -63,6 +64,7 @@ function pageColor(pdf, page, point = "150 210") {
 
 function transport() {
     assert.match(call(["--help"], 0).stdout, /--output FILE\.pdf/u);
+    assert.equal(call(["--version"], 0).stdout, "Image Files to PDF 6.0.0\n");
     const requestSchema = JSON.parse(call(["machine", "schema", "request"], 0).stdout);
     const resultSchema = JSON.parse(call(["machine", "schema", "result"], 0).stdout);
     const acceptRequest = ajv.compile(requestSchema);
@@ -73,6 +75,8 @@ function transport() {
         assert.equal(raw.stdout.split("\n").length, 2);
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
+        assert.equal(value.schemaVersion, 2);
+        assert.equal(value.toolVersion, "6.0.0");
         return value;
     }
     const machine = (verb, input, status) => result(call(["machine", verb, "--request", "-"], status, { input }));
@@ -226,7 +230,15 @@ async function observedPlan(request, result, context) {
     const diagnostics = { context, cwd: workspace, files: path.join(workspace, "materials", "converted") };
     assertCompleted(response, diagnostics);
     if (response.status !== 0) { assert.fail(failure(response, diagnostics)); }
-    return result(response, 0).plan;
+    return result(response, 0);
+}
+
+function checkGivenOrder(json, exact, { ten, two, orderRoot }) {
+    const given = json("convert", makeRequest(["order/photo10.jpg", "order/photo2.jpg", "order/z-copy.jpg"], exact("given"), { order: "given" }), 0);
+    assert.ok(pageColor(given.documents[0].output, 1)[2] > 135);
+    assert.deepEqual(given.duplicates, [{ path: path.join(orderRoot, "z-copy.jpg"), admitted: two, kind: "image" }]);
+    assert.deepEqual(given.documents[0].sources, [ten, two]);
+    verifyPdf(given.documents[0].output, 2);
 }
 
 async function ordering({ json, result }, { front, rear, exact }) {
@@ -241,18 +253,20 @@ async function ordering({ json, result }, { front, rear, exact }) {
     fs.linkSync(two, path.join(orderRoot, "z-copy.jpg"));
     fs.linkSync(two, path.join(orderRoot, "a-unsupported.txt"));
     const immediate = await observedPlan(makeRequest(["order"], exact("immediate")), result, "immediate-folder ordering plan");
-    assert.deepEqual(immediate.documents[0].sources, [two, ten]);
-    assert.deepEqual(immediate.duplicates, [{ path: path.join(orderRoot, "z-copy.jpg"), admitted: two }]);
-    assert.ok(immediate.skipped.includes(path.join(orderRoot, "nested")));
-    const recursive = json("plan", makeRequest(["order/nested", "order"], exact("recursive"), { recursive: true }), 0).plan;
+    assert.deepEqual(immediate.plan.documents[0].sources, [two, ten]);
+    assert.deepEqual(immediate.duplicates, [{ path: path.join(orderRoot, "z-copy.jpg"), admitted: two, kind: "image" }]);
+    assert.deepEqual(immediate.skipped, [
+        { path: path.join(orderRoot, ".hidden.jpg"), code: "hidden" },
+        { path: path.join(orderRoot, "a-unsupported.txt"), code: "unsupported-format" },
+        { path: path.join(orderRoot, "nested"), code: "recursion-disabled" }
+    ]);
+    const recursive = json("plan", makeRequest(["order/nested", "order"], exact("recursive"), { recursive: true }), 0);
     assert.equal(recursive.duplicates.length, 2);
-    assert.equal(recursive.documents[0].sources.length, 3);
+    assert.equal(recursive.plan.documents[0].sources.length, 3);
     const natural = json("convert", makeRequest(["order/photo10.jpg", "order/photo2.jpg"], exact("natural")), 0);
     assert.ok(pageColor(natural.documents[0].output, 1)[0] > 190);
-    const given = json("convert", makeRequest(["order/photo10.jpg", "order/photo2.jpg", "order/z-copy.jpg"], exact("given"), { order: "given" }), 0);
-    assert.ok(pageColor(given.documents[0].output, 1)[2] > 135);
-    assert.equal(given.documents[0].pages, 2);
-    assert.equal(json("plan", makeRequest(["order"], exact("folder"), { order: "given" }), 1).plan.rejected[0].code, "given-order-folder");
+    checkGivenOrder(json, exact, { ten, two, orderRoot });
+    assert.equal(json("plan", makeRequest(["order"], exact("folder"), { order: "given" }), 1).rejected[0].code, "given-order-folder");
     assert.equal(json("plan", makeRequest(["file://host/photo.png", "order/a-unsupported.txt", "order/photo2.jpg"], exact("bad")), 1).plan.documents[0].sources[0], two);
     process.stdout.write("Natural and given page order, duplicate identities, folder depth and strict vs partial input passed.\n");
 }
@@ -344,6 +358,8 @@ async function run() {
     await exactRace(cli, files);
     strictInputs(cli, files);
     await ordering(cli, files);
+    hiddenSelection({ ...cli, workspace, verifyPdf }, files);
+    exactFilename(cli, files);
     naming(cli, files);
     if (process.platform === "darwin") { imageMetadata(cli, files); orientedImage(cli, files); }
 }

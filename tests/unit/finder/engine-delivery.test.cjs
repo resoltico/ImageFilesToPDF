@@ -9,7 +9,7 @@ const { scriptedChild, hooks, session } = require("../ports/finder-engine-fixtur
 const { VERSION, MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 
-const RECEIPT = { state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
+const RECEIPT = { settings: DEFAULT_SETTINGS, duplicates: [], skipped: [], state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
 const CONTEXT = previewContext(1);
 const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
 const line = (event) => `${JSON.stringify(event)}\n`;

@@ -131,12 +131,13 @@ empty files and damaged images are refused, with the reason. JPEG decoder
 warnings count as damage. HDR JPEG photos are
 converted as standard-range images, without their gain maps.
 
-Selected folders are searched recursively. The search skips hidden entries,
+Selected folders are searched recursively. The search skips dot-hidden and
+macOS-hidden entries,
 packages, links and regular files with unsupported names. It reports visible
 pipes, sockets and devices, and entries it cannot read or examine. A
 hidden image selected directly is included; a selected link or package is
 refused. Overlapping selections, differently cased spellings and hard links are
-converted once. Pages follow the full path in natural order, so `2` comes before
+converted once. Preview and completion list duplicates and skipped entries. Pages follow the full path in natural order, so `2` comes before
 `10`, whatever order the items were selected in.
 
 With **Beside Sources**, a PDF made from images found in a selected folder is saved in that folder; one

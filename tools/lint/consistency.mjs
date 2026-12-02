@@ -57,11 +57,6 @@ export async function checkVersion(read = readFromDisk) {
             await read("INSTALL.txt"),
             /IMAGE FILES TO PDF (?<value>\d+\.\d+\.\d+)/u,
             "INSTALL.txt"
-        ),
-        extract(
-            await read("CHANGELOG.md"),
-            /^## \[(?<value>\d+\.\d+\.\d+)\]/mu,
-            "CHANGELOG.md (newest entry)"
         )
     ]);
 }
@@ -183,6 +178,9 @@ export async function checkReleaseTag(tag, read = readFromDisk) {
         );
     }
 
+    const [, newest] = extract(await read("CHANGELOG.md"),
+        /^## \[(?<value>\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/mu, "CHANGELOG.md (newest dated entry)");
+    if (newest !== version) { throw new Error(`The newest dated changelog entry is ${newest}; expected ${version}.`); }
     return version;
 }
 

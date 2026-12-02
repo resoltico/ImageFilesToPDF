@@ -18,7 +18,7 @@ const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { chosenExecutableIssue } = require("../../../src/core/setup.js");
 
 const { BIN, NODE, scriptedChild, versionChild, launcher, hooks, session } = require("../ports/finder-engine-fixture.cjs");
-const RECEIPT = { state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
+const RECEIPT = { settings: DEFAULT_SETTINGS, duplicates: [], skipped: [], state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
 const CONTEXT = previewContext(1);
 const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
 const OUTCOME = { type: "outcome", receipt: RECEIPT };
@@ -86,8 +86,28 @@ test("a canceled review is answered with cancel", () => {
 test("a hook's own failure is not taken for a cancel", () => {
     const engine = scriptedChild({ output: [line(HELLO)], answer: () => [line({ type: "review", context: CONTEXT })] });
     const failure = new Error("broken form");
-    assert.throws(session(engine, hooks({ review() { throw failure; } })).run, (error) => error === failure);
+    assert.throws(session(engine, hooks({ review() { throw failure; } })).run, (error) => error.cause === failure);
     assert.equal(engine.closedCount, 1);
+});
+
+test("a lost engine after review retains the settled omissions received by Finder", () => {
+    const duplicates = [{ path: "/in/b.png", admitted: "/in/a.png", kind: "image" }];
+    const skipped = [{ path: "/in/.hidden.png", code: "hidden" }];
+    const context = { ...CONTEXT, duplicates, skipped };
+    const engine = scriptedChild({
+        output: [line(HELLO)],
+        answer: (event) => event.type === "start" ? [line({ type: "review", context })] : [],
+        status: 9, diagnostic: "Killed after review."
+    });
+    assert.throws(session(engine, hooks()).run, (error) => {
+        assert.deepEqual(error.outcome.duplicates, duplicates);
+        assert.deepEqual(error.outcome.skipped, skipped);
+        assert.equal(error.outcome.settings, null);
+        assert.deepEqual(error.outcome.issues, []);
+        assert.deepEqual(error.outcome.documents, []);
+        assert.deepEqual(error.diagnostic, { status: 9, message: "Killed after review." });
+        return true;
+    });
 });
 
 test("Stop is sent once, between reads, when the person asks for it", () => {
@@ -109,7 +129,8 @@ test("messages out of order are refused", () => {
         [{ type: "settings-needed", context: CONTEXT }, { type: "settings-needed", context: CONTEXT }]
     ]) {
         const engine = scriptedChild({ output: [line(HELLO), ...events.map(line)] });
-        rejectsWith(session(engine, hooks()).run, "engineMessageOrder");
+        assert.throws(session(engine, hooks()).run, (error) =>
+            [error, error.cause].some((item) => item?.message === message("engineMessageOrder")));
     }
 });
 
@@ -279,7 +300,7 @@ test("teardown after a bridge throws a non-error value retains both diagnostics"
 test("the paired client forwards exact intent and only sends Create after preview consent", () => {
     const destination = { kind: "file", path: "/out/report.pdf" };
     const plan = { settings: DEFAULT_SETTINGS, destination, documents: [{ intended: destination.path, sources: ["/in/a.png"] }],
-        provisionalNames: false, rejected: [], skipped: [], duplicates: [] };
+        provisionalNames: false };
     for (const decision of [true, false, undefined, "Create", null]) {
         const engine = scriptedChild({
             output: [line(HELLO)],
@@ -299,4 +320,19 @@ test("the paired client forwards exact intent and only sends Create after previe
         const expected = new Map([[true, "create"], [false, "change-destination"]]);
         assert.equal(engine.sent[2].type, expected.get(decision) ?? "stop");
     }
+});
+
+
+test("Finder preserves reviewed evidence when a native bridge throws a null value", () => {
+    const engine = scriptedChild({
+        output: [line(HELLO), line({ type: "review", context: CONTEXT })]
+    });
+    const hook = hooks({
+        review() {
+            // eslint-disable-next-line no-throw-literal -- The native bridge can throw a non-error value.
+            throw null;
+        }
+    });
+    assert.throws(session(engine, hook).run, (error) =>
+        error.outcome.settings === null && error.diagnostic.message === "Unknown error");
 });

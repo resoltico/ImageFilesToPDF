@@ -13,6 +13,7 @@ const test = require("node:test");
 const { Buffer } = require("node:buffer");
 const { once } = require("node:events");
 const { spawn } = require("node:child_process");
+const { parseReceipt } = require("../../integration/lib/receipt.cjs");
 
 const CLI = path.resolve(__dirname, "../../../src/cli/entry.js");
 const PRELOAD = path.resolve(__dirname, "../faults/preload.cjs");
@@ -145,16 +146,41 @@ test("advisory and conversion exact requests refuse a detectably unwritable pare
 });
 
 
-test("unexpected receipt failure reports a diagnostic even with no stdout", async () => {
-    const result = await run(["machine", "plan"], { fault: "receipt-serialization-fails" });
+test("a one-time reporting failure retains plan and selection evidence in a versioned receipt", async (context) => {
+    const { folder, file } = requestFile(context);
+    const input = path.join(folder, "input");
+    fs.mkdirSync(input);
+    const visible = path.join(input, "visible.png");
+    fs.writeFileSync(visible, require("../../integration/lib/png-fixtures.cjs").pngFixtures().single);
+    fs.writeFileSync(path.join(input, ".hidden.png"), "This must never be opened.");
+    const output = path.join(folder, "advisory.pdf");
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, inputs: [input, visible], destination: { kind: "file", path: output } }));
+    const result = await run(["machine", "plan", "--request", file], { fault: "receipt-serialization-fails" });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.equal(result.stderr, "");
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.schemaVersion, 2);
+    assert.equal(receipt.toolVersion, "6.0.0");
+    assert.equal(receipt.state, "incomplete");
+    assert.equal(path.basename(receipt.plan.documents[0].sources[0]), "visible.png");
+    assert.deepEqual(receipt.skipped.map(({ path: skipped, code }) => [path.basename(skipped), code]), [[".hidden.png", "hidden"]]);
+    assert.deepEqual(receipt.duplicates.map(({ path: duplicate }) => path.basename(duplicate)), ["visible.png"]);
+    assert.ok(receipt.issues.some((issue) => issue.stage === "reporting" && /receipt serialization failed/u.test(issue.message)));
+    assert.ok(!fs.existsSync(output));
+});
+
+test("persistent serialization failure writes one plain diagnostic and no partial receipt", async () => {
+    const result = await run(["machine", "plan"], { fault: "receipt-serialization-fails", env: { IFTP_TEST_PERSIST_FAILURE: "1" } });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
     assert.equal(result.stderr, "The command failed unexpectedly. Injected: receipt serialization failed\n");
 });
 
-test("an unexpected command teardown failure leaves the existing receipt intact", async () => {
+test("an unexpected command teardown failure is carried in the machine receipt", async () => {
     const result = await run(["machine", "plan"], { fault: "command-close-fails" });
     assert.equal(result.status, 1);
-    assert.equal(JSON.parse(result.stdout).state, "invalid-request");
-    assert.equal(result.stderr, "The command failed unexpectedly. Injected: command teardown failed\n");
+    assert.equal(result.stderr, "");
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.state, "invalid-request");
+    assert.ok(receipt.issues.some((issue) => /command teardown failed/u.test(issue.message)));
 });

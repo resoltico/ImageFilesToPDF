@@ -1,6 +1,6 @@
 "use strict";
 
-const { collectImageFiles: collect, uniqueImages } = require("../../../src/application/admission.js");
+const { collectImageFiles: collect, admittedImages } = require("../../../src/application/admission.js");
 const { classifyInput } = require("../../../src/core/input-items.js");
 const { selectionRefusal } = require("../../../src/core/selection-policy.js");
 const { treeOf } = require("./fake-tree.cjs");
@@ -14,7 +14,9 @@ async function collectImageFiles({ unavailable = [] }, items, tree = treeOf({}))
     const ports = { fileKind: (path) => unavailable.includes(path) ? "unavailable" : "file" };
     const candidates = await collect(ports, items.map(resolve), tree, { order: "natural", recursive: true });
     const withFacts = candidates.images.map(({ identity, ...entry }) => ({ ...entry, admission: { identity } }));
-    const result = uniqueImages({ ...candidates, images: withFacts }, "natural");
+    const admitted = admittedImages(candidates, "natural");
+    withFacts.forEach(admitted.add);
+    const result = admitted.finish();
     return { images: result.images.map(({ path, originalName, folder }) => ({ path, originalName, folder })),
         selectedFolders: result.selectedFolders, rejected: result.rejected };
 }

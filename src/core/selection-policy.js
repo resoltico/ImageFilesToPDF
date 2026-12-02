@@ -19,8 +19,33 @@ const SELECTION_REASONS = Object.freeze({
     "special-file": "selectionSpecialFile",
     unreadable: "selectionUnreadable",
     unexaminable: "selectionUnexaminable",
+    "folder-changed": "selectionFolderChanged",
     "empty-folder": "selectionEmptyFolder"
 });
+
+const SKIP_REASONS = Object.freeze({
+    hidden: "skipHidden",
+    link: "selectionLink",
+    package: "selectionPackage",
+    "unsupported-format": "selectionUnsupportedFormat",
+    "recursion-disabled": "skipRecursionDisabled"
+});
+const DUPLICATE_KIND = Object.freeze({ folder: "folder", image: "image" });
+const SKIP_CODES = Object.freeze(Object.keys(SKIP_REASONS));
+
+function selectionEvidence() { return { duplicates: [], skipped: [], rejected: [] }; }
+
+function describeOmissions({ duplicates = [], skipped = [] }, renderPath = (path) => path) {
+    return [
+        ...duplicates.map(({ path, admitted, kind }) => message(
+            kind === DUPLICATE_KIND.folder ? "selectionRepeatedFolder" : "selectionDuplicate",
+            { path: renderPath(path), admitted: renderPath(admitted) }
+        )),
+        ...skipped.map(({ path, code }) => message("selectionSkipped", {
+            path: renderPath(path), reason: message(SKIP_REASONS[code], { formats: supportedFormatList() })
+        }))
+    ].join("\n");
+}
 
 const KIND_CODES = Object.freeze({ package: "package", link: "link", other: "special-file", directory: "folder", missing: "not-a-path", unreadable: "unreadable", unexaminable: "unexaminable" });
 
@@ -40,8 +65,8 @@ function selectionContext(selection) {
         count: selection.images.length,
         selectedFolders: selection.selectedFolders ?? 0,
         previews: Object.fromEntries(Object.values(PDF_MODE).map((mode) => [mode, documentPreview(mode, selection.images)])),
-        rejected: selection.rejected ?? []
+        rejected: selection.rejected, duplicates: selection.duplicates, skipped: selection.skipped
     };
 }
 
-module.exports = { selectionReason, selectionRefusal, selectionContext };
+module.exports = { selectionReason, selectionRefusal, selectionContext, SKIP_CODES, DUPLICATE_KIND, describeOmissions, selectionEvidence };

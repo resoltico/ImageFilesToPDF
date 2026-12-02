@@ -99,7 +99,7 @@ test("no-image native dialogs show one headline and retain actionable details",(
     for(const files of [[],["/notes.txt"]]) {
         const context=fixture();
         const rejected=files.map((path)=>({path,reason:"unsupported"}));
-        assert.equal(reportNoImages(context.app, rejected, []),undefined);
+        assert.equal(reportNoImages(context.app, { rejected, diagnostics: [] }),undefined);
         const [alert]=context.state.alerts;
         const headline=files.length>0 ? "Nothing to convert." : "No images selected.";
         assert.equal(alert.informativeText,headline);

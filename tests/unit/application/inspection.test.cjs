@@ -7,7 +7,7 @@ const image = { loader: "pngload", format: "PNG", width: 600, height: 400, bands
 
 function fixture(count = 2, overrides = {}) {
     const events = [];
-    const selection = { selectedFolders: 1, rejected: [{ path: "/notes.txt", reason: "unsupported", code: "unsupported-format", stage: "selection" }],
+    const selection = { duplicates: [], selectedFolders: 1, rejected: [{ path: "/notes.txt", reason: "unsupported", code: "unsupported-format", stage: "selection" }],
         images: Array.from({ length: count }, (ignored, index) => ({ path: `/source/${index}.png`, originalName: `${index}.png`, folder: "/out/" })) };
     const ports = {
         begin: (total) => events.push(["begin", total]),
@@ -30,7 +30,7 @@ test("inspection preserves ordered valid source records with structured admissio
     assert.equal(result.images[0].admission.image, image);
     assert.deepEqual(result.images[1].admission, { identity: "/source/1.png", version: "v1", image });
     assert.deepEqual(result.rejected, sample.selection.rejected);
-    assert.notEqual(result.rejected, sample.selection.rejected);
+    assert.equal(result.rejected, sample.selection.rejected);
     assert.deepEqual(sample.events, [["begin", 2], ["access", 0, 2], ["checked", 0], ["batch", ["/source/0.png", "/source/1.png"]], ["checked", 2]]);
 });
 
@@ -40,7 +40,7 @@ test("access and empty-file refusals are omitted from header batches", async () 
     assert.deepEqual(result.images.map((source) => source.path), ["/source/2.png"]);
     assert.deepEqual(result.rejected.slice(1).map((refusal) => refusal.code), ["unreadable", "empty"]);
     assert.deepEqual(sample.events.find(([kind]) => kind === "batch"), ["batch", ["/source/2.png"]]);
-    assert.equal(sample.selection.rejected.length, 1);
+    assert.equal(sample.selection.rejected.length, 3);
 });
 
 test("a failed batch is reinspected per file and every content refusal names its source", async () => {
@@ -84,6 +84,30 @@ test("missing batch results fail the use case before consent", async () => {
     await assert.rejects(() => inspectSelection(sample.ports, sample.selection), /account for every source/u);
 });
 
+test("a Stop midway through per-file fallback retains only settled refusals and duplicate identities", async () => {
+    const sample = fixture(5, {
+        fileFacts: () => ({ identity: "same", version: "v1", size: "100", readable: true }),
+        inspect() { throw new OperationError("batch failed"); },
+        inspectOne({ source }) {
+            if (source.path.endsWith("0.png")) { return { problem: "not-an-image" }; }
+            if (source.path.endsWith("3.png")) { throw new UserCanceled(); }
+            return image;
+        }
+    });
+    await assert.rejects(() => inspectSelection(sample.ports, sample.selection, "given"), UserCanceled);
+    assert.deepEqual(sample.selection.rejected.map(({ path }) => path), ["/notes.txt", "/source/0.png"]);
+    assert.deepEqual(sample.selection.duplicates, [{ path: "/source/2.png", admitted: "/source/1.png", kind: "image" }]);
+});
+
+test("changed source facts retain their typed refusal before content inspection", async () => {
+    const change = { code: "operation", stage: "capture", params: {}, message: "Synthetic source changed." };
+    const sample = fixture(1, {
+        fileFacts() { throw new OperationError(change.message, { issues: [change] }); }
+    });
+    const result = await inspectSelection(sample.ports, sample.selection, "given");
+    assert.deepEqual(result.rejected[1], { path: "/source/0.png", name: "0.png", code: change.code, stage: change.stage, reason: change.message });
+    assert.deepEqual(result.images, []);
+});
 test("empty selections need no inspection capability and access checkpoints stay bounded", async () => {
     const empty = fixture(0);
     assert.equal((await inspectSelection({}, empty.selection)), empty.selection);

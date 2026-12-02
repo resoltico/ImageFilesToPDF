@@ -5,18 +5,18 @@ const { sourceIssues } = require("../core/source-policy.js");
 const { inspectSelection } = require("./inspection.js");
 
 function inspectCandidates(conversion, selection, context) {
-    const { sources, progress } = context;
+    const { sources, progress, order } = context;
     const total = selection.images.length;
     return inspectSelection({
         begin: (count) => progress.expect({ units: count, images: count }),
         accessed: (done, count) => progress.checking(done, count, "progressCheckingAccess"),
         checked: (done) => progress.checking(done, total),
-        fileFacts: async (entry) => ({ ...await sources.facts(entry.path), readable: await sources.readable(entry.path) }),
+        fileFacts: async (entry) => ({ ...await sources.facts(entry.path, entry), readable: await sources.readable(entry.path) }),
         batches: conversion.batches,
         inspect: (entries) => conversion.inspectBatch(sources, entries),
         inspectOne: ({ source, file }) => conversion.inspectOne(sources,
             { path: source.path, prefix: () => sources.prefix(source.path, file) })
-    }, selection);
+    }, selection, order);
 }
 
 /** The owned copy is always re-inspected, independently of admission. */

@@ -2,18 +2,23 @@
 
 const { platform } = require("node:process");
 const { nativeWindowsPath } = require("./paths.js");
+const { VERSION } = require("../core/product.js");
 const { RESULT_VERSION } = require("./schemas.js");
 
 const PATH_FIELDS = new Set(["source", "path", "folder", "output", "recovery", "intended", "admitted"]);
-const PATH_LISTS = new Set(["sources", "skipped"]);
+const PATH_LISTS = new Set(["sources"]);
 const displayPath = platform === "win32" ? nativeWindowsPath : (path) => path;
 
-function resultText(operation, outcome, renderPath = displayPath) {
-    const { state, issues, diagnostics, rejected, documents, elapsedMs, plan } = outcome;
+function resultEnvelope(operation, outcome) {
+    const { state, issues, diagnostics, rejected, duplicates = [], skipped = [], documents, elapsedMs, plan, settings } = outcome;
     const payload = operation === "plan"
         ? { plan: plan ?? null }
-        : { rejected, documents, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
-    const result = { schemaVersion: RESULT_VERSION, operation, state, ...payload, issues, diagnostics };
+        : { settings: settings ?? null, documents, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
+    return { schemaVersion: RESULT_VERSION, toolVersion: VERSION, operation, state, duplicates, skipped, rejected, ...payload, issues, diagnostics };
+}
+
+function resultText(operation, outcome, renderPath = displayPath) {
+    const result = resultEnvelope(operation, outcome);
     return `${JSON.stringify(result, (key, item) => {
         if (key === "stack") { return undefined; }
         if (PATH_LISTS.has(key) && Array.isArray(item)) { return item.map(renderPath); }
@@ -22,4 +27,4 @@ function resultText(operation, outcome, renderPath = displayPath) {
     })}\n`;
 }
 
-module.exports = { displayPath, resultText };
+module.exports = { displayPath, resultText, resultEnvelope };

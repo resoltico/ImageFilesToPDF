@@ -64,7 +64,7 @@ test("human plan lists effective settings, provisional paths, duplicates and ski
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
         "Separate filenames are provisional until conversion checks the destination filesystem.",
         `Planned PDF ${firstTarget}`, `  ${escaped}`, `Planned PDF ${path.join(output, "photo10.pdf")}`, `  ${second}`,
-        `Duplicate ${escaped} (using ${escaped})`, `Skipped ${nested}`, ""
+        `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
     ].join("\n"));
     assert.equal(run.stderr, [
         "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion.",
@@ -254,4 +254,27 @@ test("the human terminal sink prints phase changes, escapes details and tolerate
         assert.equal(run.status, 0, run.stderr);
         assert.deepEqual(JSON.parse(run.stdout), [0, "Conversion reporting continues\n", expected]);
     }
+});
+
+test("repeated empty folders account for every operand without claiming an admitted image", (context) => {
+    const { root, env } = area(context);
+    const empty = path.join(root, "empty");
+    fs.mkdirSync(empty);
+    const output = path.join(root, "untouched.pdf");
+    const args = ["plan", "--output", output, empty, empty, empty];
+    const human = cli(env, ...args);
+    assert.equal(human.status, 1);
+    assert.equal(human.stdout.split("Only the first selection was considered.").length, 3);
+    assert.doesNotMatch(human.stdout, /\(using /u);
+    const request = path.join(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
+    for (const operation of ["plan", "convert"]) {
+        const machine = cli(env, "machine", operation, "--request", request);
+        assert.equal(machine.status, 1);
+        const receipt = JSON.parse(machine.stdout);
+        assert.deepEqual(receipt.duplicates, Array.from({ length: 2 }, () => ({ path: empty, admitted: empty, kind: "folder" })));
+        assert.deepEqual(receipt.rejected.map(({ code }) => code), ["empty-folder"]);
+        assert.ok(receipt.issues.some(({ code }) => code === "no-images"));
+    }
+    assert.ok(!fs.existsSync(output));
 });

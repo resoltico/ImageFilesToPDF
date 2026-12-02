@@ -3,6 +3,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Ajv = require("ajv/dist/2020");
+
+const SETTINGS = { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+    resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
+const ENVELOPE = { schemaVersion: 2, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { assertReceipt } = require("../../integration/lib/receipt.cjs");
 const { runOutcome } = require("../../../src/core/outcomes.js");
 
@@ -14,7 +18,7 @@ function saved() {
 }
 
 test("machine schema validates an actual result and rejects missing or contradictory confirmation", () => {
-    const receipt = JSON.parse(resultText("convert", { ...runOutcome([saved()]), elapsedMs: 50 }));
+    const receipt = JSON.parse(resultText("convert", { ...runOutcome([saved()]), settings: SETTINGS, elapsedMs: 50 }));
     assertReceipt(receipt);
     assert.equal(receipt.elapsedMs, 50);
     for (const change of [
@@ -66,7 +70,7 @@ test("the request schema rejects incompatible JSON encodings of otherwise valid 
 });
 
 test("saved and recovered paths are disjoint, and declared result records reject unknown fields", () => {
-    const result = JSON.parse(resultText("convert", runOutcome([saved()])));
+    const result = JSON.parse(resultText("convert", { ...runOutcome([saved()]), settings: SETTINGS }));
     const [document] = result.documents;
     const issue = { code: "output-exists", stage: "publication", params: { path: document.intended }, message: "Occupied." };
     const incomplete = { ...result, state: "incomplete", issues: [issue] };
@@ -86,27 +90,31 @@ test("saved and recovered paths are disjoint, and declared result records reject
     }
     assert.throws(() => assertReceipt({ ...incomplete, issues: [{ ...issue, params: [] }] }));
     assert.throws(() => assertReceipt({ ...incomplete, diagnostics: [null] }));
-    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 2 }));
+    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 1 }));
     assert.throws(() => assertReceipt({ ...incomplete, state: "ready" }));
 });
 
 test("complete plan and conversion receipts exclude issues and rejected inputs", () => {
     const issue = { code: "output-exists", stage: "publication", params: { path: "/photo.pdf" }, message: "Occupied." };
     const refusal = { code: "missing", stage: "selection", path: "/absent.png", name: "absent.png", reason: "Missing." };
-    const envelope = { schemaVersion: 1, state: "complete", issues: [], diagnostics: [] };
+    const envelope = { ...ENVELOPE, state: "complete" };
     const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
         resolutionLimit: 300, quality: 82, background: "#FFFFFF" }, destination: { kind: "beside-sources" },
-    provisionalNames: false, duplicates: [{ path: "/alias.png", admitted: "/photo.png" }], skipped: ["/note.txt"],
-    rejected: [], documents: [{ sources: ["/photo.png"], intended: "/photo.pdf" }] };
-    const planning = { ...envelope, operation: "plan", plan };
+    provisionalNames: false, documents: [{ sources: ["/photo.png"], intended: "/photo.pdf" }] };
+    const planning = { ...envelope, operation: "plan", plan,
+        duplicates: [{ path: "/alias.png", admitted: "/photo.png", kind: "image" }], skipped: [{ path: "/note.txt", code: "unsupported-format" }] };
     assertReceipt(planning);
-    assertReceipt({ ...planning, state: "incomplete", issues: [issue], plan: { ...plan, rejected: [refusal] } });
+    assertReceipt({ ...planning, state: "incomplete", issues: [issue], rejected: [refusal] });
     assert.throws(() => assertReceipt({ ...planning, issues: [issue] }));
     for (const fields of [{ rejected: [refusal] }, { documents: [] }, { provisionalNames: "false" },
         { duplicates: [{ path: "/alias.png" }] }, { skipped: [false] }]) {
         assert.throws(() => assertReceipt({ ...planning, plan: { ...plan, ...fields } }));
     }
-    const conversion = { ...envelope, operation: "convert", rejected: [], documents: [saved()] };
+    for (const patch of [{ rejected: [refusal] }, { skipped: ["/note.txt"] },
+        { skipped: [{ path: "/note.txt", code: "unknown" }] }, { duplicates: [{ path: "/alias.png" }] }]) {
+        assert.throws(() => assertReceipt({ ...planning, ...patch }));
+    }
+    const conversion = { ...envelope, operation: "convert", settings: SETTINGS, documents: [saved()] };
     assertReceipt(conversion);
     for (const fields of [{ issues: [issue] }, { rejected: [refusal] }, { documents: [{ ...saved(), issues: [issue] }] }]) {
         assert.throws(() => assertReceipt({ ...conversion, ...fields }));
@@ -118,10 +126,10 @@ test("schemas advertise the version and reject records missing one independently
     for (const name of ["request", "result"]) {
         const schema = JSON.parse(schemaText(name));
         assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
-        assert.equal(schema.title, `Image Files to PDF ${name} v1`);
+        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 1 : 2}`);
         schemas.compile(schema);
     }
-    const result = { schemaVersion: 1, operation: "convert", state: "incomplete", issues: [], diagnostics: [], documents: [], rejected: [] };
+    const result = { ...ENVELOPE, operation: "convert", state: "incomplete", settings: null, documents: [] };
     assertReceipt(result);
     for (const field of Object.keys(result)) {
         const copy = { ...result };
@@ -138,11 +146,12 @@ test("schemas advertise the version and reject records missing one independently
 });
 
 test("document issue and recovery constraints also apply within incomplete results", () => {
-    const result = { schemaVersion: 1, operation: "convert", state: "incomplete", issues: [], diagnostics: [], rejected: [] };
+    const result = { ...ENVELOPE, operation: "convert", state: "incomplete", settings: SETTINGS };
     const issue = { code: "publish-failed", stage: "publication", params: {}, message: "Publication failed.", source: "/photo.png" };
     const record = { state: "recovered", intended: "/out/result.pdf", sources: ["/photo.png"], pages: 1, issues: [issue],
         recovery: "/private/result.pdf" };
     assertReceipt({ ...result, documents: [record] });
+    assert.throws(() => assertReceipt({ ...result, settings: null, documents: [record] }));
     for (const fields of [{ recovery: undefined }, { issues: [{ ...issue, source: 3 }] }, { state: "failed" }]) {
         assert.throws(() => assertReceipt(JSON.parse(JSON.stringify({ ...result, documents: [{ ...record, ...fields }] }))));
     }
@@ -165,9 +174,37 @@ test("request schemas require their envelope and distinguish custom colors from 
 });
 
 test("the result contract rejects an unknown document state even without a path claim", () => {
-    const receipt = { schemaVersion: 1, operation: "convert", state: "incomplete", issues: [], diagnostics: [], rejected: [],
+    const receipt = { ...ENVELOPE, operation: "convert", state: "incomplete", settings: SETTINGS,
         documents: [{ state: "garbled", sources: ["/in/a.png"], pages: 0, intended: "/out/a.pdf", issues: [] }] };
     assert.throws(() => assertReceipt(receipt));
     receipt.documents[0].state = "failed";
     assertReceipt(receipt);
+});
+
+
+test("result provenance remains constrained even when conversion is incomplete", () => {
+    const planning = { ...ENVELOPE, state: "incomplete", operation: "plan", plan: null };
+    const convert = { ...ENVELOPE, state: "incomplete", operation: "convert", settings: null, documents: [] };
+    assertReceipt(planning);
+    assertReceipt(convert);
+    for (const toolVersion of ["", 600]) {
+        assert.throws(() => assertReceipt({ ...planning, toolVersion }));
+    }
+    const failed = { state: "failed", sources: ["/photo.png"], intended: "/photo.pdf", pages: 0, issues: [] };
+    assertReceipt({ ...convert, documents: [failed] });
+    assert.throws(() => assertReceipt({ ...convert, documents: [saved()] }));
+    for (const settings of [false, {}, { ...SETTINGS, background: "c7dae8" }]) {
+        assert.throws(() => assertReceipt({ ...convert, settings, documents: [failed] }));
+    }
+});
+
+test("result schemas distinguish repeated folders from admitted image identities", () => {
+    const envelope = { ...ENVELOPE, state: "incomplete", operation: "plan", plan: null };
+    const earlier = { path: "/empty", admitted: "/empty" };
+    for (const kind of ["folder", "image"]) {
+        assertReceipt({ ...envelope, duplicates: [{ ...earlier, kind }] });
+    }
+    for (const duplicate of [earlier, { ...earlier, kind: "unclassified" }]) {
+        assert.throws(() => assertReceipt({ ...envelope, duplicates: [duplicate] }));
+    }
 });

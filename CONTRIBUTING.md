@@ -187,8 +187,9 @@ First-party source, tests, tools and docs are covered by the canonical root
 its license and corresponding-source notice, and releases include the complete
 license.
 
-Release publication requires separate authorization. An authorized `v<version>`
-tag must match the repository's version declarations and dated release notes.
+Release publication requires separate authorization. Local builds may use a provisional version while changes remain under
+Unreleased. An authorized `v<version>` tag must match the repository's
+version declarations and the newest dated changelog heading.
 Pushing it triggers `.github/workflows/release.yml`, which requires the quality gate,
 macOS and native CLI qualification, verifies both committed artifacts, rebuilds and
 compares bytes, then attests both bundles, the manifest, `INSTALL.txt` and `LICENSE`.

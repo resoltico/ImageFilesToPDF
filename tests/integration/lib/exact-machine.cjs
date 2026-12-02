@@ -5,13 +5,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const Ajv = require("ajv/dist/2020");
+
+const SETTINGS = { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+    resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
+const ENVELOPE = { schemaVersion: 2, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
 
 function documentCardinality(result) {
-    const base = { schemaVersion: 1, state: "incomplete", issues: [], diagnostics: [] };
+    const base = { ...ENVELOPE, state: "incomplete" };
     const source = { sources: ["photo.png"], intended: "annex.pdf" };
     const document = { ...source, pages: 1, issues: [] };
-    const conversion = { ...base, operation: "convert", rejected: [] };
+    const conversion = { ...base, operation: "convert", settings: SETTINGS };
     for (const [state, location] of [["saved", "output"], ["recovered", "recovery"]]) {
         const record = { ...document, state, [location]: "annex.pdf" };
         const receipt = { ...conversion, state: state === "saved" ? "complete" : "incomplete" };
@@ -25,7 +29,7 @@ function documentCardinality(result) {
     }
     const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
         resolutionLimit: 300, quality: 82, background: "#FFFFFF" },
-        destination: { kind: "beside-sources" }, provisionalNames: false, duplicates: [], skipped: [], rejected: [] };
+        destination: { kind: "beside-sources" }, provisionalNames: false };
     const planning = { ...base, operation: "plan", state: "complete" };
     assert.equal(result({ ...planning, plan: { ...plan, documents: [source] } }), true);
     assert.equal(result({ ...planning, plan: { ...plan, documents: [{ ...source, sources: [] }] } }), false);
@@ -37,6 +41,13 @@ function installedSchemas(discover) {
     const request = parsed("request");
     const result = parsed("result");
     const file = { kind: "file", path: "annex.pdf" };
+    for (const candidate of ["annex.PdF", "dir with spaces/写真.PDF", "C:\\out\\a.PDF", "dir\\.pdf",
+        "file:///tmp/annex%2Epdf", "FILE://localhost/C:/A%20B.%50DF", "name%2E.pdf"]) {
+        assert.equal(request({ schemaVersion: 1, inputs: ["photo.png"], destination: { ...file, path: candidate } }), true, candidate);
+    }
+    for (const candidate of ["bad.txt", ".pdf", "/dir/.pdf", "annex.pdf/", "annex.pdf\\", "annex.pdf.bak", "annex.pdf\n"]) {
+        assert.equal(request({ schemaVersion: 1, inputs: ["photo.png"], destination: { ...file, path: candidate } }), false, candidate);
+    }
     const directory = { kind: "directory", path: "converted" };
     const automatic = { kind: "beside-sources" };
     const base = { schemaVersion: 1, inputs: ["photo.png"] };
@@ -50,8 +61,8 @@ function installedSchemas(discover) {
         const sample = JSON.parse(JSON.stringify({ ...base, destination, settings, timestamp }));
         assert.equal(request(sample), accepted, JSON.stringify(sample));
     }
-    const envelope = { schemaVersion: 1, state: "complete", issues: [], diagnostics: [] };
-    const conversion = { ...envelope, operation: "convert", rejected: [] };
+    const envelope = { ...ENVELOPE, state: "complete" };
+    const conversion = { ...envelope, operation: "convert", settings: SETTINGS };
     const failed = { state: "failed", sources: ["photo.png"], intended: "annex.pdf", pages: 0, issues: [] };
     assert.equal(result({ ...envelope, operation: "plan", plan: null }), false);
     assert.equal(result({ ...conversion, documents: [] }), false);

@@ -3,7 +3,7 @@ import outcomes from "../src/core/outcomes.js";
 import product from "../src/core/product.js";
 import runtime from "../src/core/runtime.js";
 import status from "../src/cli/exit-code.js";
-import schemas from "../src/cli/schemas.js";
+import receipt from "../src/cli/receipt.js";
 import installation from "../src/core/installation-guide.js";
 
 const { issueMessage, messageTemplate, renderTemplate } = errors;
@@ -11,29 +11,29 @@ const { runOutcome } = outcomes;
 const { MINIMUM_NODE_VERSION } = product;
 const { supportsNode } = runtime;
 const { exitCode } = status;
-const { RESULT_VERSION } = schemas;
+const { resultEnvelope } = receipt;
 const { INSTALL_GUIDES, INSTALL_OVERVIEW } = installation;
 
 export function guardedBundle(source) {
     const issue = issueMessage("runtime-unsupported", "setup", "runtimeUnsupported", { minimum: MINIMUM_NODE_VERSION });
     const outcome = runOutcome([], [], [issue]);
+    const results = Object.fromEntries(["plan", "convert"].map((operation) => [operation, resultEnvelope(operation, outcome)]));
     return `"use strict";
 const MINIMUM_NODE_VERSION = ${JSON.stringify(MINIMUM_NODE_VERSION)};
 ${supportsNode.toString()}
 if (!supportsNode(process.versions.node)) {
     const { writeSync } = require("node:fs");
     ${renderTemplate.toString()}
-    const { state, issues, diagnostics, documents, rejected } = ${JSON.stringify(outcome)};
-    const issue = issues[0];
+    const operation = process.argv[3] === "plan" ? "plan" : "convert";
+    const result = ${JSON.stringify(results)}[operation];
+    const issue = result.issues[0];
     issue.params.found = process.versions.node;
     const guide = ${JSON.stringify(INSTALL_GUIDES)}[process.platform] ?? ${JSON.stringify(INSTALL_OVERVIEW)};
     issue.message = renderTemplate(${JSON.stringify(messageTemplate("runtimeUnsupported"))}, { ...issue.params, guide });
     process.exitCode = ${exitCode(outcome)};
     try {
         if (process.argv[2] === "machine") {
-            const operation = process.argv[3] === "plan" ? "plan" : "convert";
-            const payload = operation === "plan" ? { plan: null } : { documents, rejected };
-            writeSync(1, JSON.stringify({ schemaVersion: ${RESULT_VERSION}, operation, state, ...payload, issues, diagnostics }) + "\\n");
+            writeSync(1, JSON.stringify(result) + "\\n");
         } else { writeSync(2, issue.message + "\\n"); }
     } catch { process.exitCode = 1; }
 } else {
