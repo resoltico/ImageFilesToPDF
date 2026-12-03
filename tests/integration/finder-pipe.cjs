@@ -90,7 +90,7 @@ async function buildHarness(entry, bundle) {
                     review() { if (mode === "review") killEngine(); },
                     settings() { return DEFAULT_SETTINGS; },
                     runEngine(items, hooks) { return engineSession(bundle, items, { ...hooks, preview: (plan, issues) => issues.length === 0 },
-                        { chosen: { node, vips }, home }); },
+                        { chosen: { node, vips }, temporaryDirectory: home }); },
                     result(app, outcome) { receipt = outcome; }
                 });
                 const restored = $.signal(13, original);
@@ -131,16 +131,18 @@ async function runScenario(fixture, mode, expected) {
     const { killed, receipt, restored } = JSON.parse(result.stdout);
     assert.equal(killed, true);
     assert.equal(restored, expected);
-    assert.match(receipt.issues[0].message, /did not complete the session/u);
-    assert.equal(receipt.issues[0].diagnostic.status, 9);
+    assert.match(receipt.issues.at(-1).message, /did not complete the session/u);
+    assert.equal(receipt.issues.at(-1).diagnostic.status, 9);
     assert.ok(!fs.existsSync(path.join(path.dirname(image), "image.pdf")), "The interrupted fixture published a PDF.");
-    assert.match(receipt.issues[0].diagnostic.message, /Diagnostic from killed engine/u);
-    process.stdout.write(`${JSON.stringify({ mode, initialDisposition: expected, restored, hostExit: result.status, engineStatus: receipt.issues[0].diagnostic.status, remainingChildren })}\n`);
+    assert.match(receipt.issues.at(-1).diagnostic.message, /Diagnostic from killed engine/u);
+    assert.deepEqual(fs.readdirSync(home).filter((name) => name.startsWith("iftp-engine-")), [],
+        "A terminated engine cannot keep its invocation file in use.");
+    process.stdout.write(`${JSON.stringify({ mode, initialDisposition: expected, restored, hostExit: result.status, engineStatus: receipt.issues.at(-1).diagnostic.status, remainingChildren })}\n`);
 }
 
 async function main() {
     const { embeddedEngineIn } = await import("../../tools/embedded-engine.mjs");
-    const bundle = embeddedEngineIn(fs.readFileSync(path.join(root, "dist/Image-Files-to-PDF.jxa"), "utf8"), 2022);
+    const bundle = embeddedEngineIn(fs.readFileSync(process.env.IFTP_TEST_FINDER ?? path.join(root, "dist/Image-Files-to-PDF.jxa"), "utf8"), 2022);
     using probe = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-finder-pipe-"));
     const fixture = makeFixture(probe.path);
     await buildHarness(fixture.entry, bundle);

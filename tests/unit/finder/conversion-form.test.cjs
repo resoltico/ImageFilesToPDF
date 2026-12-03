@@ -5,24 +5,28 @@ const assert = require("node:assert/strict");
 const { conversionForm } = require("../../../src/finder/quick-action/conversion-form.js");
 const { defaultAnswers } = require("../../../src/finder/quick-action/settings-model.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+const { createFakeObjC } = require("../ports/fake-objc.cjs");
 
 const exact = { kind: "file", path: "/case/annex.pdf" };
 const automatic = { kind: "beside-sources" };
 const makePlan = (destination, settings = DEFAULT_SETTINGS) => ({
-    destination, settings, provisionalNames: false,
-    documents: [{ intended: destination.path ?? "/input/photo.pdf", sources: ["/input/photo.png"] }]
+    destination, settings,
+    documents: [{ target: { kind: { file: "exact-file", directory: "exact-directory" }[destination.kind] ?? "automatic",
+        path: destination.path ?? "/input/photo.pdf", occupancy: "available" }, sources: ["/input/photo.png"] }]
 });
 const step = (action, changes = {}, modeChanged = false) => ({ action, answers: { ...defaultAnswers(), ...changes }, modeChanged });
 
 function form({ actions, choices = [] }) {
     const displays = [];
     const choosers = [];
+    const feedback = [];
     let opened = 0;
     const port = conversionForm({ displayDialog: () => ({ buttonReturned: "Beside Sources" }) }, () => {
         opened += 1;
         return {
-            show(note, label, onEdit) {
+            show(note, label, onEdit, corrections) {
                 displays.push({ note, label });
+                feedback.push(corrections);
                 const next = actions.shift();
                 next?.observe?.(onEdit);
                 return next && { primary: label, ...next };
@@ -30,7 +34,7 @@ function form({ actions, choices = [] }) {
             choose(settings, draft) { choosers.push({ mode: settings.mode, draft }); return choices.shift(); }
         };
     });
-    return { port, displays, choosers, opened: () => opened };
+    return { port, displays, choosers, feedback, opened: () => opened };
 }
 
 test("the conversion form keeps the same controls through exact selection, chooser cancellation, preview and consent", () => {
@@ -44,7 +48,7 @@ test("the conversion form keeps the same controls through exact selection, choos
     assert.equal(opened(), 1);
     assert.deepEqual(choosers, [{ mode: "combined", draft: automatic }, { mode: "combined", draft: exact }]);
     assert.deepEqual(displays.map(({ label }) => label), ["Preview", "Create", "Create"]);
-    assert.ok(displays.slice(1).every(({ note }) => note.includes("/case/annex.pdf\n/input/photo.png")));
+    assert.ok(displays.slice(1).every(({ note }) => note.includes("Exact PDF destination: /case/annex.pdf.\n/input/photo.png")));
 });
 
 test("changed settings or mode require another engine preview before Create", () => {
@@ -94,6 +98,9 @@ function nativeAdapter(responses) {
     const primary = property("title");
     let shown = null;
     let unchangedEdit = false;
+    let committed = defaultAnswers();
+    const highlighting = [];
+    const reads = [];
     const fakeModal = (unused, spec) => {
         shown = spec;
         return { built: { details: { documentView: details } },
@@ -107,13 +114,15 @@ function nativeAdapter(responses) {
                 }
                 return response;
             },
-            answers: defaultAnswers };
+            answers(commit = true) { reads.push(commit); return commit ? committed : defaultAnswers(); },
+            showProblems(problems, focusInvalid) { highlighting.push({ problems, focusInvalid }); } };
     };
     const ns = Object.assign((value) => value, {
         NSSavePanel: { savePanel: { runModal: 1, URL: { path: exact.path } } }, NSModalResponseOK: 1
     });
     const native = openDraft({ ns, objc: { unwrap: (value) => value } }, {}, fakeModal);
-    return { native, shown, details, primary, written, enableUnchangedEdit() { unchangedEdit = true; } };
+    return { native, shown, details, primary, written, highlighting, reads,
+        setCommitted(answers) { committed = answers; }, enableUnchangedEdit() { unchangedEdit = true; } };
 }
 
 test("the native form adapter keeps footer actions, preview text and mode invalidation on one alert", () => {
@@ -124,19 +133,69 @@ test("the native form adapter keeps footer actions, preview text and mode invali
     const unchanged = native.show("Engine checked the exact path", "Create");
     assert.equal(unchanged.action, "submit");
     assert.equal(unchanged.modeChanged, false);
+    assert.equal(unchanged.edited, false);
     assert.equal(details.string, "Engine checked the exact path");
     assert.equal(primary.title, "Create");
     const observed = [];
     assert.deepEqual(native.show("Review", "Create", (answers, invalidated) => {
         observed.push([answers.mode, invalidated]);
         return { note: "The draft changed.", label: "Preview" };
-    }), { action: "choose", primary: "Preview", answers: defaultAnswers(), modeChanged: true });
+    }), { action: "choose", primary: "Preview", answers: defaultAnswers(), modeChanged: true, edited: true });
     assert.deepEqual(observed, [["separate", true], ["combined", true]]);
     assert.equal(details.string, "The draft changed.");
     assert.equal(native.show("", "Preview").action, "automatic");
     assert.throws(() => native.show("", "Preview"), /User canceled/u);
     assert.throws(() => native.show("", "Preview"), /User canceled/u);
     assert.equal(native.show("", "Preview"), null);
+});
+
+test("the native adapter forwards initial and live errors and detects a committed edit without notification", () => {
+    const { native, highlighting, reads, setCommitted } = nativeAdapter([1002, 1000]);
+    const prior = [{ field: "quality", message: "Initial quality issue." }];
+    const current = [{ field: "mode", message: "Live mode issue." }];
+    const first = native.show("Review", "Preview", () => ({ label: "Preview", note: "Live", problems: current }),
+        { problems: prior, focusInvalid: true });
+    assert.equal(first.edited, true);
+    assert.deepEqual(highlighting, [
+        { problems: prior, focusInvalid: true },
+        { problems: current, focusInvalid: undefined },
+        { problems: current, focusInvalid: undefined }
+    ]);
+    setCommitted({ ...defaultAnswers(), quality: "082" });
+    const committed = native.show("Review", "Create");
+    assert.deepEqual(reads, [false, true, false, true]);
+    assert.equal(committed.edited, true);
+});
+
+test("feedback focuses on an invalid submit and leaves focus alone after an invalid chooser action", () => {
+    const { port, feedback, choosers } = form({ actions: [
+        step("choose", { quality: "900" }), step("submit", { quality: "900" }), step("submit")
+    ] });
+    const prior = [{ field: "quality", message: "Engine quality issue." }];
+    assert.equal(port.present({}, {}, prior).settings.quality, 82);
+    assert.deepEqual(feedback.map(({ focusInvalid }) => focusInvalid), [true, false, true]);
+    assert.deepEqual(feedback[0].problems, prior);
+    assert.match(feedback[1].problems[0].message, /quality.*100/u);
+    assert.deepEqual(feedback[2].problems, feedback[1].problems);
+    assert.deepEqual(choosers, []);
+});
+
+test("a chooser dismissal keeps issues until the underlying draft changes", () => {
+    for (const edited of [false, true]) {
+        const draft = edited ? { quality: "40" } : {};
+        const issues = [{ code: "output-exists", message: "The chosen output is occupied." }];
+        const live = (onEdit) => {
+            assert.deepEqual(onEdit(defaultAnswers(), false, false).problems, issues);
+        };
+        const { port, feedback, displays } = form({ actions: [
+            step("choose"), { ...step("choose", draft), edited, observe: live }, step("submit", draft)
+        ], choices: [exact, null] });
+        port.present({}, {});
+        assert.equal(port.preview(makePlan(exact), issues), false);
+        assert.equal(feedback.at(-1).focusInvalid, false);
+        assert.deepEqual(feedback.at(-1).problems, edited ? undefined : issues);
+        assert.equal(displays.at(-1).note.includes(issues[0].message), !edited);
+    }
 });
 
 test("a same-mode edit that preserves preview text and action does not redraw the native details", () => {
@@ -148,17 +207,20 @@ test("a same-mode edit that preserves preview text and action does not redraw th
         return { note: "No change", label: "Create" };
     });
     assert.equal(same.modeChanged, false);
+    assert.equal(same.edited, true);
     assert.deepEqual(written, [["string", "No change"], ["title", "Create"]]);
 });
 
-test("live canonical changes replace the accepted preview with feedback while a numeric non-change keeps it", () => {
+test("live edits invalidate preview even when settings normalize to the same value", () => {
     const first = (onEdit) => {
-        assert.deepEqual(onEdit({ ...defaultAnswers(), quality: "17" }, false), { label: "Preview", note: "Destination: Beside Sources" });
+        assert.deepEqual(onEdit({ ...defaultAnswers(), quality: "17" }, false, true), { label: "Preview", note: "Destination: Beside Sources", problems: undefined });
     };
     const observe = (onEdit) => {
-        const check = (quality) => onEdit({ ...defaultAnswers(), quality }, false);
-        assert.equal(check("082").label, "Create");
-        assert.match(check("082").note, /\/input\/photo\.png/u);
+        const check = (quality, edited = true) => onEdit({ ...defaultAnswers(), quality }, false, edited);
+        assert.equal(check("82", false).label, "Create");
+        assert.match(check("82", false).note, /\/input\/photo\.png/u);
+        assert.equal(check("082").label, "Preview");
+        assert.equal(check("82").label, "Preview");
         const edited = check("17");
         assert.equal(edited.label, "Preview");
         assert.match(edited.note, /previous preview is stale/u);
@@ -172,14 +234,15 @@ test("live canonical changes replace the accepted preview with feedback while a 
     assert.equal(port.present({}, {}).settings.quality, 17);
 });
 
-test("an occupied provisional name appears alongside a nonblocking Finder preview", () => {
+test("an occupied automatic name appears alongside a nonblocking Finder preview", () => {
     const { port, displays } = form({ actions: [step("submit"), step("submit")] });
     port.present({}, {});
     const path = "/case/Café\n.pdf";
-    const plan = { ...makePlan(exact), provisionalNames: true };
-    assert.equal(port.preview(plan, [], {}, [{ code: "provisional-output-occupied", params: { path } }]), true);
+    const plan = makePlan(automatic);
+    Object.assign(plan.documents[0].target, { path, occupancy: "occupied" });
+    assert.equal(port.preview(plan, []), true);
     assert.equal(displays.at(-1).label, "Create");
-    assert.match(displays.at(-1).note, /currently occupied: \/case\/Café\\u\{a\}\.pdf\./u);
+    assert.match(displays.at(-1).note, /Café\\u\{a\}\.pdf.*currently occupied/u);
 });
 
 test("the detected mode can invalidate approval even when the native change notice is absent", () => {
@@ -189,7 +252,7 @@ test("the detected mode can invalidate approval even when the native change noti
     port.present({}, {});
     assert.equal(displays[0].note, "Destination: Beside Sources");
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nEligible JPEGs will keep their image metadata.\n\n/case/annex.pdf\n/input/photo.png");
+    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nEligible JPEGs will keep their image metadata.\n\nExact PDF destination: /case/annex.pdf.\n/input/photo.png");
     assert.deepEqual(port.present({}, {}).destination, automatic);
 });
 
@@ -225,10 +288,34 @@ test("the stepwise fallback can confirm the engine preview when the form is unav
     const port = conversionForm({ displayDialog(note) { details.push(note); return { buttonReturned: "Create" }; } }, () => ({ show: () => null }));
     assert.equal(port.present({}, {}), null);
     const selection = { skipped: [{ path: "/case/note.txt", code: "unsupported-format" }] };
-    const diagnostics = [{ code: "provisional-output-occupied", params: { path: "/case/other.pdf" } }];
-    assert.equal(port.preview(makePlan(automatic), [], selection, diagnostics), true);
-    assert.match(details.join("\n"), /currently occupied: \/case\/other\.pdf/u);
+    const plan = makePlan(automatic);
+    plan.documents[0].target.occupancy = "unknown";
+    assert.equal(port.preview(plan, [], selection), true);
+    assert.match(details.join("\n"), /Occupancy could not be verified/u);
     assert.match(details.join("\n"), /Skipped \/case\/note\.txt/u);
+});
+
+test("the stepwise destination draft survives revision in the same mode and clears on a mode change", () => {
+    const bridge = createFakeObjC();
+    bridge.ns.NSSavePanel = { savePanel: { runModal: 1, URL: { path: exact.path } } };
+    bridge.ns.NSModalResponseOK = 1;
+    bridge.ns.NSURL = { fileURLWithPath: (path) => path };
+    const prior = { ObjC: globalThis.ObjC, $: globalThis.$ };
+    const defaults = [];
+    const app = {
+        displayDialog(_note, { defaultButton }) {
+            defaults.push(defaultButton);
+            return { buttonReturned: defaults.length <= 2 ? "Save to…" : "Beside Sources" };
+        }
+    };
+    Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
+    try {
+        const editor = conversionForm(app);
+        assert.deepEqual(editor.destination(DEFAULT_SETTINGS), exact);
+        assert.deepEqual(editor.destination(DEFAULT_SETTINGS), exact);
+        assert.deepEqual(editor.destination({ ...DEFAULT_SETTINGS, mode: "separate" }), automatic);
+        assert.deepEqual(defaults, ["Beside Sources", "Save to…", "Beside Sources"]);
+    } finally { Object.assign(globalThis, prior); }
 });
 
 for (const action of ["automatic", "choose"]) {

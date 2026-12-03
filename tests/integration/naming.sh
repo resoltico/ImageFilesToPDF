@@ -31,7 +31,7 @@ vips copy "$WORK/blue.svg" "$WORK/photo.jpg[Q=92,keep=none]"
 vips copy "$WORK/red.svg" "$WORK/photo.png"
 node "$ROOT/tools/build-probe.mjs" tests/integration/rename-probe.js "$WORK/rename.jxa"
 mkdir "$WORK/local"
-node "$ROOT/tests/integration/naming-contract.cjs" "$ROOT/dist/Image-Files-to-PDF.cjs" "$WORK" "$WORK/local" local measure
+node "$ROOT/tests/integration/naming-contract.cjs" "${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}" "$WORK" "$WORK/local" local measure
 for spec in 'APFS|apfs|insensitive' 'Case-sensitive APFS|apfs-cs|sensitive' 'HFS+|hfs|insensitive' 'Case-sensitive HFS+|hfs-cs|sensitive' 'MS-DOS FAT32|fat32|insensitive' 'ExFAT|exfat|insensitive'; do
     format=${spec%%|*}; rest=${spec#*|}; label=${rest%%|*}; expected=${rest#*|}
     MOUNT="$WORK/mount-$label"
@@ -40,7 +40,7 @@ for spec in 'APFS|apfs|insensitive' 'Case-sensitive APFS|apfs-cs|sensitive' 'HFS
         printf 'Required naming-control volume could not attach: %s\n' "$format" >&2
         exit 1
     fi
-    node "$ROOT/tests/integration/naming-contract.cjs" "$ROOT/dist/Image-Files-to-PDF.cjs" "$WORK" "$MOUNT" "$label" "$expected"
+    node "$ROOT/tests/integration/naming-contract.cjs" "${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}" "$WORK" "$MOUNT" "$label" "$expected"
     detach_test_volume "$MOUNT" "$IMAGE"; MOUNT=''; IMAGE=''
 done
 printf 'macOS naming integration passed\n'

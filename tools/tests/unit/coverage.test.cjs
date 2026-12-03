@@ -79,10 +79,10 @@ function recorded(runs, source = SOURCE) {
 }
 
 async function gapsAfter(...groups) {
-    const { readV8Coverage, nativeGaps, serializeCoverage, deserializeCoverage } = await load();
+    const { readV8Coverage, nativeGaps } = await load();
     const machines = groups.map((runs) => {
         const { outer, folder, coverage } = recorded(runs);
-        const record = deserializeCoverage(serializeCoverage(readV8Coverage(coverage, folder)));
+        const record = readV8Coverage(coverage, folder);
         fs.rmSync(outer, { recursive: true });
         return record;
     });

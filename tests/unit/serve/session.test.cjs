@@ -6,6 +6,7 @@ const { Buffer } = require("node:buffer");
 const { createInterface } = require("node:readline");
 const { setImmediate } = require("node:timers/promises");
 const { serve } = require("../../../src/serve/serve.js");
+const { engineEventReader } = require("../../../src/finder-wire/outcome.js");
 const { runOutcome, failedRun } = require("../../../src/core/outcomes.js");
 const { previewContext } = require("../ports/preview-context.cjs");
 const { UserCanceled } = require("../../../src/core/errors.js");
@@ -16,11 +17,15 @@ const refused = { path: "/fixture/vector.svg", name: "vector.svg", code: "unsupp
 const start = { type: "start", inputItems: ["/fixture/photo.png"], toolPaths: { vips: "/chosen/vips" } };
 const settings = { type: "settings", values: DEFAULT_SETTINGS };
 const context = previewContext(1, ["/fixture/"]);
-const saved = { state: "saved", sources: start.inputItems, pages: 1, output: "/fixture/photo.pdf", issues: [] };
+const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, documents: [
+    { sources: start.inputItems, target: { kind: "automatic", path: "/fixture/photo.pdf", occupancy: "available" } }
+] };
+const saved = { state: "saved", sources: start.inputItems, pages: 1, intended: "/fixture/photo.pdf", output: "/fixture/photo.pdf", issues: [] };
 
 function connect(convertRun) {
     const errors = new PassThrough(), input = new PassThrough(), output = new PassThrough();
     const lines = createInterface({ input: output })[Symbol.asyncIterator]();
+    const reader = engineEventReader();
     let diagnostic = "";
     errors.setEncoding("utf8");
     errors.on("data", (part) => { diagnostic += part; });
@@ -30,11 +35,15 @@ function connect(convertRun) {
         sendBytes: (value) => input.write(value),
         eof() { input.end(); },
         async next(type) {
-            const { value, done: ended } = await lines.next();
-            assert.equal(ended, false, diagnostic || `Session ended before ${type}.`);
-            const event = JSON.parse(value);
-            assert.equal(event.type, type);
-            return event;
+            for (;;) {
+                const { value, done: ended } = await lines.next();
+                assert.equal(ended, false, diagnostic || `Session ended before ${type}.`);
+                const event = reader.accept(value);
+                if (event) {
+                    assert.equal(event.type, type, JSON.stringify(event));
+                    return event;
+                }
+            }
         },
         async close(expected = 0) {
             assert.equal(await done, expected, diagnostic);
@@ -58,6 +67,7 @@ function conversion(selection, process) {
             let chosen = validateSettings((await session.settings(selection)).values);
             if (!chosen.settings) { chosen = validateSettings((await session.settings(selection, chosen.issues)).values); }
             assert.deepEqual(chosen.settings, DEFAULT_SETTINGS);
+            if (!await session.preview(plan, [])) { throw new UserCanceled(); }
             session.acceptSettings(chosen.settings);
             await process?.(commands, session.sink);
             return savedOutcome(selection);
@@ -79,6 +89,8 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     pipe.send({ type: "settings", values: {} });
     assert.equal((await pipe.next("settings-invalid")).issues.length, 7);
     pipe.send(settings);
+    const { previewId } = await pipe.next("preview");
+    pipe.send({ type: "create", previewId });
     assert.deepEqual((await pipe.next("settings-accepted")).values, DEFAULT_SETTINGS);
     assert.deepEqual(await pipe.next("progress"), { type: "progress", done: 1, total: 1, images: 1, phase: "progressSaved" });
     assert.deepEqual((await pipe.next("outcome")).receipt, savedOutcome({ ...context, rejected: [refused] }));
@@ -116,6 +128,8 @@ test("Stop during active work is latched until the next safe checkpoint", { time
     pipe.send(start);
     await pipe.next("settings-needed");
     pipe.send(settings);
+    const { previewId } = await pipe.next("preview");
+    pipe.send({ type: "create", previewId });
     await pipe.next("settings-accepted");
     await pipe.next("progress");
     pipe.send({ type: "stop" });

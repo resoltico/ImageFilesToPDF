@@ -45,15 +45,28 @@ function dataOf(bytes) {
 }
 
 function fileSystem(state) {
+    let nextIdentity = 0;
+    const identities = new WeakMap();
     function attributes(path) {
         const file = state.files.get(path);
         const directory = state.directories.get(path);
         if (!file && !directory) { return NIL; }
         const entry = file ?? directory;
-        const values = { NSFileType: file ? (entry.type ?? "NSFileTypeRegular") : "NSFileTypeDirectory", NSFileOwnerAccountID: entry.owner ?? state.uid };
-        return { isNil: () => false, objectForKey: ({ js: key }) => (key === "NSFileOwnerAccountID" ? { unsignedIntValue: values[key] } : wrapped(values[key])) };
+        if (!identities.has(entry)) {
+            nextIdentity += 1;
+            identities.set(entry, nextIdentity);
+        }
+        const values = {
+            NSFileType: wrapped(file ? (entry.type ?? "NSFileTypeRegular") : "NSFileTypeDirectory"),
+            NSFileOwnerAccountID: { unsignedIntValue: entry.owner ?? state.uid },
+            NSFilePosixPermissions: { unsignedIntValue: entry.mode ?? 0o700 },
+            NSFileSystemNumber: { stringValue: wrapped("1") },
+            NSFileSystemFileNumber: { stringValue: wrapped(String(identities.get(entry))) }
+        };
+        return { isNil: () => false, objectForKey: ({ js: key }) => values[key] };
     }
     return {
+        temporaryDirectory: { path: wrapped(state.temporaryDirectory) },
         attributesOfItemAtPathError: (path) => attributes(path),
         contentsOfDirectoryAtPathError(path) {
             if (!state.directories.has(path)) { return NIL; }
@@ -74,11 +87,18 @@ function fileSystem(state) {
     };
 }
 
-function readingHandle(state) {
-    const handle = { chunks: [], armed: false, announced: false, ended: false, armedAfterEnd: false, observer: null };
+function readingHandle(state, { armError, closeError } = {}) {
+    const handle = { chunks: [], armed: false, announced: false, ended: false, armedAfterEnd: false, observer: null, closings: 0 };
     Object.defineProperty(handle, "waitForDataInBackgroundAndNotify", { get() {
+        if (armError) { throw armError; }
         handle.armedAfterEnd ||= handle.ended;
         handle.armed = true;
+        return undefined;
+    } });
+    Object.defineProperty(handle, "closeFile", { get() {
+        if (handle.observer) { throw new Error("A read handle must not close while its observer is installed."); }
+        if (closeError) { throw closeError; }
+        handle.closings += 1;
         return undefined;
     } });
     Object.defineProperty(handle, "availableData", {
@@ -113,8 +133,8 @@ function childProcess(state, executable, args) {
         script.onClose?.(owner.task);
         return undefined;
     } });
-    const stdout = readingHandle(state);
-    const stderr = readingHandle(state);
+    const stdout = readingHandle(state, script.stdoutSetup);
+    const stderr = readingHandle(state, script.stderrSetup);
     stdout.owner = owner;
     stderr.owner = owner;
     stdout.chunks.push(...(script.stdout ?? []));
@@ -124,6 +144,7 @@ function childProcess(state, executable, args) {
         launchAndReturnError() {
             if (script.launchFails) { return false; }
             task.running = !script.exitedAtLaunch;
+            if (script.launchError) { throw script.launchError; }
             state.launched.push({ executable: task.executableURL.path, args: task.arguments.js, environment: task.environment.values });
             return true;
         },
@@ -203,11 +224,43 @@ function dataClasses(state) {
     };
 }
 
+function nativeFilesystem(state, options) {
+    return {
+        getuid: () => state.uid,
+        mkdir(path, mode) {
+            const parent = path.slice(0, path.lastIndexOf("/"));
+            if (!state.directories.has(parent) || state.files.has(path) || state.directories.has(path)) { return -1; }
+            state.directories.set(path, { owner: state.uid, mode });
+            return 0;
+        },
+        unlink(path) {
+            if (options.unlinkFails || !state.files.delete(path)) { return -1; }
+            state.removed.push(path);
+            return 0;
+        },
+        rmdir(path) {
+            const prefix = `${path}/`;
+            if ([...state.files.keys(), ...state.directories.keys()].some((item) => item.startsWith(prefix))) { return -1; }
+            if (!state.directories.delete(path)) { return -1; }
+            state.removed.push(path);
+            return 0;
+        },
+        rename(from, to) {
+            if (state.renameFails || !state.files.has(from)) { return -1; }
+            state.files.set(to, state.files.get(from));
+            state.files.delete(from);
+            options.afterRename?.(state, to);
+            return 0;
+        },
+    };
+}
+
 function createFoundation(options = {}) {
     let turns = 0;
     const state = {
         uid: options.uid ?? 501,
         home: options.home ?? "/Users/test",
+        temporaryDirectory: options.temporaryDirectory ?? "/temp",
         files: new Map(Object.entries(options.files ?? {}).map(([path, entry]) => [path, typeof entry === "string" ? { content: entry } : entry])),
         directories: new Map((options.directories ?? []).map((path) => [path, { owner: options.uid ?? 501 }])),
         executables: new Set(options.executables ?? []),
@@ -225,6 +278,8 @@ function createFoundation(options = {}) {
         NSFileManager: { defaultManager: fileSystem(state) },
         NSFileType: wrapped("NSFileType"), NSFileTypeRegular: wrapped("NSFileTypeRegular"), NSFileTypeDirectory: wrapped("NSFileTypeDirectory"),
         NSFileOwnerAccountID: wrapped("NSFileOwnerAccountID"), NSUTF8StringEncoding: 4, NSDataWritingWithoutOverwriting: 2,
+        NSFileSystemNumber: wrapped("NSFileSystemNumber"), NSFileSystemFileNumber: wrapped("NSFileSystemFileNumber"),
+        NSFilePosixPermissions: wrapped("NSFilePosixPermissions"),
         NSFileHandleDataAvailableNotification: "NSFileHandleDataAvailableNotification",
         ...dataClasses(state),
         NSMutableData: {},
@@ -254,14 +309,7 @@ function createFoundation(options = {}) {
     Object.defineProperty($.NSUUID, "UUID", { get() { uuid += 1; return { UUIDString: wrapped(`UUID-${uuid}`) }; } });
     Object.defineProperty($.NSPipe, "pipe", { get: () => ({}) });
     const functions = {
-        getuid: () => state.uid,
-        rename(from, to) {
-            if (state.renameFails || !state.files.has(from)) { return -1; }
-            state.files.set(to, state.files.get(from));
-            state.files.delete(from);
-            options.afterRename?.(state, to);
-            return 0;
-        },
+        ...nativeFilesystem(state, options),
         signal(number, handler) {
             const previous = state.signal;
             state.signals.push([number, handler]);

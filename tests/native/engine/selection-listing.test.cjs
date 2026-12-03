@@ -258,3 +258,25 @@ test("a native name-read failure refuses the folder and preserves Stop separatel
     windows.entries = () => { throw new UserCanceled(); };
     await assert.rejects(() => tree.entries(area.nested, expected, true), UserCanceled);
 });
+
+test("an oversized Windows listing refuses its own branch and keeps later sibling images", async (context) => {
+    const { scratch } = fixture(context);
+    const base = `${scratch}/scope`;
+    const oversized = `${base}/a-oversized`;
+    const sibling = `${base}/z-sibling`;
+    for (const directory of [oversized, sibling]) { fs.mkdirSync(directory, { recursive: true }); }
+    fs.writeFileSync(`${oversized}/omitted.png`, "fixture");
+    fs.writeFileSync(`${sibling}/admitted.png`, "fixture");
+    const windows = {
+        local: () => true,
+        hidden: () => false,
+        entries(directory) {
+            if (directory === oversized) { return { kind: "too-large" }; }
+            return fs.readdirSync(directory).map((name) => ({ name, hidden: false }));
+        }
+    };
+    const { tree } = localFilesystem(windows, null);
+    const selection = await select(tree, base);
+    assert.deepEqual(selection.rejected.map(({ path: file, code }) => [file, code]), [[oversized, "folder-too-large"]]);
+    assert.deepEqual(selection.images.map(({ path: file }) => file), [`${sibling}/admitted.png`]);
+});

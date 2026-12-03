@@ -12,10 +12,10 @@ const { WINDOWS, standardize } = require("./paths.js");
 const { countPng } = require("../core/png-count.js");
 const { SIGNATURE_BYTES } = require("../core/raster-signatures.js");
 const { crc32 } = require("node:zlib");
+const { copyHandle } = require("./file-copy.js");
 
 const BIGINT = { bigint: true };
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const BLOCK_SIZE = 1048576;
 const MAC_SYSTEM_ALIASES = new Map([["/tmp", "/private/tmp"], ["/var", "/private/var"]]);
 const PRIVATE_FILE_MODE = 0o600;
 const NO_INODE = 0n;
@@ -45,7 +45,6 @@ function pathPrefixes(file) {
         return prefix;
     })];
 }
-
 function kindOf(stats) {
     if (stats.isSymbolicLink()) { return "link"; }
     if (stats.isDirectory()) { return "directory"; }
@@ -87,32 +86,53 @@ function changedSource(file) {
     return new OperationError(message("fileIssue", { path: file, reason: issue.message }), { issues: [issue] });
 }
 
-function copyHandle(fd, out, size) {
-    if (!Number.isSafeInteger(size)) { throw new OperationError(message("sourceSizeUnrepresentable")); }
-    const data = Buffer.allocUnsafe(BLOCK_SIZE);
-    const prefix = Buffer.alloc(Math.min(SIGNATURE_BYTES, size));
-    for (let position = 0; position < size;) {
-        const read = fs.readSync(fd, data, 0, Math.min(data.length, size - position), position);
-        if (!read) { throw new OperationError(message("sourceEndedDuringCapture")); }
-        if (position < prefix.length) { data.copy(prefix, position, 0, Math.min(read, prefix.length - position)); }
-        for (let offset = 0; offset < read;) {
-            const written = fs.writeSync(out, data, offset, read - offset);
-            if (!written) { throw new OperationError(message("privateCopyUnwritable")); }
-            offset += written;
-        }
-        position += read;
+async function copyExclusive(input, destination, size, checkpoint) {
+    const output = await fs.promises.open(destination, "wx", PRIVATE_FILE_MODE);
+    try {
+        const { prefix, stats } = await copyHandle(input, output, Number(size), checkpoint);
+        return { prefix, output: { identity: fileFacts(stats).identity, size: Number(stats.size) } };
+    } finally { await output.close(); }
+}
+
+async function withVerifiedFile(file, facts, use) {
+    const before = await facts(file);
+    // POSIX flags reject a leaf symlink and prevent a raced FIFO from blocking.
+    // eslint-disable-next-line no-bitwise -- These are independent native open flags.
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+    const input = await fs.promises.open(file, flags);
+    try {
+        const opened = fileFacts(await input.stat(BIGINT));
+        if (!sameFile(before, opened) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
+        const result = await use(input, opened);
+        if (!sameFile(opened, fileFacts(await input.stat(BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
+        return result;
+    } finally { await input.close(); }
+}
+function privateFacts(file) { return fileFacts(fs.lstatSync(file, BIGINT)); }
+
+async function copyPrivate(file, destination, checkpoint = () => undefined) {
+    const result = await withVerifiedFile(file, privateFacts, (input, opened) => copyExclusive(input, destination, opened.size, checkpoint));
+    return result.output;
+}
+
+function confirmCopy(destination, expected) {
+    const actual = privateFacts(destination);
+    if (actual.identity !== expected.identity || Number(actual.size) !== expected.size) {
+        throw new OperationError(message("privateCopyIdentityUnverified"));
     }
-    if (fs.fstatSync(out, BIGINT).size !== BigInt(size)) { throw new OperationError(message("privateCopySizeUnverified")); }
-    return prefix;
+    return actual;
 }
 
 function storedNames(directory) {
-    return fs.readdirSync(directory, { encoding: "buffer" }).map((name) => {
+    return fs.readdirSync(directory, { encoding: "buffer" }).map((bytes) => {
         try {
-            const decoded = DECODER.decode(name);
-            return decoded.includes("\uFFFD") || (WINDOWS && !ordinaryWindowsPath(decoded)) ? null : decoded;
-        } catch { return null; }
-    }).filter((name) => name !== null);
+            const name = DECODER.decode(bytes);
+            if (!WINDOWS || (ordinaryWindowsPath(name) && !/[/\\]/u.test(name))) { return { name }; }
+        } catch {
+            // Report the observed bytes without turning them into a filesystem path.
+        }
+        return { bytes: `0x${bytes.toString("hex")}` };
+    });
 }
 
 function readable(file) {
@@ -150,7 +170,7 @@ function listedMacAttributes(record, kind) {
     return attributes;
 }
 
-function sourceOperations(checkedSource, hydrateCloudFile) {
+function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
     async function facts(file) {
         try {
             const found = await checkedSource(file);
@@ -159,21 +179,6 @@ function sourceOperations(checkedSource, hydrateCloudFile) {
             if (error instanceof OperationError || isUserCanceled(error)) { throw error; }
             throw new OperationError(message("sourceAttributesUnavailable"), { cause: error });
         }
-    }
-
-    async function withSource(file, use) {
-        const before = await facts(file);
-        // POSIX flags reject a leaf symlink and prevent a raced FIFO from blocking.
-        // eslint-disable-next-line no-bitwise -- These are independent native open flags.
-        const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
-        const fd = fs.openSync(file, flags);
-        try {
-            const opened = fileFacts(fs.fstatSync(fd, BIGINT));
-            if (!sameFile(before, opened) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
-            const result = use(fd, opened);
-            if (!sameFile(opened, fileFacts(fs.fstatSync(fd, BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
-            return result;
-        } finally { fs.closeSync(fd); }
     }
 
     async function admissionFacts(file, selected) {
@@ -185,16 +190,15 @@ function sourceOperations(checkedSource, hydrateCloudFile) {
         return after;
     }
 
-    async function capture(file, destination) {
+    async function capture(file, destination, expected) {
         try {
-            return await withSource(file, (fd, opened) => {
-                const out = fs.openSync(destination, "wx", PRIVATE_FILE_MODE);
-                try {
-                    const capturedPrefix = copyHandle(fd, out, Number(opened.size));
-                    return { path: destination, identity: opened.identity, version: opened.version, prefix: capturedPrefix };
-                }
-                finally { fs.closeSync(out); }
+            const copy = await withVerifiedFile(file, facts, async (input, opened) => {
+                if (!sameFile(expected, opened)) { throw changedSource(file); }
+                const result = await copyExclusive(input, destination, opened.size, checkpoint);
+                return { ...result, identity: opened.identity, version: opened.version };
             });
+            const { identity: id, version, prefix: signature, output } = copy;
+            return { path: destination, identity: id, version, prefix: signature, owned: confirmCopy(destination, output), original: file };
         } catch (error) {
             if (error.issues || isUserCanceled(error)) { throw error; }
             const issue = captureIssue(file, { message: error.message });
@@ -204,9 +208,9 @@ function sourceOperations(checkedSource, hydrateCloudFile) {
 
     async function prefix(file, expected) {
         try {
-            return await withSource(file, (fd, opened) => {
+            return await withVerifiedFile(file, facts, (input, opened) => {
                 if (!sameFile(expected, opened)) { throw changedSource(file); }
-                return readPrefix(fd, opened.size);
+                return readPrefix(input.fd, opened.size);
             });
         } catch (error) {
             if (error instanceof OperationError || isUserCanceled(error)) { throw error; }
@@ -214,9 +218,19 @@ function sourceOperations(checkedSource, hydrateCloudFile) {
         }
     }
 
-    return { facts: admissionFacts, capture, readable, prefix, pngCount: (file) => withSource(file, (fd, opened) => readPng(fd, Number(opened.size))) };
-}
+    function verifyCaptured({ path: file, owned, original }) {
+        try {
+            if (sameFile(owned, privateFacts(file))) { return; }
+        } catch (error) {
+            if (!(error instanceof OperationError) && typeof error?.code !== "string") { throw error; }
+        }
+        const issue = captureIssue(original, { message: message("privateCopyIdentityUnverified") });
+        throw new OperationError(message("fileIssue", { path: original, reason: issue.message }), { issues: [issue] });
+    }
 
+    return { facts: admissionFacts, capture, verifyCaptured, readable, prefix,
+        pngCount: (file) => withVerifiedFile(file, facts, (input, opened) => readPng(input.fd, Number(opened.size))) };
+}
 function pathFailure(error) {
     if (isUserCanceled(error)) { throw error; }
     const kind = { ENOENT: "missing", ENOTDIR: "missing", EACCES: "unreadable", EPERM: "unreadable" }[error.code];
@@ -239,9 +253,8 @@ async function addMacFacts(mac, children) {
     return true;
 }
 
-async function addWindowsFacts(windows, directory, children) {
-    const listed = await windows.entries(directory);
-    if (!Array.isArray(listed)) { return false; }
+function addWindowsFacts(listed, children, count) {
+    if (!Array.isArray(listed) || listed.length !== count) { return false; }
     const byName = new Map();
     for (const fact of listed) {
         if (typeof fact?.name !== "string" || byName.has(fact.name)) { return false; }
@@ -251,7 +264,7 @@ async function addWindowsFacts(windows, directory, children) {
         const hidden = byName.get(name);
         child.attributes = typeof hidden === "boolean" ? { kind: child.entry.kind, hidden } : { kind: "unexaminable" };
     }
-    return true;
+    return [...children.values()].every(({ attributes }) => typeof attributes.hidden === "boolean");
 }
 
 function matchesDirectory(current, expected) {
@@ -267,23 +280,26 @@ function listedEntry({ file, entry, attributes }) {
 }
 
 async function readChildren(directory, { mac, windows }) {
-    const children = new Map(storedNames(directory).map((name) => {
+    const native = await windows?.entries(directory);
+    if (native?.kind === "too-large") { return native; }
+    const observed = storedNames(directory);
+    const children = new Map(observed.filter(({ name }) => name !== undefined).map(({ name }) => {
         const file = standardize(`${directory}/${name}`);
         return [name, { file, entry: observe(file) }];
     }));
     if (mac && !await addMacFacts(mac, children)) { return null; }
-    if (windows && !await addWindowsFacts(windows, directory, children)) { return null; }
-    return children;
+    if (windows && !addWindowsFacts(native, children, observed.length)) { return null; }
+    return { children, unrepresentable: observed.flatMap(({ bytes }) => bytes ? [bytes] : []).sort() };
 }
 
-function directoryListing(children, branch, validate) {
+function directoryListing({ children, unrepresentable }, branch, validate) {
     async function checkStats() {
         const changed = branch.find((folder) => !matchesDirectory(observe(folder.path), folder));
         if (!changed) { return null; }
         return await validate() ?? { kind: "changed", path: changed.path };
     }
     return {
-        names: [...children.keys()],
+        names: [...children.keys()], unrepresentable,
         validate,
         async inspect(name) {
             const before = await checkStats();
@@ -305,7 +321,7 @@ function activeFolders(directory, expected, explicit) {
     return branch.reverse();
 }
 
-function localFilesystem(windows, mac) {
+function localFilesystem(windows, mac, checkpoint = () => undefined) {
     const checked = (file) => checkedPath(file);
     async function checkedSource(file) {
         if (windows && !await windows.local(file)) { return { kind: "unexaminable" }; }
@@ -352,8 +368,9 @@ function localFilesystem(windows, mac) {
             const problem = await validate();
             if (problem) { return problem; }
             const children = await readChildren(directory, { mac, windows });
-            if (!children) { return { kind: "unreadable", path: directory }; }
             if (!matchesDirectory(checked(directory), expected)) { return { kind: "changed", path: directory }; }
+            if (!children) { return { kind: "unreadable", path: directory }; }
+            if (children.kind === "too-large") { return { ...children, path: directory }; }
             return directoryListing(children, branch, validate);
         } catch (error) {
             if (isUserCanceled(error)) { throw error; }
@@ -370,13 +387,14 @@ function localFilesystem(windows, mac) {
     return {
         checked, directoryIdentity,
         tree: { inspect, entries, standardize },
-        sources: sourceOperations(checkedSource, windows?.hydrateCloudFile)
+        sources: sourceOperations(checkedSource, windows?.hydrateCloudFile, checkpoint)
     };
 }
 
 function pdfFacts(file) {
     const stats = fs.lstatSync(file, BIGINT);
     const size = Number(stats.size);
-    return stats.isFile() && Number.isSafeInteger(size) ? { identity: identity(stats), size } : UNKNOWN_FILE;
+    // A hard link changes ctime without changing PDF contents.
+    return stats.isFile() && Number.isSafeInteger(size) ? { identity: identity(stats), size, version: String(stats.mtimeNs) } : UNKNOWN_FILE;
 }
-module.exports = { localFilesystem, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };
+module.exports = { localFilesystem, copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };

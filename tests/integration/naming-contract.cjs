@@ -31,12 +31,12 @@ function storedNames() {
         const bytes=Buffer.from(`owned filename readback ${index}`);fs.writeFileSync(source,bytes,{flag:"wx"});
         const original=fs.statSync(source,{bigint:true});
         fs.renameSync(source, destination);
-        const expectedFacts = { identity: `${original.dev}:${original.ino}`, size: bytes.length };
+        const expectedFacts = { identity: `${original.dev}:${original.ino}`, size: bytes.length, version: String(original.mtimeNs) };
         const actualPath = native.publication.actualPath(destination, expectedFacts);
         const observed = { actual: actualPath, expected: expectedFacts, observed: native.publication.facts(actualPath) };
         const raw=fs.readdirSync(folder,{encoding:"buffer"});
         assert.ok(raw.some(entry=>entry.equals(Buffer.from(path.basename(observed.actual)))),JSON.stringify({requirement:"POSIX-created stored name equals a raw entry",volume:label,...observed,entries:raw.map(entry=>entry.toString("hex"))}));
-        assert.deepEqual(observed.observed,observed.expected);assert.deepEqual(observed.expected,{identity:`${original.dev}:${original.ino}`,size:bytes.length});
+        assert.deepEqual(observed.observed,observed.expected);
         const actual=fs.statSync(observed.actual,{bigint:true});assert.equal(actual.dev,original.dev);assert.equal(actual.ino,original.ino);
         assert.equal(fs.existsSync(source),false);assert.deepEqual(fs.readFileSync(observed.actual),bytes);
     }

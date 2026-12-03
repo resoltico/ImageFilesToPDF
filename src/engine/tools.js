@@ -57,17 +57,19 @@ function locate(name, directories, toolPaths) {
 
 async function withSample(inspect) {
     const directory = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-check-"));
+    let retained = false;
     try {
         const input = standardize(path.join(directory.path, "test é.png"));
         const output = standardize(path.join(directory.path, "output.png"));
-        const octal = [...VIPSHEADER_PROBE_IMAGE.matchAll(/\\0(?<byte>[0-7]{3})/gu)].map((match) => Number.parseInt(match.groups.byte, 8));
-        fs.writeFileSync(input, Buffer.from(octal), { flag: "wx", mode: 0o600 });
-        return await inspect({ input: toolPath(input), output: toolPath(output), outputExists: () => fs.statSync(output, { throwIfNoEntry: false })?.isFile() });
-    } finally { directory.remove(); }
+        fs.writeFileSync(input, Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64"), { flag: "wx", mode: 0o600 });
+        return await inspect({ input: toolPath(input), output: toolPath(output),
+            outputExists: () => fs.statSync(output, { throwIfNoEntry: false })?.isFile(),
+            retain() { retained = true; } });
+    } finally { if (!retained) { directory.remove(); } }
 }
 
-function checkTools(commands, toolPaths) {
+function checkTools(commands, toolPaths, capability) {
     const directories = toolPaths ? finderSearch() : inheritedSearch();
-    return checkRequiredTools({ platform, checkpoint: commands.checkpoint, locate: (name) => locate(name, directories, toolPaths), run: commands.request, withSample });
+    return checkRequiredTools({ platform, checkpoint: commands.checkpoint, locate: (name) => locate(name, directories, toolPaths), run: commands.request, withSample }, capability);
 }
 module.exports = { checkTools };

@@ -12,6 +12,8 @@ const SELECTION_REASONS = Object.freeze({
     "unsupported-format": "selectionUnsupportedFormat",
     "not-a-file": "sourceUnavailable",
     "not-a-path": "selectionMissing",
+    "ambiguous-path": "selectionAmbiguousPath",
+    "unrepresentable-name": "selectionUnrepresentableName",
     "remote-url": "selectionRemoteUrl",
     "not-a-folder": "selectionNotDirectory",
     package: "selectionPackage",
@@ -20,6 +22,7 @@ const SELECTION_REASONS = Object.freeze({
     unreadable: "selectionUnreadable",
     unexaminable: "selectionUnexaminable",
     "folder-changed": "selectionFolderChanged",
+    "folder-too-large": "selectionFolderTooLarge",
     "empty-folder": "selectionEmptyFolder"
 });
 
@@ -58,7 +61,7 @@ function selectionReason(kind, path, regular) {
 
 function selectionRefusal(path, code, name = basename(path)) {
     if (!Object.hasOwn(SELECTION_REASONS, code)) { throw new Error(`Unknown selection refusal code: ${code}`); }
-    return { path, name, reason: message(SELECTION_REASONS[code], { formats: supportedFormatList() }), code, stage: "selection" };
+    return { path, name, reason: message(SELECTION_REASONS[code], { formats: supportedFormatList(), name }), code, stage: "selection" };
 }
 function selectionContext(selection) {
     return {

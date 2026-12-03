@@ -2,22 +2,36 @@
 const { VERSION } = require("../../core/product.js");
 const { supportsNode, runtimeUnavailableIssue } = require("../../core/runtime.js");
 const { OperationError, errorMessage, isUserCanceled } = require("../../core/errors.js");
-const { message } = require("../../core/messages.js");
-const { runOutcome } = require("../../core/outcomes.js");
-const { conversation } = require("../../core/session.js");
-const { encodeMessage, decodeMessage, requireHello } = require("../../core/protocol.js");
-const { startChild } = require("./engine-child.js");
-const { materializeEngine } = require("./engine-cache.js");
+const { message, issueMessage } = require("../../core/messages.js");
+const { runOutcome, ISSUE, DOCUMENT_OUTPUT } = require("../../core/outcomes.js");
+const { conversation } = require("../../finder-wire/session.js");
+const { encodeMessage, requireHello } = require("../../finder-wire/protocol.js");
+const { fitsFrame, frameError } = require("../../finder-wire/frames.js");
+const { engineEventReader } = require("../../finder-wire/outcome.js");
+const { ChildStartError, startChild } = require("./engine-child.js");
+const { materializeEngine, reportFileCleanup } = require("./engine-file.js");
 const { finderDirectories } = require("./executable-search.js");
 const { absoluteMacPath, TOOL_NAMES } = require("../../core/executable-search.js");
 const { chosenExecutableIssue } = require("../../core/setup.js");
+const MAX_VERSION_UNITS = 256;
 
 function versionChild(executable, launch) {
     try { return launch(executable, ["--version"]); }
     catch (error) {
+        if (error instanceof ChildStartError && (error.phase !== "refused" || error.diagnostic.cleanup.length > 0)) { throw error; }
         if (error instanceof OperationError) { return null; }
         throw error;
     }
+}
+
+function observedVersion(child) {
+    child.finishInput();
+    let output = "";
+    while (!child.closed()) {
+        output += child.tick();
+        if (output.length > MAX_VERSION_UNITS) { throw frameError(); }
+    }
+    return output.trim().replace(/^v/u, "");
 }
 
 function findNode(directories, chosen, launch) {
@@ -31,10 +45,7 @@ function findNode(directories, chosen, launch) {
         const child = versionChild(executable, launch);
         if (child) {
             try {
-                child.finishInput();
-                let output = "";
-                while (!child.closed()) { output += child.tick(); }
-                const version = output.trim().replace(/^v/u, "");
+                const version = observedVersion(child);
                 if (/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(version)) { candidate.version = version; }
                 if (child.result().status === 0 && supportsNode(version)) { return executable; }
             } finally { child.close(); }
@@ -47,24 +58,38 @@ function findNode(directories, chosen, launch) {
 
 function wire(child, pulse) {
     let buffered = "";
+    const reader = engineEventReader();
+    function nextLine() {
+        let newline = buffered.indexOf("\n");
+        while (newline === -1 && !child.closed()) {
+            if (!fitsFrame(buffered)) { throw frameError(); }
+            // Consume complete frames already available before sending Stop.
+            if (!reader.ending) { pulse(); }
+            buffered += child.tick();
+            newline = buffered.indexOf("\n");
+        }
+        if (newline === -1) {
+            if (!fitsFrame(buffered)) { throw frameError(); }
+            if (buffered.length > 0 || reader.incomplete) { throw frameError("engineMessageIncomplete"); }
+            return null;
+        }
+        const line = buffered.slice(0, newline);
+        buffered = buffered.slice(newline + 1);
+        return line;
+    }
     return {
-        send(event) { child.send(encodeMessage("client", event)); },
+        partialOutcome: reader.partial,
+        send(event) {
+            const line = encodeMessage("client", event);
+            if (!fitsFrame(line.slice(0, -1))) { throw frameError(); }
+            child.send(line);
+        },
         receive() {
-            let newline = buffered.indexOf("\n");
-            while (newline === -1 && !child.closed()) {
-                // Drain complete frames before sending Stop. A terminal frame
-                // returned by this tick wins over a Stop latched during it.
-                pulse();
-                buffered += child.tick();
-                newline = buffered.indexOf("\n");
+            for (let line = nextLine(); line !== null; line = nextLine()) {
+                const event = reader.accept(line);
+                if (event !== null) { return event; }
             }
-            if (newline === -1) {
-                if (buffered.length > 0 && !child.inputBroken() && child.result().status === 0) { throw new OperationError(message("engineMessageIncomplete")); }
-                return null;
-            }
-            const event = decodeMessage("engine", buffered.slice(0, newline));
-            buffered = buffered.slice(newline + 1);
-            return event;
+            return null;
         }
     };
 }
@@ -74,8 +99,8 @@ function reply(hooks, event, context) {
         if (event.type === "review") { hooks.review(event.context); return { type: "continue" }; }
         if (event.type === "preview") {
             const decision = hooks.preview?.(event.plan, event.issues, context, event.diagnostics);
-            if (decision === true) { return { type: "create" }; }
-            return { type: decision === false ? "change-destination" : "stop" };
+            if (decision !== true && decision !== false) { return { type: "stop" }; }
+            return { type: decision === true ? "create" : "revise", previewId: event.previewId };
         }
         const values = hooks.settings(event.context, event.issues);
         const destination = hooks.destination?.(values);
@@ -87,14 +112,16 @@ function reply(hooks, event, context) {
 }
 
 function routeEvent(event, hooks, { session, messages, observed }) {
-    try { session.accept(event.type); }
+    try { session.accept(event); }
     catch (cause) { throw new OperationError(message("engineMessageOrder"), { cause }); }
     observed.context = event.context ?? observed.context;
+    if (event.type === "settings-accepted") { observed.createAccepted = observed.createRequested === true; }
     if (event.type === "progress") { hooks.progress(event); return; }
     if (session.stopping) { return; }
     if (event.type === "settings-accepted") { hooks.acceptSettings(event.values); return; }
     const response = reply(hooks, event, observed.context);
-    session.accept(response.type);
+    session.accept(response);
+    if (response.type === "create") { observed.createRequested = true; }
     messages.send(response);
 }
 
@@ -113,8 +140,8 @@ function settle(run) {
     catch (error) { return { error }; }
 }
 
-function closeSession(child, settled) {
-    try { child.close(); }
+function closeSession(child, settled, engineFile) {
+    try { child.close(); engineFile.close(); }
     catch (error) {
         const outcome = settled.receipt ?? settled.error?.outcome;
         const failure = sessionFailure(child, error, outcome);
@@ -124,11 +151,11 @@ function closeSession(child, settled) {
 }
 
 function finishOutcome(child, messages, session, event) {
-    session.accept("outcome");
+    session.accept(event);
     try {
         child.finishInput();
         const extra = messages.receive();
-        if (extra) { session.accept(extra.type); }
+        if (extra) { session.accept(extra); }
         if (child.inputBroken() || child.result().status !== 0) { throw new Error(message("engineSessionFailed")); }
     } catch (error) {
         throw sessionFailure(child, error, event.receipt);
@@ -142,12 +169,34 @@ function observedReceipt(context) {
     return { ...runOutcome([], rejected, [], diagnostics), duplicates, skipped, settings: null };
 }
 
-function complete(child, messages, request, { hooks, session, identity }) {
+function localDocument({ state, output, recovery }) {
+    return !Object.hasOwn(DOCUMENT_OUTPUT, state) || absoluteMacPath(output ?? recovery);
+}
+
+function interruptedOutcome(partial, observed) {
+    const result = partial ?? observedReceipt(observed.context);
+    if (!partial && !observed.createRequested) { return result; }
+    const issue = issueMessage(ISSUE.unconfirmedOutcome, "reporting", "engineOutcomeInterrupted");
+    const documents = observed.createAccepted ? result.documents.filter(localDocument) : [];
+    return { ...result, documents, issues: [...result.issues, issue] };
+}
+
+function requireConfirmedReceipt(child, receipt, observed) {
+    const invalid = receipt.documents.some((document) => !localDocument(document) ||
+        (!observed.createAccepted && Object.hasOwn(DOCUMENT_OUTPUT, document.state)));
+    if (invalid) {
+        const partial = interruptedOutcome({ ...receipt, state: "incomplete" }, observed);
+        throw sessionFailure(child, frameError("engineMessageOrder"), partial);
+    }
+}
+
+function complete(child, messages, request, { hooks, session, identity, engineFile }) {
     const hello = messages.receive();
     if (!hello) { throw sessionFailure(child); }
     requireHello(hello, VERSION, identity);
-    session.accept("hello");
-    session.accept("start");
+    engineFile.checkIdentity();
+    session.accept(hello);
+    session.accept(request);
     messages.send(request);
     const observed = {};
     try {
@@ -156,30 +205,46 @@ function complete(child, messages, request, { hooks, session, identity }) {
             routeEvent(event, hooks, { session, messages, observed });
             event = messages.receive();
         }
-        if (!event) { throw sessionFailure(child, undefined, observedReceipt(observed.context)); }
+        if (!event) { throw sessionFailure(child, undefined, interruptedOutcome(messages.partialOutcome(), observed)); }
+        requireConfirmedReceipt(child, event.receipt, observed);
         return finishOutcome(child, messages, session, event);
     } catch (error) {
-        if (!observed.context || error?.outcome) { throw error; }
-        throw sessionFailure(child, error, observedReceipt(observed.context));
+        if (error?.outcome) { throw error; }
+        const outcome = interruptedOutcome(messages.partialOutcome(), observed);
+        if (!outcome) { throw error; }
+        throw sessionFailure(child, error, outcome);
+    }
+}
+
+function launchEngineFile(executable, engineFile, launch) {
+    try { engineFile.verify(); }
+    catch (error) {
+        reportFileCleanup(error, engineFile.close);
+        throw error;
+    }
+    try { return launch(executable, [engineFile.path, "--serve"]); }
+    catch (error) {
+        if (error instanceof ChildStartError && error.diagnostic.settlement === "not-started") { reportFileCleanup(error, engineFile.close); }
+        throw error;
     }
 }
 
 // launch and materialize are the native child and engine file; tests pass stand-ins.
-function engineSession(bundle, items, hooks, { directories = finderDirectories(), chosen = {}, home, launch = startChild, materialize = materializeEngine } = {}) {
+function engineSession(bundle, items, hooks, { directories = finderDirectories(), chosen = {}, temporaryDirectory, launch = startChild, materialize = materializeEngine } = {}) {
     const executable = findNode(directories, chosen.node, launch);
     const toolPaths = Object.fromEntries(TOOL_NAMES.filter((name) => Object.hasOwn(chosen, name)).map((name) => [name, chosen[name]]));
     const request = { type: "start", inputItems: items, toolPaths };
-    const file = materialize(bundle, home ?? String(ObjC.unwrap($.NSHomeDirectory())));
-    const child = launch(executable, [file, "--serve"]);
+    const engineFile = materialize(bundle, temporaryDirectory);
+    const child = launchEngineFile(executable, engineFile, launch);
     const session = conversation();
     const messages = wire(child, () => {
         if (session.canStop && hooks.stopped()) {
-            session.accept("stop");
+            session.accept({ type: "stop" });
             messages.send({ type: "stop" });
         }
     });
-    const settled = settle(() => complete(child, messages, request, { hooks, session, identity: bundle.identity }));
-    closeSession(child, settled);
+    const settled = settle(() => complete(child, messages, request, { hooks, session, identity: bundle.identity, engineFile }));
+    closeSession(child, settled, engineFile);
     if (Object.hasOwn(settled, "error")) { throw settled.error; }
     return settled.receipt;
 }

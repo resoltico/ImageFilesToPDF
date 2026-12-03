@@ -9,7 +9,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { readJson } = require("../../../src/cli/json-input.js");
 
-const CLI = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+const CLI = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
 const NODE = process.execPath;
 const REQUEST_FROM_STDIN = [CLI, "machine", "plan", "--request", "-"];
 const MAX_BYTES = 1024 * 1024;

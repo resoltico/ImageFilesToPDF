@@ -29,7 +29,7 @@ function workflowOptions(app, { interaction, capabilities, progress = createProg
     }
     return { interaction: scripted, progress, capabilities: () => capabilities,
         operations: app.operations, conversion: () => makeJob(app).conversion,
-        reclaim: () => [], now: () => new Date(), close: () => undefined, ...extra };
+        reclaim: () => [], now: () => new Date(), duration: () => 0, close: () => undefined, ...extra };
 }
 
 function exactFixture(options = {}) {

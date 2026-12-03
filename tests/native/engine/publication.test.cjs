@@ -134,9 +134,9 @@ test("a published PDF must be the file expected, under one name only", (context)
     const expected = publication.facts(`${base}/out.pdf`);
     assert.equal(publication.actualPath(`${base}/out.pdf`, expected), `${base}/out.pdf`);
     assert.throws(() => publication.actualPath(`${base}/out.pdf`, { ...expected, size: 99 }), isMessage("publishedPdfIdentityUnverified"));
-    // A name the folder listing leaves out cannot be confirmed as the one published.
-    fs.writeFileSync(`${base}/\uFFFD.pdf`, "pdf");
-    assert.throws(() => publication.actualPath(`${base}/\uFFFD.pdf`, publication.facts(`${base}/\uFFFD.pdf`)), isMessage("publishedPdfNameAmbiguous"));
+    const unicode = `${base}/\uFFFD.pdf`;
+    fs.writeFileSync(unicode, "pdf");
+    assert.equal(publication.actualPath(unicode, publication.facts(unicode)), unicode);
 });
 
 test("a staging area that cannot be identified, or is lost, is reported for cleanup", (context) => {

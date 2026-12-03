@@ -14,7 +14,7 @@ const { runChild, assertCompleted, failure } = require("./lib/cli-diagnostics.cj
 const { hiddenSelection, exactFilename } = require("./lib/selection-evidence.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
 
-const artifact = path.resolve(process.argv[2] ?? "dist/Image-Files-to-PDF.cjs");
+const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-redesign-"));
 const workspace = path.join(temporary, "case");
 fs.mkdirSync(workspace);
@@ -75,7 +75,7 @@ function transport() {
         assert.equal(raw.stdout.split("\n").length, 2);
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
-        assert.equal(value.schemaVersion, 2);
+        assert.equal(value.schemaVersion, 3);
         assert.equal(value.toolVersion, "6.0.0");
         return value;
     }
@@ -281,11 +281,11 @@ function naming({ json }, { front, converted }) {
     png("photo-jpg 2.png");
     const separate = makeRequest(["names"], { kind: "directory", path: "materials/converted" }, { settings: { mode: "separate" } });
     const approximate = json("plan", separate, 0).plan;
-    assert.ok(approximate.provisionalNames);
-    fs.writeFileSync(approximate.documents[0].intended, "keep");
+    assert.ok(approximate.documents.every(({ target }) => target.kind === "exact-directory" && target.occupancy === "available"));
+    fs.writeFileSync(approximate.documents[0].target.path, "keep");
     assert.equal(json("convert", separate, 1).documents.length, 0);
-    assert.equal(fs.readFileSync(approximate.documents[0].intended, "utf8"), "keep");
-    fs.unlinkSync(approximate.documents[0].intended);
+    assert.equal(fs.readFileSync(approximate.documents[0].target.path, "utf8"), "keep");
+    fs.unlinkSync(approximate.documents[0].target.path);
     const named = json("convert", separate, 0);
     const filenames = named.documents.map(({ output }) => path.basename(output));
     assert.deepEqual(filenames, ["photo-jpg 2.pdf", "photo-jpg.pdf", "photo-jpg 3.pdf", "photo-png.pdf"]);

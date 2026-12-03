@@ -4,7 +4,8 @@
 
 The Finder action requires macOS 13.5 or later and Node.js 26.13.1 or later.
 The JXA client has an ES2022 syntax ceiling and targets Safari 16.6, the
-JavaScriptCore that macOS 13.5 ships. Its built-in check applies to the client code. The embedded engine runs in Node.
+JavaScriptCore that macOS 13.5 ships. The compiled Finder graph determines
+which sources receive syntax and built-in checks. The embedded engine runs in Node.
 The [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list)
 set the macOS floor. Finder execution on macOS 13.5–14 remains unverified. The
 MacPorts installation route remains unverified on a host with MacPorts. The CLI
@@ -28,9 +29,10 @@ npm run test:integration:macos
 
 `quality` checks syntax, executable registry, host globals, dynamic imports,
 toolchain and metadata consistency, document links and settings tables,
-ShellCheck and actionlint when available, ESLint, unit coverage, fuzzing, mutation,
-distribution bytes, and compiled dependency boundaries. `npm test` runs unit
-and repository tests. The repository tests add forbidden imports to isolated
+ShellCheck and actionlint, ESLint, unit and repository tests, unit coverage,
+fuzzing, mutation, distribution bytes, and compiled dependency boundaries.
+Local lint allows absent static tools unless `IFTP_REQUIRE_STATIC_TOOLS=1`.
+The shared PR and tag source gate requires both tools. The repository tests add forbidden imports to isolated
 copies and require the production builder to reject peer and application-to-backend dependencies.
 The source gate still rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
@@ -51,11 +53,13 @@ JavaScript for Automation, so it is measured through the fakes in
 `tests/unit/ports`. The gate requires 100% line, branch and function coverage
 of every file in the scope, judged by [the coverage rule](tools/coverage.mjs)
 on Node's lcov record so a file no test loads fails it, and a Stryker mutation
-score of 100. Review the report for survivors, uncovered mutants, timeouts and
-runtime errors. Record timeouts separately from assertion kills. Simplify the
-code that admits an equivalent mutant. The catalog
-tests check issue construction and explicit progress phase identifiers at the application
-boundary.
+score of 100. Review survivors, uncovered mutants, timeouts and runtime
+errors separately. Stryker can report a timeout when its instrumentation hits
+an execution limit. Check the report before attributing a timeout to the
+runner's wall-clock deadline. A module-load exception before TAP output is a
+runtime error. Simplify the code that admits an equivalent mutant. The catalog
+tests check issue construction and explicit progress phase identifiers at the
+application boundary.
 
 The fuzz gate (`npm run test:fuzz`) runs the property tests at 2,000 cases each.
 They cover every parser that reads another process's or the user's input: the
@@ -71,9 +75,11 @@ each host.
 
 The native coverage gate holds the engine, command line and serve to 100%
 line, branch and function coverage. A second pass of the native workflows
-runs the same suites on macOS, Linux arm64 and x64, and Windows with the source
-behind the CLI artifact's path and `NODE_V8_COVERAGE` set; each job keeps a
-record, and the `native-coverage-gate` job merges them. Records merge as the
+runs the same suites on macOS, Linux arm64 and x64, and Windows with
+`IFTP_TEST_CLI` pointing to a temporary source runner and `NODE_V8_COVERAGE` set.
+It verifies that the committed distribution is untouched. The
+`native-coverage-gate` job validates every expected producer, commit and
+source digest before merging the reports across a nonempty scope. Records merge as the
 stretches of source that ran, not as counts, because V8 omits a block whose
 count equals its parent's. A line ran if any of its code did; a branch or
 function ran if the place it begins did; a file in scope that no process
@@ -85,30 +91,41 @@ cue and stand-ins for the macOS and Windows helpers' answers.
 `tools/eslint/rules.mjs` is the one register of ESLint exceptions: rules off
 everywhere, rules off in a named area, and inline directives. Every inline
 directive names its rules and gives a `-- reason`; ESLint fails on unused
-directives and on any warning. Dependency overrides must still be excluded by
-some dependent's declared range and be documented in CONTRIBUTING.md. Workflow
-actions are pinned by commit and runner images by name. Dependency and
+directives and on any warning. A documented override must resolve outside
+the affected range while a dependent still permits an affected version. Workflow
+actions are pinned by commit and runner images by name. The source gate reads
+workflow YAML to check job and step references and literal runner labels.
+The native matrix producer applies the same label policy before emitting
+either the artifact or coverage matrix. The source gate checks both modes.
+Other runner expressions receive actionlint syntax checks. The gate also
+checks composite steps with actionlint and verifies nested action pins. Dependency and
 toolchain pins live in package.json, package-lock.json, .node-version and
 mise.toml; clean restores use `npm ci --ignore-scripts` with the declared npm
 version.
 
 The [Quality workflow](.github/workflows/quality.yml) runs on pull requests,
-pushes to `main`, a weekly schedule, and manual dispatch. The source job runs
-both `npm test` and `npm run quality` against a clean restore. Native artifact
+pushes to `main`, a weekly schedule, and manual dispatch. The shared source job
+runs `npm run quality` against a clean restore. Native artifact
 jobs exercise the generated bundles for the run's source tree. Separate native
 coverage jobs run against the corresponding source. Local runs provide
 preflight and diagnostic evidence. Link to the hosted run for each candidate
 when reporting completion of the recurring matrix.
 
 [Branch protection](https://github.com/resoltico/ImageFilesToPDF/settings/branches)
-requires 20 Quality workflow checks on `main`. They cover source quality,
-macOS integration and coverage, Linux arm64 and x86-64 artifacts and coverage,
-Windows arm64 artifact, cards, arguments and console checks and their coverage
-counterparts, the Windows arm64 npm and x86-64 artifact jobs, both shared
-package jobs, and the merged native coverage gate. The active
+tracks the required Quality workflow checks on `main`. The top-level
+`source-quality` job uses the same local qualification action as the release
+workflow. Required checks cover source quality, macOS integration and
+coverage, Linux arm64 and x86-64 artifacts and coverage, Windows arm64
+artifact, cards, arguments and console checks and their coverage counterparts,
+the Windows arm64 npm and x86-64 artifact jobs, and the merged native coverage
+gate. `native-cli / package` builds the npm test artifact.
+`native-coverage / package` retains its required context and skips all
+packaging. GitHub accepts a skipped job for a required check. The active
 [ruleset](https://github.com/resoltico/ImageFilesToPDF/rules) also requires
 CodeQL results. The [release workflow](.github/workflows/release.yml) checks
-the tagged source and reruns the native artifact jobs.
+the tagged source and passes one digest-bound candidate through the native
+artifact jobs, attestation and publication. The clean reproduction check runs
+independently of the candidate.
 
 ## Native platform matrix
 
@@ -171,7 +188,7 @@ relative to `tests/integration/`.
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
-| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, private cache reuse, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
+| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, invocation file ownership, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
 | `redesign.cjs` | Synthetic exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
@@ -277,13 +294,18 @@ OneDrive remains unverified.
 
 ## Preparation bounds
 
-The engine starts up to four source captures and inspections per group, capped
-by the available processor count minus one with a minimum of one. The capture
+The engine starts up to four verified source captures per group, capped by
+the available processor count minus one with a minimum of one. Metadata
+inspection batches the closed private captures under separate byte and
+argument limits. The capture
 phase shows no individual filename. During ordered page preparation it shows the
 image being encoded, and the PDF phases clear that detail. The engine admits
 encoded pages in plan order, one at a time. The encoded queue holds up to 32
 pages and 64 MiB. An oversized page is imported alone before another is encoded.
-The workspace writer guard remains until every in-flight command settles.
+The workspace writer guard remains until every in-flight writer settles.
+An uncertain writer leaves its guard in place for subsequent reclamation.
+A sole PDF part goes directly to strict validation. TIFF, PNG and JPEG
+page order and content remain covered by independent artifact checks.
 
 ## Setup and runtime refusals
 

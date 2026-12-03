@@ -1,7 +1,7 @@
 import path from "node:path";
 import { parseScript } from "./javascript.mjs";
 
-const PURE_LAYERS = ["core", "application", "backend"];
+const PURE_LAYERS = ["core", "application", "backend", "finder-wire"];
 const PORT_LAYERS = new Set(["engine", "cli", "serve"]);
 const DECLARED_FILES = [
     "src/finder/invocation-syntax.js",
@@ -10,6 +10,7 @@ const DECLARED_FILES = [
     "src/cli/paths.js",
     "src/cli/schemas.js",
     "src/engine/executables.js",
+    "src/engine/file-copy.js",
     "src/engine/path-syntax.js",
     "src/engine/platform/linux-paths.js",
     "src/engine/platform/helper-codec.js",

@@ -19,9 +19,11 @@ function classify(path, entry, recursive) {
     }
 }
 
+const FOLDER_REFUSALS = Object.freeze({ changed: "folder-changed", "too-large": "folder-too-large" });
+
 function recordFolder(folder, kind, record) {
     if (kind === "hidden") { record(folder, { skip: "hidden" }); }
-    else { record(folder, { refusal: kind === "changed" ? "folder-changed" : "unreadable" }); }
+    else { record(folder, { refusal: FOLDER_REFUSALS[kind] ?? "unreadable" }); }
 }
 
 async function readFolder(tree, folder, { recursive, record, descend }, explicit) {
@@ -29,6 +31,7 @@ async function readFolder(tree, folder, { recursive, record, descend }, explicit
     if (!listing.names) { return listing; }
     const before = await listing.validate();
     if (before) { return before; }
+    for (const name of listing.unrepresentable ?? []) { record(folder.path, { refusal: "unrepresentable-name", name }); }
     for (const name of [...listing.names].sort(compareText)) {
         const path = tree.standardize(`${folder.path}/${name}`);
         const entry = await listing.inspect(name);
@@ -52,7 +55,7 @@ async function imagesInFolder(tree, root, recursive, { skip, refuse }) {
     const record = (path, decision, entry) => {
         if (!decision) { found.push({ path, identity: entry.identity, version: entry.version }); }
         else if (decision.skip) { skip(path, decision.skip); }
-        else { problems = true; refuse(path, decision.refusal); }
+        else { problems = true; refuse(path, decision.refusal, decision.name); }
     };
     async function descend(folder, explicit) {
         const firstCandidate = found.length;

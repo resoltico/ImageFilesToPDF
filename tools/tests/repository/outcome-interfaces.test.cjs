@@ -51,7 +51,7 @@ test("the installation hint is a separate setup issue in the exchange and Finder
 
 test("the CLI runtime guard includes the platform guide and preserves data-only receipt parameters", async () => {
     const { guardedBundle } = await import("../../node-boot.mjs");
-    const candidate = guardedBundle("throw new Error('The unsupported runtime reached the bundle.');");
+    const candidate = guardedBundle("throw new Error('The unsupported runtime reached the bundle.');", "26.13.1");
     for (const [platform, section] of [["darwin", "macos"], ["linux", "linux"], ["win32", "windows"]]) {
         const output = {};
         const process = { argv: ["node", "program", "machine", "convert"], platform, versions: { node: "25.9.0" } };

@@ -2,8 +2,8 @@
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { encodeMessage, decodeMessage, requireHello } = require("../../../src/core/protocol.js");
-const { validateMessage } = inspectModule(require.resolve("../../../src/core/protocol.js"), ["validateMessage"]);
+const { encodeMessage, decodeMessage, requireHello } = require("../../../src/finder-wire/protocol.js");
+const { validateMessage } = inspectModule(require.resolve("../../../src/finder-wire/protocol.js"), ["validateMessage"]);
 
 const settings = { mode: "combined" };
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
@@ -82,16 +82,17 @@ test("the client refuses a mismatched engine version or runtime before starting"
 });
 
 test("outcomes and review contexts reject malformed nested records", () => {
-    const saved = { state: "saved", sources: ["/photo.png"], output: "/photo.pdf", pages: 1, issues: [], fatal: false, diagnostics: [] };
-    const recovered = { state: "recovered", sources: ["/photo.png"], recovery: "/home/Downloads/photo.pdf", pages: 1, issues: [issue] };
-    const failed = { state: "failed", sources: ["/photo.png"], pages: 0, issues: [issue] };
+    const saved = { state: "saved", sources: ["/photo.png"], intended: "/photo.pdf", output: "/photo.pdf", pages: 1, issues: [], fatal: false, diagnostics: [] };
+    const recovered = { state: "recovered", sources: ["/photo.png"], intended: "/photo.pdf", recovery: "/home/Downloads/photo.pdf", pages: 1, issues: [issue] };
+    const failed = { state: "failed", sources: ["/photo.png"], intended: "/photo.pdf", pages: 0, issues: [issue] };
     const refused = { path: "/notes.pdf", code: "unsupported-format", stage: "selection", name: "notes.pdf", reason: "Unsupported.", diagnostic: {} };
     const asOutcome = (documents) => ({ type: "outcome", receipt: { ...receipt, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [refused] } });
     assert.doesNotThrow(() => validateMessage("engine", asOutcome([saved, recovered, failed])));
     assert.doesNotThrow(() => validateMessage("engine", { type: "review", context: { ...context, rejected: [refused] } }));
     for (const record of [
         { ...saved, output: undefined }, { ...saved, recovery: "/elsewhere.pdf" }, { ...saved, fatal: "yes" },
-        { ...saved, sources: [false] }, { ...saved, pages: -1 }, { ...saved, state: "validated" },
+        { ...saved, sources: [false] }, { ...saved, sources: [] }, { ...saved, intended: "" },
+        { ...saved, pages: 0 }, { ...recovered, pages: 0 }, { ...recovered, recovery: "" }, { ...saved, output: "" }, { ...saved, pages: -1 }, { ...saved, state: "validated" },
         { ...failed, issues: [{ ...issue, params: null }] }, { ...recovered, state: "failed" },
         ...[null, true]
     ]) { assert.throws(() => validateMessage("engine", asOutcome([record])), /message fields are invalid/u); }
@@ -110,7 +111,7 @@ test("a line that is not JSON is refused in the catalog's words", () => {
 test("every list entry, every document state and the output rule are checked", () => {
     assert.throws(() => decodeMessage("client", JSON.stringify({ type: "start", inputItems: ["/a.png", 5], toolPaths: {} })), /fields are invalid/u);
     const outcome = (documents) => JSON.stringify({ type: "outcome", receipt: { ...evidence, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [], issues: [], diagnostics: [] } });
-    const document = (state, extra = {}) => ({ state, sources: ["/a.png"], pages: 1, issues: [], ...extra });
+    const document = (state, extra = {}) => ({ state, sources: ["/a.png"], intended: "/a.pdf", pages: 1, issues: [], ...extra });
     for (const state of ["failed", "canceled", "not-started"]) { assert.equal(decodeMessage("engine", outcome([document(state)])).type, "outcome"); }
     assert.equal(decodeMessage("engine", outcome([document("saved", { output: "/a.pdf" })])).type, "outcome");
     assert.throws(() => decodeMessage("engine", outcome([document("saved")])), /fields are invalid/u);
@@ -143,6 +144,8 @@ test("acceptance is an engine-only frame with complete valid settings", () => {
     assert.throws(() => validateMessage("client", accepted), /message type is invalid/u);
     assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, quality: 101 } }),
         /message fields are invalid/u);
+    assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, background: "ffffff" } }),
+        /message fields are invalid/u);
 });
 
 test("Finder preview validates exact destination drafts and ordered engine intent", () => {
@@ -151,14 +154,19 @@ test("Finder preview validates exact destination drafts and ordered engine inten
     for (const destination of [{ kind: "remote", path: "/out" }, { kind: "file" }, { kind: "beside-sources", path: "/out" }]) {
         assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields/u);
     }
-    const plan = { settings: DEFAULT_SETTINGS, destination: submission.destination, provisionalNames: false,
-        documents: [{ sources: ["/in/b.png", "/in/a.png"], intended: "/out/annex.pdf" }] };
-    const preview = { type: "preview", plan, issues: [] };
+    const plan = { settings: DEFAULT_SETTINGS, destination: submission.destination,
+        documents: [{ sources: ["/in/b.png", "/in/a.png"], target: { kind: "exact-file", path: "/out/annex.pdf", occupancy: "available" } }] };
+    const preview = { type: "preview", previewId: 1, plan, issues: [] };
     assert.deepEqual(decodeMessage("engine", encodeMessage("engine", preview)), preview);
     const warning = { ...preview, diagnostics: [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/annex.pdf" }, message: "Occupied." }] };
     assert.deepEqual(decodeMessage("engine", encodeMessage("engine", warning)), warning);
     assert.throws(() => encodeMessage("engine", { ...preview, diagnostics: [{}] }), /fields/u);
     assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
+    const [entry] = plan.documents;
+    for (const change of [{ kind: "automatic" }, { path: "/out/misleading.pdf" }, { occupancy: "observed" }]) {
+        assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan,
+            documents: [{ ...entry, target: { ...entry.target, ...change } }] } }), /fields/u);
+    }
 });
 
 test("the paired protocol accepts both placement choices and refuses a single bad entry in a valid preview", () => {
@@ -169,12 +177,12 @@ test("the paired protocol accepts both placement choices and refuses a single ba
     for (const destination of [null, {}, { kind: "", path: "/out" }, { kind: "directory", path: 4 }]) {
         assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields are invalid/u);
     }
-    const entry = { sources: ["/in/a.png"], intended: "/out/a.pdf" };
-    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, provisionalNames: false,
+    const entry = { sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf", occupancy: "occupied" } };
+    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" },
         documents: [entry] };
     for (const changes of [{ duplicates: null }, { skipped: [] },
         { documents: [entry, { ...entry, sources: [false] }] }]) {
-        assert.throws(() => encodeMessage("engine", { type: "preview", issues: [], plan: { ...plan, ...changes } }), /fields are invalid/u);
+        assert.throws(() => encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan: { ...plan, ...changes } }), /fields are invalid/u);
     }
 });
 
@@ -182,8 +190,8 @@ test("selection evidence is closed and confirmed receipts require canonical sett
     const duplicate = { path: "/in/b.png", admitted: "/in/a.png", kind: "image" };
     const skip = { path: "/in/.quiet.png", code: "hidden" };
     const selection = { duplicates: [duplicate], skipped: [skip] };
-    const saved = { state: "saved", sources: ["/in/a.png"], output: "/out/a.pdf", pages: 1, issues: [] };
-    const recovered = { state: "recovered", sources: ["/in/a.png"], recovery: "/work/a.pdf", pages: 1, issues: [] };
+    const saved = { state: "saved", sources: ["/in/a.png"], intended: "/out/a.pdf", output: "/out/a.pdf", pages: 1, issues: [] };
+    const recovered = { state: "recovered", sources: ["/in/a.png"], intended: "/out/a.pdf", recovery: "/work/a.pdf", pages: 1, issues: [] };
     const reviewed = { type: "review", context: { ...context, ...selection } };
     const outcome = { type: "outcome", receipt: { ...receipt, ...selection, state: "incomplete", documents: [saved, recovered], settings: DEFAULT_SETTINGS, issues: [] } };
     assert.deepEqual(decodeMessage("engine", encodeMessage("engine", reviewed)).context.skipped, [skip]);
@@ -196,11 +204,39 @@ test("selection evidence is closed and confirmed receipts require canonical sett
     ]) {
         assert.throws(() => encodeMessage("engine", { ...outcome, receipt: { ...outcome.receipt, ...patch } }), /fields are invalid/u);
     }
-    const failed = { state: "failed", sources: ["/in/a.png"], pages: 0, issues: [] };
+    const failed = { state: "failed", sources: ["/in/a.png"], intended: "/out/a.pdf", pages: 0, issues: [] };
     assert.equal(decodeMessage("engine", encodeMessage("engine", {
         ...outcome, receipt: { ...receipt, state: "incomplete", documents: [failed] }
     })).receipt.settings, null);
-    for (const [documents, state] of [[[saved], "incomplete"], [[recovered], "incomplete"], [[], "complete"]]) {
+    for (const [documents, state] of [[[saved], "incomplete"], [[recovered], "incomplete"], [[], "complete"], [[failed], "complete"], [[{ ...saved, issues: [issue] }], "complete"]]) {
         assert.throws(() => encodeMessage("engine", { ...outcome, receipt: { ...receipt, documents, state } }), /fields are invalid/u);
     }
+});
+
+test("a complete outcome is supported by clean saved records and effective settings", () => {
+    const saved = { state: "saved", sources: ["/a.png"], intended: "/a.pdf", output: "/a.pdf", pages: 1, issues: [] };
+    const complete = { ...receipt, state: "complete", documents: [saved], issues: [], settings: DEFAULT_SETTINGS };
+    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", { type: "outcome", receipt: complete })).receipt, complete);
+    for (const changes of [{ issues: [issue] }, { documents: [] }, { documents: [{ ...saved, intended: undefined }] }]) {
+        assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, ...changes } }), /fields are invalid/u);
+    }
+    assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, settings: null } }), /fields are invalid/u);
+    for (const output of ["photo.pdf", "folder/photo.pdf", "file:///photo.pdf", "\0/photo.pdf", false]) {
+        assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, documents: [{ ...saved, output }] } }),
+            /fields are invalid/u);
+    }
+    assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, documents: [{ ...saved, sources: ["/a.png", ""] }] } }),
+        /fields are invalid/u);
+});
+
+test("a single malformed preview target or receipt detail refuses the whole packet", () => {
+    const good = { sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf", occupancy: "available" } };
+    const bad = { ...good, target: { ...good.target, kind: "exact-directory" } };
+    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, documents: [good, bad] };
+    assert.throws(() => encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan }), /fields are invalid/u);
+    for (const entry of [null, { field: "sources", value: null, index: 0 },
+        { field: "constructor", value: {} }, { field: "diagnostics", value: {}, index: -1 }]) {
+        assert.throws(() => encodeMessage("engine", { type: "outcome-entry", entry }), /fields are invalid/u);
+    }
+    assert.throws(() => encodeMessage("engine", { type: "settings-invalid", issues: [] }), /fields are invalid/u);
 });

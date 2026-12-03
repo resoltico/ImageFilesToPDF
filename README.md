@@ -98,9 +98,11 @@ installing and removing the action.
 4. Review the engine's proposed PDFs, page order, and metadata policy in the
    form. **Preview** checks the current draft. **Create** saves a draft the
    engine has previewed. Changing the draft switches the action back to
-   **Preview**. A confirmed exact-name conflict requires correction. Separate
-   filenames can be provisional, and the preview can flag occupied candidates.
-   Conversion determines the final names and checks them again.
+   **Preview**. Field errors update as you edit. The preview identifies exact
+   filenames, estimated names in a selected directory, and automatic names
+   that conversion can number. It also shows observed occupancy. A confirmed
+   exact-name conflict requires correction. Conversion checks the final names
+   again.
 5. Progress shows the current image during preparation and the PDF phase during
    assembly, validation and saving. **Stop** takes effect at the next safe point
    and keeps every PDF already saved.

@@ -24,7 +24,6 @@ concurrency:
 jobs:
   source-quality:
     runs-on: ubuntu-24.04
-    # Hosted mutation campaigns can need more than 30 minutes at the pinned scope.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,19 +32,30 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: npm
-      - run: npm install --global "$(node --print 'require("./package.json").packageManager')"
-      - run: npm ci --ignore-scripts
-      - run: npm test
-      # `quality` deliberately does not build first: it verifies the committed
-      # artifact against src/, so a stale dist/ fails here instead of shipping.
-      - run: npm run quality
+          package-manager-cache: false
+      - uses: ./.github/actions/source-quality
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
           path: reports/mutation/
           retention-days: 14
+
+  matrices:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.matrix.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - id: matrix
+        run: node tools/native-matrix.mjs coverage >> "$GITHUB_OUTPUT"
 
   native-cli:
     uses: ./.github/workflows/native-cli.yml
@@ -59,19 +69,17 @@ jobs:
     # The artifact entry keeps the name "macos-integration", which branch
     # protection requires; the coverage entry runs the same suite on the source.
     name: ${{ matrix.name }}
+    needs: matrices
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: macos-integration
-            coverage: false
-          - name: macos-coverage
-            coverage: true
+      matrix: ${{ fromJSON(needs.matrices.outputs.macos) }}
     runs-on: macos-26
     timeout-minutes: 40
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      IFTP_TEST_CLI: ${{ github.workspace }}/dist/Image-Files-to-PDF.cjs
+      IFTP_TEST_FINDER: ${{ github.workspace }}/dist/Image-Files-to-PDF.jxa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,20 +90,17 @@ jobs:
           cache: npm
       # Runner images may contain stale Homebrew metadata.
       - run: brew update
-      - run: brew install vips pdfcpu qpdf poppler libtiff exiftool shellcheck actionlint
+      - run: brew install vips pdfcpu qpdf poppler libtiff exiftool
       - run: node tools/check-pdfcpu.mjs
       - run: npm install --global "$(node --print 'require("./package.json").packageManager')"
       - run: npm ci --ignore-scripts
-      # Coverage and mutation run in source-quality; this job adds what needs
-      # macOS: lint with shellcheck and actionlint installed, the committed
-      # artifact check, and the native suites.
-      - run: npm run lint
-      - run: npm run check-dist
       - name: Run the source and record coverage
         if: matrix.coverage
         run: |
-          node tools/native-coverage.mjs source
+          cli="$RUNNER_TEMP/Image-Files-to-PDF.cjs"
+          node tools/native-coverage.mjs source "$cli"
           mkdir "$RUNNER_TEMP/v8"
+          echo "IFTP_TEST_CLI=$cli" >> "$GITHUB_ENV"
           echo "NODE_V8_COVERAGE=$RUNNER_TEMP/v8" >> "$GITHUB_ENV"
       # form.sh records a picture of the settings form in
       # each appearance: layout is checked by measurement, and read by eye.
@@ -105,11 +110,15 @@ jobs:
           IFTP_FORM_PREVIEWS: ${{ runner.temp }}/iftp-form-previews
       - name: Keep the coverage record
         if: matrix.coverage
-        run: node tools/native-coverage.mjs record "$NODE_V8_COVERAGE" coverage.json
+        env:
+          PRODUCER: ${{ matrix.name }}
+        run: |
+          git diff --exit-code HEAD -- dist/
+          node tools/native-coverage.mjs record "$NODE_V8_COVERAGE" coverage.json "$IFTP_TEST_CLI" "$PRODUCER"
       - if: matrix.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-coverage-macos
+          name: native-coverage-${{ matrix.name }}
           path: coverage.json
           if-no-files-found: error
       - if: always() && !matrix.coverage

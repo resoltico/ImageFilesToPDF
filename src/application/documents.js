@@ -1,8 +1,9 @@
 "use strict";
 const { message, issueMessage, issueMessages } = require("../core/messages.js");
 const { IssueError, isUserCanceled } = require("../core/errors.js");
-const { ISSUE, issuesOf } = require("../core/outcomes.js");
+const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 
+const MAX_CAPTURE_BYTES = 67108864;
 const MAX_QUEUED_PAGES = 32;
 const MAX_QUEUED_BYTES = 67108864;
 
@@ -62,8 +63,46 @@ function closePreparations(slots) {
     return issues;
 }
 
+function requireUninterrupted(context, group, results) {
+    const interrupted = results.findIndex((result) => result.status === "rejected" &&
+        (isUserCanceled(result.reason) || failureIssues(result.reason)[0].code === ISSUE.fault));
+    if (interrupted >= 0) {
+        Object.assign(context, { stage: "preparation", source: group[interrupted][1].path });
+        throw results[interrupted].reason;
+    }
+}
+
+async function inspectedCaptures(ports, slots, results) {
+    const captures = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    if (captures.length === 0) { return results; }
+    const facts = await ports.inspect(captures);
+    let inspected = 0;
+    return Promise.allSettled(results.map(async (outcome, offset) => {
+        if (outcome.status === "rejected") { throw outcome.reason; }
+        const report = { capture: outcome.value, facts: facts[inspected] };
+        inspected += 1;
+        return await ports.verify(slots[offset], report);
+    }));
+}
+
+async function prepareCaptured(ports, context, group, { queue, slots, results }) {
+    requireUninterrupted(context, group, results);
+    Object.assign(context, { stage: "preparation", source: group[0][1].path });
+    const inspected = await inspectedCaptures(ports, slots, results);
+    requireUninterrupted(context, group, inspected);
+    for (const [offset, outcome] of inspected.entries()) {
+        const [index, source] = group[offset];
+        Object.assign(context, { stage: "preparation", source: source.path });
+        if (outcome.status === "rejected") { throw outcome.reason; }
+        ports.beginning(source, index, context.documentIndex);
+        const page = await ports.prepare(source, index, slots[offset], outcome.value);
+        context.record.pages += 1;
+        await queue.add(page);
+        ports.prepared();
+    }
+}
+
 async function prepareGroup(ports, context, queue, group) {
-    const { record } = context;
     const slots = [];
     ports.capturing();
     const results = await Promise.allSettled(group.map(async ([index, source], offset) => {
@@ -71,32 +110,29 @@ async function prepareGroup(ports, context, queue, group) {
         slots[offset] = slot;
         return await slot.ready;
     }));
-    let failure = null;
-    try {
-        for (const [offset, outcome] of results.entries()) {
-            const [index, source] = group[offset];
-            Object.assign(context, { stage: "preparation", source: source.path });
-            if (outcome.status === "rejected") { throw outcome.reason; }
-            ports.beginning(source, index, context.documentIndex);
-            const page = await ports.prepare(source, index, slots[offset], outcome.value);
-            record.pages += 1;
-            await queue.add(page);
-            ports.prepared();
-        }
-    } catch (error) { failure = { error }; }
-    const issues = closePreparations(slots);
-    if (failure) {
-        record.issues.push(...issues);
-        throw failure.error;
+    try { await prepareCaptured(ports, context, group, { queue, slots, results }); }
+    catch (error) {
+        context.record.issues.push(...closePreparations(slots));
+        throw error;
     }
+    const issues = closePreparations(slots);
     if (issues.length > 0) { throw new IssueError(issueMessages(issues), { issues }); }
 }
 
 async function prepareDocument(ports, plan, context, queue) {
-    for (let offset = 0; offset < plan.sources.length; offset += ports.parallelism) {
-        const group = plan.sources.slice(offset, offset + ports.parallelism).map((source, index) => [offset + index, source]);
-        await prepareGroup(ports, context, queue, group);
+    let group = [];
+    let bytes = 0;
+    for (const [index, source] of plan.sources.entries()) {
+        const size = Number(source.admission?.size ?? 0);
+        if (group.length > 0 && (group.length >= ports.parallelism || bytes + size > MAX_CAPTURE_BYTES)) {
+            await prepareGroup(ports, context, queue, group);
+            group = [];
+            bytes = 0;
+        }
+        group.push([index, source]);
+        bytes += size;
     }
+    if (group.length > 0) { await prepareGroup(ports, context, queue, group); }
 }
 
 async function validateDocument(ports, plan, context) {
@@ -104,7 +140,8 @@ async function validateDocument(ports, plan, context) {
     const { artifact, record } = context;
     ports.beforeValidation(artifact.path);
     artifact.state = "validating";
-    await ports.validate(artifact.path, plan.sources.length);
+    const verified = await ports.validate(artifact.path, plan.sources.length);
+    Object.assign(artifact, { verified });
     record.state = "validated";
     artifact.state = "validated";
 }
@@ -116,7 +153,8 @@ function markFatal(record) {
 async function finishDocument(ports, plan, context, queue) {
     await queue.flush();
     context.stage = "assembly";
-    await ports.assemble(context.artifact.path);
+    const candidate = await ports.assemble(context.artifact.path);
+    Object.assign(context, { artifact: candidate });
     await validateDocument(ports, plan, context);
     Object.assign(context, { stage: "publication" });
     const saved = await ports.publish(context.artifact.path, plan.destination, plan.exactParent);

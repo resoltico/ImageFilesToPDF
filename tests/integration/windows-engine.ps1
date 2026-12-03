@@ -1,13 +1,70 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $PSNativeCommandUseErrorActionPreference = $false
+function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
+    $namespace = '\\?\'
+    $helper = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $helperVersion = (& $helper -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()')
+    if ($LASTEXITCODE -ne 0 -or $helperVersion -notmatch '^5\.1\.') { throw 'Expected the Windows PowerShell 5.1 helper.' }
+    $root = Join-Path $workspace 'scope'
+    $large = Join-Path $root 'a-big'
+    $sibling = Join-Path $root 'z-sibling'
+    [IO.Directory]::CreateDirectory($large) | Out-Null
+    [IO.Directory]::CreateDirectory($sibling) | Out-Null
+    $padding = [string]::new([char]0x4E00, 158)
+    $count = 19000
+    if ([Text.Encoding]::UTF8.GetByteCount($padding) * $count -le 8MB) { throw 'Fixture cannot exceed the native frame.' }
+    foreach ($index in 1..$count) {
+        $entry = Join-Path $large ("{0:D5}{1}.txt" -f $index,$padding)
+        [IO.File]::WriteAllBytes(($namespace + [IO.Path]::GetFullPath($entry)), [byte[]]::Empty)
+    }
+    $omitted = Join-Path $large 'omitted.png'
+    $rootImage = Join-Path $root 'root.png'
+    $siblingImage = Join-Path $sibling 'sibling.png'
+    $independentImage = Join-Path $workspace 'independent.png'
+    foreach ($target in @($omitted, $rootImage, $siblingImage, $independentImage)) { [IO.File]::Copy($image, $target) }
+    $nativeLarge = $namespace + [IO.Path]::GetFullPath($large)
+    if (-not [IO.Directory]::Exists($large) -or -not [IO.File]::Exists($omitted) -or
+        @([IO.Directory]::EnumerateFileSystemEntries($nativeLarge)).Count -ne ($count + 1)) {
+        throw 'Oversized fixture entries were not created in the intended directory.'
+    }
+    Write-BesideRequest $requestFile @($root, $independentImage) 'separate'
+    $strict = (& node $engine machine convert --request $requestFile) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $strict.state -ne 'incomplete' -or @($strict.documents).Count -ne 0 -or
+        @($strict.rejected).Count -ne 1 -or $strict.rejected[0].path -cne $large -or $strict.rejected[0].code -ne 'folder-too-large') {
+        throw 'Strict conversion did not report only the oversized branch and refuse publication.'
+    }
+    foreach ($target in @($omitted, $rootImage, $siblingImage, $independentImage)) {
+        if ([IO.File]::Exists([IO.Path]::ChangeExtension($target, 'pdf'))) { throw 'Strict conversion wrote an output.' }
+    }
+    $request = Get-Content -LiteralPath $requestFile -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+    $request['allowPartial'] = $true
+    [IO.File]::WriteAllText($requestFile, (ConvertTo-Json -InputObject $request -Depth 4), [Text.UTF8Encoding]::new($false))
+    $partial = (& node $engine machine convert --request $requestFile) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $partial.state -ne 'incomplete' -or @($partial.documents).Count -ne 3 -or
+        @($partial.rejected).Count -ne 1 -or $partial.rejected[0].path -cne $large -or $partial.rejected[0].code -ne 'folder-too-large') {
+        throw 'Partial conversion did not retain the oversized branch refusal and all unaffected sources.'
+    }
+    foreach ($target in @($rootImage, $siblingImage, $independentImage)) {
+        $saved = @($partial.documents | Where-Object { $_.state -eq 'saved' -and $_.sources[0] -ceq $target })
+        $expected = [IO.Path]::ChangeExtension($target, 'pdf')
+        if ($saved.Count -ne 1 -or $saved[0].output -cne $expected -or -not [IO.File]::Exists($expected)) {
+            throw "Missing unaffected PDF for $target."
+        }
+    }
+    if ([IO.File]::Exists([IO.Path]::ChangeExtension($omitted, 'pdf'))) { throw 'The scan admitted part of the oversized folder.' }
+    [IO.Directory]::Delete(($namespace + [IO.Path]::GetFullPath($root)), $true)
+    if ([IO.Directory]::Exists($root)) { throw 'Oversized fixture cleanup did not remove the directory.' }
+    Write-Host "Oversized Windows directory refused without interrupting sibling or independent selections."
+}
+
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-probe-').FullName
 $sourceId = 'ImageFilesToPdfPowerShellProcessCount'
 $previousLocalAppData = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = Join-Path $work 'state'
     [IO.Directory]::CreateDirectory($env:LOCALAPPDATA) | Out-Null
-    $tool = (Resolve-Path (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs')).Path
+    $tool = (Resolve-Path ($env:IFTP_TEST_CLI ?? (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'))).Path
     $fixture = Join-Path $work 'fixture.png'
     & vips black $fixture 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed.' }
@@ -44,7 +101,7 @@ try {
     $result = Get-Content -LiteralPath $receipt -Raw -Encoding utf8 | ConvertFrom-Json
     Write-Host "20 images: $($result.documents.Count) documents, $($created.Count) PowerShell processes, $([math]::Round($timer.Elapsed.TotalSeconds,2)) seconds"
     if ($result.state -ne 'complete' -or $result.documents.Count -ne 20 -or $created.Count -ne 1) { throw 'Native process-budget contract failed.' }
-    if ($result.schemaVersion -ne 2 -or $result.toolVersion -ne '6.0.0' -or $result.settings.mode -ne 'separate') { throw 'Missing machine provenance.' }
+    if ($result.schemaVersion -ne 3 -or $result.toolVersion -ne '6.0.0' -or $result.settings.mode -ne 'separate') { throw 'Missing machine provenance.' }
     $hiddenSkips = @($result.skipped | Where-Object { $_.code -eq 'hidden' })
     if ($result.skipped.Count -ne 2 -or $hiddenSkips[0].path -cne $hiddenFolder -or $hiddenSkips[1].path -cne $hidden) { throw 'Missing native Hidden evidence.' }
     if (Test-Path -LiteralPath (Join-Path $hiddenFolder 'inside.pdf')) { throw 'The scan entered a hidden folder.' }
@@ -65,6 +122,7 @@ try {
     & pdfcpu validate --conf disable --mode=strict $pdf
     if ($LASTEXITCODE -ne 0) { throw 'Long-path PDF failed strict validation.' }
     Write-Host ("Converted and validated an image at a " + $source.Length + "-character path.")
+    Test-OversizedDirectory $tool $work $fixture $settings
 } finally {
     $env:LOCALAPPDATA = $previousLocalAppData
     Unregister-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue

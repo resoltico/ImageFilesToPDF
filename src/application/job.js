@@ -9,6 +9,7 @@ const { executeDocuments } = require("./documents.js");
 const { issuesOf } = require("../core/outcomes.js");
 const { registerArtifact, hasRetainedArtifacts } = require("../core/artifacts.js");
 const { stagedPdfPath } = require("../core/naming.js");
+const { inspectCaptures } = require("./source-inspection.js");
 const { beginPagePreparation } = require("./pages.js");
 const { removeOwned, requireReleasedResources } = require("./owned-cleanup.js");
 const { partPdfPath, importBatch, validatePdf, importSettings } = require("./staging.js");
@@ -64,14 +65,20 @@ function documentPorts(job) {
             requireReleasedResources(job);
             return beginPagePreparation(job, source, index);
         },
+        inspect: (captures) => inspectCaptures(job, captures),
+        verify: (work, facts) => work.verify(facts),
         async prepare(unusedSource, unusedIndex, work, facts) {
             job.operations.checkpoint();
             const page = await work.finish(facts).finally(work.close);
-            const { path } = page;
-            requireReleasedResources(job);
-            const { size } = job.publication.facts(path);
-            if (size <= 0) { removeOwned(job, path); throw new OperationError(message("pageSizeUnknown")); }
-            return { ...page, size, group: page.placement.relativeScale };
+            try {
+                requireReleasedResources(job);
+                const { size } = job.publication.facts(page.path);
+                if (size <= 0) { throw new OperationError(message("pageSizeUnknown")); }
+                return { ...page, size, group: page.placement.relativeScale };
+            } catch (error) {
+                removeOwned(job, page.path);
+                throw error;
+            }
         },
         fits: (staged, pages, placement) => job.conversion.pagesFit(
             partPdfPath(staged, job.parts.get(staged).length), pages, importSettings(job, placement)),

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+export IFTP_TEST_CLI="${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}"
+export IFTP_TEST_FINDER="${IFTP_TEST_FINDER:-$ROOT/dist/Image-Files-to-PDF.jxa}"
 owned=$(mktemp -d -t ImageFilesToPDF-suite)
 passed=0
 cleanup() {
@@ -28,10 +30,13 @@ node "$ROOT/tests/integration/native-cli.cjs"
 node "$ROOT/tests/integration/redesign.cjs"
 python3 "$ROOT/tests/integration/posix-process.py"
 node --test "$ROOT/tests/native/**/*.test.cjs"
-# A coverage run puts the source in the artifact's place; the npm route installs
-# the packed artifact, so it runs only when the artifact is the real one.
+# Source coverage runs the native suites, while the npm route installs a tarball.
 if [ -z "${NODE_V8_COVERAGE:-}" ]; then
-    mkdir "$owned/npm"
-    node "$ROOT/tests/integration/npm-route.cjs" "$(node "$ROOT/tools/npm-package.mjs" "$owned/npm")"
+    tarball=${IFTP_TEST_TARBALL:-}
+    if [ -z "$tarball" ]; then
+        mkdir "$owned/npm"
+        tarball=$(node "$ROOT/tools/npm-package.mjs" "$owned/npm")
+    fi
+    node "$ROOT/tests/integration/npm-route.cjs" "$tarball"
 fi
 passed=1

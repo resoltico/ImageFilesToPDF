@@ -58,13 +58,8 @@ function controlRect(index, rowCount) {
 }
 
 const HINT_FONT_SIZE = 11;
-
-// NSTextAlignmentRight. On macOS right is 1 and center is 2, which is the
-// reverse of UIKit, so the constant is named rather than written inline.
+// NSTextAlignmentRight and NSLineBreakByTruncatingTail.
 const ALIGN_RIGHT = 1;
-
-// NSLineBreakByTruncatingTail: a label too long for its column ends in an
-// ellipsis instead of being cut mid-word.
 const TRUNCATE_TAIL = 4;
 
 function makeView(ns, width, height) {
@@ -120,8 +115,8 @@ function addPopupItem(popup, option) {
     return popup.lastItem;
 }
 
-function markHintInvalid(ns, hint) {
-    hint.textColor = ns.NSColor.systemRedColor;
+function markHintInvalid(ns, hint, invalid) {
+    hint.textColor = invalid ? ns.NSColor.systemRedColor : ns.NSColor.secondaryLabelColor;
 }
 
 function makeAlert(ns, spec) {
@@ -179,11 +174,7 @@ function addChoice(context, row, rect) {
     popup.selectItemAtIndex(row.options.findIndex((option) => option.value === row.value));
     view.addSubview(popup);
 
-    if (row.invalid) {
-        widgets.markInvalid(ns, popup, context.objc);
-    }
-
-    return popup;
+    return { control: popup };
 }
 
 function addTyped(context, row, rect, control) {
@@ -195,13 +186,7 @@ function addTyped(context, row, rect, control) {
     view.addSubview(field);
     view.addSubview(hint);
 
-    if (row.invalid) {
-        // The value and the rule it breaks, marked together.
-        widgets.markInvalid(ns, field, context.objc);
-        widgets.markHintInvalid(ns, hint);
-    }
-
-    return field;
+    return { control: field, hint };
 }
 
 function addColor(context, row, rect) {
@@ -268,6 +253,7 @@ function buildForm(bridge, spec, widgets) {
     view.addSubview(details);
     const context = { ns: bridge.ns, objc: bridge.objc, widgets, view };
     const controls = {};
+    const renderProblems = {};
 
     spec.rows.forEach((row, index) => {
         view.addSubview(widgets.makeLabel(
@@ -276,21 +262,36 @@ function buildForm(bridge, spec, widgets) {
             labelRect(index, rowCount)
         ));
 
-        const control = ADD_ROW[row.kind](
+        const { control, hint } = ADD_ROW[row.kind](
             context,
             row,
             controlRect(index, rowCount)
         );
 
         control.setAccessibilityLabel(row.label);
-        control.setAccessibilityHelp([
-            row.invalid ? "Invalid value. Correct this setting." : "",
-            row.hint ?? row.options.map((option) => option.label).join("; ")
-        ].filter(Boolean).join(" "));
+        const rule = row.hint ?? row.options.map((option) => option.label).join("; ");
+        let clearInvalid = null;
+        let previous = null;
+        renderProblems[row.key] = (problem) => {
+            if (previous === problem) { return; }
+            if (problem && !previous) { clearInvalid = widgets.markInvalid(bridge.ns, control, bridge.objc); }
+            if (!problem && previous) { clearInvalid(); clearInvalid = null; }
+            if (hint) { widgets.markHintInvalid(bridge.ns, hint, Boolean(problem)); }
+            control.setAccessibilityHelp([problem, rule].filter(Boolean).join(" "));
+            previous = problem;
+        };
+        renderProblems[row.key](row.invalid ? "Invalid value. Correct this setting." : "");
         controls[row.key] = control;
     });
 
-    const built = { view, controls, details };
+    const built = {
+        view, controls, details,
+        showProblems(problems) {
+            const byField = new Map(problems?.map((issue) => [issue.field ?? issue.key, issue.message]));
+            for (const { key } of spec.rows) { renderProblems[key](byField.get(key) ?? ""); }
+            return spec.rows.find((row) => byField.has(row.key))?.key;
+        }
+    };
     built.controller = modeController(bridge, built, spec);
     return built;
 }
@@ -377,7 +378,14 @@ function settingsModal(bridge, spec, widgets = WIDGETS) {
     const run = () => runDetailsModal(bridge, alert, [built.details]);
     return { built, alert,
         run: (changed) => changed ? runWithEdits(bridge, { spec, built, primary: alert.buttons.objectAtIndex(0) }, run, changed) : run(),
-        answers: () => readControls(bridge, spec, controls) };
+        showProblems(problems, focusInvalid = false) {
+            const first = built.showProblems(problems);
+            if (focusInvalid && first) {
+                alert.window.initialFirstResponder = controls[first];
+                alert.window.makeFirstResponder(controls[first]);
+            }
+        },
+        answers: (commit = true) => readControls(bridge, spec, controls, commit) };
 }
 
 function presentForm(bridge, spec, widgets = WIDGETS) {

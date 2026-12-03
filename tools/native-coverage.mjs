@@ -1,36 +1,59 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { validateCoverage, coverageSubject } from "./coverage-evidence.mjs";
+import { nativeGaps, readV8Coverage } from "./coverage.mjs";
+import { coverageProducers } from "./native-matrix.mjs";
 import { nativeExcluded, nativeScope } from "./pure-modules.mjs";
-import { deserializeCoverage, nativeGaps, readV8Coverage, serializeCoverage } from "./coverage.mjs";
+import { root } from "./repository.mjs";
 
-/*
- * Coverage of the native suites. A job runs its suites with NODE_V8_COVERAGE
- * set, after `source` has put the source in the artifact's place, then
- * `record` keeps what ran. The `gate` job merges every job's record and
- * requires the native scope to have run in full on some platform.
- *
- *   node tools/native-coverage.mjs source
- *   node tools/native-coverage.mjs record <v8-directory> <record.json>
- *   node tools/native-coverage.mjs gate <directory of records>
- */
+// A source runner lives outside dist/. The snapshot covers all source inputs
+// and is taken before the suites start, independently of the reported spans.
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const manifestInputs = [".node-version", "package.json", "package-lock.json"];
+const glob = (patterns) => fs.globSync(patterns, { cwd: root }).map((file) => file.split(path.sep).join("/"));
+const sourceInputs = [...glob("src/**/*.js"), ...manifestInputs];
+const files = glob(nativeScope).filter((file) => !nativeExcluded.includes(file));
+const scope = new Map(files.map((file) => [file, read(file)]));
+const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+const subject = coverageSubject(commit, new Map(sourceInputs.map((file) => [file, fs.readFileSync(path.join(root, file))])));
+const producers = coverageProducers();
 
-const ARTIFACT = "dist/Image-Files-to-PDF.cjs";
+function snapshotAt(runner) { return `${runner}.subject.json`; }
 
 const [, , command, ...args] = process.argv;
 if (command === "source") {
-    // The suites start the CLI by its artifact path; run the source behind that path.
-    fs.writeFileSync(ARTIFACT, "\"use strict\";\nrequire(\"../src/cli/entry.js\");\n");
+    const [runner] = args;
+    const destination = path.resolve(runner);
+    const dist = path.join(root, "dist");
+    const parent = fs.realpathSync(path.dirname(destination));
+    if (parent === dist || parent.startsWith(`${dist}${path.sep}`)) {
+        throw new Error("Native coverage runners must be outside dist/.");
+    }
+    fs.writeFileSync(destination, `"use strict";\nrequire(${JSON.stringify(path.join(root, "src", "cli", "entry.js"))});\n`, { flag: "wx" });
+    fs.writeFileSync(snapshotAt(destination), JSON.stringify(subject), { flag: "wx" });
 } else if (command === "record") {
-    const [directory, record] = args;
-    fs.writeFileSync(record, serializeCoverage(readV8Coverage(directory, process.cwd())));
+    const [directory, record, runner, producer] = args;
+    const snapshot = JSON.parse(fs.readFileSync(snapshotAt(runner), "utf8"));
+    if (snapshot.commit !== subject.commit || snapshot.digest !== subject.digest) { throw new Error("Native coverage inputs changed during the suite."); }
+    const expected = producers.get(producer);
+    if (!expected || expected.platform !== process.platform || expected.arch !== process.arch) {
+        throw new Error(`Unexpected native coverage producer or host: ${producer}.`);
+    }
+    const coverage = Object.fromEntries(readV8Coverage(directory, root, (file) => scope.has(file)));
+    fs.writeFileSync(record, JSON.stringify({ producer, facts: expected, subject, coverage }));
 } else if (command === "gate") {
     const [directory] = args;
-    const records = fs.readdirSync(directory, { recursive: true }).filter((name) => name.endsWith(".json"))
-        .map((name) => deserializeCoverage(fs.readFileSync(path.join(directory, name), "utf8")));
-    if (records.length === 0) { throw new Error(`No coverage records in ${directory}`); }
-    const files = fs.globSync(nativeScope).filter((file) => !nativeExcluded.includes(file));
-    const gaps = nativeGaps(records, files, (file) => fs.readFileSync(file, "utf8"));
-    process.stdout.write(`Native coverage from ${records.length} records over ${files.length} files.\n`);
+    const records = fs.readdirSync(directory, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => {
+        const document = JSON.parse(fs.readFileSync(path.join(directory, file), "utf8"));
+        if (file !== path.join(`native-coverage-${document.producer}`, "coverage.json")) {
+            throw new Error(`Native coverage artifact and producer disagree: ${file}.`);
+        }
+        return document;
+    });
+    const verified = validateCoverage(records, { subject, scope, producers });
+    const gaps = nativeGaps(verified, scope.keys(), (file) => scope.get(file));
+    process.stdout.write(`Native coverage from ${records.length} records over ${scope.size} files.\n`);
     if (gaps.length > 0) {
         process.stderr.write(`Native coverage is not complete:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\n`);
         process.exitCode = 1;

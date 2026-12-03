@@ -22,8 +22,9 @@ test("core owns file-selection policy and its receipt codes",()=>{
 });
 
 test("every selection refusal code reads as a full sentence",()=>{
-    assert.deepEqual(Object.keys(SELECTION_REASONS),["folder","given-order-folder","unsupported-format","not-a-file","not-a-path","remote-url","not-a-folder",
-        "package","link","special-file","unreadable","unexaminable","folder-changed","empty-folder"]);
+    assert.deepEqual(Object.keys(SELECTION_REASONS),["folder","given-order-folder","unsupported-format","not-a-file","not-a-path",
+        "ambiguous-path","unrepresentable-name","remote-url","not-a-folder",
+        "package","link","special-file","unreadable","unexaminable","folder-changed","folder-too-large","empty-folder"]);
     for(const code of Object.keys(SELECTION_REASONS)) { assert.match(selectionRefusal("/x",code).reason,/^[A-Z].*\.$/u,code); }
 });
 

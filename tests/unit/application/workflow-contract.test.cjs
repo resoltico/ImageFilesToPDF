@@ -74,21 +74,19 @@ test("setup phases and the no-images branch close progress before a result can b
     assert.deepEqual(events,["progressCheckingTools","progressFindingImages","closed"]);
 });
 
-test("elapsed measures processing and excludes time spent choosing settings", async (context) => {
+test("elapsed excludes settings time and survives a backward wall-clock jump", async (context) => {
     context.mock.timers.enable({ apis: ["Date"], now: 0 });
+    let duration = 0;
     const { app, caps } = fixture({ faults: { run([, operation]) {
-        if (operation === "thumbnail") { context.mock.timers.tick(1000); }
-        return undefined;
+        if (operation === "thumbnail") { context.mock.timers.setTime(30000); duration += 1000.2; }
     } } });
     const invocation = { settings, timestamp: "20261029_010203", inputItems: ["/source.png"] };
-    const interaction = { kind: "interactive" };
-    interaction.settings = () => { context.mock.timers.tick(120000); return settings; };
-    const result = (await run(app, invocation, { interaction, capabilities: caps }));
+    const interaction = { kind: "interactive", settings() { context.mock.timers.tick(120000); duration += 120000; return settings; } };
+    const result = await run(app, invocation, { interaction, capabilities: caps, duration: () => duration });
     assert.equal(result.state, "complete");
     assert.equal(result.elapsedMs, 1000);
-    assert.equal(Date.now(), 121000);
+    assert.equal(Date.now(), 30000);
 });
-
 test("progress is told the units of work and the image count before the job runs", async () => {
     const { app, caps } = fixture();
     const started = [];
@@ -134,9 +132,9 @@ test("empty and all-rejected selections keep workspace diagnostics without reque
 
 test("late teardown and reporting faults keep a confirmed output and elapsed time", async () => {
     const { app, caps } = fixture();
-    const ticks = [0, 1000, 2500];
+    const ticks = [1000, 2500];
     const receipt = await run(app, { settings, inputItems: ["/source.png"] }, { interaction: { kind: "unattended" },
-        capabilities: caps, now: () => new Date(ticks.shift()), close() { throw new Error("Helper close failed."); } });
+        capabilities: caps, duration: () => ticks.shift(), close() { throw new Error("Helper close failed."); } });
     const result = failedRun(new Error("Transport failed."), receipt);
     assert.equal(result.documents[0].output, "/source.pdf");
     assert.equal(result.elapsedMs, 1500);
@@ -171,10 +169,10 @@ test("clock and observer teardown faults cannot prevent native teardown or erase
     let clocks = 0;
     const receipt = await run(app, { settings, inputItems: ["/source.png"] }, {
         interaction: { kind: "unattended" }, capabilities: caps, progress,
-        now() {
-            if (clocks === 2) { throw new Error("Completion clock failed."); }
+        duration() {
+            if (clocks === 1) { throw new Error("Completion clock failed."); }
             clocks += 1;
-            return new Date(0);
+            return 0;
         },
         close: () => { closed = true; }
     });
@@ -238,23 +236,25 @@ test("an exact plan and conversion share settings, order and destination before 
         destination: { kind: "file", path: "/output/exact.pdf" } };
     const result = await run(app, { ...invocation, operation: "plan" }, options);
     assert.equal(result.state, "complete");
-    assert.deepEqual(result.plan.documents, [{ intended: "/output/exact.pdf", sources: ["/page10.png", "/page2.png"] }]);
+    assert.deepEqual(result.plan.documents, [{ target: { kind: "exact-file", path: "/output/exact.pdf", occupancy: "available" }, sources: ["/page10.png", "/page2.png"] }]);
     assert.deepEqual(result.duplicates, [{ path: "/page2.png", admitted: "/page2.png", kind: "image" }]);
     assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
     const converted = await run(app, invocation, { ...options, reclaim: () => [] });
-    assert.deepEqual(converted.documents.map(({ intended, sources }) => ({ intended, sources })), result.plan.documents);
+    assert.deepEqual(converted.documents.map(({ intended, sources }) => [intended, sources]), result.plan.documents.map(({ target, sources }) => [target.path, sources]));
     assert.equal(converted.documents[0].output, "/output/exact.pdf");
 });
 
-test("an advisory directory plan labels names provisional and conversion refuses any known occupied target before rendering", async () => {
+test("an advisory directory plan reports observed directory targets and conversion refuses any known occupied target before rendering", async () => {
     const { app, caps, operations } = exactFixture({ occupied: (file) => file === "/output/page10.pdf" });
     const invocation = { settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
         destination: { kind: "directory", path: "/output/" } };
     const options = { capabilities: caps, operations, interaction: { kind: "unattended" } };
     const planned = await run(app, { ...invocation, operation: "plan" }, options);
-    assert.deepEqual([planned.plan.provisionalNames, planned.state], [true, "complete"]);
-    assert.deepEqual(planned.plan.documents.map(({ intended }) => intended), ["/output/page2.pdf", "/output/page10.pdf"]);
-    assert.deepEqual(planned.diagnostics.map(({ code, params }) => [code, params.path]), [["provisional-output-occupied", "/output/page10.pdf"]]);
+    assert.equal(planned.state, "complete");
+    assert.deepEqual(planned.plan.documents.map(({ target }) => target), [
+        { kind: "exact-directory", path: "/output/page2.pdf", occupancy: "available" },
+        { kind: "exact-directory", path: "/output/page10.pdf", occupancy: "occupied" }
+    ]);
     const refused = await run(app, invocation, options);
     assert.equal(refused.issues[0].code, "output-exists");
     assert.deepEqual(refused.documents, []);
@@ -287,7 +287,7 @@ test("Finder can revise a preview and accepts only the final page settings", asy
     const interaction = {
         kind: "interactive",
         settings(context, issues) { stamps.push(issues?.[0]?.code); return answers.shift(); },
-        preview(plan) { previews.push(plan.documents.map(({ intended }) => intended)); return previews.length === 2; },
+        preview(plan) { previews.push(plan.documents.map(({ target }) => target.path)); return previews.length === 2; },
         acceptSettings(accepted) { stamps.push(accepted.mode); }
     };
     const receipt = await run(app, { inputItems: ["/page2.png"] }, { capabilities: caps, operations, interaction });
@@ -333,9 +333,9 @@ test("advisory runs retain empty, partial and occupied plans without authorizing
     const cases = [
         { inputItems: [], issues: ["no-images"], rejected: [], documents: [] },
         { inputItems: ["/page2.png", "/notes.txt"], issues: [], rejected: ["/notes.txt"],
-            documents: [{ intended: "/out/result.pdf", sources: ["/page2.png"] }] },
+            documents: [{ target: { kind: "exact-file", path: "/out/result.pdf", occupancy: "available" }, sources: ["/page2.png"] }] },
         { inputItems: ["/page2.png"], issues: ["output-exists"], rejected: [],
-            documents: [{ intended: "/out/result.pdf", sources: ["/page2.png"] }] }
+            documents: [{ target: { kind: "exact-file", path: "/out/result.pdf", occupancy: "occupied" }, sources: ["/page2.png"] }] }
     ];
     for (const [index, sample] of cases.entries()) {
         const { app, caps, operations } = exactFixture({ occupied: () => index === 2 });
@@ -360,8 +360,8 @@ test("Finder requires an issue-free preview even if an adapter accepts a conflic
     const selected = [];
     const interaction = {
         kind: "interactive",
-        settings(context, issues) {
-            notices.push(issues?.map(({ code }) => code));
+        settings(context, issues, revision) {
+            notices.push({ issues, revision });
             const path = drafts.shift();
             assert.ok(path, "unexpected return to settings");
             return { values: settings, destination: { kind: "file", path } };
@@ -369,13 +369,13 @@ test("Finder requires an issue-free preview even if an adapter accepts a conflic
         preview({ documents }, issues) {
             assert.equal(selected.length, 0, "settings must not be persisted before preview acceptance");
             assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
-            assert.equal(issues.length, documents[0].intended.endsWith("/held.pdf") ? 1 : 0);
+            assert.equal(issues.length, documents[0].target.path.endsWith("/held.pdf") ? 1 : 0);
             return true;
         },
         acceptSettings(value) { selected.push(value); }
     };
     const result = await run(app, { inputItems: ["/page2.png"] }, { capabilities: caps, operations, interaction });
-    assert.deepEqual(notices, [undefined, ["output-exists"]]);
+    assert.deepEqual(notices, [{ issues: undefined, revision: undefined }, { issues: undefined, revision: true }]);
     assert.deepEqual(selected, [settings]);
     assert.equal(result.documents[0].output, "/out/fresh.pdf");
 });

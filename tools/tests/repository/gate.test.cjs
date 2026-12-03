@@ -101,3 +101,158 @@ test("the repository's own workflows pass actionlint", async () => {
     assert.equal(typeof hasActionlint(), "boolean");
     assert.match(await checkWorkflows(), /^\d+ workflows/u);
 });
+
+test("required hosted static analysis refuses missing tools", () => {
+    const { spawnSync } = require("node:child_process");
+    const path = require("node:path");
+    const result = spawnSync(process.execPath, [path.join(__dirname, "../../lint.mjs")],
+        { env: { ...process.env, PATH: "", IFTP_REQUIRE_STATIC_TOOLS: "1" }, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Required source analyzers unavailable: shellcheck, actionlint/u);
+});
+
+test("native shell syntax and installed workflow analyzers reject invalid files", async () => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { checkScript } = await import("../../lint/shell-rules.mjs");
+    const { runActionlint, hasActionlint } = await import("../../lint/workflow-rules.mjs");
+    using folder = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-static-controls-"));
+    const shell = path.join(folder.path, "invalid.sh");
+    fs.writeFileSync(shell, "if true; then\n");
+    assert.throws(() => checkScript(shell), /unexpected end of file/u);
+    if (hasActionlint()) {
+        const workflow = path.join(folder.path, "invalid.yml");
+        fs.writeFileSync(workflow, "on: push\njobs:\n  example:\n    unknown-option: true\n");
+        assert.throws(() => runActionlint([workflow]), /Command failed/u);
+    }
+});
+
+async function requiredAnalyzersAvailable() {
+    const { hasActionlint } = await import("../../lint/workflow-rules.mjs");
+    const { hasShellcheck } = await import("../../lint/shell-rules.mjs");
+    return hasActionlint() && hasShellcheck();
+}
+
+function populateGateFixture(folder) {
+    const { cpSync, readdirSync, symlinkSync } = require("node:fs");
+    const path = require("node:path");
+    const root = path.resolve(__dirname, "../../..");
+    const rootFiles = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+    for (const entry of [...rootFiles, ".github", "dist", "src", "tests", "tools"]) {
+        cpSync(path.join(root, entry), path.join(folder, entry), { recursive: true });
+    }
+    symlinkSync(path.join(root, "node_modules"), path.join(folder, "node_modules"), "junction");
+}
+
+function requiredGate(cwd) {
+    const { spawnSync } = require("node:child_process");
+    return spawnSync(process.execPath, ["tools/lint.mjs"], {
+        cwd, env: { ...process.env, IFTP_REQUIRE_STATIC_TOOLS: "1" }, encoding: "utf8"
+    });
+}
+
+test("the source gate refuses real composite shell syntax errors", async (context) => {
+    const { mkdtempDisposableSync, readFileSync, writeFileSync } = require("node:fs");
+    const { tmpdir } = require("node:os");
+    const path = require("node:path");
+    if (!await requiredAnalyzersAvailable()) { context.skip("Requires ShellCheck and actionlint"); return; }
+    using fixture = mkdtempDisposableSync(path.join(tmpdir(), "iftp-composite-hook-"));
+    populateGateFixture(fixture.path);
+    const action = path.join(fixture.path, ".github/actions/source-quality/action.yml");
+    const original = readFileSync(action, "utf8");
+    const invalid = original.replace("run: npm run quality", "run: if true; then");
+    assert.notEqual(invalid, original);
+    writeFileSync(action, invalid);
+    const result = requiredGate(fixture.path);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /source-quality[/\\]action\.yml: composite action validation failed/u);
+    assert.match(result.stderr, /shellcheck reported issue|SC10\d\d/u);
+});
+
+test("the required source gate checks quoted steps and block-style runner labels", async (context) => {
+    const { mkdtempDisposableSync, writeFileSync } = require("node:fs");
+    const { tmpdir } = require("node:os");
+    const path = require("node:path");
+    if (!await requiredAnalyzersAvailable()) { context.skip("Requires ShellCheck and actionlint"); return; }
+    using fixture = mkdtempDisposableSync(path.join(tmpdir(), "iftp-workflow-policy-"));
+    populateGateFixture(fixture.path);
+    const file = path.join(fixture.path, ".github/workflows/policy-fixture.yml");
+    const pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+    const check = (runner, action) => {
+        writeFileSync(file, `name: policy-fixture\non: push\njobs:\n  example:\n    runs-on:${runner}\n    steps:\n      - "uses": ${action}\n`);
+        return requiredGate(fixture.path);
+    };
+    const quotedTag = check(' "ubuntu-24.04"', "actions/checkout@v7");
+    assert.equal(quotedTag.status, 1, quotedTag.stdout + quotedTag.stderr);
+    assert.match(quotedTag.stderr, /policy-fixture\.yml: actions must be pinned .*actions\/checkout@v7/u);
+    const floatingList = check("\n      - ubuntu-latest", `"${pin}"`);
+    assert.equal(floatingList.status, 1, floatingList.stdout + floatingList.stderr);
+    assert.match(floatingList.stderr, /policy-fixture\.yml: runner images must be named, not floating: ubuntu-latest/u);
+    for (const runner of [' "ubuntu-24.04"', '\n      - "ubuntu-24.04"']) {
+        const valid = check(runner, `"${pin}"`);
+        assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+        assert.match(valid.stdout, /4 workflows, actionlint passed/u);
+    }
+});
+
+function assertEmittedRunners(result) {
+    assert.equal(result.status, 0, result.stderr);
+    const [linux, windows] = result.stdout.trim().split("\n");
+    assert.deepEqual(JSON.parse(linux.slice("linux=".length)).include.map(({ runner }) => runner),
+        ["ubuntu-24.04-arm", "ubuntu-24.04"]);
+    assert.deepEqual(JSON.parse(windows.slice("windows=".length)).runner, ["windows-11-arm"]);
+}
+
+test("the native CI producer and source gate refuse a floating generated runner", async () => {
+    const { spawnSync } = require("node:child_process");
+    const { mkdtempDisposableSync, readFileSync, writeFileSync } = require("node:fs");
+    const { tmpdir } = require("node:os");
+    const path = require("node:path");
+    using fixture = mkdtempDisposableSync(path.join(tmpdir(), "iftp-matrix-policy-"));
+    populateGateFixture(fixture.path);
+    const emit = (mode) => spawnSync(process.execPath, ["tools/native-matrix.mjs", mode], {
+        cwd: fixture.path, encoding: "utf8"
+    });
+    const modes = ["artifact", "coverage"];
+    for (const mode of modes) { assertEmittedRunners(emit(mode)); }
+
+    const file = path.join(fixture.path, "tools/native-matrix.mjs");
+    const original = readFileSync(file, "utf8");
+    const floating = original.replace('runner: "ubuntu-24.04"', 'runner: "ubuntu-latest"');
+    assert.notEqual(floating, original);
+    writeFileSync(file, floating);
+    const rejection = /linux native matrix: runner images must be named, not floating: ubuntu-latest/u;
+    for (const mode of modes) {
+        const invalid = emit(mode);
+        assert.equal(invalid.status, 1, invalid.stdout + invalid.stderr);
+        assert.equal(invalid.stdout, "");
+        assert.match(invalid.stderr, rejection);
+    }
+    if (await requiredAnalyzersAvailable()) {
+        const invalid = requiredGate(fixture.path);
+        assert.equal(invalid.status, 1, invalid.stdout + invalid.stderr);
+        assert.match(invalid.stderr, rejection);
+    }
+});
+
+test("nested composite actions cannot hide an unpinned reference in a quoted YAML value", async () => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { checkCompositeActions } = await import("../../lint/composite-actions.mjs");
+    using fixture = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-composite-pin-"));
+    const parent = path.join(fixture.path, ".github/actions/parent");
+    const nested = path.join(fixture.path, "tools/actions/child");
+    fs.mkdirSync(parent, { recursive: true });
+    fs.mkdirSync(nested, { recursive: true });
+    const pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+    const actionFile = (name, action) => `name: ${name}\ndescription: Check pins.\nruns:\n  using: composite\n  steps:\n    - uses: "${action}"\n`;
+    fs.writeFileSync(path.join(parent, "action.yml"), actionFile("parent", "./tools/actions/child"));
+    const child = path.join(nested, "action.yaml");
+    fs.writeFileSync(child, actionFile("child", pin));
+    assert.match(await checkCompositeActions({ base: fixture.path, available: false }), /^composite actions checked 2/u);
+    fs.writeFileSync(child, actionFile("child", "actions/checkout@v7"));
+    await assert.rejects(() => checkCompositeActions({ base: fixture.path, available: false }),
+        /child[/\\]action\.yaml: actions must be pinned .*actions\/checkout@v7/u);
+});

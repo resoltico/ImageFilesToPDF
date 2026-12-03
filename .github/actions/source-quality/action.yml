@@ -1,0 +1,36 @@
+name: Qualify source
+description: Restore and qualify the checked-out source and committed artifacts.
+inputs:
+  release-tag:
+    description: Tag to check for a release qualification.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install source analyzers
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y shellcheck
+        GOBIN="$RUNNER_TEMP/iftp-bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        echo "$RUNNER_TEMP/iftp-bin" >> "$GITHUB_PATH"
+    - name: Restore dependencies with the pinned npm
+      shell: bash
+      run: |
+        npm_pin=$(node --print 'require("./package.json").packageManager')
+        npm install --global "$npm_pin"
+        test "$(npm --version)" = "${npm_pin#npm@}"
+        npm ci --ignore-scripts
+    - name: Check the release tag
+      if: inputs.release-tag != ''
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.release-tag }}
+      run: node tools/check-tag.mjs "$RELEASE_TAG"
+    - name: Verify the source and committed artifacts
+      shell: bash
+      env:
+        IFTP_REQUIRE_STATIC_TOOLS: "1"
+      run: npm run quality

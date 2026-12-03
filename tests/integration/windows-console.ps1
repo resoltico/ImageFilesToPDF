@@ -1,5 +1,5 @@
 param(
-    [string]$Artifact = (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'),
+    [string]$Artifact = ($env:IFTP_TEST_CLI ?? (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs')),
     [ValidateSet('Stop','Crash','Change','Shim')][string]$Scenario = 'Stop',
     # For Shim: npm's .cmd launcher, which runs Node under cmd.exe.
     [string]$Command = ''

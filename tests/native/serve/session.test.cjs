@@ -15,6 +15,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const { setTimeout } = require("node:timers");
 const { createInterface } = require("node:readline");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+const { engineEventReader } = require("../../../src/finder-wire/outcome.js");
 
 const ENGINE = path.resolve(__dirname, "../../../src/serve/entry.js");
 
@@ -50,6 +51,7 @@ function session(args, opening, answer = () => [], { fault, timeout } = {}) {
         timeout: timeout ?? 30000, killSignal: "SIGKILL"
     });
     const received = [];
+    const reader = engineEventReader();
     let stderr = "";
     child.stderr.on("data", (chunk) => { stderr += chunk; });
     child.stdin.on("error", () => undefined);
@@ -61,7 +63,8 @@ function session(args, opening, answer = () => [], { fault, timeout } = {}) {
         }
     };
     createInterface({ input: child.stdout }).on("line", (line) => {
-        const event = JSON.parse(line);
+        const event = reader.accept(line);
+        if (!event) { return; }
         received.push(event);
         send(answer(event));
     });
@@ -74,7 +77,7 @@ test("a conversation asks for settings and ends with the receipt of a saved PDF"
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") { return [{ type: "settings", values: { ...DEFAULT_SETTINGS, quality: 500 } }]; }
         if (event.type === "settings-invalid") { return [{ type: "settings", values: DEFAULT_SETTINGS }]; }
-        if (event.type === "preview") { return [{ type: "create" }]; }
+        if (event.type === "preview") { return [{ type: "create", previewId: event.previewId }]; }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
@@ -100,7 +103,7 @@ test("Stop during the run ends it with what was done", async (context) => {
     const { image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") { return [{ type: "stop" }]; }
-        if (event.type === "preview") { return [{ type: "create" }]; }
+        if (event.type === "preview") { return [{ type: "create", previewId: event.previewId }]; }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
@@ -162,7 +165,7 @@ test("engine teardown after a save retains the confirmed output, settings and se
     const opening = [{ type: "start", inputItems: [image, image], toolPaths: toolPaths() }];
     const result = await session(["--serve"], opening, (event) => {
         if (event.type === "settings-needed") { return [{ type: "settings", values: DEFAULT_SETTINGS }]; }
-        if (event.type === "preview") { return [{ type: "create" }]; }
+        if (event.type === "preview") { return [{ type: "create", previewId: event.previewId }]; }
         return event.type === "outcome" ? null : [];
     }, { fault: "command-close-fails" });
     assert.equal(result.status, 0, result.stderr);
@@ -190,7 +193,7 @@ test("an engine whose client stops reading mid-run, or before the receipt, ends 
         const lines = createInterface({ input: child.stdout });
         lines.on("line", (line) => {
             const event = JSON.parse(line);
-            if (event.type === "preview") { child.stdin.write('{"type":"create"}\n'); }
+            if (event.type === "preview") { child.stdin.write(`${JSON.stringify({ type: "create", previewId: event.previewId })}\n`); }
             if (event.type === "settings-needed" && at === "progress") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
             if (event.type !== at || at === "progress" && event.phase !== "progressCreatingPdf") { return; }
             lines.close();
@@ -229,7 +232,7 @@ test("paired engine previews exact destinations again after a mode change and wa
         if (event.type === "settings-needed") {
             return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: file } }];
         }
-        if (event.type === "settings-invalid") {
+        if (event.type === "settings-revision") {
             return [{ type: "settings", values: { ...DEFAULT_SETTINGS, mode: "separate", imageMetadata: "strip" },
                 destination: { kind: "directory", path: output } }];
         }
@@ -237,16 +240,69 @@ test("paired engine previews exact destinations again after a mode change and wa
             previews.push(event.plan);
             assert.ok(!fs.existsSync(file));
             assert.deepEqual(fs.readdirSync(output), []);
-            return [{ type: previews.length === 1 ? "change-destination" : "create" }];
+            return [{ type: previews.length === 1 ? "revise" : "create", previewId: event.previewId }];
         }
         return event.type === "outcome" ? null : [];
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(previews.length, 2);
     assert.deepEqual(previews.map(({ settings }) => [settings.mode, settings.imageMetadata]), [["combined", "preserve"], ["separate", "strip"]]);
-    assert.equal(path.normalize(previews[0].documents[0].intended), file);
-    assert.equal(path.normalize(previews[1].documents[0].intended), path.join(output, "photo.pdf"));
+    assert.equal(path.normalize(previews[0].documents[0].target.path), file);
+    assert.equal(path.normalize(previews[1].documents[0].target.path), path.join(output, "photo.pdf"));
     const [{ output: actual }] = result.received.at(-1).receipt.documents;
     assert.equal(path.normalize(actual), path.join(output, "photo.pdf"));
     assert.ok(!fs.existsSync(file));
+});
+
+test("the paired engine refuses direct, stale and blocked Create without publishing", async (context) => {
+    const { folder, image } = workArea(context);
+    for (const scenario of ["direct", "stale", "blocked"]) {
+        const pathToPdf = path.join(folder, `${scenario}.pdf`);
+        if (scenario === "blocked") { fs.writeFileSync(pathToPdf, "keep"); }
+        let earlierPreview = 0;
+        const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
+            if (event.type === "settings-needed" && scenario === "direct") { return [{ type: "create", previewId: 1 }]; }
+            if (event.type === "settings-needed" || event.type === "settings-revision") {
+                return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: pathToPdf } }];
+            }
+            if (event.type === "preview") {
+                if (scenario === "stale" && earlierPreview === 0) {
+                    earlierPreview = event.previewId;
+                    return [{ type: "revise", previewId: earlierPreview }];
+                }
+                assert.equal(event.issues.length, scenario === "blocked" ? 1 : 0);
+                return [{ type: "create", previewId: earlierPreview || event.previewId }];
+            }
+            return event.type === "outcome" ? null : [];
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.ok(!result.received.some(({ type }) => type === "settings-accepted"), scenario);
+        const { receipt } = result.received.at(-1);
+        assert.deepEqual(receipt.documents, []);
+        assert.ok(receipt.issues.some(({ stage, diagnostic }) => stage === "transport" && /out of order/u.test(diagnostic.message)), scenario);
+        if (scenario === "blocked") { assert.equal(fs.readFileSync(pathToPdf, "utf8"), "keep"); }
+        else { assert.ok(!fs.existsSync(pathToPdf)); }
+    }
+});
+
+test("an exact target occupied after preview is refused without replacing it", async (context) => {
+    const { folder, image } = workArea(context);
+    const output = path.join(folder, "new.pdf");
+    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
+        if (event.type === "settings-needed") {
+            return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: output } }];
+        }
+        if (event.type === "preview") {
+            assert.deepEqual(event.issues, []);
+            assert.equal(event.plan.documents[0].target.occupancy, "available");
+            fs.writeFileSync(output, "later occupant", { flag: "wx" });
+            return [{ type: "create", previewId: event.previewId }];
+        }
+        return event.type === "outcome" ? null : [];
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const { receipt } = result.received.at(-1);
+    assert.deepEqual(receipt.documents, []);
+    assert.ok(receipt.issues.some(({ code }) => code === "output-exists"));
+    assert.equal(fs.readFileSync(output, "utf8"), "later occupant");
 });

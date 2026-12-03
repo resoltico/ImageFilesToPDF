@@ -127,7 +127,7 @@ test("same-size original replacement during destination copying cannot publish o
     const original = read(staged);
     let changed = false, claims = 0;
     job.publication.link = () => { claims += 1; return { state: "cross-device" }; };
-    job.operations.copyBeside = (from, to) => { copyBeside(from, to); changed = true; };
+    job.operations.copyBeside = (from, to) => { const copied = copyBeside(from, to); changed = true; return copied; };
     job.publication.facts = (path) => changed && path === staged ? { identity: "9:9", size: original.size } : read(path);
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
         assert.equal(error.recovery, null); assert.equal(error.issues[0].code, "fault");
@@ -239,4 +239,17 @@ test("a name-readback preservation wrapper keeps the original programming cause 
     const cause = new TypeError("Native name bridge bug.");
     job.publication.actualPath = () => { throw cause; };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => error.cause === cause && error.stack === cause.stack && error.recovery === staged && error.issues[0].code === "fault");
+});
+
+
+test("publication refuses a valid-looking replacement before any claim", async () => {
+    const { app, job } = fixture();
+    const verified = { ...job.publication.facts(staged), version: "original write time" };
+    job.artifacts.get(staged).verified = verified;
+    app.files.set(staged, { ...verified, version: "replacement write time" });
+    app.publication.link = () => assert.fail("Unverified contents cannot be published.");
+    await assert.rejects(() => publishPdf(job, staged, target), (error) =>
+        error.recovery === null && error.issues[0].diagnostic.expected === verified);
+    assert.ok(app.files.has(staged));
+    assert.ok(!app.files.has(target));
 });

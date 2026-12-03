@@ -9,7 +9,8 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { naturalCompare } = inspectModule(require.resolve("../../../src/core/ordering.js"), ["naturalCompare"]);
+const { naturalCompare: compareParts, naturalParts } = inspectModule(require.resolve("../../../src/core/ordering.js"), ["naturalCompare", "naturalParts"]);
+const naturalCompare = (left, right) => compareParts(naturalParts(left), naturalParts(right));
 
 test("a segment counts as numeric only when it is entirely digits", () => {
     // An unanchored test would treat "a1" or "1a" as a number and compare by

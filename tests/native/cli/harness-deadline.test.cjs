@@ -69,7 +69,7 @@ test("Linux escalation reaps a detached native tool before an expired bundled CL
     const sibling = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     const siblingClosed = once(sibling, "close");
     try {
-        const artifact = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+        const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
         const result = await runChild(process.execPath, [artifact, "machine", "plan", "--request", request],
             { env, cwd: folder.path, timeout: 6000, grace: 350 });
         const tool = Number(fs.readFileSync(marker, "ascii"));

@@ -26,7 +26,7 @@ function conversionOperations(operations, tools) {
     const importArgs = (path, pages, settings) => buildPdfcpuImportArgv(tools.pdfcpu, toolPath(path), pages.map(toolPath), settings);
     return {
         ...imageInspection(operations, tools),
-        checkDecode: (path) => operations.run(buildDecodeArgv(tools.vips, toolPath(path)), message("operationCheckingImageData")),
+        checkDecode: (path) => operations.run(buildDecodeArgv(tools.vips, toolPath(path)), message("operationCheckingImageData"), { readOnly: true }),
         prepareImage: (input) => normalizeImage(operations, tools, input),
         pagesFit: (...inputs) => operations.fits(importArgs(...inputs)),
         async importPages(path, pages, settings) {
@@ -39,9 +39,9 @@ function conversionOperations(operations, tools) {
             operations.verifyFile(output, message("artifactAssembledPdf"));
         },
         async pageCount(path) {
-            return readPageCountFrom(await operations.run(buildPdfcpuInfoArgv(tools.pdfcpu, toolPath(path)), message("operationCountingPages")));
+            return readPageCountFrom(await operations.run(buildPdfcpuInfoArgv(tools.pdfcpu, toolPath(path)), message("operationCountingPages"), { readOnly: true }));
         },
-        validate: (path) => operations.run(buildPdfcpuValidateArgv(tools.pdfcpu, toolPath(path)), message("operationValidatingPdf"))
+        validate: (path) => operations.run(buildPdfcpuValidateArgv(tools.pdfcpu, toolPath(path)), message("operationValidatingPdf"), { readOnly: true })
     };
 }
 module.exports = { conversionOperations };

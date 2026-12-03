@@ -9,11 +9,11 @@ const LEFT_FIRST = -1;
 const RIGHT_FIRST = 1;
 
 // A name splits into runs of digits and runs of anything else.
-const PART = /(?<digits>\d+)|\D+/gu;
+const PART = /\d+|\D+/gu;
+const DIGIT_RUN = /\d/u;
 
 function naturalParts(value) {
-    return [...String(value).toLowerCase().matchAll(PART)]
-        .map((match) => ({ text: match[0], numeric: match.groups.digits !== undefined }));
+    return String(value).toLowerCase().match(PART) ?? [];
 }
 
 /** Ordinal order of two strings (or numbers): -1, 0 or 1. */
@@ -51,14 +51,12 @@ function compareNumeric(leftPart, rightPart) {
 function comparePart(leftPart, rightPart) {
     if (leftPart === undefined) { return LEFT_FIRST; }
     if (rightPart === undefined) { return RIGHT_FIRST; }
-    return leftPart.numeric && rightPart.numeric
-        ? compareNumeric(leftPart.text, rightPart.text)
-        : compareText(leftPart.text, rightPart.text);
+    return DIGIT_RUN.test(leftPart) && DIGIT_RUN.test(rightPart)
+        ? compareNumeric(leftPart, rightPart)
+        : compareText(leftPart, rightPart);
 }
 
-function naturalCompare(left, right) {
-    const leftParts = naturalParts(left);
-    const rightParts = naturalParts(right);
+function naturalCompare(leftParts, rightParts) {
     const length = Math.max(leftParts.length, rightParts.length);
 
     for (let index = 0; index < length; index += 1) {
@@ -82,8 +80,8 @@ function naturalCompare(left, right) {
  * numbered folders do.
  */
 function sortImageRecords(records) {
-    return records.slice().sort(
-        (left, right) => naturalCompare(left.path, right.path) || compareText(left.path, right.path)
+    return records.slice().sort((left, right) =>
+        naturalCompare(naturalParts(left.path), naturalParts(right.path)) || compareText(left.path, right.path)
     );
 }
 

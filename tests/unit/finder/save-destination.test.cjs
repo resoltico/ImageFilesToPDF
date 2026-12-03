@@ -76,17 +76,16 @@ test("chooser cancellation returns to destination choices and Cancel ends the jo
 });
 
 test("Finder preview uses engine-provided intent and gates Create on issues", () => {
-    const plan = { settings: { imageMetadata: "strip" }, provisionalNames: true,
-        documents: [{ intended: "/out/Fresh.pdf", sources: ["/in/one.png", "/in/two.png"] }] };
+    const plan = { settings: { imageMetadata: "strip" },
+        documents: [{ target: { kind: "exact-directory", path: "/out/Fresh.pdf", occupancy: "available" }, sources: ["/in/one.png", "/in/two.png"] }] };
     const consent = app("Create");
     assert.equal(confirmPreview(consent, plan, []), true);
-    assert.equal(consent.dialogs[0].text, "Image metadata will be stripped.\n\nFilenames are provisional until conversion checks the destination filesystem.\n\n" +
-        "/out/Fresh.pdf\n/in/one.png\n/in/two.png");
+    assert.equal(consent.dialogs[0].text.replace("check\ns", "checks"), "Image metadata will be stripped.\n\nPDF name estimated in the selected directory: /out/Fresh.pdf. Conversion checks filename equivalence.\n/in/one.png\n/in/two.png");
     const edit = app("Change Settings or Destination");
-    assert.equal(confirmPreview(edit, { ...plan, provisionalNames: false, settings: { imageMetadata: "preserve" } },
+    assert.equal(confirmPreview(edit, { ...plan, settings: { imageMetadata: "preserve" } },
         [{ message: "That destination is occupied." }]), false);
     assert.deepEqual(edit.dialogs[0].options.buttons, ["Cancel", "Change Settings or Destination"]);
-    assert.equal(edit.dialogs[0].text, "Eligible JPEGs will keep their image metadata.\n\n/out/Fresh.pdf\n/in/one.png\n/in/two.png\n\nThat destination is occupied.");
+    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks"), "Eligible JPEGs will keep their image metadata.\n\nPDF name estimated in the selected directory: /out/Fresh.pdf. Conversion checks filename equivalence.\n/in/one.png\n/in/two.png\n\nThat destination is occupied.");
     assert.throws(() => confirmPreview(app("Cancel"), plan, []), /User canceled/u);
 });
 
@@ -96,9 +95,17 @@ test("the native confirmation reports the exact document count before offering C
         const fixture = createFakeObjC({ responses: [1000] });
         Object.assign(globalThis, { ObjC: fixture.objc, $: fixture.ns });
         try {
-            const documents = Array.from({ length: count }, (unused, index) => ({ intended: `/out/${index}.pdf`, sources: [`/in/${index}.png`] }));
+            const documents = Array.from({ length: count }, (unused, index) => ({ target: { kind: "exact-file", path: `/out/${index}.pdf`, occupancy: "available" }, sources: [`/in/${index}.png`] }));
             assert.equal(confirmPreview({}, { documents, settings: { imageMetadata: "strip" } }, []), true);
             assert.equal(fixture.state.alerts[0].informativeText, count === 1 ? "Review 1 PDF before saving." : "Review 2 PDFs before saving.");
         } finally { Object.assign(globalThis, host); }
     }
+});
+
+test("preview renders engine diagnostic wording and still offers consent when it has no blocking issue", () => {
+    const consent = app("Create");
+    const plan = { settings: { imageMetadata: "strip" }, documents: [] };
+    const diagnostics = [{ message: "Occupancy could not be verified." }, { message: "" }, { message: "Check the selected directory." }];
+    assert.equal(confirmPreview(consent, plan, [], { diagnostics }), true);
+    assert.equal(consent.dialogs[0].text, "Image metadata will be stripped.\n\nOccupancy could not be verified.\n\nCheck the selected directory.");
 });

@@ -3,10 +3,11 @@
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { CLI_DEFAULT_SETTINGS, DESTINATION_MODES, TIMESTAMP_DESTINATION } = require("../core/conversion-request.js");
 const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
-const { RUN_OUTCOME } = require("../core/outcomes.js");
+const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT } = require("../core/outcomes.js");
+const { TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
 
 const REQUEST_VERSION = 1;
-const RESULT_VERSION = 2;
+const RESULT_VERSION = 3;
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const text = { type: "string" };
 const path = { ...text, minLength: 1 };
@@ -53,7 +54,7 @@ placementRules.push(when(has("timestamp"), {
 }));
 
 const request = {
-    $schema: DIALECT, title: "Image Files to PDF request v1",
+    $schema: DIALECT, title: `Image Files to PDF request v${REQUEST_VERSION}`,
     ...record({
         schemaVersion: value(REQUEST_VERSION), inputs: { ...array(path), minItems: 1 },
         destination: destinationFor(requestFilePath), settings: record(settings("^\\s*#?[a-fA-F0-9]{6}\\s*$"), []), order: { enum: ["given", "natural"] },
@@ -69,25 +70,34 @@ const issue = record({
 const refusal = record({ code: text, stage: text, path: text, name: text, reason: text, diagnostic: {} },
     ["code", "stage", "path", "name", "reason"]);
 const diagnostics = array({ type: "object" });
+const confirmedStates = Object.keys(DOCUMENT_OUTPUT);
 
 const document = {
     ...record({
-        state: { enum: ["saved", "recovered", "failed", "canceled", "not-started"] },
+        state: { enum: Object.values(DOCUMENT_OUTCOME) },
         sources: nonempty(path), intended: path, pages: count, issues: array(ref("issue")),
         output: path, recovery: path, fatal: boolean, diagnostics
     }, ["state", "sources", "intended", "pages", "issues"]),
     allOf: [
-        { if: { properties: { state: value("saved") } }, then: { required: ["output"] }, else: { not: { required: ["output"] } } },
-        { if: { properties: { state: value("recovered") } }, then: { required: ["recovery"] }, else: { not: { required: ["recovery"] } } },
-        when(properties({ state: { enum: ["saved", "recovered"] } }), properties({ pages: { ...count, minimum: 1 } }))
+        ...Object.entries(DOCUMENT_OUTPUT).map(([state, field]) => ({
+            if: properties({ state: value(state) }), then: has(field), else: { not: has(field) }
+        })),
+        when(properties({ state: { enum: confirmedStates } }), properties({ pages: { ...count, minimum: 1 } }))
     ]
 };
 
 const effectiveSettings = record(settings("^#[A-F0-9]{6}$"));
-const plan = record({
-    settings: effectiveSettings, destination: destinationFor(path), provisionalNames: boolean,
-    documents: array(record({ sources: nonempty(path), intended: path }))
-});
+// The destination-specific rules below constrain the required kind.
+const target = record({ kind: {}, path, occupancy: { enum: Object.values(TARGET_OCCUPANCY) } });
+const plan = {
+    ...record({
+        settings: effectiveSettings, destination: destinationFor(path),
+        documents: array(record({ sources: nonempty(path), target }))
+    }),
+    allOf: ["file", "directory", "beside-sources"].map((kind) =>
+        when(properties({ destination: kindIs(kind) }),
+            properties({ documents: array(properties({ target: kindIs(targetKindFor(kind)) })) })))
+};
 
 const envelope = {
     schemaVersion: value(RESULT_VERSION), toolVersion: { ...text, minLength: 1 }, state: { enum: Object.values(RUN_OUTCOME) },
@@ -106,8 +116,8 @@ const convertFields = {
 const convertResult = {
     ...record({ ...convertFields, elapsedMs: count }, Object.keys(convertFields)),
     allOf: [
-        complete({ settings: effectiveSettings, documents: nonempty(properties({ state: value("saved"), issues: empty })) }),
-        when(properties({ documents: { type: "array", contains: properties({ state: { enum: ["saved", "recovered"] } }) } }),
+        complete({ settings: effectiveSettings, documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) }),
+        when(properties({ documents: { type: "array", contains: properties({ state: { enum: confirmedStates } }) } }),
             properties({ settings: effectiveSettings }))
     ]
 };

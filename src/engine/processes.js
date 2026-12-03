@@ -5,9 +5,10 @@ const { spawn } = require("node:child_process");
 const { dirname } = require("node:path");
 const { setTimeout, clearTimeout } = require("node:timers");
 const { platform, env } = require("node:process");
-const { OperationError, UserCanceled } = require("../core/errors.js");
+const { IssueError, OperationError, UserCanceled } = require("../core/errors.js");
 
 const CHILD_LIMIT_MS = 900000;
+const DRAIN_LIMIT_MS = 1000;
 const OUTPUT_LIMIT = 8388608;
 const WINDOWS_UNITS = 32766;
 const POSIX_BYTES = 122880;
@@ -22,6 +23,56 @@ function fits(argv) {
     return argv.reduce((sum, arg) => sum + Buffer.byteLength(arg) + 1, 0) <= POSIX_BYTES;
 }
 
+function captureOutput(child, terminate) {
+    const stderr = [], stdout = [];
+    let bytes = 0;
+    function collect(target, data) {
+        bytes += data.length;
+        if (bytes > OUTPUT_LIMIT) { terminate("The native command exceeded its output limit."); }
+        else { target.push(data); }
+    }
+    child.stdout.on("data", (data) => collect(stdout, data));
+    child.stderr.on("data", (data) => collect(stderr, data));
+    return () => ({ stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") });
+}
+
+function settleChild(child, resolve) {
+    let deadline = null;
+    let drain = null;
+    let error = "";
+    let forced = false;
+    let output = null;
+    const complete = (status, signal) => {
+        clearTimeout(deadline);
+        clearTimeout(drain);
+        resolve({ status, signal, error, settlement: forced ? "uncertain" : "settled", ...output() });
+    };
+    function abandonOutput(reason) {
+        forced = true;
+        error ||= reason;
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+        complete(child.exitCode, child.signalCode);
+    }
+    function terminate(reason) {
+        if (forced) { return; }
+        forced = true;
+        error ||= reason;
+        child.kill("SIGKILL");
+        drain ??= setTimeout(() => abandonOutput(reason), DRAIN_LIMIT_MS);
+    }
+    function exited() {
+        clearTimeout(deadline);
+        drain ??= setTimeout(() => abandonOutput("The native command did not drain its output."), DRAIN_LIMIT_MS);
+    }
+    output = captureOutput(child, terminate);
+    deadline = setTimeout(() => terminate("The native command timed out."), CHILD_LIMIT_MS);
+    child.on("error", (cause) => { error ||= cause.message; });
+    child.once("exit", exited);
+    child.once("close", complete);
+}
+
 function runChild(argv, options) {
     return new Promise((resolve) => {
         const [file, ...args] = argv;
@@ -29,25 +80,7 @@ function runChild(argv, options) {
             cwd: dirname(file), env: { ...env, LC_ALL: "C", TZ: "UTC", ...options.env },
             detached: options.detached ?? true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
         });
-        const stderr = [], stdout = [];
-        let bytes = 0, error = "";
-        function terminate(reason) {
-            error ||= reason;
-            child.kill("SIGKILL");
-        }
-        function collect(target, data) {
-            bytes += data.length;
-            if (bytes > OUTPUT_LIMIT) { if (!error) { terminate("The native command exceeded its output limit."); } }
-            else { target.push(data); }
-        }
-        child.stdout.on("data", (data) => collect(stdout, data));
-        child.stderr.on("data", (data) => collect(stderr, data));
-        child.on("error", (cause) => { error ||= cause.message; });
-        const deadline = setTimeout(() => terminate("The native command timed out."), CHILD_LIMIT_MS);
-        child.once("close", (status, signal) => {
-            clearTimeout(deadline);
-            resolve({ status, signal, error, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") });
-        });
+        settleChild(child, resolve);
     });
 }
 
@@ -69,10 +102,11 @@ function commandSession() {
     };
 }
 
-function commandOutput(result, argv, label) {
+function commandOutput(result, argv, label, readOnly = false) {
     if (result.status === 0 && !result.error) { return result.stdout; }
     const detail = result.error || result.stderr || result.stdout || String(result.signal ?? result.status);
-    throw new OperationError(wording("nativeCommandFailedForOperation", { label }), { command: JSON.stringify(argv), params: { label }, diagnostic: { message: detail.trim() } });
+    const ErrorKind = result.settlement === "uncertain" && !readOnly ? IssueError : OperationError;
+    throw new ErrorKind(wording("nativeCommandFailedForOperation", { label }), { command: JSON.stringify(argv), params: { label }, diagnostic: { message: detail.trim(), ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
 }
 
 module.exports = { commandSession, commandOutput };

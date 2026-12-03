@@ -1,5 +1,5 @@
 "use strict";
-const { RUN_OUTCOME } = require("./outcomes.js");
+const { RUN_OUTCOME, ISSUE } = require("./outcomes.js");
 const { dirname, basename } = require("./paths.js");
 
 const FIXED_SUMMARIES = new Map([
@@ -11,10 +11,10 @@ const FIXED_SUMMARIES = new Map([
 ]);
 
 function summaryKind(outcome, counts) {
+    if (outcome.issues.some(({ code }) => code === ISSUE.unconfirmedOutcome)) { return "unconfirmed"; }
     const kind = FIXED_SUMMARIES.get(outcome.state);
     if (kind === undefined) { throw new Error(`Unknown run outcome: ${outcome.state}`); }
     if (kind) { return kind; }
-    if (counts["not-started"] > 0) { return "stopped"; }
     if (outcome.documents.length === 0 && outcome.issues.every((issue) => issue.code === "no-images")) { return "nothing-to-convert"; }
     // A run with no documents and no issues was settled above as nothing to convert.
     if (counts.saved === outcome.documents.length && outcome.issues.length === 0 &&

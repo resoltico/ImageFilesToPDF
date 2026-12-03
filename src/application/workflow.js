@@ -10,15 +10,15 @@ const { selectionContext, selectionEvidence } = require("../core/selection-polic
 const { validateSettings } = require("../core/settings.js");
 const { AUTOMATIC_DESTINATION, destinationIssues, resolvedDestination, invalidRequest } = require("../core/conversion-request.js");
 const { ISSUE, RUN_OUTCOME, runOutcome, noImagesIssue, issuesOf } = require("../core/outcomes.js");
-const { planDocuments } = require("./planner.js");
+const { planDocuments, requirePlanParent } = require("./planner.js");
 
 async function prepare(options, advisory) {
     options.progress.phase("progressCheckingTools");
-    const conversion = await options.conversion();
+    const conversion = await options.conversion(advisory ? "inspection" : "conversion");
     const capabilities = await options.capabilities();
     const { tree, sources, publication, destinationNames } = capabilities;
     if (!tree || !sources || !publication || typeof destinationNames?.groups !== "function" ||
-        ["facts", "readable", "capture", "prefix", "pngCount"].some((method) => typeof sources[method] !== "function")) {
+        ["facts", "readable", "capture", "verifyCaptured", "prefix", "pngCount"].some((method) => typeof sources[method] !== "function")) {
         throw new OperationError(message("filesystemCapabilitiesUnavailable"));
     }
     if (!advisory) {
@@ -38,17 +38,17 @@ async function select(invocation, { operations, progress }, { tree, sources, con
 
 function describePlan(settings, destination, planned) {
     return {
-        settings, destination, provisionalNames: planned.provisionalNames,
-        documents: planned.documents.map((document) => ({
-            sources: document.sources.map((source) => source.path), intended: document.destination
+        settings, destination,
+        documents: planned.documents.map((document, index) => ({
+            sources: document.sources.map((source) => source.path), target: planned.targets[index]
         }))
     };
 }
 
 function requestPlan(invocation, selection, ports, advisory) {
-    const { settings, destination, timestamp } = invocation;
-    const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory }, ports);
-    return { ...planned, description: describePlan(settings, destination, planned) };
+    const { settings, destination, timestamp, previewParent } = invocation;
+    const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
+    return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
 }
 
 function normalizeIntent(request, operations) {
@@ -78,11 +78,12 @@ async function confirmDraft(answer, selection, options, ports) {
     if (!draft.request) { return draft; }
     const { request, preview } = draft;
     if (preview) {
-        const accepted = await options.interaction.preview(preview.description, preview.issues, preview.diagnostics);
-        if (!accepted || preview.issues.length > 0) { return { issues: preview.issues }; }
+        const accepted = await options.interaction.preview(preview.description, preview.issues);
+        if (!accepted || preview.issues.length > 0) { return { revision: true }; }
+        requirePlanParent(ports.destinationNames, request.destination, preview.exactParent);
     }
     options.interaction.acceptSettings(settings);
-    return { request };
+    return { request: { ...request, previewParent: preview?.exactParent } };
 }
 
 async function interactiveRequest(selection, options, ports, run) {
@@ -96,18 +97,18 @@ async function interactiveRequest(selection, options, ports, run) {
     run.stage = "settings-interaction";
     let result = {};
     do {
-        const answer = await interaction.settings(context, result.issues);
+        const answer = await interaction.settings(context, result.issues, result.revision);
         result = await confirmDraft(answer, selection, options, ports);
     } while (!result.request);
     return result.request;
 }
 
 async function executePlan(settings, environment, options, { run, planned }) {
-    const { operations, now, progress } = options;
+    const { operations, duration, progress } = options;
     Object.assign(run, { stage: "execution", settings });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });
-    const started = now();
+    const started = duration();
     const job = await createJob(operations, settings, { ...environment, progress }, planned.documents);
     Object.assign(run, { started });
     await runJob(job, run);
@@ -134,15 +135,15 @@ async function processRequest(invocation, options, run) {
     run.issues.push(...planned.issues);
     if (advisory) {
         run.plan = planned.description;
-        options.progress.diagnostics.push(...planned.diagnostics);
+        return;
     }
-    if (advisory || run.issues.length > 0) { return; }
+    if (run.issues.length > 0) { return; }
 
     await executePlan(request.settings, environment, options, { run, planned });
 }
 
-async function finish(run, { now, progress, close }) {
-    try { if (run.started !== undefined) { run.elapsedMs = Math.max(0, now() - run.started); } }
+async function finish(run, { duration, progress, close }) {
+    try { if (run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started)); } }
     catch (error) { run.issues.push(...issuesOf(error, "execution")); }
     try { progress.close(); }
     catch (error) { run.issues.push(...issuesOf(error, "cleanup")); }

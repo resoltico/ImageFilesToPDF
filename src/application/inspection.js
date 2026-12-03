@@ -28,13 +28,13 @@ async function fileCandidates(ports, images, rejected) {
     return candidates;
 }
 
-async function inspectBatch(ports, batch, completed, includeResult) {
+async function inspectWithFallback(ports, batch, includeResult, fallbackProgress) {
     let facts = null;
     try { facts = await ports.inspect(batch); }
     catch (error) {
         expectedFailure(error);
         for (const [index, entry] of batch.entries()) {
-            ports.checked(completed + index);
+            fallbackProgress?.(index);
             includeResult(entry, await ports.inspectOne(entry));
         }
         return;
@@ -43,11 +43,15 @@ async function inspectBatch(ports, batch, completed, includeResult) {
     batch.forEach((entry, index) => includeResult(entry, facts[index]));
 }
 
+function inspectBatch(ports, batch, completed, includeResult) {
+    return inspectWithFallback(ports, batch, includeResult, (index) => ports.checked(completed + index));
+}
+
 function include(checked, entry, image, rejected) {
     const issues = sourceIssues(image);
     if (issues.length > 0) { rejected.push(sourceRefusal(entry.source.path, issues[0])); }
     else {
-        checked.add({ ...entry.source, admission: { identity: entry.file.identity, version: entry.file.version, image } });
+        checked.add({ ...entry.source, admission: { identity: entry.file.identity, version: entry.file.version, size: entry.file.size, image } });
     }
 }
 
@@ -67,4 +71,4 @@ async function inspectSelection(ports, selection, order) {
     }
     return images.finish();
 }
-module.exports = { inspectSelection };
+module.exports = { inspectSelection, inspectWithFallback };

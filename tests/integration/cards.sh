@@ -31,7 +31,7 @@ cleanup() {
     rm -rf "$WORK"
 }
 trap cleanup EXIT
-SCRIPT="$ROOT/dist/Image-Files-to-PDF.cjs"
+SCRIPT="${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}"
 
 # shellcheck source=tests/integration/lib/assert.sh
 source "$ROOT/tests/integration/lib/assert.sh"

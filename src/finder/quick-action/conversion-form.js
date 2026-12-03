@@ -14,6 +14,10 @@ const FIRST_BUTTON = 1000;
 const ACTIONS = ["submit", "cancel", "choose", "automatic"];
 const STALE_PREVIEW = "The previous preview is stale. Preview the current draft before creating PDFs.";
 
+function sameDraft(left, right) {
+    return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function openDraft(bridge, spec, createModal = settingsModal) {
     const modal = createModal(bridge, {
         ...spec, detail: "Choose the settings and destination, then preview.",
@@ -22,22 +26,27 @@ function openDraft(bridge, spec, createModal = settingsModal) {
     const details = modal.built.details.documentView;
     const primary = modal.alert.buttons.objectAtIndex(0);
     return {
-        show(note, label, onEdit) {
+        show(note, label, onEdit, { problems, focusInvalid } = {}) {
             details.string = note;
             primary.title = label;
-            const openingMode = modal.answers().mode;
+            modal.showProblems(problems, focusInvalid);
+            const opening = modal.answers(false);
             let modeChanged = false;
+            let edited = false;
             const response = modal.run((answers) => {
-                modeChanged ||= answers.mode !== openingMode;
-                const current = onEdit(answers, modeChanged);
+                modeChanged ||= answers.mode !== opening.mode;
+                edited ||= !sameDraft(answers, opening);
+                const current = onEdit(answers, modeChanged, edited);
                 if (bridge.objc.unwrap(primary.title) !== current.label) { primary.title = current.label; }
                 if (bridge.objc.unwrap(details.string) !== current.note) { details.string = current.note; }
+                modal.showProblems(current.problems);
             });
             if (response === MODAL_UNAVAILABLE) { return null; }
             const action = ACTIONS[response - FIRST_BUTTON] ?? "cancel";
             if (action === "cancel") { throw new UserCanceled(); }
-            return { action, primary: bridge.objc.unwrap(primary.title), answers: modal.answers(),
-                modeChanged };
+            const answers = modal.answers();
+            return { action, primary: bridge.objc.unwrap(primary.title), answers, modeChanged,
+                edited: edited || !sameDraft(answers, opening) };
         },
         choose: (settings, draft) => nativeDestination(bridge, isSeparateMode(settings), draft)
     };
@@ -48,22 +57,19 @@ function displayDraft(destination, review, issues) {
     return [`Destination: ${path}`, review, issues && issueMessages(issues)].filter(Boolean).join("\n\n");
 }
 
-function sameDraft(left, right) {
-    return JSON.stringify(left) === JSON.stringify(right);
-}
-
 function matchesDraft(submitted, settings, destination, changedMode) {
     return !changedMode && sameDraft(submitted, { settings, destination });
 }
 
 function draftFeedback({ submitted, destination, note, problems, primary }) {
-    return (answers, changedMode) => {
+    return (answers, changedMode, edited) => {
         const current = readAnswers(answers);
         const target = changedMode ? AUTOMATIC_DESTINATION : destination;
-        if (submitted && !matchesDraft(submitted, current.settings, target, changedMode)) {
-            return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems) };
+        if (submitted && (edited || !matchesDraft(submitted, current.settings, target, changedMode))) {
+            return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems), problems: current.problems };
         }
-        return { label: primary, note: displayDraft(target, note, problems) };
+        const activeProblems = edited ? current.problems : (current.problems ?? problems);
+        return { label: primary, note: displayDraft(target, note, activeProblems), problems: activeProblems };
     };
 }
 
@@ -95,44 +101,44 @@ function conversionForm(app, open = openDraft) {
         let problems = issues;
         let ready = Boolean(submitted && problems?.length === 0);
         let note = review;
+        let focusInvalid = true;
         for (;;) {
             const primary = ready ? "Create" : "Preview";
             const feedback = draftFeedback({ submitted, destination, note, problems, primary });
-            const next = modal.show(displayDraft(destination, note, problems), primary, feedback);
+            const next = modal.show(displayDraft(destination, note, problems), primary, feedback, { problems, focusInvalid });
             if (!next) { return null; }
 
-            const result = readDraft(next);
-            const { draft, changedMode, refresh } = result;
+            const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);
             if (draft) {
-                const matches = matchesDraft(submitted, draft.settings, destination, changedMode);
-                if (draft.action === "submit") {
-                    const create = ready && next.primary === "Create" && matches;
-                    return { ...draft, create };
-                }
+                const matches = !next.edited && matchesDraft(submitted, draft.settings, destination, changedMode);
+                if (draft.action === "submit") { return { ...draft, create: ready && next.primary === "Create" && matches }; }
                 if (refresh) { return { ...draft, create: false }; }
                 ready &&= matches;
+                if (!matches) { problems = undefined; }
             } else {
-                ({ problems } = result);
+                problems = localProblems;
                 ready = false;
             }
+            focusInvalid = !draft && next.action === "submit";
             if (!ready) { note = ""; }
         }
     }
 
     return {
         present(bridge, spec, issues) {
-            if (pending) {
-                const earlier = pending;
-                pending = null;
-                return earlier;
-            }
             modal ??= open(bridge, spec);
-            const draft = edit({ issues });
+            const draft = pending ?? edit({ issues });
+            pending = null;
             if (!draft) { modal = null; }
             return draft;
         },
         destination(settings) {
-            return modal ? destination : chooseDestination(app, settings, destination);
+            if (!modal) {
+                if (mode !== settings.mode) { destination = AUTOMATIC_DESTINATION; }
+                ({ mode } = settings);
+                destination = chooseDestination(app, settings, destination);
+            }
+            return destination;
         },
         preview(plan, issues, selection, diagnostics) {
             if (!modal) { return confirmPreview(app, plan, issues, { selection, diagnostics }); }

@@ -2,8 +2,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
-const { conversionOperations } = require("../ports/fake-job.cjs");
-const { inspectCandidates, inspectCaptured } = require("../../../src/application/source-inspection.js");
+const { conversionOperations, inspectCaptured } = require("../ports/fake-job.cjs");
+const { inspectCandidates } = require("../../../src/application/source-inspection.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
 const TOOL = "/tools/vipsheader";
@@ -31,6 +31,7 @@ function fixture(paths, options = {}) {
     const sources = {
         facts: (path) => ({ identity: path, version: "1", size: "30" }),
         readable: () => true,
+        verifyCaptured: () => undefined,
         prefix: options.prefix,
         pngCount(path) { counts.push(path); return options.pngCount ? options.pngCount() : 1; }
     };

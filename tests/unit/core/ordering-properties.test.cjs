@@ -15,7 +15,8 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const fc = require("fast-check");
-const { naturalCompare } = inspectModule(require.resolve("../../../src/core/ordering.js"), ["naturalCompare"]);
+const { naturalCompare: compareParts, naturalParts } = inspectModule(require.resolve("../../../src/core/ordering.js"), ["naturalCompare", "naturalParts"]);
+const naturalCompare = (left, right) => compareParts(naturalParts(left), naturalParts(right));
 
 /*
  * Any text at all, and text shaped the way this is decided -- runs of digits

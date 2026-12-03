@@ -5,9 +5,14 @@ const { OperationError, errorMessage, commandOf, isUserCanceled } = require("./e
 const { selectionEvidence } = require("./selection-policy.js");
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
-    cleanup: "cleanup", outputExists: "output-exists", publication: "publication", recovery: "recovery" });
+    cleanup: "cleanup", outputExists: "output-exists", publication: "publication", recovery: "recovery",
+    unconfirmedOutcome: "outcome-unconfirmed" });
 const RUN_OUTCOME = Object.freeze({ complete: "complete", incomplete: "incomplete", canceled: "canceled",
     invalidRequest: "invalid-request", setupFailed: "setup-failed" });
+const DOCUMENT_OUTCOME = Object.freeze({
+    saved: "saved", recovered: "recovered", failed: "failed", canceled: "canceled", notStarted: "not-started"
+});
+const DOCUMENT_OUTPUT = Object.freeze({ [DOCUMENT_OUTCOME.saved]: "output", [DOCUMENT_OUTCOME.recovered]: "recovery" });
 
 function errorCode(error) {
     if (isUserCanceled(error)) { return ISSUE.canceled; }
@@ -34,8 +39,8 @@ function failureIssues(error) {
 
 /** Saved paths/source mappings are authoritative; rendered-page counts never imply publication. */
 function runOutcome(documents = [], rejected = [], issues = [], diagnostics = []) {
-    const undone = documents.some((document) => document.state !== "saved");
-    const stopped = issues.some((issue) => issue.code === ISSUE.canceled) || documents.some((document) => document.state === "canceled" || document.issues.some((issue) => issue.code === ISSUE.canceled));
+    const undone = documents.some((document) => document.state !== DOCUMENT_OUTCOME.saved);
+    const stopped = issues.some((issue) => issue.code === ISSUE.canceled) || documents.some((document) => document.state === DOCUMENT_OUTCOME.canceled || document.issues.some((issue) => issue.code === ISSUE.canceled));
     let state = RUN_OUTCOME.complete;
     if (undone || documents.some((document) => document.issues.length > 0) || rejected.length > 0 || issues.length > 0 || documents.length === 0) { state = RUN_OUTCOME.incomplete; }
     if (stopped && (undone || documents.length === 0)) { state = RUN_OUTCOME.canceled; }
@@ -55,4 +60,4 @@ function failedRun(error, outcome = null) {
         [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []) };
 }
 
-module.exports = { failureIssues, ISSUE, RUN_OUTCOME, issuesOf, runOutcome, noImagesIssue, failedRun };
+module.exports = { failureIssues, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun };

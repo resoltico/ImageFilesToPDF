@@ -1,4 +1,4 @@
-param([string]$Artifact = (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'))
+param([string]$Artifact = ($env:IFTP_TEST_CLI ?? (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs')))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
 $Artifact = (Resolve-Path -LiteralPath $Artifact).Path

@@ -90,7 +90,7 @@ async function machineInvocation(command, signal) {
     const fields = ["schemaVersion", "inputs", "destination", "settings", "order", "recursive", "allowPartial", "timestamp"];
     const unknown = Object.keys(request).find((key) => !fields.includes(key));
     if (unknown !== undefined) { throw requestError("request-field", unknown, `Unknown request field ${JSON.stringify(unknown)}.`); }
-    return invocation(command.operation, request);
+    return { ...invocation(command.operation, request), verifiedPathText: true };
 }
 
 function flagSettings(flags) {

@@ -3,6 +3,7 @@ const { message } = require("../core/messages.js");
 const fs = require("node:fs");
 const { availableParallelism } = require("node:os");
 const { platform } = require("node:process");
+const { performance } = require("node:perf_hooks");
 const { darwinHelper } = require("./platform/darwin.js");
 const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
@@ -19,12 +20,15 @@ const { checkTools } = require("./tools.js");
 
 const MAX_PREPARATION_WORKERS = 4;
 
-function configure(commands) {
+function configure(commands, verifiedPathText) {
     const windows = WINDOWS ? windowsNative(commands) : null;
     const mac = platform === "darwin" ? darwinHelper() : null;
-    const files = localFilesystem(windows, mac);
-    const destination = destinationOperations(files, mac, windows);
+    const files = localFilesystem(windows, mac, commands.checkpoint);
     let storage = null;
+    const writer = (run) => storage ? storage.command([], run) : run();
+    const destination = destinationOperations(files,
+        mac && { request: (request) => writer(() => mac.request(request)) },
+        windows && { move: (from, to) => writer(() => windows.move(from, to)) });
 
     return {
         close: () => (mac ?? windows)?.close(),
@@ -39,12 +43,13 @@ function configure(commands) {
             toolPath,
             checkpoint: commands.checkpoint,
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
-            async run(argv, label) {
+            async run(argv, label, { readOnly = false } = {}) {
                 commands.checkpoint();
-                return commandOutput(await (storage ? storage.command(argv, commands.request) : commands.request(argv)), argv, label);
+                const result = await (storage && !readOnly ? storage.command(argv, commands.request) : commands.request(argv));
+                return commandOutput(result, argv, label, readOnly);
             },
-            resolve: resolvedSource,
-            resolvePath: localPath,
+            resolve: (value) => resolvedSource(value, verifiedPathText),
+            resolvePath: (value) => localPath(value, verifiedPathText),
             outputName,
             fileKind: async (file) => (await files.tree.inspect(file)).kind,
             verifyFile(file, label) {
@@ -70,14 +75,15 @@ function configure(commands) {
 }
 
 function convert(invocation, commands, { session, toolPaths, sink } = {}) {
-    const ports = configure(commands);
+    const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true);
     const progress = createProgress([session?.sink ?? sink].filter(Boolean), commands.stopped);
     const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings, preview: session.preview } : { kind: "unattended" };
     return execute(invocation, {
         ...ports, progress, interaction, planningTime: new Date(),
-        conversion: async () => conversionOperations(ports.operations, await checkTools(commands, toolPaths)),
+        conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
         reclaim: (storage) => storage.reclaim(),
-        now: () => new Date()
+        now: () => new Date(),
+        duration: () => performance.now()
     });
 }
 module.exports = { convert };

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-ARTIFACT = Path(__file__).resolve().parents[2] / "dist/Image-Files-to-PDF.cjs"
+ARTIFACT = Path(os.environ.get("IFTP_TEST_CLI", Path(__file__).resolve().parents[2] / "dist/Image-Files-to-PDF.cjs")).resolve()
 
 
 def verify_recovery(root, mode):

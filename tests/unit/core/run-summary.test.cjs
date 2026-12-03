@@ -43,10 +43,13 @@ test("refusals without interactive review keep saved documents from looking like
     assert.equal(summarizeRun({ ...result, reviewed: true }).kind, "all-saved");
 });
 
-test("an aborted run with unattempted documents is summarized as stopped", () => {
-    const summary = summarizeRun(runOutcome([saved(), { state: "not-started", sources: ["/later.png"], issues: [] }]));
-    assert.equal(summary.kind, "stopped");
+test("a fatal failure leaves an earlier save and reports later unattempted documents without claiming Stop", () => {
+    const failure = { state: "failed", sources: ["/bad.png"], fatal: true, issues: [{ code: "cleanup", message: "Failed cleanup." }] };
+    const summary = summarizeRun(runOutcome([saved(), failure, { state: "not-started", sources: ["/later.png"], issues: [] }]));
+    assert.equal(summary.kind, "some-saved");
+    assert.equal(summary.counts.saved, 1);
     assert.equal(summary.notStarted, 1);
+    assert.deepEqual(summary.failures, [{ source: "/bad.png", message: "Failed cleanup." }]);
 });
 
 test("run-level failures remain errors even without documents or after every save", () => {

@@ -45,3 +45,19 @@ test("the decode operation checks the captured input", async () => {
     assert.equal(checked.ran.length, 1);
     assert.ok(checked.ran[0].some((arg) => arg.startsWith("/w/input-0")));
 });
+
+
+test("decode, page count and validation qualify as read-only while merge is a writer", async () => {
+    const observed = [];
+    const operations = {
+        toolPath: (path) => path,
+        run(argv, label, options) { observed.push([argv[1], options?.readOnly ?? false]); return "Page count: 1"; },
+        verifyFile: () => undefined
+    };
+    const conversion = conversionOperations(operations, { vips: "/v/vips", pdfcpu: "/v/pdfcpu" });
+    await conversion.checkDecode("/w/input");
+    assert.equal(await conversion.pageCount("/w/candidate.pdf"), 1);
+    await conversion.validate("/w/candidate.pdf");
+    await conversion.merge("/w/candidate.pdf", ["/w/first.pdf", "/w/second.pdf"]);
+    assert.deepEqual(observed, [["avg", true], ["info", true], ["validate", true], ["merge", false]]);
+});

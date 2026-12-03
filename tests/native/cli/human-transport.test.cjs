@@ -9,7 +9,7 @@ const { once } = require("node:events");
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
 
-const CLI = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+const CLI = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
 const TRANSPORT = path.resolve(__dirname, "../../../src/cli/transport.js");
 const TIMEOUT = 30000;
 const WINDOWS = process.platform === "win32";
@@ -39,7 +39,7 @@ function image(directory, name) {
     return file;
 }
 
-test("human plan lists effective settings, provisional paths, duplicates and skips and escapes diagnostic text", (context) => {
+test("human plan lists effective settings, directory targets, duplicates and skips and escapes diagnostic text", (context) => {
     const { root, env } = area(context);
     const album = path.join(root, "album");
     const nested = path.join(album, "nested");
@@ -62,8 +62,8 @@ test("human plan lists effective settings, provisional paths, duplicates and ski
         "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
         "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
-        "Separate filenames are provisional until conversion checks the destination filesystem.",
-        `Planned PDF ${firstTarget}`, `  ${escaped}`, `Planned PDF ${path.join(output, "photo10.pdf")}`, `  ${second}`,
+        `PDF name estimated in the selected directory: ${firstTarget}. Conversion checks filename equivalence.`, `  ${escaped}`,
+        `PDF name estimated in the selected directory: ${path.join(output, "photo10.pdf")}. Conversion checks filename equivalence.`, `  ${second}`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
     ].join("\n"));
     assert.equal(run.stderr, [
@@ -111,11 +111,11 @@ test("human planning distinguishes a control from literal escape spelling while 
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1);
     const receipt = JSON.parse(machine.stdout);
-    assert.deepEqual(receipt.plan.documents, [{ intended: target, sources: [control, literal, mixed] }]);
+    assert.deepEqual(receipt.plan.documents, [{ target: { kind: "exact-file", path: target, occupancy: "occupied" }, sources: [control, literal, mixed] }]);
     assert.equal(receipt.issues[0].params.path, target);
 });
 
-test("provisional occupation is advisory and late occupation still prevents an exact batch write", (context) => {
+test("observed directory occupation is advisory and late occupation still prevents an exact batch write", (context) => {
     const { root, env } = area(context);
     const inputs = [image(root, "front.png"), image(root, "rear.png")];
     const output = path.join(root, "out");
@@ -123,18 +123,20 @@ test("provisional occupation is advisory and late occupation still prevents an e
     const request = path.join(root, "request.json");
     fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs,
         settings: { mode: "separate" }, destination: { kind: "directory", path: output } }));
-    const before = cli(env, "machine", "plan", "--request", request);
-    assert.equal(before.status, 0);
-    assert.deepEqual(JSON.parse(before.stdout).diagnostics, []);
+    assert.equal(cli(env, "machine", "plan", "--request", request).status, 0);
     const target = path.join(output, "front.pdf");
     fs.writeFileSync(target, "occupied fixture");
     const after = cli(env, "machine", "plan", "--request", request);
     const warning = JSON.parse(after.stdout);
-    assert.deepEqual([after.status, warning.schemaVersion, warning.state, warning.plan.provisionalNames, warning.issues], [0, 2, "complete", true, []]);
-    assert.deepEqual(warning.diagnostics.map(({ code, params }) => [code, params.path]), [["provisional-output-occupied", target]]);
+    assert.deepEqual([after.status, warning.schemaVersion, warning.state, warning.issues], [0, 3, "complete", []]);
+    assert.deepEqual(warning.plan.documents.map((document) => document.target), [
+        { kind: "exact-directory", path: target, occupancy: "occupied" },
+        { kind: "exact-directory", path: path.join(output, "rear.pdf"), occupancy: "available" }
+    ]);
     const human = cli(env, "plan", "--mode", "separate", "--output-dir", output, ...inputs);
     assert.equal(human.status, 0);
-    assert.equal(human.stderr, `The provisional PDF destination is currently occupied: ${target}. Conversion will check the final name.\n`);
+    assert.match(human.stdout, /Conversion checks filename equivalence[.] This path is currently occupied[.]/u);
+    assert.equal(human.stderr, "");
     const converted = cli(env, "machine", "convert", "--request", request);
     assert.equal(converted.status, 1);
     const result = JSON.parse(converted.stdout);
@@ -151,7 +153,7 @@ test("a human plan that cannot write to standard output exits with failure", { t
     const args = ["plan", "--output", target, source];
     const control = cli(env, ...args);
     assert.equal(control.status, 0, control.stderr);
-    assert.ok(control.stdout.includes(`Planned PDF ${target}\n`));
+    assert.ok(control.stdout.includes(`Exact PDF destination: ${target}.\n`));
     assert.equal(control.stderr, "");
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     context.after(() => { if (child.exitCode === null && child.signalCode === null) { child.kill(); } });

@@ -1,14 +1,18 @@
 "use strict";
-const { message } = require("./messages.js");
-const { supportsNode } = require("./runtime.js");
-const { SKIP_CODES, DUPLICATE_KIND } = require("./selection-policy.js");
-const { RUN_OUTCOME } = require("./outcomes.js");
-const { PDF_MODE, validateSettings } = require("./settings.js");
-const { isPhase } = require("./progress.js");
-const { TOOL_NAMES } = require("./executable-search.js");
+const { message } = require("../core/messages.js");
+const { supportsNode } = require("../core/runtime.js");
+const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
+const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, runOutcome } = require("../core/outcomes.js");
+const { PDF_MODE, validateSettings } = require("../core/settings.js");
+const { isPhase } = require("../core/progress.js");
+const { TOOL_NAMES } = require("../core/executable-search.js");
+const { TARGET_KIND, TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
 
 const text = (value) => typeof value === "string";
+const path = (value) => text(value) && value.length > 0;
+const location = (value) => path(value) && /^(?:\/|[A-Za-z]:\/)/u.test(value) && !value.includes("\0");
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
+const positive = (value) => count(value) && value > 0;
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const strings = (value) => Array.isArray(value) && value.every(text);
 const anything = () => true;
@@ -33,14 +37,15 @@ const refusal = (value) => fields(value, {
 });
 const refusals = (value) => Array.isArray(value) && value.every(refusal);
 
-const DOCUMENT_STATES = new Set(["saved", "recovered", "failed", "canceled", "not-started"]);
+const DOCUMENT_STATES = new Set(Object.values(DOCUMENT_OUTCOME));
+const paths = (value) => Array.isArray(value) && value.length > 0 && value.every(path);
 
 function document(value) {
     return fields(value, {
-        required: { state: (kind) => DOCUMENT_STATES.has(kind), sources: strings, pages: count, issues },
-        optional: { output: text, recovery: text, intended: text, fatal: boolean, diagnostics: records }
-    }) && Object.hasOwn(value, "output") === (value.state === "saved") &&
-        Object.hasOwn(value, "recovery") === (value.state === "recovered");
+        required: { state: (kind) => DOCUMENT_STATES.has(kind), sources: paths, intended: path, pages: count, issues },
+        optional: { output: location, recovery: location, fatal: boolean, diagnostics: records }
+    }) && Object.values(DOCUMENT_OUTPUT).every((field) => Object.hasOwn(value, field) === (DOCUMENT_OUTPUT[value.state] === field)) &&
+        (!Object.hasOwn(DOCUMENT_OUTPUT, value.state) || positive(value.pages));
 }
 
 const documents = (value) => Array.isArray(value) && value.every(document);
@@ -59,12 +64,28 @@ function effectiveSettings(value) {
     const { settings } = validateSettings(value);
     return Boolean(settings && value.background === settings.background);
 }
-const receipt = (value) => fields(value, {
-    required: { state, documents, ...selection, issues, diagnostics: records,
-        settings: (settings) => settings === null || effectiveSettings(settings) },
-    optional: { elapsedMs: count, reviewed: boolean }
-}) && (value.settings !== null || (value.state !== RUN_OUTCOME.complete &&
-    value.documents.every(({ state: kind }) => kind !== "saved" && kind !== "recovered")));
+const receiptSettings = (settings) => settings === null || effectiveSettings(settings);
+const receiptFacts = { state, settings: receiptSettings };
+const receiptOptions = { elapsedMs: count, reviewed: boolean };
+const outcomeCollections = { ...selection, issues, diagnostics: records };
+const outcomeDetail = { sources: paths, issues, diagnostics: records };
+
+function receipt(value) {
+    if (!fields(value, {
+        required: { ...receiptFacts, documents, ...outcomeCollections },
+        optional: receiptOptions
+    })) { return false; }
+    if (value.state === RUN_OUTCOME.complete) {
+        return value.settings !== null && runOutcome(value.documents, value.rejected, value.issues).state === RUN_OUTCOME.complete;
+    }
+    return value.settings !== null || value.documents.every((entry) => !Object.hasOwn(DOCUMENT_OUTPUT, entry.state));
+}
+
+function outcomeEntry(value) {
+    if (!fields(value, { required: { field: text, value: anything }, optional: { index: count } })) { return false; }
+    const collection = Object.hasOwn(value, "index") ? outcomeDetail : outcomeCollections;
+    return Object.hasOwn(collection, value.field) && collection[value.field]([value.value]);
+}
 
 function progressDetail(value) {
     return fields(value, { required: { done: count, total: count } }) ||
@@ -73,29 +94,42 @@ function progressDetail(value) {
 
 function destination(value) {
     return value?.kind === "beside-sources" ? fields(value, { required: { kind: text } })
-        : fields(value, { required: { kind: (kind) => ["file", "directory"].includes(kind), path: text } });
+        : fields(value, { required: { kind: (kind) => ["file", "directory"].includes(kind), path } });
 }
 
+const target = (value) => fields(value, { required: { path,
+    kind: (kind) => Object.values(TARGET_KIND).includes(kind),
+    occupancy: (occupancy) => Object.values(TARGET_OCCUPANCY).includes(occupancy)
+} });
 const plan = (description) => fields(description, {
     required: { settings: effectiveSettings, destination,
-        documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: strings, intended: text } })),
-        provisionalNames: boolean }
-});
+        documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: paths, target } })) }
+}) && description.documents.every((entry) => entry.target.kind === targetKindFor(description.destination.kind) &&
+    (entry.target.kind !== TARGET_KIND.file || entry.target.path === description.destination.path));
 
+const OUTCOME_PACKETS = Object.freeze({
+    "outcome-start": { required: { ...receiptFacts, count }, optional: receiptOptions },
+    "outcome-document": { required: { document, sources: positive } },
+    "outcome-entry": { required: { entry: outcomeEntry } },
+    "outcome-end": { required: { diagnosticsOmitted: boolean } }
+});
 const MESSAGES = {
     client: {
         start: { required: { inputItems: strings, toolPaths: (value) => fields(value, {
             optional: Object.fromEntries(TOOL_NAMES.map((name) => [name, text]))
-        }) } }, continue: {}, cancel: {}, settings: { required: { values: record }, optional: { destination } }, create: {}, "change-destination": {}, stop: {}
+        }) } }, continue: {}, cancel: {}, settings: { required: { values: record }, optional: { destination } },
+        create: { required: { previewId: positive } }, revise: { required: { previewId: positive } }, stop: {}
     },
     engine: {
         hello: { required: { version: text, runtime: text, identity: text } },
         progress: { required: { done: count, total: count, images: count, phase: isPhase }, optional: { detail: progressDetail } },
         review: { required: { context } }, "settings-needed": { required: { context } },
-        "settings-invalid": { required: { issues } },
-        preview: { required: { plan, issues }, optional: { diagnostics: issues } },
-        "settings-accepted": { required: { values: (value) => Boolean(validateSettings(value).settings) } },
-        outcome: { required: { receipt } }
+        "settings-invalid": { required: { issues: (value) => issues(value) && value.length > 0 } },
+        "settings-revision": {},
+        preview: { required: { previewId: positive, plan, issues }, optional: { diagnostics: issues } },
+        "settings-accepted": { required: { values: effectiveSettings } },
+        outcome: { required: { receipt } },
+        ...OUTCOME_PACKETS
     }
 };
 
@@ -126,4 +160,5 @@ function requireHello(event, version, identity) {
     if (event?.type !== "hello" || event.version !== version || event.identity !== identity || !supportsNode(event.runtime)) { throw new Error(message("engineVersionMismatch")); }
 }
 
-module.exports = { encodeMessage, decodeMessage, requireHello };
+module.exports = { encodeMessage, decodeMessage, requireHello, validateMessage,
+    isOutcomePacket: (type) => Object.hasOwn(OUTCOME_PACKETS, type) };

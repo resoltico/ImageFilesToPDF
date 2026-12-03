@@ -102,7 +102,7 @@ function addScript(record, functions) {
  * file, the stretches that ran in any process, and where its branches and
  * functions begin.
  */
-export function readV8Coverage(directory, checkout) {
+export function readV8Coverage(directory, checkout, include = () => true) {
     // V8 names scripts by their real paths.
     const root = fs.realpathSync(checkout);
     const files = new Map();
@@ -111,7 +111,7 @@ export function readV8Coverage(directory, checkout) {
         for (const script of result.filter(({ url }) => url.startsWith("file:"))) {
             const file = fileURLToPath(script.url);
             const relative = relativeTo(root, file);
-            if (!relative.startsWith("../") && !path.isAbsolute(relative)) {
+            if (!relative.startsWith("../") && !path.isAbsolute(relative) && include(relative)) {
                 if (!files.has(relative)) {
                     const source = fs.readFileSync(file, "utf8");
                     files.set(relative, { source, ran: new Uint8Array(source.length), branches: new Set(), functions: new Map() });
@@ -122,15 +122,6 @@ export function readV8Coverage(directory, checkout) {
     }
     return new Map([...files].map(([file, { ran, branches, functions }]) =>
         [file, { ran: spans(ran), branches: [...branches].sort((first, second) => first - second), functions: [...functions] }]));
-}
-
-// Records travel between jobs as JSON.
-export function serializeCoverage(coverage) {
-    return JSON.stringify(Object.fromEntries(coverage));
-}
-
-export function deserializeCoverage(text) {
-    return new Map(Object.entries(JSON.parse(text)));
 }
 
 function lineStarts(source) {
@@ -165,10 +156,12 @@ function sourceShortfalls(source, records) {
 
 /** The shortfalls of every record together against the scope; readSource gives a file's text. */
 export function nativeGaps(records, files, readSource) {
+    const scope = [...files];
+    if (scope.length === 0) { throw new Error("Native coverage scope is empty."); }
     const shortfalls = new Map();
-    for (const file of files) {
+    for (const file of scope) {
         const held = records.map((coverage) => coverage.get(file)).filter(Boolean);
         if (held.length > 0) { shortfalls.set(file, sourceShortfalls(readSource(file), held)); }
     }
-    return gapsOf(shortfalls, files);
+    return gapsOf(shortfalls, scope);
 }

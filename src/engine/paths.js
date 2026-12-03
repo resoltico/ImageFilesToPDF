@@ -16,15 +16,18 @@ function canonicalPath(text) {
     return slash.test(text) && !stable.endsWith("/") ? `${stable}/` : stable;
 }
 
-function localPath(value) {
-    const item = classifyInput(value, WINDOWS);
+function localPath(value, verifiedText) {
+    const item = classifyInput(value, WINDOWS, verifiedText);
     if (!item.path) { throw new Error("A local path or file URL is required."); }
     return canonicalPath(item.path);
 }
 
-function resolvedSource(value) {
-    const item = classifyInput(value, WINDOWS);
-    if (!item.path) { return { refusal: selectionRefusal("", item.kind, value) }; }
+function resolvedSource(value, verifiedText) {
+    const item = classifyInput(value, WINDOWS, verifiedText);
+    if (!item.path) {
+        const name = item.kind === "ambiguous-path" ? value.replaceAll("\uFFFD", "\\u{fffd}") : value;
+        return { refusal: selectionRefusal("", item.kind, name) };
+    }
     try { return { path: canonicalPath(item.path) }; }
     catch { return { refusal: selectionRefusal("", "not-a-path", value) }; }
 }

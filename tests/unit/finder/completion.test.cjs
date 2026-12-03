@@ -24,7 +24,7 @@ test("a recovered PDF is never reported as nothing created", () => {
 test("an incomplete run finishes with issues and a complete one only counts", () => {
     assert.equal(headlineOf([saved]), "Created 1 PDF.");
     assert.equal(headlineOf([failed]), "Finished with issues.\nNo PDF was created.");
-    assert.equal(headlineOf([saved, { ...failed, state: "not-started", issues: [] }]), "Stopped. 1 PDF not created.\nCreated 1 PDF.");
+    assert.equal(headlineOf([saved, { ...failed, state: "not-started", issues: [] }]), "Finished with issues.\nCreated 1 PDF.");
 });
 
 // Paged dialogs stand in for the native alert: with no AppKit bridge, each answer is a button name.

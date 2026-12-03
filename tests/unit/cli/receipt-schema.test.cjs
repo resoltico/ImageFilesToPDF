@@ -6,7 +6,7 @@ const Ajv = require("ajv/dist/2020");
 
 const SETTINGS = { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
     resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
-const ENVELOPE = { schemaVersion: 2, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const ENVELOPE = { schemaVersion: 3, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { assertReceipt } = require("../../integration/lib/receipt.cjs");
 const { runOutcome } = require("../../../src/core/outcomes.js");
 
@@ -100,10 +100,16 @@ test("complete plan and conversion receipts exclude issues and rejected inputs",
     const envelope = { ...ENVELOPE, state: "complete" };
     const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
         resolutionLimit: 300, quality: 82, background: "#FFFFFF" }, destination: { kind: "beside-sources" },
-    provisionalNames: false, documents: [{ sources: ["/photo.png"], intended: "/photo.pdf" }] };
+        documents: [{ sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf", occupancy: "available" } }] };
     const planning = { ...envelope, operation: "plan", plan,
         duplicates: [{ path: "/alias.png", admitted: "/photo.png", kind: "image" }], skipped: [{ path: "/note.txt", code: "unsupported-format" }] };
     assertReceipt(planning);
+    for (const target of [undefined, { kind: "automatic", path: "/photo.pdf" },
+        { kind: "exact-file", path: "/photo.pdf", occupancy: "available" },
+        { kind: "automatic", path: "/photo.pdf", occupancy: "unoccupied" }]) {
+        assert.throws(() => assertReceipt({ ...planning, plan: { ...plan, documents: [{ sources: ["/photo.png"], target }] } }));
+    }
+    assert.throws(() => assertReceipt({ ...planning, schemaVersion: 2 }));
     assertReceipt({ ...planning, state: "incomplete", issues: [issue], rejected: [refusal] });
     assert.throws(() => assertReceipt({ ...planning, issues: [issue] }));
     for (const fields of [{ rejected: [refusal] }, { documents: [] }, { provisionalNames: "false" },
@@ -121,12 +127,30 @@ test("complete plan and conversion receipts exclude issues and rejected inputs",
     }
 });
 
+test("each planned target has the policy declared by its destination", () => {
+    for (const [destination, kind] of [
+        [{ kind: "file", path: "/out/result.pdf" }, "exact-file"],
+        [{ kind: "directory", path: "/out" }, "exact-directory"],
+        [{ kind: "beside-sources" }, "automatic"]
+    ]) {
+        const target = { kind, path: "/out/result.pdf", occupancy: "available" };
+        const receipt = { ...ENVELOPE, state: "complete", operation: "plan", plan: {
+            settings: SETTINGS, destination, documents: [{ sources: ["/input.png"], target }]
+        } };
+        assertReceipt(receipt);
+        for (const other of ["exact-file", "exact-directory", "automatic"].filter((choice) => choice !== kind)) {
+            target.kind = other;
+            assert.throws(() => assertReceipt(receipt));
+        }
+    }
+});
+
 test("schemas advertise the version and reject records missing one independently required field", () => {
     const schemas = new Ajv({ allErrors: true });
     for (const name of ["request", "result"]) {
         const schema = JSON.parse(schemaText(name));
         assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
-        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 1 : 2}`);
+        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 1 : 3}`);
         schemas.compile(schema);
     }
     const result = { ...ENVELOPE, operation: "convert", state: "incomplete", settings: null, documents: [] };

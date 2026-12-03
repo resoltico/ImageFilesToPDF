@@ -1,12 +1,12 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { inspectCandidates, inspectCaptured } = require("../../../src/application/source-inspection.js");
+const { inspectCandidates, inspectCaptures } = require("../../../src/application/source-inspection.js");
 const { issuesOf } = require("../../../src/core/outcomes.js");
 const { validatePdf } = require("../../../src/application/staging.js");
 const { createProgress } = require("../ports/fake-progress.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
-const { makeJob, conversionOperations } = require("../ports/fake-job.cjs");
+const { makeJob, conversionOperations, inspectCaptured } = require("../ports/fake-job.cjs");
 const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\n";
 
 test("captured inspection preserves original identity and authoritative oriented facts", async () => {
@@ -75,4 +75,35 @@ test("exact final page count is independently required before strict validation"
         await assert.rejects(() => validatePdf(makeJob(host), "/stage.pdf", 1), /page count could not be verified|2 pages where 1/u);
         assert.ok(!host.commands.some((command) => command.includes("validate")));
     }
+});
+
+
+test("successful PDF tool responses cannot validate a replaced or modified candidate", async () => {
+    for (const [operation, patch] of [["info", { identity: "replacement" }], ["validate", { version: "2" }]]) {
+        const staged = "/stage.pdf";
+        const host = createConversionFixture({ files: [staged] });
+        host.files.set(staged, { identity: "original", size: 33, version: "1", pages: 1 });
+        const { run } = host.operations;
+        host.operations.run = (argv, label) => {
+            const answer = run(argv, label);
+            if (argv[1] === operation) { host.files.set(staged, { ...host.files.get(staged), ...patch }); }
+            return answer;
+        };
+        await assert.rejects(() => validatePdf(makeJob(host), staged, 1), /private PDF changed/u);
+        assert.equal(host.commands.some((argv) => argv[1] === "validate"), operation === "validate");
+    }
+});
+
+
+test("capture inspection refuses an incomplete batch partition", async () => {
+    const captures = [{ path: "/owned/first.jpg" }, { path: "/owned/second.jpg" }];
+    const verified = [];
+    const sources = { verifyCaptured: (capture) => verified.push(capture.path) };
+    const conversion = {
+        batches: (entries) => [entries.slice(0, 1)],
+        inspectBatch: () => [{ format: "JPEG" }],
+        inspectOne: () => assert.fail("A valid batch must not fall back to per-file inspection.")
+    };
+    await assert.rejects(() => inspectCaptures({ conversion, sources }, captures), { message: "Image inspection did not account for every source." });
+    assert.deepEqual(verified, [captures[0].path, captures[0].path]);
 });

@@ -78,9 +78,9 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
             directories.delete(directory);
             return [];
         },
-        copyBeside(from, to) {
+        copyBeside(from, to, checkpoint) {
             events.push(["copyBeside", from, to]);
-            try { fault("copyBeside", [from, to]); copy(from, to); }
+            try { checkpoint?.(); fault("copyBeside", [from, to]); copy(from, to); return files.get(to); }
             catch (error) {
                 if (error instanceof UserCanceled) { throw error; }
                 throw new OperationError("The PDF could not be copied.", { diagnostic: { message: error.message } });
@@ -175,8 +175,7 @@ function createConversionFixture(options = {}) {
         files.set(to, files.get(from));
         return { state: "created" };
     }
-    const publication = { facts, actualPath: (path) => path, link,
-        rename(from, to) {
+    const publication = { facts, actualPath: (path) => path, link, rename(from, to) {
             const result = link(from, to);
             if (result.state === "created") { files.delete(from); }
             return result;
@@ -186,6 +185,7 @@ function createConversionFixture(options = {}) {
         facts: (path) => ({ identity: path, version: "1", size: String(facts(path).size) }),
         readable: (path) => files.has(path),
         capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: [] }; },
+        verifyCaptured: () => undefined,
         prefix: () => [], pngCount: () => fixture.pages ?? 1
     };
     return Object.assign(fixture, { operations, storage, publication, sources, destinationNames: { groups: nameGroups, occupied } });

@@ -18,12 +18,13 @@ const { darwinHelper } = require("../../../src/engine/platform/darwin.js");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { Buffer } = require("node:buffer");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
+const { copyHandle } = require("../../../src/engine/file-copy.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { message } = require("../../../src/core/messages.js");
 
 const FILESYSTEM = require.resolve("../../../src/engine/filesystem.js");
-const { copyHandle, identity } = inspectModule(FILESYSTEM, ["copyHandle", "identity"]);
+const { identity } = inspectModule(FILESYSTEM, ["identity"]);
 const POSIX = process.platform !== "win32";
 const UNPRIVILEGED = POSIX && process.getuid?.() !== 0;
 
@@ -80,25 +81,49 @@ test("a folder is not a source, and a folder that is not one has no identity", a
     assert.deepEqual(await openFolder(files.tree, file), { kind: "changed", path: file }, "a file lists nothing");
 });
 
-test("a source that grows, shrinks or is replaced while it is read is refused as changed", async (context) => {
-    const files = localFilesystem(null, null);
+test("a source that changes during an awaited capture is refused", async (context) => {
     const out = folder(context);
-    const { readSync } = fs;
-    let change = null;
-    context.mock.method(fs, "readSync", (...args) => {
-        if (change) { const pending = change; change = null; pending(); }
-        return readSync(...args);
-    });
-    const file = source(context);
-    change = () => fs.appendFileSync(file, "more");
-    await assert.rejects(files.sources.capture(file, `${out}/grown`), (error) => error.issues?.[0]?.message === message("sourceChanged"));
+    const growing = source(context);
     const shrinking = source(context);
-    change = () => fs.truncateSync(shrinking, 0);
-    await assert.rejects(files.sources.capture(shrinking, `${out}/shrunk`), (error) => error.issues?.length === 1);
-    const prefixed = source(context);
-    const facts = await files.sources.facts(prefixed);
-    change = () => fs.truncateSync(prefixed, 0);
-    await assert.rejects(files.sources.prefix(prefixed, facts), isMessage("sourceAttributesUnavailable"));
+    const replaced = source(context);
+    for (const [file, name, mutate] of [
+        [growing, "grown", () => fs.appendFileSync(growing, "more")],
+        [shrinking, "shrunk", () => fs.truncateSync(shrinking, 0)],
+        [replaced, "replaced", () => { fs.renameSync(replaced, `${replaced}.old`); fs.writeFileSync(replaced, "new"); }]
+    ]) {
+        let checkpoint = true;
+        const files = localFilesystem(null, null, () => {
+            if (checkpoint) { checkpoint = false; mutate(); }
+        });
+        const before = await files.sources.facts(file);
+        await assert.rejects(files.sources.capture(file, `${out}/${name}`, before), (error) => error.issues?.length === 1);
+    }
+});
+
+test("capture observes Stop between awaited blocks and closes private output", async (context) => {
+    const file = source(context, Buffer.alloc(3 * 1024 * 1024));
+    const output = `${folder(context)}/partial`;
+    let checkpoints = 0;
+    const files = localFilesystem(null, null, () => {
+        checkpoints += 1;
+        if (checkpoints === 3) { throw new UserCanceled(); }
+    });
+    const before = await files.sources.facts(file);
+    await assert.rejects(files.sources.capture(file, output, before), UserCanceled);
+    assert.equal(fs.statSync(output).size, 1024 * 1024);
+    fs.rmSync(output);
+    assert.equal(fs.statSync(file).size, 3 * 1024 * 1024);
+});
+
+test("the verified private capture refuses a same-size filename substitution", async (context) => {
+    const file = source(context, "original");
+    const output = `${folder(context)}/captured`;
+    const files = localFilesystem(null, null);
+    const captured = await files.sources.capture(file, output, await files.sources.facts(file));
+    files.sources.verifyCaptured(captured);
+    fs.renameSync(output, `${output}.old`);
+    fs.writeFileSync(output, "replaced");
+    assert.throws(() => files.sources.verifyCaptured(captured), ({ issues }) => issues[0].source === file);
 });
 
 test("a source replaced between its facts and its opening, or not the one expected, is refused", async (context) => {
@@ -107,28 +132,33 @@ test("a source replaced between its facts and its opening, or not the one expect
     const before = await files.sources.facts(file);
     fs.writeFileSync(file, "different content");
     await assert.rejects(files.sources.prefix(file, before), (error) => error.issues?.[0]?.message === message("sourceChanged"));
-    const { openSync } = fs;
+    const { open } = fs.promises;
     const replaced = source(context);
-    context.mock.method(fs, "openSync", (target, ...rest) => {
+    context.mock.method(fs.promises, "open", (target, ...rest) => {
         if (target === replaced) { fs.writeFileSync(replaced, "replaced before opening"); }
-        return openSync(target, ...rest);
+        return open(target, ...rest);
     });
     await assert.rejects(files.sources.pngCount(replaced), (error) => error.issues?.[0]?.message === message("sourceChanged"));
 });
 
-test("a copy that cannot be written, or comes out short, is refused", (context) => {
+test("a copy retries short writes and refuses a zero write or mismatched size", async (context) => {
     const base = folder(context);
     const file = source(context);
-    const fd = fs.openSync(file, "r");
-    context.after(() => fs.closeSync(fd));
-    const target = (name) => fs.openSync(`${base}/${name}`, "wx");
-    assert.throws(() => copyHandle(fd, target("huge"), 2 ** 53 + 2), isMessage("sourceSizeUnrepresentable"));
-    const { writeSync } = fs;
-    context.mock.method(fs, "writeSync", () => 0);
-    assert.throws(() => copyHandle(fd, target("unwritable"), 10), isMessage("privateCopyUnwritable"));
-    context.mock.method(fs, "writeSync", (out, data, offset, length) => length);
-    assert.throws(() => copyHandle(fd, target("short"), 10), isMessage("privateCopySizeUnverified"));
-    context.mock.method(fs, "writeSync", writeSync);
+    await using input = await fs.promises.open(file, "r");
+    await using target = await fs.promises.open(`${base}/target`, "wx");
+    const checkpoint = () => undefined;
+    await assert.rejects(copyHandle(input, target, 2 ** 53 + 2, checkpoint), isMessage("sourceSizeUnrepresentable"));
+    await assert.rejects(copyHandle(input, { write: () => ({ bytesWritten: 0 }) }, 10, checkpoint), isMessage("privateCopyUnwritable"));
+    await assert.rejects(copyHandle(input, { write: () => ({ bytesWritten: 10 }), stat: () => ({ size: 0n }) }, 10, checkpoint),
+        isMessage("privateCopySizeUnverified"));
+    let writes = 0;
+    const shortWriter = {
+        write(data, offset, length) { writes += 1; return target.write(data, offset, Math.min(3, length)); },
+        stat: () => target.stat({ bigint: true })
+    };
+    await copyHandle(input, shortWriter, 10, checkpoint);
+    assert.equal(writes, 4);
+    assert.equal(fs.readFileSync(`${base}/target`, "utf8"), "0123456789");
 });
 
 test("a capture onto a name already taken fails as a capture, and a stop is not turned into a fault", async (context) => {
@@ -136,7 +166,7 @@ test("a capture onto a name already taken fails as a capture, and a stop is not 
     const taken = `${folder(context)}/taken`;
     fs.writeFileSync(taken, "");
     const files = localFilesystem(null, null);
-    await assert.rejects(files.sources.capture(file, taken), (error) => error.issues?.[0]?.message === message("sourceCaptureFailed"));
+    await assert.rejects(files.sources.capture(file, taken, await files.sources.facts(file)), (error) => error.issues?.[0]?.message === message("sourceCaptureFailed"));
     const stopping = localFilesystem({ local: () => Promise.reject(new UserCanceled()) }, null);
     await assert.rejects(stopping.sources.capture(file, `${folder(context)}/out`), { name: "UserCanceled" });
     await assert.rejects(stopping.tree.inspect(file), { name: "UserCanceled" });
@@ -200,30 +230,27 @@ test("a child that disappears while its folder is listed is left out", async (co
     assert.deepEqual(await listed.inspect("goes.png"), { kind: "missing" });
 });
 
-test("Windows listing reconciliation retains hidden facts and refuses uncertain visible names", async (context) => {
+test("Windows listing reconciles exact native names and retains hidden facts", async (context) => {
     const base = folder(context);
-    for (const name of ["visible.png", "hidden.png", "malformed.png", "omitted.png", "changed.png"]) {
+    for (const name of ["visible.png", "hidden.png", "changed.png", "\uFFFD.png"]) {
         fs.writeFileSync(`${base}/${name}`, "fixture");
     }
     const native = {
         local: () => true,
         entries: () => [
             { name: "visible.png", hidden: false }, { name: "hidden.png", hidden: true },
-            { name: "malformed.png", hidden: 0 }, { name: "changed.png", hidden: false }
+            { name: "\uFFFD.png", hidden: false }, { name: "changed.png", hidden: false }
         ]
     };
     const { tree, sources } = localFilesystem(native, null);
     const listed = await openFolder(tree, base);
-    assert.equal(listed.names.length, 5);
+    assert.equal(listed.names.length, 4);
     fs.appendFileSync(`${base}/changed.png`, " selection changed");
-    const { inspect } = listed;
-    assert.equal((await inspect("changed.png")).kind, "changed");
-    for (const name of ["malformed.png", "omitted.png"]) {
-        assert.equal((await inspect(name)).kind, "unexaminable", name);
-    }
-    assert.equal((await inspect("hidden.png")).hidden, true);
+    assert.equal((await listed.inspect("changed.png")).kind, "changed");
+    assert.equal((await listed.inspect("\uFFFD.png")).kind, "file");
+    assert.equal((await listed.inspect("hidden.png")).hidden, true);
     assert.equal((await tree.inspect(`${base}/hidden.png`)).kind, "file");
-    const selected = await inspect("visible.png");
+    const selected = await listed.inspect("visible.png");
     assert.equal(selected.kind, "file");
     fs.appendFileSync(`${base}/visible.png`, " admission changed");
     await assert.rejects(() => sources.facts(`${base}/visible.png`, selected), /changed after selection/u);
@@ -232,7 +259,8 @@ test("Windows listing reconciliation retains hidden facts and refuses uncertain 
 test("malformed Windows listings fail closed, including ambiguous names", async (context) => {
     const base = folder(context);
     fs.writeFileSync(`${base}/photo.png`, "fixture");
-    for (const reply of [{}, [null], [{ name: "photo.png", hidden: true }, { name: "photo.png", hidden: false }]]) {
+    for (const reply of [{}, [], [null], [{ name: "photo.png", hidden: 0 }], [{ name: "PHOTO.png", hidden: false }],
+        [{ name: "photo.png", hidden: true }, { name: "photo.png", hidden: false }]]) {
         const { tree } = localFilesystem({ local: () => true, entries: () => reply }, null);
         assert.deepEqual(await openFolder(tree, base), { kind: "unreadable", path: base });
     }
@@ -259,12 +287,17 @@ test("macOS does not transfer a listed symlink’s hidden facts to a replacement
     assert.ok(requests.some((paths) => paths.length === 1 && paths[0] === link));
 });
 
-test("names that are not text, or not ordinary, are not listed", { skip: process.platform !== "linux" }, async (context) => {
+test("Linux enumeration distinguishes a valid replacement character from undecodable bytes", { skip: process.platform !== "linux" }, async (context) => {
     const base = folder(context);
-    fs.writeFileSync(Buffer.concat([Buffer.from(`${base}/`), Buffer.from([0xff, 0x2e, 0x70])]), "");
-    fs.writeFileSync(`${base}/�.png`, "");
+    const raw = Buffer.concat([Buffer.from(`${base}/`), Buffer.from([0xff, 0x2e, 0x70])]);
+    fs.writeFileSync(raw, "");
+    fs.writeFileSync(`${base}/\uFFFD.png`, "");
     fs.writeFileSync(`${base}/plain.png`, "");
-    assert.deepEqual((await openFolder(localFilesystem(null, null).tree, base)).names, ["plain.png"]);
+    try {
+        const listing = await openFolder(localFilesystem(null, null).tree, base);
+        assert.deepEqual(listing.names.sort(), ["plain.png", "\uFFFD.png"]);
+        assert.deepEqual(listing.unrepresentable, ["0xff2e70"]);
+    } finally { fs.unlinkSync(raw); }
 });
 
 test("on Windows, names Windows cannot reach in the ordinary way are not listed", { skip: POSIX }, async (context) => {

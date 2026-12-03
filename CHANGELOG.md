@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Read result schema v3. Plan documents report `target` with kind, path and observed occupancy in place of `intended` and `provisionalNames`. Requests still use v1. [Command line](HEADLESS.md)
+- CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.
+- Directory scans and UTF-8 machine requests accept genuine U+FFFD names. Use an encoded file URL for these arguments. Scans report unrepresentable names as input refusals.
+- Finder marks field errors while editing, requires consent for the current engine preview, and distinguishes Stop from a failure that prevents later work.
+- Conversion batches metadata checks on verified private captures, imports eligible JPEGs directly and validates a sole PDF part without merging it.
+- Large copies check Stop between bounded reads and writes. Conversion measures elapsed time using a monotonic clock.
+- Natural ordering uses lighter tokens and retains them only for the current comparison.
+- Bounded engine and helper messages preserve verified receipts through shutdown faults. Uncertain native writers keep the workspace guard.
+- Finder verifies a private engine file per invocation and removes it after confirmed shutdown.
+- Finder streams final paths before report details. A broken connection preserves received paths and reports uncertainty about the rest.
+- Windows refuses an oversized directory listing as a single branch and continues checking other selections.
+- Source qualification is shared by pull requests and tags. Native release checks bind to the candidate bytes, and coverage runs use temporary runners with producer-bound evidence.
+
 ## [6.0.0] - 2026-12-02
 
 - Use `convert` or `plan` with an explicit destination. For JSON, switch scripts to `machine convert` or `machine plan` with request v1 and result v2. See [Command line](HEADLESS.md).

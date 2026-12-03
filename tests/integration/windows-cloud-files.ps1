@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/beside-request.ps1')
-$artifact = Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'
+$artifact = $env:IFTP_TEST_CLI ?? (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs')
 # The Cloud Files filter requires NTFS. A hosted runner's RUNNER_TEMP can be on ReFS.
 $work = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA "iftp-cloud-$([guid]::NewGuid())")
 $root = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'sync-root')

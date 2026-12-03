@@ -4,7 +4,7 @@ const { env } = require("node:process");
 const path = require("node:path");
 const { OperationError, UserCanceled } = require("../../core/errors.js");
 const { helperSession } = require("../line-helper.js");
-const { windowsReply } = require("./helper-codec.js");
+const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
 
 function windowsNative(commands) {
@@ -16,10 +16,10 @@ function windowsNative(commands) {
 
     async function ask(type, values = {}) {
         try {
-            native ??= helperSession(executable, windowsHelperArgs(), { detached: false });
-            return windowsReply(await native.request({ type, ...values }));
+            native ??= helperSession(executable, windowsHelperArgs(), { detached: false, validate: windowsReply });
+            return await native.request({ type, ...values });
         } catch (error) {
-            if (commands.stopped()) { throw new UserCanceled(); }
+            if (type !== "move" && commands.stopped()) { throw new UserCanceled(); }
             throw error;
         }
     }
@@ -27,6 +27,7 @@ function windowsNative(commands) {
     async function value(type, fields) {
         const reply = await ask(type, fields);
         if (reply.ok) { return reply.value; }
+        if (reply.refusal === WINDOWS_DIRECTORY_LIMIT) { return { kind: "too-large" }; }
         throw new OperationError(message("windowsPlatformFactUnavailable", { type }), { diagnostic: reply });
     }
 

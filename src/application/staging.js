@@ -1,7 +1,8 @@
 "use strict";
 const { message } = require("../core/messages.js");
-const { registerArtifact } = require("../core/artifacts.js");
-const { OperationError } = require("../core/errors.js");
+const { registerArtifact, matchesArtifact } = require("../core/artifacts.js");
+const { IssueError, OperationError } = require("../core/errors.js");
+const { issuesOf } = require("../core/outcomes.js");
 
 /*
  * Turning prepared pages into a PDF in the workspace, and satisfying this
@@ -41,11 +42,36 @@ async function verifyEveryPageArrived(job, stagedPath, expected) {
     }
 }
 
+function requireCandidate(job, staged, expected) {
+    try {
+        if (matchesArtifact(job.publication.facts(staged), expected)) { return; }
+    } catch (error) { throw new Error(message("pdfCandidateChanged"), { cause: error }); }
+    throw new Error(message("pdfCandidateChanged"));
+}
+
+async function inspectWithoutChange(inspect, confirm) {
+    try { await inspect(); }
+    catch (error) {
+        try { confirm(); }
+        catch (failure) {
+            throw new IssueError(failure.message, { cause: error,
+                issues: [...issuesOf(failure, "validation"), ...issuesOf(error, "validation")] });
+        }
+        throw error;
+    }
+    confirm();
+}
+
 async function validatePdf(job, stagedPath, expected) {
     job.operations.verifyFile(stagedPath, message("artifactPartialPdf"));
-    await verifyEveryPageArrived(job, stagedPath, expected);
+    const verified = { ...job.publication.facts(stagedPath) };
+    if (!matchesArtifact(verified, verified)) { throw new Error(message("pdfCandidateChanged")); }
+    const confirm = () => requireCandidate(job, stagedPath, verified);
+    await inspectWithoutChange(() => verifyEveryPageArrived(job, stagedPath, expected), confirm);
     job.progress.phase("progressValidatingPdf");
-    await job.conversion.validate(stagedPath);
+    confirm();
+    await inspectWithoutChange(() => job.conversion.validate(stagedPath), confirm);
+    return verified;
 }
 
 module.exports = { partPdfPath, importBatch, validatePdf, importSettings };

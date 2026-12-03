@@ -17,12 +17,13 @@ const { message } = require("../../../src/core/messages.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { chosenExecutableIssue } = require("../../../src/core/setup.js");
 
-const { BIN, NODE, scriptedChild, versionChild, launcher, hooks, session } = require("../ports/finder-engine-fixture.cjs");
-const RECEIPT = { settings: DEFAULT_SETTINGS, duplicates: [], skipped: [], state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
+const { BIN, NODE, PREVIEW, scriptedChild, versionChild, launcher, hooks, session, engineLines } = require("../ports/finder-engine-fixture.cjs");
+const RECEIPT = { settings: DEFAULT_SETTINGS, duplicates: [], skipped: [], state: "incomplete", documents: [], rejected: [], issues: [], diagnostics: [] };
+const INVALID_SETTING = { code: "integer", stage: "settings", params: {}, message: "Invalid quality." };
 const CONTEXT = previewContext(1);
 const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
 const OUTCOME = { type: "outcome", receipt: RECEIPT };
-const line = (event) => `${JSON.stringify(event)}\n`;
+const line = engineLines;
 function rejectsWith(run, id) {
     assert.throws(run, (error) => error instanceof OperationError && error.message === message(id));
 }
@@ -33,7 +34,8 @@ test("a conversation answers review and settings, reports progress, and returns 
         answer: (event) => ({
             start: [line({ type: "progress", phase: "progressCheckingTools", images: 0, done: 0, total: 0 }), line({ type: "review", context: CONTEXT })],
             continue: [line({ type: "settings-needed", context: CONTEXT })],
-            settings: [line({ type: "settings-accepted", values: DEFAULT_SETTINGS }), line(OUTCOME)]
+            settings: [line(PREVIEW)],
+            create: [line({ type: "settings-accepted", values: DEFAULT_SETTINGS }), line(OUTCOME)]
         })[event.type] ?? []
     });
     const hookSet = hooks({ acceptSettings(values) { this.calls.push(["accepted", values]); } });
@@ -41,16 +43,16 @@ test("a conversation answers review and settings, reports progress, and returns 
     assert.deepEqual(run(), RECEIPT);
     assert.deepEqual(hookSet.calls, [["progress", "progress"], ["review", 1], ["settings", null], ["accepted", DEFAULT_SETTINGS]]);
     assert.deepEqual(engine.sent, [{ type: "start", inputItems: ["/in/a.png"], toolPaths: { vips: "/v/vips" } },
-        { type: "continue" }, { type: "settings", values: { quality: 80 } }]);
-    assert.deepEqual(materialized, [[{ identity: "paired" }, "/Users/someone"]]);
-    assert.deepEqual(launched.at(-1), { executable: NODE, args: ["/Users/someone/engine.cjs", "--serve"] });
+        { type: "continue" }, { type: "settings", values: { quality: 80 } }, { type: "create", previewId: 1 }]);
+    assert.deepEqual(materialized, [[{ identity: "paired" }, "/temp"]]);
+    assert.deepEqual(launched.at(-1), { executable: NODE, args: ["/temp/engine.cjs", "--serve"] });
     assert.equal(engine.inputFinished, true);
     assert.equal(engine.closedCount, 1);
 });
 
-test("chosen tools are passed on by name, and an explicit home is used as given", () => {
+test("chosen tools are passed on by name, and an explicit temporary directory is used as given", () => {
     const engine = scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)] });
-    const { run, materialized } = session(engine, hooks(), { session: { chosen: { node: NODE, pdfcpu: "/p/pdfcpu" }, home: "/elsewhere" } });
+    const { run, materialized } = session(engine, hooks(), { session: { chosen: { node: NODE, pdfcpu: "/p/pdfcpu" }, temporaryDirectory: "/elsewhere" } });
     run();
     assert.deepEqual(engine.sent[0].toolPaths, { pdfcpu: "/p/pdfcpu" });
     assert.deepEqual(materialized, [[{ identity: "paired" }, "/elsewhere"]]);
@@ -61,8 +63,8 @@ test("invalid settings are asked again, and a canceled settings form stops the e
         output: [line(HELLO)],
         answer: (event) => ({
             start: [line({ type: "settings-needed", context: CONTEXT })],
-            settings: [line({ type: "settings-invalid", issues: [] })],
-            stop: [line({ type: "settings-invalid", issues: [] }), line(OUTCOME)]
+            settings: [line({ type: "settings-invalid", issues: [INVALID_SETTING] })],
+            stop: [line({ type: "settings-invalid", issues: [INVALID_SETTING] }), line(OUTCOME)]
         })[event.type] ?? []
     });
     let asked = 0;
@@ -123,7 +125,7 @@ test("Stop is sent once, between reads, when the person asks for it", () => {
 
 test("messages out of order are refused", () => {
     for (const events of [
-        [{ type: "settings-invalid", issues: [] }],
+        [{ type: "settings-invalid", issues: [INVALID_SETTING] }],
         [{ type: "settings-needed", context: CONTEXT }, { type: "review", context: CONTEXT }],
         [{ type: "review", context: CONTEXT }, { type: "review", context: CONTEXT }],
         [{ type: "settings-needed", context: CONTEXT }, { type: "settings-needed", context: CONTEXT }]
@@ -160,10 +162,10 @@ test("an engine that ends badly fails the session, keeping what it said", () => 
     assert.throws(session(unfinished, hooks()).run, (error) => error.message === message("engineSessionFailed") && error.outcome === undefined);
 });
 
-test("a last line without its end is incomplete only when the engine exited cleanly", () => {
+test("a last line without its end is rejected regardless of exit status", () => {
     rejectsWith(session(scriptedChild({ output: [line(HELLO), "{\"type\""] }), hooks()).run, "engineMessageIncomplete");
     for (const engine of [scriptedChild({ output: [line(HELLO), "{"], status: 1 }), scriptedChild({ output: [line(HELLO), "{"], inputBroken: true })]) {
-        rejectsWith(session(engine, hooks()).run, "engineSessionFailed");
+        rejectsWith(session(engine, hooks()).run, "engineMessageIncomplete");
     }
 });
 
@@ -214,6 +216,24 @@ test("the version check closes the child's input, closes the child, and reads on
         (error) => assert.deepEqual(error.issues[0], chosenExecutableIssue("node", "/chosen/node")) === undefined);
 });
 
+test("an over-budget Node version probe is closed before materializing or launching an engine", () => {
+    const child = versionChild("v".repeat(257));
+    const { run, launched, materialized } = session(scriptedChild(), hooks(), { versions: { [NODE]: () => child } });
+    rejectsWith(run, "engineFrameTooLarge");
+    assert.equal(child.closedCount, 1);
+    assert.deepEqual(launched, [{ executable: NODE, args: ["--version"] }]);
+    assert.deepEqual(materialized, []);
+});
+
+test("the Node version limit accepts exactly its budget", () => {
+    const engine = scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)] });
+    const version = `v${MINIMUM_NODE_VERSION}\n`;
+    const accepted = versionChild(version.padEnd(256));
+    const { run } = session(engine, hooks(), { versions: { [NODE]: () => accepted } });
+    assert.deepEqual(run(), RECEIPT);
+    assert.equal(accepted.closedCount, 1);
+});
+
 test("several lines arriving together are read one at a time", () => {
     const engine = scriptedChild({ output: [line(HELLO) + line({ type: "progress", phase: "progressCheckingTools", images: 0, done: 0, total: 0 })], answer: () => [line(OUTCOME)] });
     const hookSet = hooks();
@@ -239,7 +259,9 @@ test("Foundation is imported before Node is looked for", () => {
     const foundation = createFoundation({ executables: [NODE] });
     const engine = scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)] });
     const { launch } = launcher(engine);
-    withFoundation(foundation, () => engineSession({ identity: "paired" }, [], hooks(), { directories: [BIN], launch, materialize: () => "/e.cjs", home: "/h" }));
+    const pass = () => undefined;
+    const materialize = () => ({ path: "/e.cjs", verify: pass, checkIdentity: pass, close: pass });
+    withFoundation(foundation, () => engineSession({ identity: "paired" }, [], hooks(), { directories: [BIN], launch, materialize }));
     assert.ok(foundation.state.imports.includes("Foundation"));
 });
 
@@ -250,6 +272,27 @@ test("native child teardown cannot erase a verified outcome or an earlier transp
         assert.throws(session(engine, hooks()).run, (error) =>
             error.outcome.state === RECEIPT.state && error.diagnostic.message === "Native watcher cleanup failed." &&
             error.diagnostic.process === "native diagnostic" && Boolean(error.diagnostic.earlier) === (fault === 7));
+    }
+});
+
+test("the invocation file remains owned until child settlement and is retained when settlement is uncertain", () => {
+    for (const uncertain of [false, true]) {
+        const order = [];
+        const engine = scriptedChild({ output: [line(HELLO)], answer: () => [line(OUTCOME)] });
+        engine.close = () => {
+            order.push("settle child");
+            if (uncertain) { throw new Error("Cannot establish that the child ended."); }
+        };
+        const materialize = () => ({
+            path: "/dir/engine.cjs",
+            verify: () => order.push("verify bytes"),
+            checkIdentity: () => order.push("confirm identity"),
+            close: () => order.push("close file")
+        });
+        const { run } = session(engine, hooks(), { session: { materialize } });
+        if (uncertain) { assert.throws(run, (error) => error.outcome === RECEIPT || error.outcome?.state === RECEIPT.state); }
+        else { assert.deepEqual(run(), RECEIPT); }
+        assert.deepEqual(order, ["verify bytes", "confirm identity", "settle child", ...(uncertain ? [] : ["close file"])]);
     }
 });
 
@@ -284,7 +327,7 @@ test("an engine that ends after the hello without a diagnostic explains the fail
 });
 
 test("the Finder attaches the underlying phase violation to an out-of-order error", () => {
-    const engine = scriptedChild({ output: [line(HELLO), line({ type: "settings-invalid", issues: [] })] });
+    const engine = scriptedChild({ output: [line(HELLO), line({ type: "settings-invalid", issues: [INVALID_SETTING] })] });
     assert.throws(session(engine, hooks()).run, (error) => error.cause?.message === message("engineMessageOrder"));
 });
 
@@ -299,21 +342,20 @@ test("teardown after a bridge throws a non-error value retains both diagnostics"
 
 test("the paired client forwards exact intent and only sends Create after preview consent", () => {
     const destination = { kind: "file", path: "/out/report.pdf" };
-    const plan = { settings: DEFAULT_SETTINGS, destination, documents: [{ intended: destination.path, sources: ["/in/a.png"] }],
-        provisionalNames: false };
+    const plan = { settings: DEFAULT_SETTINGS, destination, documents: [{ sources: ["/in/a.png"], target: { kind: "exact-file", path: destination.path, occupancy: "available" } }] };
     const diagnostic = { code: "provisional-output-occupied", stage: "planning", params: { path: destination.path }, message: "Occupied." };
     for (const decision of [true, false, undefined, "Create", null]) {
         const engine = scriptedChild({
             output: [line(HELLO)],
             answer: ({ type }) => ({
                 start: [line({ type: "settings-needed", context: CONTEXT })],
-                settings: [line({ type: "preview", plan, issues: [], diagnostics: [diagnostic] })],
+                settings: [line({ type: "preview", previewId: 1, plan, issues: [], diagnostics: [diagnostic] })],
                 create: [line({ type: "settings-accepted", values: DEFAULT_SETTINGS }), line(OUTCOME)],
-                "change-destination": [line(OUTCOME)],
+                revise: [line(OUTCOME)],
                 stop: [line(OUTCOME)]
             })[type] ?? []
         });
-        const choice = hooks({ destination: () => destination, ...(decision === null ? {} : {
+        const choice = hooks({ destination: () => destination, ...(decision === null ? { preview: undefined } : {
             preview(observed, issues, context, diagnostics) {
                 assert.deepEqual(observed, plan);
                 assert.deepEqual(issues, []);
@@ -324,8 +366,8 @@ test("the paired client forwards exact intent and only sends Create after previe
         }) });
         assert.deepEqual(session(engine, choice).run(), RECEIPT);
         assert.deepEqual(engine.sent[1].destination, destination);
-        const expected = new Map([[true, "create"], [false, "change-destination"]]);
-        assert.equal(engine.sent[2].type, expected.get(decision) ?? "stop");
+        const expected = new Map([[true, "create"], [false, "revise"]]);
+        assert.deepEqual(engine.sent[2], expected.has(decision) ? { type: expected.get(decision), previewId: 1 } : { type: "stop" });
     }
 });
 

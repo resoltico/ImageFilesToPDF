@@ -1,4 +1,4 @@
-import { embeddedEngineIn } from "../embedded-engine.mjs";
+import { parseScript, syntaxNodes } from "../javascript.mjs";
 import { ECMASCRIPT_TARGET, MINIMUM_MACOS, renderRelease } from "../release.mjs";
 
 /*
@@ -12,9 +12,8 @@ import { ECMASCRIPT_TARGET, MINIMUM_MACOS, renderRelease } from "../release.mjs"
  * (tools/finder-floor.mjs). Each entry names the first JavaScriptCore release
  * that has a built-in the floor lacks.
  *
- * Known gap: regular-expression *flags* are not inspected, so the ES2024 `v`
- * flag would not be caught here. ESLint requires every regex to carry `u`,
- * which makes an accidental `v` unlikely.
+ * The check covers direct calls and literal member accesses, including
+ * optional chaining and globalThis. It does not infer aliases or dynamic keys.
  */
 export const LATE_FEATURES = [
     ["Object.groupBy(", "Safari 17.4 / macOS 14.4", "a plain reduce"],
@@ -32,12 +31,38 @@ export const LATE_FEATURES = [
     ["structuredClone(", "a Web API absent from osascript", "an explicit copy"]
 ];
 
+function memberName(node) {
+    return node.computed ? node.property.value : node.property.name;
+}
+
+function memberOwner(object) {
+    if (object.type === "Identifier") { return object.name; }
+    if (object.type === "MemberExpression" && object.object.name === "globalThis") { return memberName(object); }
+    return null;
+}
+
+function recordMember(references, node) {
+    const property = memberName(node);
+    if (typeof property !== "string") { return; }
+    const owner = memberOwner(node.object);
+    references.add(`.${property}(`);
+    if (owner === "globalThis") { references.add(`${property}(`); }
+    if (owner) { references.add(`${owner}.${property}(`); }
+}
+
 export function findLateFeatures(release, features = LATE_FEATURES) {
     if (features.length === 0) {
         throw new Error("the language target has no features left to reject");
     }
 
-    return features.filter(([token]) => release.includes(token));
+    const references = new Set();
+    for (const node of syntaxNodes(parseScript(release, ECMASCRIPT_TARGET))) {
+        if (node.type === "CallExpression" && node.callee.type === "Identifier") {
+            references.add(`${node.callee.name}(`);
+        }
+        if (node.type === "MemberExpression") { recordMember(references, node); }
+    }
+    return features.filter(([token]) => references.has(token));
 }
 
 export function checkFeatures(release) {
@@ -59,9 +84,5 @@ export function checkFeatures(release) {
 }
 
 export async function checkLanguageTarget(render = renderRelease) {
-    const release = await render();
-    const engine = embeddedEngineIn(release, ECMASCRIPT_TARGET);
-    // The engine's source is data in JavaScriptCore and executable code only in Node.
-    const finder = engine ? `${release.slice(0, engine.start)}""${release.slice(engine.end)}` : release;
-    return checkFeatures(finder);
+    return checkFeatures(await render());
 }

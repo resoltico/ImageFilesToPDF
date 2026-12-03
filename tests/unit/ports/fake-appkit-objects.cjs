@@ -16,6 +16,11 @@ function makeView(rect) {
         view.subviews.splice(view.subviews.indexOf(sibling) + 1, 0, child);
     };
     view.setAccessibilityElement = (value) => { view.accessibilityElement = value; };
+    Object.defineProperty(view, "removeFromSuperview", { get() {
+        const parent = view.superview;
+        if (parent) { parent.subviews.splice(parent.subviews.indexOf(view), 1); }
+        return undefined;
+    } });
 
     return view;
 }
@@ -104,7 +109,7 @@ function makePopup(rect, pullsDown) {
 function makeAlert(state) {
     const alert = {
         kind: "alert",
-        window: { contentView: {} },
+        window: { contentView: {}, focusChanges: [], makeFirstResponder(control) { this.focusChanges.push(control); } },
         layoutPasses: 0,
         buttons: [],
         accessoryView: null,

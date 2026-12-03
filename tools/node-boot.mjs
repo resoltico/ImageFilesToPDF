@@ -1,25 +1,20 @@
-import errors from "../src/core/messages.js";
-import outcomes from "../src/core/outcomes.js";
-import product from "../src/core/product.js";
-import runtime from "../src/core/runtime.js";
-import status from "../src/cli/exit-code.js";
-import receipt from "../src/cli/receipt.js";
-import installation from "../src/core/installation-guide.js";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { root } from "./repository.mjs";
 
-const { issueMessage, messageTemplate, renderTemplate } = errors;
-const { runOutcome } = outcomes;
-const { MINIMUM_NODE_VERSION } = product;
-const { supportsNode } = runtime;
-const { exitCode } = status;
-const { resultEnvelope } = receipt;
-const { INSTALL_GUIDES, INSTALL_OVERVIEW } = installation;
-
-export function guardedBundle(source) {
-    const issue = issueMessage("runtime-unsupported", "setup", "runtimeUnsupported", { minimum: MINIMUM_NODE_VERSION });
+export function guardedBundle(source, minimumNode, base = root) {
+    const require = createRequire(path.join(base, "tools/node-boot.mjs"));
+    const { issueMessage, messageTemplate, renderTemplate } = require("../src/core/messages.js");
+    const { runOutcome } = require("../src/core/outcomes.js");
+    const { supportsNode } = require("../src/core/runtime.js");
+    const { exitCode } = require("../src/cli/exit-code.js");
+    const { resultEnvelope } = require("../src/cli/receipt.js");
+    const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("../src/core/installation-guide.js");
+    const issue = issueMessage("runtime-unsupported", "setup", "runtimeUnsupported", { minimum: minimumNode });
     const outcome = runOutcome([], [], [issue]);
     const results = Object.fromEntries(["plan", "convert"].map((operation) => [operation, resultEnvelope(operation, outcome)]));
     return `"use strict";
-const MINIMUM_NODE_VERSION = ${JSON.stringify(MINIMUM_NODE_VERSION)};
+const MINIMUM_NODE_VERSION = ${JSON.stringify(minimumNode)};
 ${supportsNode.toString()}
 if (!supportsNode(process.versions.node)) {
     const { writeSync } = require("node:fs");

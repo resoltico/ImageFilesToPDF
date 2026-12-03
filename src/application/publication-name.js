@@ -2,20 +2,20 @@
 const { message } = require("../core/messages.js");
 const { IssueError, errorMessage } = require("../core/errors.js");
 const { ISSUE, failureIssues } = require("../core/outcomes.js");
-const { isPublished } = require("../core/artifacts.js");
+const { isPublished, matchesArtifact } = require("../core/artifacts.js");
 const { dirname } = require("../core/paths.js");
 
 function originalObservation(publication, staged) {
-    try { return publication.facts(staged); }
-    catch (error) { return { error: errorMessage(error) }; }
+    try { return { observed: publication.facts(staged) }; }
+    catch (failure) { return { observed: { error: errorMessage(failure) }, failure }; }
 }
 
 function requireOriginal(publication, { staged, expected, cause, candidate = null }) {
-    const observed = originalObservation(publication, staged);
+    const { observed, failure } = originalObservation(publication, staged);
     // An original that could not be measured (expected null) is never confirmed.
-    if (expected?.identity && expected.size > 0 && observed?.identity === expected.identity && observed.size === expected.size) { return; }
+    if (matchesArtifact(observed, expected)) { return; }
     const wording = message("publicationOriginalUnknown");
-    throw new IssueError(wording, { cause, recovery: null, issues: [{ code: "fault", stage: "publication", params: {}, message: wording,
+    throw new IssueError(wording, { cause: cause ?? failure, recovery: null, issues: [{ code: "fault", stage: "publication", params: {}, message: wording,
         diagnostic: { path: staged, expected, observed, ...(candidate ? { candidate } : {}) } }] });
 }
 

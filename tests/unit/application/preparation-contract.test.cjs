@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { inspectCaptures } = require("../../../src/application/source-inspection.js");
 const { beginPagePreparation } = require("../../../src/application/pages.js");
 const { OperationError } = require("../../../src/core/errors.js");
 const { issuesOf } = require("../../../src/core/outcomes.js");
@@ -77,9 +78,13 @@ test("successful pass-through owns a verified private JPEG copy after full decod
     const calls = [];
     const { run } = job.operations;
     job.operations.run = (args, label) => { calls.push([args[1], label]); return run(args, label); };
-    const page = (await preparePage(job, source, 0));
+    const captures = [];
+    const { capture } = host.sources;
+    host.sources.capture = (...args) => { captures.push(args.slice(0, 2)); return capture(...args); };
+    const page = await preparePage(job, source, 0);
+    assert.deepEqual(captures, [[source.path, page.path]]);
+    assert.equal(page.path, `${job.workspace}/input-0.jpg`);
     assert.ok(host.files.has(page.path));
-    assert.ok(!host.files.has(`${job.workspace}/input-0`));
     assert.deepEqual(calls.filter(([operation]) => ["avg", "thumbnail", "flatten"].includes(operation)), [
         ["avg", "checking image data"]
     ]);
@@ -139,7 +144,7 @@ test("closing a captured source twice releases its owned file only once", async 
     const host = createConversionFixture({ files: ["/source.png"] });
     const job = makeJob(host);
     const work = beginPagePreparation(job, imageOf("/source.png"), 0);
-    const { captured } = await work.ready;
+    const captured = await work.ready;
     const removed = [];
     const { removeFile } = job.operations;
     job.operations.removeFile = (file) => { removed.push(file); return removeFile(file); };
@@ -147,4 +152,38 @@ test("closing a captured source twice releases its owned file only once", async 
     work.close();
     assert.deepEqual(removed, [captured.path]);
     assert.ok(host.files.has("/source.png"));
+});
+
+
+test("successful full decode does not establish that the JPEG capture stayed owned", async () => {
+    const host = createConversionFixture({ files: ["/source.jpg"] });
+    Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
+    const job = makeJob(host);
+    const source = imageOf("/source.jpg");
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48 });
+    const work = beginPagePreparation(job, source, 0);
+    try {
+        const captured = await work.ready;
+        const [facts] = await inspectCaptures(job, [captured]);
+        const mismatch = new OperationError("Decoded capture ownership changed.");
+        let changed = false;
+        job.conversion.checkDecode = () => { changed = true; };
+        job.sources.verifyCaptured = () => { if (changed) { throw mismatch; } };
+        await assert.rejects(() => work.verify({ capture: captured, facts }), (error) => error === mismatch);
+    } finally { work.close(); }
+});
+
+test("capture ownership can change between inspection and the ordered handoff", async () => {
+    const host = createConversionFixture({ files: ["/source.png"] });
+    const job = makeJob(host);
+    const work = beginPagePreparation(job, imageOf("/source.png"), 0);
+    try {
+        const captured = await work.ready;
+        const [facts] = await inspectCaptures(job, [captured]);
+        const verified = await work.verify({ capture: captured, facts });
+        const mismatch = new OperationError("Prepared capture ownership changed.");
+        job.sources.verifyCaptured = () => { throw mismatch; };
+        assert.throws(() => work.finish(verified), (error) => error === mismatch);
+        assert.ok(!host.commands.some((argv) => argv[1] === "thumbnail"));
+    } finally { work.close(); }
 });

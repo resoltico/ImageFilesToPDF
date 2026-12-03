@@ -7,6 +7,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { claimAvailable } = require("../../../src/application/destination.js");
+const { UserCanceled } = require("../../../src/core/errors.js");
 const { publishPdf } = require("../../../src/application/publish.js");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { makeJob } = require("../ports/fake-job.cjs");
@@ -18,7 +20,7 @@ function crossDevice(options = {}) {
     const { link } = host.publication;
     host.publication.link = (from, to) => (from === STAGED ? { state: "cross-device" } : link(from, to));
     const job = makeJob(host);
-    job.artifacts.set(STAGED, { path: STAGED, state: "validated" });
+    job.artifacts.set(STAGED, { path: STAGED, state: "validated", verified: { ...job.publication.facts(STAGED) } });
     return { host, job };
 }
 
@@ -27,6 +29,24 @@ test("one copy in the output folder serves every collision attempt", async () =>
     const outcome = await publishPdf(job, STAGED, "/a/out.pdf");
     assert.equal(outcome.path, "/a/out 2.pdf");
     assert.equal(host.events.filter(([event]) => event === "copyBeside").length, 1);
+});
+
+test("a replacement between staging and claim cannot become the published PDF", async () => {
+    for (const change of [{ identity: "substitute" }, { size: 1023 }]) {
+        const { host, job } = crossDevice();
+        const target = "/a/out.pdf";
+        const file = "/a/.ImageFilesToPDF-test/ready.pdf";
+        const progress = job.progress.phase;
+        job.progress.phase = (phase) => {
+            const staged = host.files.get(file);
+            if (staged) {
+                host.files.set(file, { ...staged, ...change });
+            }
+            return progress(phase);
+        };
+        await assert.rejects(() => publishPdf(job, STAGED, target), /ownership could not be verified/u);
+        assert.ok(!host.files.has(target));
+    }
 });
 
 test("an original that changes during the copy is reported with where the copy went", async () => {
@@ -58,8 +78,35 @@ test("where nothing can be linked, collision attempts rename the one copy", asyn
     host.publication.link = () => ({ state: "unsupported" });
     host.publication.rename = (from, to) => rename(from, to);
     const job = makeJob(host);
-    job.artifacts.set(STAGED, { path: STAGED, state: "validated" });
+    job.artifacts.set(STAGED, { path: STAGED, state: "validated", verified: { ...job.publication.facts(STAGED) } });
     const outcome = await publishPdf(job, STAGED, "/card/out.pdf");
     assert.equal(outcome.path, "/card/out 2.pdf");
     assert.equal(host.events.filter(([event]) => event === "copyBeside").length, 1);
+});
+
+
+test("the native rename has its own Stop checkpoint and verifies the source after that checkpoint", async () => {
+    for (const stop of [true, false]) {
+        const { host, job } = crossDevice();
+        const target = "/card/out.pdf";
+        const paths = { staged: STAGED, intended: target };
+        const facts = job.publication.facts(STAGED);
+        const context = { job, paths, facts, area: null, from: STAGED, claimed: facts };
+        let observed = 0;
+        job.publication.link = () => ({ state: "unsupported" });
+        job.publication.rename = () => assert.fail("Unconfirmed publication cannot start a rename.");
+        function checkpoint() {
+            observed += 1;
+            if (observed === 3) {
+                if (stop) { throw new UserCanceled(); }
+                const { file } = context.area;
+                host.files.set(file, { ...host.files.get(file), identity: "substitute" });
+            }
+        }
+        await assert.rejects(() => claimAvailable(context, target, checkpoint, () => undefined),
+            stop ? UserCanceled : /staging file ownership could not be verified/iu);
+        assert.equal(observed, 3);
+        assert.equal(host.files.get(STAGED), facts);
+        assert.ok(!host.files.has(target));
+    }
 });

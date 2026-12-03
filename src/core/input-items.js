@@ -8,7 +8,7 @@ const URL_DRIVE = /^\/[A-Za-z]:\//u;
 const BAD_FILE_URL = /[?#\\\r\n]|%2f/iu;
 const BAD_WINDOWS_FILE_URL = /%5c/iu;
 // eslint-disable-next-line no-control-regex -- NUL cannot appear in a pathname.
-const UNTRANSPORTABLE = /[\u0000\uFFFD\uD800-\uDFFF]/u;
+const UNTRANSPORTABLE = /[\u0000\uD800-\uDFFF]/u;
 const NOT_A_PATH = Object.freeze({ kind: "not-a-path" });
 const REMOTE_URL = Object.freeze({ kind: "remote-url" });
 
@@ -26,8 +26,9 @@ function fileUrl(match, windows) {
 }
 
 /** Classifies a raw input item without resolving a working directory or consulting the filesystem. */
-function classifyInput(value, windows = false) {
+function classifyInput(value, windows = false, verifiedText = false) {
     if (typeof value !== "string" || value === "" || UNTRANSPORTABLE.test(value)) { return NOT_A_PATH; }
+    if (!verifiedText && value.includes("\uFFFD")) { return { kind: "ambiguous-path" }; }
     if (!SCHEME.test(value) || (windows && DRIVE.test(value))) { return { kind: "path", path: value }; }
     if (!FILE_SCHEME.test(value)) { return REMOTE_URL; }
     const match = FILE_URL.exec(value);

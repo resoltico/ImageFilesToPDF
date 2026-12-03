@@ -1,44 +1,97 @@
 "use strict";
 
 const { Transform } = require("node:stream");
+const { Buffer } = require("node:buffer");
 const { TextDecoder } = require("node:util");
+const timers = require("node:timers");
 const { message } = require("../core/messages.js");
-const { encodeMessage } = require("../core/protocol.js");
+const { encodeMessage } = require("../finder-wire/protocol.js");
+const { FRAME_BYTES, frameError, engineFrames } = require("../finder-wire/frames.js");
+const { outcomePackets } = require("../finder-wire/outcome.js");
+const { isPhase } = require("../core/progress.js");
+
+const PENDING_CONTROLS = 3;
+const LINE_FEED = 10;
+const WRITE_LIMIT_MS = 10000;
+
+function writeFrame(output, frame) {
+    return new Promise((resolve) => {
+        const timer = timers.setTimeout(() => {
+            output.destroy();
+            resolve(false);
+        }, WRITE_LIMIT_MS);
+        function written(error) {
+            timers.clearTimeout(timer);
+            resolve(!error);
+        }
+        try { output.write(frame, "utf8", written); }
+        catch (error) { written(error); }
+    });
+}
 
 function lineWriter(output) {
     output.on("error", () => undefined);
     let tail = Promise.resolve(true);
+    let controls = 0;
+    const pendingPhases = new Set();
     return (event) => {
-        const line = encodeMessage("engine", event);
-        tail = tail.then((success) => success && new Promise((resolve) => {
-            output.write(line, "utf8", (error) => resolve(!error));
-        }));
+        // Keep the first pending observation of every phase. Repeated updates
+        // can be dropped under backpressure without interrupting controls.
+        const phase = event.type === "progress" && isPhase(event.phase) ? event.phase : null;
+        if (phase && pendingPhases.has(phase)) { return Promise.resolve(true); }
+        if (!phase && controls >= PENDING_CONTROLS) { return Promise.resolve(false); }
+        if (phase) { pendingPhases.add(phase); }
+        else { controls += 1; }
+        tail = tail.then(async (success) => {
+            if (!success) { return false; }
+            const packets = event.type === "outcome" ? outcomePackets(event) : [event];
+            for (const packet of packets) {
+                for (const frame of engineFrames(encodeMessage("engine", packet))) {
+                    if (!await writeFrame(output, frame)) { return false; }
+                }
+            }
+            return true;
+        }).catch(() => false).finally(() => {
+            if (phase) { pendingPhases.delete(phase); }
+            else { controls -= 1; }
+        });
         return tail;
     };
 }
 
 function utf8Lines(input) {
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    let buffered = "";
+    const chunks = [];
+    let bytes = 0;
+    function collect(chunk) {
+        bytes += chunk.length;
+        if (bytes > FRAME_BYTES) { throw frameError(); }
+        if (chunk.length > 0) { chunks.push(chunk); }
+    }
+    function decode() {
+        const frame = Buffer.concat(chunks, bytes);
+        chunks.length = 0;
+        bytes = 0;
+        try { return decoder.decode(frame); }
+        catch { throw new Error(message("engineInvalidUtf8")); }
+    }
     function lines(chunk, stream) {
-        buffered += chunk;
-        let newline = buffered.indexOf("\n");
-        while (newline !== -1) {
-            stream.push(buffered.slice(0, newline));
-            buffered = buffered.slice(newline + 1);
-            newline = buffered.indexOf("\n");
+        let start = 0;
+        for (let newline = chunk.indexOf(LINE_FEED); newline !== -1; newline = chunk.indexOf(LINE_FEED, start)) {
+            collect(chunk.subarray(start, newline));
+            stream.push(decode());
+            start = newline + 1;
         }
+        collect(chunk.subarray(start));
     }
     const decoded = new Transform({
         readableObjectMode: true,
         transform(chunk, encoding, next) {
-            try { lines(decoder.decode(chunk, { stream: true }), this); next(); }
-            catch { next(new Error(message("engineInvalidUtf8"))); }
+            try { lines(chunk, this); next(); }
+            catch (error) { next(error); }
         },
         flush(next) {
-            try { lines(decoder.decode(), this); }
-            catch { next(new Error(message("engineInvalidUtf8"))); return; }
-            next(buffered ? new Error(message("engineMessageIncomplete")) : undefined);
+            next(bytes ? new Error(message("engineMessageIncomplete")) : undefined);
         }
     });
     const inputError = (error) => decoded.destroy(error);

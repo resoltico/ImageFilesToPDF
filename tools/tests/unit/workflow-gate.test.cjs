@@ -11,7 +11,9 @@ const test = require("node:test");
 
 const load = () => import("../../../tools/lint/workflow-rules.mjs");
 
-const PINNED = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
+const PINNED = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+
+const steps = (action) => `jobs:\n  sample:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: ${action}\n`;
 
 test("the gate reads the workflows it was given", async () => {
     // Driven against fixtures, so it can be shown to fail rather than only
@@ -22,7 +24,7 @@ test("the gate reads the workflows it was given", async () => {
         () => checkWorkflows({
             available: false,
             files: ["bad.yml"],
-            read: () => Promise.resolve("- uses: actions/checkout@v4\n")
+            read: () => Promise.resolve(steps("actions/checkout@v4"))
         }),
         /must be pinned to a commit SHA/u
     );
@@ -31,7 +33,7 @@ test("the gate reads the workflows it was given", async () => {
         await checkWorkflows({
             available: false,
             files: ["good.yml"],
-            read: () => Promise.resolve(`- uses: ${PINNED}\n`)
+            read: () => Promise.resolve(steps(PINNED))
         }),
         /1 workflows/u
     );
@@ -45,7 +47,7 @@ test("whether actionlint runs is decided by asking, not by an option", async () 
     const asked = [];
     const result = await checkWorkflows({
         files: ["good.yml"],
-        read: () => Promise.resolve(`- uses: ${PINNED}\n`),
+        read: () => Promise.resolve(steps(PINNED)),
         probe: () => {
             asked.push("probed");
 
@@ -64,7 +66,7 @@ test("an explicit availability still overrides the probe", async () => {
         await checkWorkflows({
             available: false,
             files: ["good.yml"],
-            read: () => Promise.resolve(`- uses: ${PINNED}\n`),
+            read: () => Promise.resolve(steps(PINNED)),
             probe: () => {
                 throw new Error("must not be consulted");
             }
@@ -73,32 +75,46 @@ test("an explicit availability still overrides the probe", async () => {
     );
 });
 
-test("multiple spaces anywhere in the line do not hide an action", async () => {
-    // YAML tolerates them, so the gate has to as well.
-    const { unpinnedActions } = await load();
-
-    assert.deepEqual(unpinnedActions("  -   uses:   a/b@v1\n"), ["a/b@v1"]);
-    assert.deepEqual(unpinnedActions("-\tuses:\ta/b@v1\n"), ["a/b@v1"]);
+test("job-level reusable workflows and step actions are both checked", async () => {
+    const { checkWorkflows } = await load();
+    const read = (uses) => () => Promise.resolve(`jobs:\n  called:\n    "uses": "${uses}"\n${steps(PINNED).split("\n").slice(1).join("\n")}`);
+    const options = { available: false, files: ["reusable.yml"] };
+    await assert.rejects(() => checkWorkflows({ ...options, read: read("example/ci/.github/workflows/check.yml@main") }),
+        /reusable\.yml: actions must be pinned .*@main/u);
+    assert.match(await checkWorkflows({ ...options, read: read("./.github/workflows/native-cli.yml") }), /1 workflows/u);
 });
 
-test("a comment that mentions uses is not an action", async () => {
-    // Unanchored, the scanner would read the word out of prose and refuse a
-    // workflow for something that is not a step at all.
-    const { unpinnedActions } = await load();
-
-    assert.deepEqual(unpinnedActions("      # uses: actions/checkout@v4\n"), []);
-    assert.deepEqual(
-        unpinnedActions("      # explains why it uses: nothing\n"),
-        []
-    );
+test("only workflow step and job keys count as action references", async () => {
+    const { checkWorkflows } = await load();
+    const text = `jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    env:
+      uses: actions/checkout@v4
+    steps:
+      # uses: actions/checkout@v4
+      - run: |
+          echo 'uses: actions/checkout@v4'
+`;
+    assert.match(await checkWorkflows({ available: false, files: ["quoted.yml"], read: () => text }), /1 workflows/u);
 });
 
-test("a commit pin must be the whole reference", async () => {
-    // Trailing characters after forty hex digits are not a longer commit;
-    // they are something else wearing one.
-    const { unpinnedActions } = await load();
-    const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+test("literal runner labels are checked and matrix expressions stay with the matrix producer", async () => {
+    const { checkWorkflows } = await load();
+    const options = { available: false, files: ["runner.yml"] };
+    const read = (runner) => () => `jobs:\n  sample:\n    runs-on: ${runner}\n`;
+    for (const runner of ["ubuntu-latest", '["self-hosted", "windows-latest"]',
+        '{ group: native, labels: ["macos-latest"] }']) {
+        await assert.rejects(() => checkWorkflows({ ...options, read: read(runner) }),
+            /runner images must be named, not floating: .*?-latest/u);
+    }
+    for (const runner of ['"ubuntu-24.04"', '["ubuntu-24.04"]', `\${{ matrix.runner }}`]) {
+        assert.match(await checkWorkflows({ ...options, read: read(runner) }), /1 workflows/u);
+    }
+});
 
-    assert.deepEqual(unpinnedActions(`- uses: a/b@${sha}\n`), []);
-    assert.deepEqual(unpinnedActions(`- uses: a/b@${sha}x\n`), [`a/b@${sha}x`]);
+test("duplicate workflow keys fail with the filename", async () => {
+    const { checkWorkflows } = await load();
+    await assert.rejects(() => checkWorkflows({ available: false, files: ["ambiguous.yml"],
+        read: () => "jobs: {}\n'jobs': {}\n" }), /ambiguous\.yml: invalid workflow YAML/u);
 });

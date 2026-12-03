@@ -1,5 +1,6 @@
 "use strict";
 const { Buffer } = require("node:buffer");
+const { NATIVE_FRAME_BYTES, WINDOWS_DIRECTORY_LIMIT } = require("./helper-codec.js");
 
 const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -156,17 +157,42 @@ function Read-Hidden($path) {
     return [bool]([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::Hidden)
 }
 
+$entriesPrefix = '{"ok":true,"value":['
+$entriesSuffix = ']}'
+$entriesRefusal = '{"ok":false,"refusal":"${WINDOWS_DIRECTORY_LIMIT}"}'
+$entryBatchSize = 128
+
+function Add-EntryBatch($batch, $builder, [ref]$remaining) {
+    $array = ConvertTo-Json -InputObject ($batch.ToArray()) -Depth 3 -Compress
+    $entries = $array.Substring(1, $array.Length - 2)
+    if ($builder.Length -gt $entriesPrefix.Length) { $entries = ',' + $entries }
+    $bytes = $encoding.GetByteCount($entries)
+    if ($bytes -gt $remaining.Value) { return $false }
+    $remaining.Value -= $bytes
+    [void]$builder.Append($entries)
+    $batch.Clear()
+    return $true
+}
+
 function Read-Entries($directory) {
-    return ,@([IO.Directory]::EnumerateFileSystemEntries($directory) | ForEach-Object {
-        @{ name = [IO.Path]::GetFileName($_); hidden = Read-Hidden $_ }
-    })
+    $builder = [Text.StringBuilder]::new($entriesPrefix)
+    $batch = [Collections.Generic.List[object]]::new()
+    # The Node reader counts the carriage return as part of the frame.
+    $remaining = ${NATIVE_FRAME_BYTES} - $entriesPrefix.Length - $entriesSuffix.Length - 1
+    foreach ($path in [IO.Directory]::EnumerateFileSystemEntries($directory)) {
+        $batch.Add(@{ name = [IO.Path]::GetFileName($path); hidden = Read-Hidden $path })
+        if ($batch.Count -eq $entryBatchSize -and -not (Add-EntryBatch $batch $builder ([ref]$remaining))) {
+            return $entriesRefusal
+        }
+    }
+    if ($batch.Count -gt 0 -and -not (Add-EntryBatch $batch $builder ([ref]$remaining))) { return $entriesRefusal }
+    return $builder.ToString() + $entriesSuffix
 }
 
 function Answer($request) {
     switch ($request.type) {
         'volume' { return [string]([IO.DriveInfo]::new($request.root).DriveType) }
         'hidden' { return Read-Hidden $request.path }
-        'entries' { return ,(Read-Entries $request.directory) }
         'downloads' { return Read-Downloads }
         'privateDirectory' { return Ensure-PrivateDirectory $request.path }
         'startTime' { return Read-StartTime $request.pid }
@@ -179,15 +205,20 @@ function Answer($request) {
 while ($null -ne ($line = $reader.ReadLine())) {
     try {
         $request = ConvertFrom-Json -InputObject $line
-        $value = Answer $request
-        $response = @{ ok = $true; value = $value }
+        if ($request.type -eq 'entries') {
+            $json = Read-Entries $request.directory
+        } else {
+            $value = Answer $request
+            $json = ConvertTo-Json -InputObject @{ ok = $true; value = $value } -Depth 6 -Compress
+        }
     } catch {
         $fault = $_.Exception.GetBaseException()
         $code = if ($fault -is [ComponentModel.Win32Exception]) { $fault.NativeErrorCode } else { $fault.HResult }
-        $response = @{ ok = $false; code = $code; diagnostic = $fault.Message }
+        $json = ConvertTo-Json -InputObject @{ ok = $false; code = $code; diagnostic = $fault.Message } -Depth 6 -Compress
     }
-    $writer.WriteLine((ConvertTo-Json -InputObject $response -Depth 6 -Compress))
+    $writer.WriteLine($json)
 }
+
 `;
 
 function windowsHelperArgs() {

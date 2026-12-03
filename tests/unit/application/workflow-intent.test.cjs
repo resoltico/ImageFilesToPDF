@@ -65,7 +65,7 @@ test("the Finder preview does not inspect writable name equivalence before conse
         kind: "interactive",
         settings: () => ({ values: { ...settings, mode: "separate" }, destination }),
         preview({ documents }) {
-            assert.deepEqual(documents, [{ intended: "/out/page2.pdf", sources: ["/page2.png"] }]);
+            assert.deepEqual(documents, [{ target: { kind: "exact-directory", path: "/out/page2.pdf", occupancy: "available" }, sources: ["/page2.png"] }]);
             throw new UserCanceled();
         }
     };
@@ -113,4 +113,45 @@ test("an ordinary advisory naming refusal is labeled as planning when the draft 
     assert.equal(outcome.state, "canceled");
     assert.equal(answers.length, 2);
     assert.deepEqual(answers[1].map(({ code, stage }) => [code, stage]), [["operation", "planning"]]);
+});
+
+test("Finder consent cannot authorize an exact directory that was replaced after preview", async () => {
+    for (const replaceAt of ["preview", "accepted"]) {
+        let parent = "original";
+        const { app, caps, operations } = exactFixture({ inspectParent: () => parent });
+        const interaction = {
+            kind: "interactive",
+            settings: () => ({ values: settings, destination: { kind: "file", path: "/out/result.pdf" } }),
+            preview() {
+                if (replaceAt === "preview") { parent = "replacement"; }
+                return true;
+            },
+            acceptSettings() {
+                assert.equal(replaceAt, "accepted");
+                parent = "replacement";
+            }
+        };
+        const result = await execute({ inputItems: ["/page2.png"] }, workflowOptions(app, { capabilities: caps, operations, interaction }));
+        assert.deepEqual(result.issues.map(({ code }) => code), ["destination-changed"]);
+        assert.deepEqual(result.documents, []);
+        assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+    }
+});
+
+
+test("only the standalone advisory operation qualifies tools for inspection alone", async () => {
+    const { app, caps } = fixture();
+    const options = workflowOptions(app, { interaction: unattended, capabilities: caps });
+    const requested = [];
+    const { conversion } = options;
+    options.conversion = (capability) => {
+        requested.push(capability);
+        return conversion(capability);
+    };
+    const request = { settings, inputItems: ["/source.png"] };
+    const preview = await execute({ ...request, operation: "plan" }, options);
+    const saved = await execute({ ...request, operation: "convert" }, options);
+    assert.equal(preview.plan.documents[0].target.path, "/source.pdf");
+    assert.equal(saved.documents[0].output, "/source.pdf");
+    assert.deepEqual(requested, ["inspection", "conversion"]);
 });
