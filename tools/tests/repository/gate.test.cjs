@@ -171,13 +171,15 @@ test("the source gate refuses real composite shell syntax errors", async (contex
 });
 
 test("the required source gate checks quoted steps and block-style runner labels", async (context) => {
-    const { mkdtempDisposableSync, writeFileSync } = require("node:fs");
+    const { mkdtempDisposableSync, readdirSync, writeFileSync } = require("node:fs");
     const { tmpdir } = require("node:os");
     const path = require("node:path");
     if (!await requiredAnalyzersAvailable()) { context.skip("Requires ShellCheck and actionlint"); return; }
     using fixture = mkdtempDisposableSync(path.join(tmpdir(), "iftp-workflow-policy-"));
     populateGateFixture(fixture.path);
-    const file = path.join(fixture.path, ".github/workflows/policy-fixture.yml");
+    const workflows = path.join(fixture.path, ".github/workflows");
+    const countWithFixture = readdirSync(workflows).filter((entry) => /\.ya?ml$/u.test(entry)).length + 1;
+    const file = path.join(workflows, "policy-fixture.yml");
     const pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
     const check = (runner, action) => {
         writeFileSync(file, `name: policy-fixture\non: push\njobs:\n  example:\n    runs-on:${runner}\n    steps:\n      - "uses": ${action}\n`);
@@ -192,7 +194,7 @@ test("the required source gate checks quoted steps and block-style runner labels
     for (const runner of [' "ubuntu-24.04"', '\n      - "ubuntu-24.04"']) {
         const valid = check(runner, `"${pin}"`);
         assert.equal(valid.status, 0, valid.stdout + valid.stderr);
-        assert.match(valid.stdout, /4 workflows, actionlint passed/u);
+        assert.ok(valid.stdout.includes(`${countWithFixture} workflows, actionlint passed`), valid.stdout);
     }
 });
 
