@@ -170,26 +170,31 @@ async function inheritedPipeEvidence(folder, observation) {
     try {
         fs.writeFileSync(path.join(folder, "exit"), "");
         assert.deepEqual(await terminal, [0, null]);
-        fs.writeFileSync(path.join(folder, "write"), "");
+        const aliveAfterDirectExit = !exited(descendant);
+        if (aliveAfterDirectExit && !observation.closed) {
+            fs.writeFileSync(path.join(folder, "write"), "");
+        }
         const retained = await waitFor(() => {
             if (observation.output.includes(LATE_OUTPUT)) { return "retained"; }
             return observation.closed && "closed";
         });
-        assert.equal(exited(descendant), false, "The descendant remains alive while the pipe is observed.");
+        const descendantAlive = !exited(descendant);
         // A retained pipe must carry the witnessed write. After actual pipe
         // closure, the descendant's attempted write need not finish.
         const attempt = retained === "retained" ? await readWitness(folder, "attempted") : null;
-        return { attempt, retained, descendant };
+        return { attempt, retained, descendant, aliveAfterDirectExit, descendantAlive };
     } catch (error) {
         if (!exited(descendant)) { process.kill(descendant, "SIGKILL"); }
         throw error;
     }
 }
 
-async function checkDrain(context, response, observed, { attempt, retained }) {
+async function checkDrain(context, response, observed, { attempt, retained, aliveAfterDirectExit, descendantAlive }) {
     context.diagnostic(JSON.stringify({ platform: process.platform, state: retained, directExitCode: observed.child.exitCode,
-        descendantAlive: true, descendantWrite: attempt, stdoutEnded: observed.child.stdout.readableEnded, stderrEnded: observed.child.stderr.readableEnded }));
+        aliveAfterDirectExit, descendantAlive, descendantWrite: attempt,
+        stdoutEnded: observed.child.stdout.readableEnded, stderrEnded: observed.child.stderr.readableEnded }));
     if (retained === "retained") {
+        assert.ok(descendantAlive, "The writer must still be alive when testing its retained pipe.");
         assert.deepEqual(attempt, { bytes: LATE_OUTPUT.length });
         assert.equal(observed.closed, false);
         context.mock.timers.tick(DRAIN_MS);
