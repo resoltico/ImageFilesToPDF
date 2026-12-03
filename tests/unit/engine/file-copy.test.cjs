@@ -44,6 +44,7 @@ test("copy reads bounded blocks, retries short writes, and returns the input sig
     const result = await copyHandle(input, output, data.length, () => { checkpoints += 1; });
     assert.deepEqual(reads, [[0, BLOCK], [BLOCK, 13]]);
     assert.equal(checkpoints, 6);
+    assert.equal(result.prefix.length, signature.length, "capture prefix must have the expected length");
     assert.deepEqual(result.prefix, signature);
     assert.equal(result.stats.size, BigInt(data.length));
     assert.deepEqual(copied, data);

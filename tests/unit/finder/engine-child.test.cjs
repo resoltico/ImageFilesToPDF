@@ -192,6 +192,7 @@ test("oversized malformed stderr is dropped so later diagnostics and stdout stil
         assert.equal(child.result().diagnostic, `${message("engineFrameTooLarge")}\nlater diagnostic\n`);
         child.close();
     });
+    assert.equal(foundation.state.observers.length, 0, "all Finder pipe observers must be removed");
     assert.deepEqual(foundation.state.observers, []);
 });
 
