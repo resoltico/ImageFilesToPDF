@@ -22,7 +22,7 @@ jobs:
     needs: mutation
     if: always()
     name: Check the tagged source
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - name: Require all mutation jobs to finish successfully

@@ -111,9 +111,8 @@ corresponding source. Local runs provide preflight and diagnostic evidence.
 Link to the hosted run for each candidate when reporting completion of the
 recurring matrix.
 
-Hosted mutation testing splits whole files among four jobs. Each job runs the
-full unit test set with the same Stryker settings, as the runner user inside
-a private Linux process namespace. The required source job
+Hosted mutation testing splits whole files among four jobs on Ubuntu ARM64.
+Each job runs the full unit test set with the same Stryker settings. The required source job
 independently instruments the full scope and verifies that the reports match
 the exact mutation inventory, sources, tests, and workflow attempt. It keeps
 one merged report and requires a score of 100. An interrupted or incomplete
