@@ -16,7 +16,7 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
     if ([Text.Encoding]::UTF8.GetByteCount($padding) * $count -le 8MB) { throw 'Fixture cannot exceed the native frame.' }
     foreach ($index in 1..$count) {
         $entry = Join-Path $large ("{0:D5}{1}.txt" -f $index,$padding)
-        [IO.File]::WriteAllBytes(($namespace + [IO.Path]::GetFullPath($entry)), [byte[]]::Empty)
+        [IO.File]::WriteAllBytes(($namespace + [IO.Path]::GetFullPath($entry)), [byte[]]::new(0))
     }
     $omitted = Join-Path $large 'omitted.png'
     $rootImage = Join-Path $root 'root.png'
@@ -37,6 +37,7 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
     foreach ($target in @($omitted, $rootImage, $siblingImage, $independentImage)) {
         if ([IO.File]::Exists([IO.Path]::ChangeExtension($target, 'pdf'))) { throw 'Strict conversion wrote an output.' }
     }
+    Write-Output "Strict conversion refused the oversized branch with no PDF published."
     $request = Get-Content -LiteralPath $requestFile -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
     $request['allowPartial'] = $true
     [IO.File]::WriteAllText($requestFile, (ConvertTo-Json -InputObject $request -Depth 4), [Text.UTF8Encoding]::new($false))
@@ -46,16 +47,19 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
         throw 'Partial conversion did not retain the oversized branch refusal and all unaffected sources.'
     }
     foreach ($target in @($rootImage, $siblingImage, $independentImage)) {
-        $saved = @($partial.documents | Where-Object { $_.state -eq 'saved' -and $_.sources[0] -ceq $target })
+        $saved = @($partial.documents | Where-Object {
+            $_.state -eq 'saved' -and $_.sources.Count -eq 1 -and $_.sources[0] -ceq $target
+        })
         $expected = [IO.Path]::ChangeExtension($target, 'pdf')
         if ($saved.Count -ne 1 -or $saved[0].output -cne $expected -or -not [IO.File]::Exists($expected)) {
             throw "Missing unaffected PDF for $target."
         }
     }
-    if ([IO.File]::Exists([IO.Path]::ChangeExtension($omitted, 'pdf'))) { throw 'The scan admitted part of the oversized folder.' }
+    if (@([IO.Directory]::EnumerateFiles($nativeLarge, '*.pdf')).Count -ne 0) { throw 'The scan admitted part of the oversized folder.' }
+    Write-Output "Partial conversion saved the parent, sibling, and independent images, with no PDF in the oversized directory."
     [IO.Directory]::Delete(($namespace + [IO.Path]::GetFullPath($root)), $true)
     if ([IO.Directory]::Exists($root)) { throw 'Oversized fixture cleanup did not remove the directory.' }
-    Write-Host "Oversized Windows directory refused without interrupting sibling or independent selections."
+    Write-Output "Oversized Windows directory fixture cleanup completed."
 }
 
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-probe-').FullName
