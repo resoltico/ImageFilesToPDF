@@ -15,7 +15,7 @@ const { damagedSamples } = require("./lib/damaged-samples.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
 
 const run = promisify(execFile);
-const artifact = path.resolve(process.argv[2] ?? "dist/Image-Files-to-PDF.cjs");
+const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const windows = process.platform === "win32";
 const settings = { mode: "combined", paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, quality: 82, background: "#FFFFFF", timestamp: "20261029_012345" };
 const ROUNDS = 12;

@@ -27,6 +27,11 @@ function releaseArtifact(artifacts, path) {
     requireValidatedArtifact(artifacts, path).state = "released";
 }
 
+function matchesArtifact(observed, expected) {
+    return Boolean(expected?.identity) && expected.size > 0 && observed?.identity === expected.identity &&
+        observed.size === expected.size && (expected.version === undefined || observed.version === expected.version);
+}
+
 function isPublished(published, outcome) {
     return Boolean(published?.identity) && published.identity === outcome.claimedIdentity && published.size === outcome.claimedSize;
 }
@@ -37,4 +42,4 @@ function recoveryDestination(downloads, intended, workspacePdf) {
         : { kind: "workspace", path: workspacePdf };
 }
 
-module.exports = { recoveryDestination, isPublished, registerArtifact, hasRetainedArtifacts, requireValidatedArtifact, releaseArtifact };
+module.exports = { matchesArtifact, recoveryDestination, isPublished, registerArtifact, hasRetainedArtifacts, requireValidatedArtifact, releaseArtifact };

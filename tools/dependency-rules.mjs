@@ -6,8 +6,9 @@ const LAYERS = {
     application: ["core", "application"],
     engine: ["core", "backend", "application", "engine"],
     cli: ["core", "engine", "cli"],
-    serve: ["core", "engine", "serve"],
-    finder: ["core", "finder"],
+    "finder-wire": ["core", "finder-wire"],
+    serve: ["core", "finder-wire", "engine", "serve"],
+    finder: ["core", "finder-wire", "finder"],
     entry: ["finder"]
 };
 const NATIVE_LAYERS = new Set(["engine", "cli", "serve", "finder"]);

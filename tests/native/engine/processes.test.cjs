@@ -2,17 +2,27 @@
 
 /*
  * Native commands as the engine runs them: real child processes, with their
- * output limit, their failures and a deadline. Only the clock is a stand-in,
- * because the deadline is fifteen minutes.
+ * output limit, their failures and a deadline. A controlled clock and child
+ * stand-ins exercise failures that the operating system cannot provide on cue.
  */
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+const childProcess = require("node:child_process");
+const { EventEmitter, once } = require("node:events");
+const { PassThrough } = require("node:stream");
+const { setImmediate } = require("node:timers/promises");
+const { performance } = require("node:perf_hooks");
 const test = require("node:test");
 const { commandSession, commandOutput } = require("../../../src/engine/processes.js");
 const { message } = require("../../../src/core/messages.js");
+const { IssueError, OperationError } = require("../../../src/core/errors.js");
 
 const node = (script) => [process.execPath, "-e", script];
+const DRAIN_MS = 1000;
+const LATE_OUTPUT = "descendant wrote after direct exit\n";
 
 test("a command that writes more than the output limit is stopped and says why", async () => {
     const commands = commandSession();
@@ -20,6 +30,7 @@ test("a command that writes more than the output limit is stopped and says why",
         const result = await commands.request(node("const b = Buffer.alloc(1 << 20, 97); for (let i = 0; i < 10; i += 1) { process.stdout.write(b); } setInterval(() => {}, 1000);"));
         assert.equal(result.error, "The native command exceeded its output limit.");
         assert.equal(result.signal, "SIGKILL");
+        assert.equal(result.settlement, "uncertain");
     } finally { commands.close(); }
 });
 
@@ -28,6 +39,7 @@ test("a command that cannot start reports the system's reason", async () => {
     try {
         const result = await commands.request([path.join(path.dirname(process.execPath), "no-such-command")]);
         assert.match(result.error, /ENOENT/u);
+        assert.equal(result.settlement, "settled");
     } finally { commands.close(); }
 });
 
@@ -81,5 +93,192 @@ test("a failed command is described by what it said, or else by how it ended", a
             assert.throws(() => commandOutput(result, argv, "testing"), (error) => error.diagnostic.message === detail, script);
         }
         assert.equal(commandOutput(await commands.request(node("process.stdout.write('ok')")), argv, "testing"), "ok");
+    } finally { commands.close(); }
+});
+
+
+async function waitFor(check) {
+    const deadline = performance.now() + 3000;
+    for (;;) {
+        const value = check();
+        if (value) { return value; }
+        if (performance.now() > deadline) { assert.fail("The native fixture did not enter the expected state."); }
+        await setImmediate();
+    }
+}
+
+function exited(pid) {
+    try { process.kill(pid, 0); return false; }
+    catch (error) {
+        if (error.code === "ESRCH") { return true; }
+        throw error;
+    }
+}
+
+const HOLD_OUTPUT = `
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const file = (name) => path.join(process.argv[1], name);
+    function witness(name, value) {
+        fs.writeFileSync(file(name + ".new"), JSON.stringify(value));
+        fs.renameSync(file(name + ".new"), file(name));
+    }
+    let written = false;
+    witness("ready", process.pid);
+    setInterval(() => {
+        if (written || !fs.existsSync(file("write"))) { return; }
+        written = true;
+        try { witness("attempted", { bytes: fs.writeSync(1, ${JSON.stringify(LATE_OUTPUT)}) }); }
+        catch (error) { witness("attempted", { error: error.code }); }
+    }, 5);
+    setTimeout(() => process.exit(1), 15000);
+`;
+
+const START_HOLDER = `
+    const { spawn } = require("node:child_process");
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const child = spawn(process.execPath, ["-e", process.argv[1], process.argv[2]], { stdio: ["ignore", 1, "ignore"] });
+    child.on("error", (error) => { throw error; });
+    setInterval(() => {
+        if (fs.existsSync(path.join(process.argv[2], "exit"))) { process.exit(0); }
+    }, 5);
+    setTimeout(() => process.exit(1), 15000);
+`;
+
+function readWitness(folder, name) {
+    const file = path.join(folder, name);
+    return waitFor(() => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, "utf8")));
+}
+
+function observeChild(context) {
+    const { spawn } = childProcess;
+    const observation = { child: null, closed: false, output: "" };
+    context.mock.method(childProcess, "spawn", (...args) => {
+        const child = spawn(...args);
+        observation.child = child;
+        child.once("close", () => { observation.closed = true; });
+        child.stdout.on("data", (bytes) => { observation.output += bytes.toString("utf8"); });
+        return child;
+    });
+    return observation;
+}
+
+async function inheritedPipeEvidence(folder, observation) {
+    const terminal = once(observation.child, "exit");
+    const descendant = await readWitness(folder, "ready");
+    try {
+        fs.writeFileSync(path.join(folder, "exit"), "");
+        assert.deepEqual(await terminal, [0, null]);
+        const aliveAfterDirectExit = !exited(descendant);
+        if (aliveAfterDirectExit && !observation.closed) {
+            fs.writeFileSync(path.join(folder, "write"), "");
+        }
+        const retained = await waitFor(() => {
+            if (observation.output.includes(LATE_OUTPUT)) { return "retained"; }
+            return observation.closed && "closed";
+        });
+        const descendantAlive = !exited(descendant);
+        // A retained pipe must carry the witnessed write. After actual pipe
+        // closure, the descendant's attempted write need not finish.
+        const attempt = retained === "retained" ? await readWitness(folder, "attempted") : null;
+        return { attempt, retained, descendant, aliveAfterDirectExit, descendantAlive };
+    } catch (error) {
+        if (!exited(descendant)) { process.kill(descendant, "SIGKILL"); }
+        throw error;
+    }
+}
+
+async function checkDrain(context, response, observed, { attempt, retained, aliveAfterDirectExit, descendantAlive }) {
+    context.diagnostic(JSON.stringify({ platform: process.platform, state: retained, directExitCode: observed.child.exitCode,
+        aliveAfterDirectExit, descendantAlive, descendantWrite: attempt,
+        stdoutEnded: observed.child.stdout.readableEnded, stderrEnded: observed.child.stderr.readableEnded }));
+    if (retained === "retained") {
+        assert.ok(descendantAlive, "The writer must still be alive when testing its retained pipe.");
+        assert.deepEqual(attempt, { bytes: LATE_OUTPUT.length });
+        assert.equal(observed.closed, false);
+        context.mock.timers.tick(DRAIN_MS);
+        const result = await response;
+        assert.equal(result.error, "The native command did not drain its output.");
+        assert.equal(result.settlement, "uncertain");
+        assert.equal(result.stdout, LATE_OUTPUT);
+    } else {
+        assert.equal(process.platform, "win32", "POSIX must retain the inherited stdout pipe.");
+        assert.ok(observed.child.stdout.readableEnded && observed.child.stderr.readableEnded);
+        const result = await response;
+        assert.equal(result.error, "");
+        assert.equal(result.settlement, "settled");
+        assert.equal(result.stdout, "");
+    }
+}
+
+test("the native drain follows observed inherited-pipe lifetime after the direct child exits", { timeout: 8000 }, async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-inherited-pipes-"));
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const observed = observeChild(context);
+    const commands = freshProcesses().commandSession();
+    let evidence = null;
+    try {
+        const response = commands.request([...node(START_HOLDER), HOLD_OUTPUT, scratch.path]);
+        evidence = await inheritedPipeEvidence(scratch.path, observed);
+        await checkDrain(context, response, observed, evidence);
+    } finally {
+        if (evidence && !exited(evidence.descendant)) { process.kill(evidence.descendant, "SIGKILL"); }
+        if (observed.child?.exitCode === null && observed.child.signalCode === null) { observed.child.kill("SIGKILL"); }
+        commands.close();
+    }
+});
+
+test("the drain deadline retains collected output and refuses uncertain writes on any platform", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const child = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough() });
+    child.unref = context.mock.fn();
+    context.mock.method(childProcess, "spawn", () => child);
+    const commands = freshProcesses().commandSession();
+    try {
+        const argv = node("");
+        const response = commands.request(argv);
+        child.stdout.write("prior evidence");
+        child.emit("exit", 0, null);
+        context.mock.timers.tick(DRAIN_MS - 1);
+        assert.equal(child.stdout.destroyed, false);
+        assert.equal(child.stderr.destroyed, false);
+        context.mock.timers.tick(1);
+        const result = await response;
+        assert.deepEqual(result, { status: 0, signal: null, error: "The native command did not drain its output.",
+            settlement: "uncertain", stdout: "prior evidence", stderr: "" });
+        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+        assert.equal(child.unref.mock.callCount(), 1);
+        assert.throws(() => commandOutput(result, argv, "writing"), (error) => error instanceof IssueError &&
+            !(error instanceof OperationError) && error.diagnostic.settlement === "uncertain");
+        assert.throws(() => commandOutput(result, argv, "reading", true), (error) => error instanceof OperationError &&
+            error.diagnostic.settlement === "uncertain");
+    } finally { commands.close(); }
+});
+
+test("a killed command with no close acknowledgement retains its original failure", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const child = Object.assign(new EventEmitter(), {
+        exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
+        kill: context.mock.fn(() => true), unref: context.mock.fn()
+    });
+    context.mock.method(childProcess, "spawn", () => child);
+    const commands = freshProcesses().commandSession();
+    try {
+        const response = commands.request(node(""));
+        child.stderr.write("prior evidence");
+        context.mock.timers.tick(900000);
+        assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);
+        assert.equal(child.stdout.destroyed, false);
+        context.mock.timers.tick(DRAIN_MS - 1);
+        assert.equal(child.stderr.destroyed, false);
+        context.mock.timers.tick(1);
+        const result = await response;
+        assert.deepEqual(result, {
+            status: null, signal: null, error: "The native command timed out.",
+            settlement: "uncertain", stdout: "", stderr: "prior evidence"
+        });
+        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+        assert.equal(child.unref.mock.callCount(), 1);
     } finally { commands.close(); }
 });

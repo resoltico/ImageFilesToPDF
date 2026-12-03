@@ -213,11 +213,34 @@ test("cross-volume recovery preserves a confirmed Downloads path and includes st
     };
     Object.assign(job.operations, {
         stagingArea: () => area, openStaging: () => undefined,
-        copyBeside(from, to) { assert.equal(from, staged); files.set(to, copied); },
+        checkpoint() { assert.fail("Recovery would consult an already latched Stop."); },
+        copyBeside(from, to, checkpoint) {
+            checkpoint();
+            assert.equal(from, staged);
+            files.set(to, copied);
+            return copied;
+        },
         closeStaging() { cleanups += 1; return [issue]; }
     });
     const result = await keep(job, paths, { reasons: ["Destination denied."] });
     assert.equal(result.recovery, download);
     assert.deepEqual(result.issues, [publicationIssue, issue]);
     assert.equal(cleanups, 1);
+});
+
+
+test("workspace recovery re-verifies the original after deciding Downloads is unavailable", async () => {
+    const { job, paths, files, events } = recoveryPort();
+    const substitute = { ...original, identity: "replacement" };
+    Object.defineProperty(job.storage, "downloads", { get() {
+        Promise.resolve().then(() => { files.set(staged, substitute); });
+        return null;
+    } });
+    await assert.rejects(() => keep(job, paths, { reasons: ["Destination denied."] }), (error) => {
+        assert.equal(error.recovery, null);
+        assert.deepEqual(error.issues[0].diagnostic.observed, substitute);
+        return true;
+    });
+    assert.equal(files.get(staged), substitute);
+    assert.deepEqual(events, []);
 });

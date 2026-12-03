@@ -64,11 +64,17 @@ test("external URL imports cannot survive a standalone build",async()=>{
     } finally { await fs.rm(base,{recursive:true,force:true}); }
 });
 
-test("compiled edges enforce core and backend dependencies", async () => {
+test("compiled edges enforce core, backend and private Finder wire dependencies", async () => {
     const { checkDependency } = await import("../../../tools/dependency-rules.mjs");
     assert.throws(() => checkDependency("src/core/a.js", "node:fs"), /external dependency/u);
     assert.throws(() => checkDependency("src/backend/a.js", "src/application/workflow.js"), /forbidden dependency/u);
     assert.doesNotThrow(() => checkDependency("src/backend/a.js", "src/core/settings.js"));
+    const protocol = "src/finder-wire/protocol.js";
+    assert.throws(() => checkDependency("src/cli/request.js", protocol), /forbidden dependency/u);
+    assert.throws(() => checkDependency(protocol, "src/serve/stdio.js"), /forbidden dependency/u);
+    assert.throws(() => checkDependency(protocol, "src/finder/quick-action/engine-client.js"), /forbidden dependency/u);
+    assert.doesNotThrow(() => checkDependency("src/serve/stdio.js", protocol));
+    assert.doesNotThrow(() => checkDependency("src/finder/quick-action/engine-client.js", protocol));
 });
 
 test("a bundle reads the product's identity from package.json, and carries nothing else of it", async () => {

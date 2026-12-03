@@ -13,7 +13,7 @@ import time
 import sys
 
 REPO = Path(__file__).resolve().parents[2]
-ARTIFACT = REPO / "dist/Image-Files-to-PDF.cjs"
+ARTIFACT = Path(os.environ.get("IFTP_TEST_CLI", REPO / "dist/Image-Files-to-PDF.cjs")).resolve()
 NODE = Path(subprocess.check_output(["node", "-p", "process.execPath"], cwd=REPO, text=True).strip())
 
 
@@ -268,7 +268,7 @@ def long_arguments(folder, settings, original, env):
     svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>'
     for index, file in enumerate(sources):
         file.write_bytes(original if index < images else svg)
-    header = trace_tool(folder, "vipsheader", r'''if [ "$1" = -a ] && [ "$#" -gt 2 ]; then
+    header = trace_tool(folder, "vipsheader", r'''if [ "$1" = -a ]; then
     printf '%s\n' "$@" >> "$IFTP_HEADER_TRACE"
 fi''')
     pdf = trace_tool(folder, "pdfcpu", r'''if [ "$1" = import ]; then
@@ -286,16 +286,22 @@ fi''')
     assert document["state"] == "saved" and document["sources"] == included
     assert [entry["path"] for entry in result["rejected"]] == [str(file) for file in sources[images:]]
     assert all(entry["code"] == "unsupported-content" for entry in result["rejected"])
-    batches = header_log.read_text().split("-a\n")[1:]
-    assert len(batches) > 1
-    assert [file for batch in batches for file in batch.splitlines()] == list(map(str, sources))
-    assert all(len(os.fsencode(header)) + len(os.fsencode(batch)) + 4 <= 122880 for batch in batches)
+    batches = [batch.splitlines() for batch in header_log.read_text().split("-a\n")[1:]]
+    observed = [batch for batch in batches if Path(batch[0]).is_relative_to(depth)]
+    captured = batches[len(observed):]
+    assert len(observed) > 1 and batches[:len(observed)] == observed
+    assert [file for batch in observed for file in batch] == list(map(str, sources))
+    assert [Path(file).name for batch in captured for file in batch] == [f"input-{index}" for index in range(images)]
+    assert all(1 <= len(batch) <= 4 for batch in captured)
+    assert all(len(os.fsencode(header)) + sum(len(os.fsencode(file)) + 1 for file in batch) + 4 <= 122880
+               for batch in batches)
     imports = [tuple(map(int, entry.split())) for entry in pdf_log.read_text().splitlines()]
     assert len(imports) > 1 and sum(imported for imported, _ in imports) == images
     assert all(0 < imported <= 32 and imported <= on_disk <= 33 for imported, on_disk in imports)
     assert int(subprocess.check_output(["qpdf", "--show-npages", document["output"]], text=True)) == images
     assert all(file.read_bytes() == (original if index < images else svg) for index, file in enumerate(sources))
-    print(f"Native argv budget: {len(batches)} observed header batches; page imports {imports}; {time.monotonic() - started:.1f}s.")
+    print(f"Native argv budget: {len(observed)} source and {len(captured)} capture header batches; "
+          f"page imports {imports}; {time.monotonic() - started:.1f}s.")
 
 
 def main():

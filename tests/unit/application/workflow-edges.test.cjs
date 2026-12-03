@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { registerArtifact } = require("../../../src/core/artifacts.js");
 const { assemblePdf } = require("../../../src/application/assembly.js");
 const { collectImageFiles } = require("../../../src/application/admission.js");
 const { selectedItems } = require("../../../src/application/selection.js");
@@ -58,9 +59,8 @@ test("merge assembles multiple levels and rejects a budget that cannot reduce ev
         }
         return Reflect.get(target, key, receiver);
     } });
-    const host = createConversionFixture({ files: parts });
-    const job = makeJob(host);
-    const staged = "/work/ready.pdf";
+    const host = createConversionFixture({ files: parts }), job = makeJob(host), staged = "/work/ready.pdf";
+    for (const artifact of [staged, ...sources]) { registerArtifact(job.artifacts, artifact); }
     job.parts.set(staged, []);
     await assert.rejects(() => assemblePdf(job, staged), /No PDF pages/u);
     job.parts.set(staged, parts.slice(0, 2));
@@ -86,7 +86,7 @@ test("merge assembles multiple levels and rejects a budget that cannot reduce ev
     };
     job.operations.verifyFile = (file, label) => { assert.equal(label, "assembled PDF"); verifyFile(file, label); };
     (await assemblePdf(job, staged));
-    assert.deepEqual(outputs, [`${staged}.merge-0-0.pdf`, `${staged}.merge-0-1.pdf`, staged]);
+    assert.deepEqual(outputs, [`${staged}.merge-0-0.pdf`, staged]);
     assert.ok(host.files.has(staged));
     assert.ok(parts.every((part) => !host.files.has(part)));
     assert.equal(job.parts.has(staged), false);
@@ -98,7 +98,7 @@ test("eligible JPEG passes through only after full decode; a native issue withou
     const source = imageOf("/source.jpg");
     Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48, gainMap: false });
     const job = makeJob(host);
-    assert.match((await preparePage(job, source, 0)).path, /0-page\.jpg$/u);
+    assert.match((await preparePage(job, source, 0)).path, /input-0\.jpg$/u);
     assert.ok(host.commands.some((command) => command.includes("avg")));
     const { run } = job.operations;
     job.operations.run = (argv, label) => { if (argv.includes("avg")) { throw new OperationError("Unreadable scan."); } return run(argv, label); };
@@ -143,7 +143,7 @@ function publicationFixture() {
     const staged = "/work/ready.pdf";
     const host = createConversionFixture({ files: [staged] });
     const job = makeJob(host);
-    job.artifacts.set(staged, { path: staged, state: "validated" });
+    job.artifacts.set(staged, { path: staged, state: "validated", verified: { ...job.publication.facts(staged) } });
     return { host, job, staged, target: "/public/out.pdf" };
 }
 

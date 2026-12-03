@@ -34,7 +34,7 @@ const FAULTS = {
         const { stringify } = JSON;
         let first = true;
         JSON.stringify = (value, ...args) => {
-            if (first && value?.schemaVersion === 2 && value.operation === "plan") {
+            if (first && value?.operation === "plan" && Object.hasOwn(value, "schemaVersion")) {
                 first = process.env.IFTP_TEST_PERSIST_FAILURE === "1";
                 throw new Error("Injected: receipt serialization failed");
             }

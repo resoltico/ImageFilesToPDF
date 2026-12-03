@@ -87,7 +87,7 @@ test("an oversized open stdin produces a complete refusal and exits without wait
     const cwd = path.join(folder, "case");
     const state = path.join(folder, "state");
     fs.mkdirSync(cwd);
-    const artifact = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+    const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
     const child = spawn(process.execPath, [artifact, "machine", "convert", "--request", "-"], {
         cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: folder, USERPROFILE: folder,
             LOCALAPPDATA: state, XDG_STATE_HOME: state }
@@ -159,7 +159,7 @@ test("a one-time reporting failure retains plan and selection evidence in a vers
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(result.stderr, "");
     const receipt = parseReceipt(result.stdout);
-    assert.equal(receipt.schemaVersion, 2);
+    assert.equal(receipt.schemaVersion, 3);
     assert.equal(receipt.toolVersion, "6.0.0");
     assert.equal(receipt.state, "incomplete");
     assert.equal(path.basename(receipt.plan.documents[0].sources[0]), "visible.png");

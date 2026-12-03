@@ -8,7 +8,7 @@ const { outputName } = require("./paths.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
 const { distinctTargets } = require("../core/naming.js");
 const { basename, dirname } = require("../core/paths.js");
-const { pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
+const { copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
 
 const PRIVATE_FILE_MODE = 0o600;
 const CLAIM_ERRORS = {
@@ -161,14 +161,14 @@ function inspectParent(files, windows, folder) {
     return id;
 }
 
-function destinationOperations(files, mac, windows) {
-    const parents = new Map();
-    const link = linkClaim(files, windows, parents);
-
-    async function rename(from, to) {
+function macClaim(files, mac, parents) {
+    return async (from, to) => {
         const directory = files.directoryIdentity(dirname(to));
         const original = facts(from);
-        const reported = await mac.request({ type: "renameExclusive", from, to });
+        const result = await Promise.resolve().then(() => mac.request({ type: "renameExclusive", from, to }))
+            .then((reported) => ({ reported }), (error) => ({ error }));
+        if (Object.hasOwn(result, "error")) { return { state: "unknown", diagnostic: { message: String(result.error) } }; }
+        const { reported } = result;
         const remaining = facts(from);
         const target = facts(to);
         if (!fs.lstatSync(from, { throwIfNoEntry: false }) && same(target, original)) {
@@ -179,7 +179,19 @@ function destinationOperations(files, mac, windows) {
         if (fs.lstatSync(to, { throwIfNoEntry: false })) { return { state: "exists" }; }
         const state = reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] ?? "unknown" : "unknown";
         return { state, diagnostic: reported };
-    }
+    };
+}
+
+function matchingNames(entries, requested) {
+    const names = entries.flatMap(({ name }) => name === undefined ? [] : [name]);
+    const exact = names.filter((name) => name === requested);
+    if (exact.length > 0) { return exact; }
+    return names.length === entries.length ? names.filter((name) => name.normalize("NFC") === requested.normalize("NFC")) : [];
+}
+
+function destinationOperations(files, mac, windows) {
+    const parents = new Map();
+    const link = linkClaim(files, windows, parents);
 
     function actualPath(file, expected) {
         const folder = dirname(file), requested = basename(file);
@@ -188,8 +200,7 @@ function destinationOperations(files, mac, windows) {
         if (directory !== files.directoryIdentity(folder) || !same(facts(file), expected)) {
             throw new OperationError(message("publishedPdfIdentityUnverified"));
         }
-        const entries = storedNames(folder);
-        const candidates = entries.includes(requested) ? [requested] : entries.filter((name) => name.normalize("NFC") === requested.normalize("NFC"));
+        const candidates = matchingNames(storedNames(folder), requested);
         const matching = candidates.map((name) => folder + name).filter((candidate) => same(facts(candidate), expected));
         if ((claim?.held && !same(claim.held(), expected)) || matching.length !== 1 || !same(facts(file), expected) || !same(facts(matching[0]), expected) || directory !== files.directoryIdentity(folder)) {
             throw new OperationError(message("publishedPdfNameAmbiguous"));
@@ -213,6 +224,10 @@ function destinationOperations(files, mac, windows) {
         try {
             const stat = fs.lstatSync(area.directory, BIGINT);
             if (stat.isDirectory() && area.owned === identity(stat)) {
+                const file = fs.lstatSync(area.file, { ...BIGINT, throwIfNoEntry: false });
+                if (file && area.fileIdentity && identity(file) !== area.fileIdentity) {
+                    throw new OperationError(message("stagingFileOwnershipLost"));
+                }
                 fs.rmSync(area.file, { force: true });
                 fs.rmdirSync(area.directory);
                 return [];
@@ -223,11 +238,11 @@ function destinationOperations(files, mac, windows) {
 
     const exclusiveRename = windows ? windowsClaim(windows, files.directoryIdentity, facts, (file, directory, held) => {
         parents.set(file, { directory, held });
-    }) : rename;
+    }) : macClaim(files, mac, parents);
     return {
         publication: { facts, link, actualPath, ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: { stagingArea, openStaging, closeStaging,
-            copyBeside: (from, to) => fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL) },
+            copyBeside: copyPrivate },
         destinationNames: {
             groups: (sources) => nameGroups(files, sources),
             distinct: (folder, id, targets) => targets.length <= 1 ? targets :

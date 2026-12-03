@@ -105,8 +105,8 @@ test("a confirmed PDF survives a later executor fault and workspace teardown fai
 });
 
 
-test("actual PDF import, assembly, validation and publication clear image detail and new images restore their name", async () => {
-    const phases = ["Creating PDF", "Assembling PDF", "Validating PDF", "Saving PDF"];
+test("PDF import, validation and publication clear image detail and new images restore their name", async () => {
+    const phases = ["Creating PDF", "Validating PDF", "Saving PDF"];
     for (const mode of ["combined", "separate"]) {
         const { job, events } = (await jobFixture(mode));
         assert.equal((await runJob(job, [imageOf("/a/1.png"), imageOf("/a/2.png")])).state, "complete");

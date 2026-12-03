@@ -6,7 +6,7 @@ const target = "/out/result.pdf";
 function fixture(options = {}) {
     const app = createConversionFixture({ files: [staged], ...options });
     const job = makeJob(app);
-    job.artifacts.set(staged,{path:staged,state:"validated"});
+    job.artifacts.set(staged,{path:staged,state:"validated",verified:{...job.publication.facts(staged)}});
     return { app, job };
 }
 

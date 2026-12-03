@@ -9,7 +9,7 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
 
-const artifact = path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
 
 function fixture(context) {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-request-boundary-"));

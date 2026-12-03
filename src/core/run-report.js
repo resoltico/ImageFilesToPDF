@@ -26,6 +26,7 @@ function madeSentence(counts) {
 }
 
 function headline(summary) {
+    if (summary.kind === "unconfirmed") { return message("engineOutcomeUnconfirmed"); }
     const made = madeSentence(summary.counts);
     if (summary.kind === "setup") { return message("setupFailed"); }
     if (summary.kind === "invalid") { return message("invalidRequest"); }

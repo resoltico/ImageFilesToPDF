@@ -46,7 +46,7 @@ test("preview, successful completion and no-images presentation use the same omi
     const app = createFakeApp();
     const selection = { duplicates: [{ path: "/album/b.png", admitted: "/album/a.png", kind: "image" }],
         skipped: [{ path: "/album/.quiet.png", code: "hidden" }], rejected: [], diagnostics: [] };
-    const preview = previewText({ settings: DEFAULT_SETTINGS, documents: [], provisionalNames: false }, selection);
+    const preview = previewText({ settings: DEFAULT_SETTINGS, documents: [] }, selection);
     const saved = { state: "saved", sources: ["/album/a.png"], intended: "/album/a.pdf", output: "/album/a.pdf", pages: 1, issues: [] };
     reportResult(app, { ...selection, state: "complete", documents: [saved], issues: [] });
     reportNoImages(app, selection);

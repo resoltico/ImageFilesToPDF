@@ -35,6 +35,17 @@ test("publication confirmation requires the exact nonempty native identity and s
     assert.equal(isPublished({ identity: "1:2", size: 99 }, expected), false);
 });
 
+test("candidate identity matching requires supplied facts and honours a known content version", () => {
+    const { matchesArtifact } = require("../../../src/core/artifacts.js");
+    const identity = { identity: "1:2", size: 100 };
+    const verified = { ...identity, version: "original" };
+    assert.equal(matchesArtifact(identity, null), false);
+    assert.equal(matchesArtifact(verified, identity), true);
+    assert.equal(matchesArtifact(verified, verified), true);
+    assert.equal(matchesArtifact({ ...verified, version: "replaced" }, verified), false);
+    assert.equal(matchesArtifact(identity, verified), false);
+});
+
 test("recovery goes to Downloads under the intended name, or stays in the workspace", () => {
     const { recoveryDestination } = require("../../../src/core/artifacts.js");
     assert.deepEqual(recoveryDestination("/Users/u/Downloads/", "/out/photo.pdf", "/ws/staged-0.pdf"), { kind: "downloads", path: "/Users/u/Downloads/photo.pdf" });

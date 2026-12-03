@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { assemblePdf } = require("../../../src/application/assembly.js");
 const { conversionOperations } = require("../ports/fake-job.cjs");
+const { registerArtifact } = require("../../../src/core/artifacts.js");
 const { importBatch } = require("../../../src/application/staging.js");
 
 function assembly() {
@@ -20,17 +21,22 @@ function assembly() {
             removeFile(file) { removed.push(file); return { state: "removed" }; }
         }
     };
+    for (const artifact of [staged, ...parts]) { registerArtifact(job.artifacts, artifact); }
     job.conversion = conversionOperations(job.operations, job.tools);
     return { staged, parts, commands, verified, removed, budgets, job };
 }
 
 test("multi-level assembly uses bounded argv and fresh owned paths at every level", async () => {
     const { staged, parts, job, commands, verified, removed, budgets } = assembly();
+    const phases = [];
+    job.progress.phase = (phase) => phases.push(phase);
     await assemblePdf(job, staged);
-    const expected = ["merge-0-0", "merge-0-1", "merge-0-2", "merge-1-0", "merge-1-1"].map((part) => `${staged}.${part}.pdf`);
+    assert.deepEqual(phases, ["progressAssemblingPdf", "progressAssemblingPdf", "progressAssemblingPdf"]);
+    assert.deepEqual([...job.artifacts.keys()], [staged]);
+    const expected = ["merge-0-0", "merge-0-1", "merge-1-0"].map((part) => `${staged}.${part}.pdf`);
     assert.deepEqual(verified, [...expected, staged]);
-    assert.deepEqual(removed, [...parts, ...expected]);
-    assert.equal(commands.length, 6);
+    assert.deepEqual(removed, [...parts.slice(0, 4), ...expected.slice(0, 2), expected[2], parts[4]]);
+    assert.equal(commands.length, 4);
     assert.equal(job.parts.has(staged), false);
     assert.ok(budgets.some((args) => args.includes(`${staged}.merge-0-5.pdf`)));
 });
@@ -59,4 +65,17 @@ test("a staged import takes ownership before invoking pdfcpu and verifies the ac
     job.operations.verifyFile = (file, label) => { assert.equal(file, part); assert.equal(label, "PDF pages"); };
     await importBatch(job, staged, ["/owned/raster.jpg"], { relativeScale: 0.5 });
     assert.deepEqual(job.parts.get(staged), [part]);
+});
+
+
+test("one imported part is selected unchanged whereas a single group of two parts still merges", async () => {
+    for (const count of [1, 2]) {
+        const { job, staged, parts, commands } = assembly();
+        job.parts.set(staged, parts.slice(0, count));
+        const candidate = await assemblePdf(job, staged);
+        assert.equal(candidate.path, count === 1 ? parts[0] : staged);
+        assert.equal(candidate.state, "building");
+        assert.equal(commands.length, count === 1 ? 0 : 1);
+        assert.equal(job.artifacts.has(staged), count > 1);
+    }
 });

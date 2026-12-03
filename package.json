@@ -21,7 +21,8 @@
     "test": "node --require ./tests/unit/fast-check-seed.cjs --test \"tests/unit/**/*.test.cjs\" \"tools/tests/**/*.test.cjs\"",
     "test:coverage": "node tools/unit-gate.mjs coverage",
     "check-dist": "node tools/check-dist.mjs",
-    "quality": "npm run lint && npm run lint:js && npm run test:coverage && npm run test:fuzz && npm run test:mutation && npm run check-dist",
+    "quality": "npm run quality:source && npm run test:mutation",
+    "quality:source": "npm run lint && npm run lint:js && npm test && npm run test:coverage && npm run test:fuzz && npm run check-dist",
     "release": "npm run build && npm run quality",
     "test:integration:macos": "bash tests/integration/macos-suite.sh",
     "test:mutation": "node tools/unit-gate.mjs mutation",
@@ -37,7 +38,8 @@
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
-    "fast-check": "4.11.0"
+    "fast-check": "4.11.0",
+    "yaml": "2.9.1"
   },
   "overrides": {
     "qs": "6.17.1",

@@ -43,6 +43,7 @@ function savedAtStop(context, issueStart) {
 function settleExactFailure({ job, paths, facts, area }, error) {
     const issues = [...issuesOf(error, "publication"), ...(area ? job.operations.closeStaging(area) : [])];
     if (issues.length === 1 && issues[0].code === ISSUE.outputExists) {
+        requireOriginal(job.publication, { staged: paths.staged, expected: facts, cause: error });
         const removed = job.operations.removeFile(paths.staged);
         if (removed.state === "removed") {
             try { releaseOwnedArtifact(job, paths.staged); }
@@ -81,22 +82,14 @@ async function failedPublication(context, error, issueStart) {
     }
 }
 
-function originalFacts(publication, staged) {
-    try { return publication.facts(staged); }
-    catch (error) { return requireOriginal(publication, { staged, expected: null, cause: error }); }
-}
-
-/** Publish one validated PDF through the native exclusive claim. */
+/** Publish the candidate whose identity and bytes passed validation. */
 async function publishPdf(job, staged, destination, exactParent = null) {
-    requireValidatedArtifact(job.artifacts, staged);
-    const facts = originalFacts(job.publication, staged);
+    const { verified: facts } = requireValidatedArtifact(job.artifacts, staged);
+    requireOriginal(job.publication, { staged, expected: facts, cause: null });
     const paths = { staged, final: destination, intended: destination, original: facts };
-    if (!facts.identity || facts.size <= 0) {
-        return requireOriginal(job.publication, { staged, expected: facts, cause: null });
-    }
     const context = { job, paths, facts, area: null, from: staged, claimed: facts, diagnostic: null, exactParent };
     const issueStart = job.cleanupIssues.length;
-    try { await claimAvailable(context, destination, () => job.progress.phase("progressSavingPdf")); }
+    try { await claimAvailable(context, destination, () => job.progress.phase("progressSavingPdf"), job.operations.checkpoint); }
     catch (error) { return failedPublication(context, error, issueStart); }
     return saved(context, issueStart);
 }

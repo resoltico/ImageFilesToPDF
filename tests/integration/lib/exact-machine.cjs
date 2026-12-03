@@ -8,7 +8,7 @@ const Ajv = require("ajv/dist/2020");
 
 const SETTINGS = { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
     resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
-const ENVELOPE = { schemaVersion: 2, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const ENVELOPE = { schemaVersion: 3, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
 
 function documentCardinality(result) {
@@ -29,10 +29,12 @@ function documentCardinality(result) {
     }
     const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
         resolutionLimit: 300, quality: 82, background: "#FFFFFF" },
-        destination: { kind: "beside-sources" }, provisionalNames: false };
+        destination: { kind: "beside-sources" } };
     const planning = { ...base, operation: "plan", state: "complete" };
-    assert.equal(result({ ...planning, plan: { ...plan, documents: [source] } }), true);
-    assert.equal(result({ ...planning, plan: { ...plan, documents: [{ ...source, sources: [] }] } }), false);
+    const planned = { sources: source.sources, target: { kind: "automatic", path: source.intended, occupancy: "available" } };
+    assert.equal(result({ ...planning, plan: { ...plan, documents: [planned] } }), true);
+    assert.equal(result({ ...planning, plan: { ...plan, documents: [{ ...planned, sources: [] }] } }), false);
+    assert.equal(result({ ...planning, plan: { ...plan, documents: [source] } }), false);
 }
 
 function installedSchemas(discover) {
@@ -123,7 +125,7 @@ async function verifyColdRoots({ artifact, root, source, output }) {
 async function checkExactTarget(machine, { request, source, target, output }) {
     const planned = await machine("plan", request);
     assert.equal(planned.status, 0);
-    assert.deepEqual(planned.receipt.plan.documents, [{ sources: [source], intended: target }]);
+    assert.deepEqual(planned.receipt.plan.documents, [{ sources: [source], target: { kind: "exact-file", path: target, occupancy: "available" } }]);
     assert.deepEqual(fs.readdirSync(output), []);
     // Exercise publication after the private workspace has been initialized.
     const initialized = await machine("convert", request);

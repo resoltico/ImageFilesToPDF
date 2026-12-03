@@ -28,7 +28,7 @@ test("inspection preserves ordered valid source records with structured admissio
     assert.equal(result.selectedFolders, 1);
     assert.equal(result.images.length, 2);
     assert.equal(result.images[0].admission.image, image);
-    assert.deepEqual(result.images[1].admission, { identity: "/source/1.png", version: "v1", image });
+    assert.deepEqual(result.images[1].admission, { identity: "/source/1.png", version: "v1", size: "100", image });
     assert.deepEqual(result.rejected, sample.selection.rejected);
     assert.equal(result.rejected, sample.selection.rejected);
     assert.deepEqual(sample.events, [["begin", 2], ["access", 0, 2], ["checked", 0], ["batch", ["/source/0.png", "/source/1.png"]], ["checked", 2]]);

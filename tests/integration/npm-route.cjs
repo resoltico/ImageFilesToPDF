@@ -93,7 +93,10 @@ function main(tarball) {
     const prefix = path.join(work.path, "prefix");
     const command = path.join(prefix, "bin", "image-files-to-pdf");
     execFileSync("npm", ["install", "--global", "--prefix", prefix, tarball], { env: quiet, stdio: "pipe" });
-    assert.equal(path.basename(fs.realpathSync(command)), "Image-Files-to-PDF.cjs", "npm links the command to the CLI artifact");
+    const installed = fs.realpathSync(command);
+    assert.equal(path.basename(installed), "Image-Files-to-PDF.cjs", "npm links the command to the CLI artifact");
+    const packed = execFileSync("tar", ["-xOf", tarball, "package/Image-Files-to-PDF.cjs"]);
+    assert.deepEqual(fs.readFileSync(installed), packed, "the npm launcher runs the executable from the tested archive");
     const run = runner(command, work.path);
     verifyCommand(run, version);
     verifyMissingTools(run, work.path, verifyConversion(run, work.path));

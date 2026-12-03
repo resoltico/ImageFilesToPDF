@@ -13,9 +13,9 @@ const { collectImageFiles } = require("../ports/fake-selection.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 const { treeOf } = require("../ports/fake-tree.cjs");
 const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
-const { runQuickAction } = require("../../../src/finder/quick-action/main.js");
 
 function engineInputs(items) {
+    const { runQuickAction } = require("../../../src/finder/quick-action/main.js");
     let received = null;
     runQuickAction(items, {
         application: createFakeApp,

@@ -4,7 +4,8 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { sortImageRecords } = require("../../../src/core/ordering.js");
-const { naturalCompare } = inspectModule(require.resolve("../../../src/core/ordering.js"), ["naturalCompare"]);
+const { naturalCompare: compareParts, naturalParts } = inspectModule(require.resolve("../../../src/core/ordering.js"), ["naturalCompare", "naturalParts"]);
+const naturalCompare = (left, right) => compareParts(naturalParts(left), naturalParts(right));
 
 test("naturalCompare orders numbers by value, not by digit", () => {
     assert.ok(naturalCompare("page2", "page10") < 0);
@@ -83,6 +84,16 @@ test("within one folder the order is exactly what it always was", () => {
 test("identical names compare equal at every segment", () => {
     assert.equal(naturalCompare("chapter01-part2", "chapter01-part2"), 0);
     assert.equal(naturalCompare("abc", "abc"), 0);
+});
+
+test("full-path ordering keeps each original record, including equal-key duplicates", () => {
+    const first = { path: "/dir/frame2.png" };
+    const second = { path: first.path };
+    const later = { path: "/dir/frame002.png" };
+    const [left, right, last] = sortImageRecords([later, first, second]);
+    assert.equal(left, first);
+    assert.equal(right, second);
+    assert.equal(last, later);
 });
 
 test("a name that is a prefix of another sorts before it, both ways round", () => {

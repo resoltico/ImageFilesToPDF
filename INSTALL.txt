@@ -74,7 +74,7 @@ Update with "npm install -g image-files-to-pdf@latest" and remove with
 "npm uninstall -g image-files-to-pdf". On Windows use PowerShell 7.4 or later
 for UTF-8 stdout redirection. See HEADLESS.md in the repository for settings and
 platform prerequisites. Machine commands accept request schema v1 and emit
-result schema v2.
+result schema v3.
 
     image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
 

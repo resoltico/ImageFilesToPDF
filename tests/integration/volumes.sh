@@ -24,7 +24,7 @@ cleanup() {
     rm -rf "$WORK"
 }
 trap cleanup EXIT
-SCRIPT="$ROOT/dist/Image-Files-to-PDF.cjs"
+SCRIPT="${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}"
 
 # shellcheck source=tests/integration/lib/assert.sh
 source "$ROOT/tests/integration/lib/assert.sh"
@@ -73,7 +73,7 @@ if attach_test_volume APFS "$VOLUME_NAME" "$VOLUME"; then
     assert_valid_pdf "$VOLUME/photo 2.pdf"
     assert_nothing_left_behind "$VOLUME"
     if [ "$VOLUME" = "$WORK/mount-APFS" ]; then
-        CLI="$ROOT/dist/Image-Files-to-PDF.cjs"
+        CLI="${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}"
         test "$(stat -f%d "$VOLUME")" != "$(stat -f%d "$WORK")" || fail "APFS mount must be a different device"
         for mode in combined separate; do
             cp "$WORK/photo.png" "$VOLUME/$mode-node.png"

@@ -17,12 +17,12 @@ test("file URLs decode once and refuse ambiguous or malformed names", () => {
         ["FILE://LOCALHOST/a/a%20b.png", "/a/a b.png"], ["file:///a/caf%C3%A9.jpg", "/a/café.jpg"],
         ["file:///a/see-file://here.png", "/a/see-file://here.png"], ["file:///a/100%25.png", "/a/100%.png"],
         ["file:///a/new%0Aline.png", "/a/new\nline.png"], ["file:///a/%25ZZ%3F%23.png", "/a/%ZZ?#.png"],
-        ["file:///a/%5C.png", "/a/\\.png"]
+        ["file:///a/%5C.png", "/a/\\.png"], ["file:///x%EF%BF%BD.png", "/x\uFFFD.png"]
     ]) {
         assert.deepEqual(classifyInput(url), { kind: "file-url", path }, url);
     }
-    for (const value of [null, "", "file://localhost", "file:x", "file://", "file:///x%ZZ.png", "file:///x%00.png", "file:///x%EF%BF%BD.png",
-        "file:///a%2fb.png", "file:///a\\b.png", "file:///a.png?x", "file:///a.png#x", "file:///a\nb.png", "\uD800.png", "a\0b.png", "a\uFFFD.png"]) {
+    for (const value of [null, "", "file://localhost", "file:x", "file://", "file:///x%ZZ.png", "file:///x%00.png",
+        "file:///a%2fb.png", "file:///a\\b.png", "file:///a.png?x", "file:///a.png#x", "file:///a\nb.png", "\uD800.png", "a\0b.png"]) {
         assert.deepEqual(classifyInput(value), { kind: "not-a-path" }, value);
     }
 });
@@ -39,4 +39,11 @@ test("drive paths and drive file URLs depend on explicit Windows syntax", () => 
 test("a file URL must start the item, not appear later in it", () => {
     assert.deepEqual(classifyInput("file:a/file:///tmp/x.png"), { kind: "not-a-path" });
     assert.deepEqual(classifyInput("file:///tmp/x.png"), { kind: "file-url", path: "/tmp/x.png" });
+});
+
+test("replacement characters require Unicode filename provenance", () => {
+    assert.deepEqual(classifyInput("raw\uFFFD.png"), { kind: "ambiguous-path" });
+    assert.deepEqual(classifyInput("raw\uFFFD.png", false, true), { kind: "path", path: "raw\uFFFD.png" });
+    assert.deepEqual(classifyInput("file:///bad%FF.png"), { kind: "not-a-path" });
+    assert.deepEqual(classifyInput("file:///possibly-lossy\uFFFD.png"), { kind: "ambiguous-path" });
 });

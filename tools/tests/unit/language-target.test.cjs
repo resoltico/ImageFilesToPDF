@@ -34,19 +34,19 @@ test("each rejected feature is on its own line", async () => {
 test("built-ins newer than the floor are rejected", async () => {
     const { checkFeatures } = await loadTarget();
     const late = [
-        "Object.groupBy(",
-        "Map.groupBy(",
-        "Promise.withResolvers(",
-        ".union(",
-        ".isDisjointFrom(",
-        "Promise.try(",
-        "RegExp.escape(",
-        "structuredClone("
+        "Object.groupBy(items, key)",
+        "Map.groupBy(items, key)",
+        "Promise.withResolvers()",
+        "a.union(b)",
+        "a.isDisjointFrom(b)",
+        "Promise.try(fn)",
+        "RegExp.escape(text)",
+        "structuredClone(a)"
     ];
 
     for (const token of late) {
         assert.throws(
-            () => checkFeatures(`const x = a${token}b);`),
+            () => checkFeatures(token),
             /JavaScriptCore target/u,
             `${token} must be rejected`
         );
@@ -103,7 +103,7 @@ test("each listed feature is genuinely detected", async () => {
 
     for (const [token] of LATE_FEATURES) {
         assert.equal(
-            findLateFeatures(`const x = a${token}b);`).length,
+            findLateFeatures(`${token.startsWith(".") ? "a" : ""}${token}b);`).length,
             1,
             `${token} must be found`
         );
@@ -130,4 +130,18 @@ test("only executable Finder code is subject to the JavaScriptCore built-in targ
     const engine = 'const embedded = { filename: "engine-test.cjs", source: "Promise.withResolvers();" };';
     await assert.doesNotReject(() => checkLanguageTarget(() => engine));
     await assert.rejects(() => checkLanguageTarget(() => `${engine}\nPromise.withResolvers();`), /JavaScriptCore target/u);
+});
+
+test("the built-in guard matches syntax and ignores comments and strings", async () => {
+    const { checkFeatures } = await loadTarget();
+    for (const code of [
+        'Promise["withResolvers"]();',
+        'Promise?.["withResolvers"];',
+        'globalThis["Promise"]["withResolvers"]();',
+        'globalThis["structuredClone"]();',
+        'a["union"](b);'
+    ]) {
+        assert.throws(() => checkFeatures(code), /JavaScriptCore target/u, code);
+    }
+    assert.doesNotThrow(() => checkFeatures('const sample = "Promise.withResolvers("; // a.union(b);'));
 });

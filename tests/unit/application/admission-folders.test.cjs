@@ -19,6 +19,22 @@ function appWith(directories) {
     return app;
 }
 
+test("an undecodable entry is reported without replacing a verified sibling in the selection", async () => {
+    const { collectImageFiles: collect } = require("../../../src/application/admission.js");
+    const directory = "/photos";
+    const tree = treeOf({ [directory]: ["photo-\uFFFD.png"] });
+    const result = await collect(appWith([directory]), [{ path: directory }], {
+        ...tree,
+        async entries(path) {
+            return { ...await tree.entries(path), unrepresentable: ["0x70686f746f2dff2e706e67"] };
+        }
+    }, { order: "natural" });
+    assert.deepEqual(result.images.map(({ path }) => path), [`${directory}/photo-\uFFFD.png`]);
+    assert.deepEqual(result.rejected.map(({ code, path, name }) => [code, path, name]), [
+        ["unrepresentable-name", directory, "0x70686f746f2dff2e706e67"]
+    ]);
+});
+
 test("a selected folder becomes the images inside it, in folder order", async () => {
     const tree = treeOf({
         "/Trip": ["top.png", "Berlin", "Aalborg"],
@@ -172,4 +188,16 @@ test("overlapping recursive roots report a skip for each path once", async () =>
     const tree = treeOf({ "/photos": ["nested"], "/photos/nested": [".private.png", "ok.png"] });
     const selection = await collect({}, [{ path: "/photos" }, { path: "/photos/nested" }], tree, { recursive: true });
     assert.deepEqual(selection.skipped, [{ path: "/photos/nested/.private.png", code: "hidden" }]);
+});
+
+
+test("a typed directory size refusal stays local to the oversized branch", async () => {
+    const { collectImageFiles: collect } = require("../../../src/application/admission.js");
+    const tree = treeOf({ "/photos": ["a-large", "b-sibling"], "/photos/a-large": ["unseen.jpg"], "/photos/b-sibling": ["seen.jpg"] });
+    const oversized = "/photos/a-large";
+    const selection = await collect(appWith(["/photos"]), [{ path: "/photos" }], {
+        ...tree, entries: (path) => path === oversized ? { kind: "too-large", path } : tree.entries(path)
+    }, { recursive: true });
+    assert.deepEqual(selection.rejected.map(({ code, path }) => [code, path]), [["folder-too-large", oversized]]);
+    assert.deepEqual(selection.images.map(({ path }) => path), ["/photos/b-sibling/seen.jpg"]);
 });

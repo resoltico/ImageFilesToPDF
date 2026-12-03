@@ -39,7 +39,10 @@ Automatic placement retries only an observed existing entry. An occupied exact t
 destination must be readable and searchable so the tool can confirm the stored
 basename, size and identity in the claimed parent directory. Ordinary saves and
 Downloads recovery use the same confirmation, and a native claim handle stays
-open through verification. Cleanup issues are reported with confirmed paths. A possibly
+open through verification. A stored name observed exactly can still be
+confirmed when a sibling is undecodable. When confirmation would require a
+Unicode-equivalent lookup, an undecodable sibling makes the observation
+inconclusive. Cleanup issues are reported with confirmed paths. A possibly
 successful but unconfirmed claim leaves the public entry and private original in
 place. If even the original cannot be verified, the result reports uncertainty
 without supplying a recovery path. For automatic placement an unavailable exclusive route tries Downloads under the same rules. Verified exact-mode recovery stays private. Stop and
@@ -50,7 +53,9 @@ engine's durable workspace root is private to the current user, using POSIX
 ownership and permissions or a verified Windows access-control list. Its owner
 record binds the directory's identity to a process ID and start discriminator.
 The engine creates a guard before starting a workspace-writing command and
-removes it after the writer and its streams close. Startup preserves guarded
+removes it after the writer and its streams close with known settlement.
+A deadline or damaged writer transport can leave settlement uncertain and
+the guard in place. Startup preserves guarded
 workspaces and reclaims recognized, unretained work only when it verifies that
 the recorded owner instance has ended.
 
@@ -94,12 +99,11 @@ bytes, verifies checksums and build attestations before publication, and checks
 that the tag still names the commit being released. Attestations cover both bundles,
 the npm tarball, the checksum manifest, installation instructions, and license.
 
-Finder verifies the discovered or chosen Node runtime and checks the embedded
-engine's bytes in its private Application Support directory before launching it.
-The client requires the build's private pairing identity before sending the
-selection. Engine cache entries remain available across build identities so one
-invocation can launch while another materializes its own engine. Paired builds
-store their files in the Builds subdirectory of the engine cache.
+Finder verifies the discovered or chosen Node runtime and the embedded engine's
+bytes and file identity in an invocation-owned temporary directory. The client
+requires the build's private pairing identity and rechecks file identity before
+sending the selection. It releases its owned file after confirmed child shutdown.
+Other invocations and interrupted files remain outside that cleanup.
 
 [README.md](README.md#verify-a-download) describes download verification.
 Checksums and attestations do not verify a copy pasted into Shortcuts; replace it

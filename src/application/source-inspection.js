@@ -2,7 +2,7 @@
 const { message } = require("../core/messages.js");
 const { OperationError } = require("../core/errors.js");
 const { sourceIssues } = require("../core/source-policy.js");
-const { inspectSelection } = require("./inspection.js");
+const { inspectSelection, inspectWithFallback } = require("./inspection.js");
 
 function inspectCandidates(conversion, selection, context) {
     const { sources, progress, order } = context;
@@ -19,16 +19,30 @@ function inspectCandidates(conversion, selection, context) {
     }, selection, order);
 }
 
-/** The owned copy is always re-inspected, independently of admission. */
-async function inspectCaptured(job, owned, original) {
-    const { path, identity, version, prefix } = owned;
-    const facts = await job.conversion.inspectOne(job.sources, { path, prefix: () => prefix });
+/** Captures are already verified and closed before any metadata command starts. */
+async function inspectCaptures({ conversion, sources }, captures) {
+    const entries = captures.map((capture) => ({ source: capture }));
+    const facts = [];
+    const ports = {
+        inspect: (batch) => conversion.inspectBatch(sources, batch),
+        inspectOne: ({ source: { path, prefix } }) => conversion.inspectOne(sources, { path, prefix: () => prefix })
+    };
+    for (const batch of conversion.batches(entries)) {
+        for (const { source } of batch) { sources.verifyCaptured(source); }
+        await inspectWithFallback(ports, batch, (unused, factsForSource) => facts.push(factsForSource));
+        for (const { source } of batch) { sources.verifyCaptured(source); }
+    }
+    if (facts.length !== captures.length) { throw new Error(message("inspectionIncomplete")); }
+    return facts;
+}
+
+function verifiedCapture({ path, identity, version }, facts, original) {
     const issues = sourceIssues(facts);
     if (issues.length > 0) {
         const issue = { ...issues[0], source: original };
-        const error = new OperationError(message("fileIssue", { path: original, reason: issue.message }), { issues: [issue] });
-        throw error;
+        throw new OperationError(message("fileIssue", { path: original, reason: issue.message }), { issues: [issue] });
     }
     return { path, identity, version, ...facts };
 }
-module.exports = { inspectCandidates, inspectCaptured };
+
+module.exports = { inspectCandidates, inspectCaptures, verifiedCapture };

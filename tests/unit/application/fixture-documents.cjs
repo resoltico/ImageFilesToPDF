@@ -11,6 +11,7 @@ function fixture(count = 1, options = {}) {
     const ports = {
         allocate: (index) => registerArtifact(artifacts, `/work/${index}.pdf`),
         capturing: () => undefined,
+        inspect: (captures) => captures, verify: (slot, report) => report,
         beginning: (source) => { events.push(["begin", source.path]); },
         parallelism: options.parallelism ?? 1,
         capture: () => ({ ready: Promise.resolve(null), close: () => undefined }),
@@ -22,7 +23,7 @@ function fixture(count = 1, options = {}) {
         },
         fits: (ignored, pages) => pages.length <= (options.argv ?? 100),
         import: (staged, pages) => { events.push(["import", pages.slice()]); owned.add(staged); },
-        assemble: (staged) => { events.push(["assemble", staged]); },
+        assemble: (staged) => { events.push(["assemble", staged]); return artifacts.get(staged); },
         beforeValidation: () => { events.push(["retain"]); },
         validate: (staged, expected) => { events.push(["validate", staged, expected]); },
         publish: (staged, path) => { events.push(["publish", staged, path]); owned.delete(staged); artifacts.get(staged).state="released"; return { state: "saved", path: `${path}.actual`, issues: [] }; },

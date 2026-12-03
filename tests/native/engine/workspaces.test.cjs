@@ -60,6 +60,8 @@ function rootOf(workspace) { return path.dirname(workspace).replaceAll("\\", "/"
 test("a workspace is made private, owned, released, and its guard kept only when a command failed", async (context) => {
     home(context);
     const workspaces = await store(context);
+    await assert.rejects(() => workspaces.command([], () => assert.fail("A writer has no owned workspace.")),
+        isMessage("workspaceOwnershipUnknown"));
     const directory = await workspaces.create();
     assert.ok(JSON.parse(fs.readFileSync(`${directory}/owner.json`, "utf8")).started);
     assert.equal(await workspaces.command(["x"], () => Promise.resolve("ran")), "ran");
@@ -75,6 +77,24 @@ test("a workspace is made private, owned, released, and its guard kept only when
     assert.equal(workspaces.removeWorkspace(directory).state, "failed");
     fs.rmSync(`${directory}/retain`);
     assert.equal(workspaces.removeWorkspace(directory).state, "removed");
+});
+
+test("an uncertain writer protects the real workspace from subsequent reclamation", async (context) => {
+    home(context);
+    const workspaces = await store(context);
+    const directory = await workspaces.create();
+    const guard = `${directory}/command-in-flight`;
+    const writer = Promise.withResolvers();
+    const reading = workspaces.command([], () => writer.promise);
+    assert.ok(fs.existsSync(guard));
+    const later = { settlement: "uncertain", status: 0 };
+    writer.resolve(later);
+    assert.equal(await reading, later);
+    assert.equal(workspaces.canReleaseFiles(), false);
+    const reclaimer = await store(context);
+    const observed = (await reclaimer.reclaim()).find((issue) => issue.diagnostic.path === directory);
+    assert.equal(observed.code, "workspace-retained");
+    assert.ok(fs.existsSync(guard));
 });
 
 test("writing a marker again with the same text is fine, and anything else is not", async (context) => {

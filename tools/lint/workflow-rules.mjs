@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { parse } from "yaml";
 import { root } from "../repository.mjs";
+import { assertNamedRunners } from "../runner-policy.mjs";
 
 const WORKFLOW_ROOT = ".github/workflows";
 const WORKFLOW_EXTENSION = /\.ya?ml$/u;
@@ -37,20 +39,10 @@ export function selectWorkflows(entries) {
  * their version comments, so pinning costs nothing to maintain — but nothing
  * enforced it, and a single unpinned line would have gone unnoticed.
  */
-const USES = /^\s*(?:-\s*)?uses:\s*(?<action>\S+)/gmu;
 const COMMIT_PINNED = /@[\da-f]{40}$/u;
 
-export function unpinnedActions(text) {
-    return [...String(text).matchAll(USES)]
-        .map((match) => match.groups.action)
-        // A local action is part of this repository and moves with it.
-        .filter((action) => !action.startsWith("./"))
-        .filter((action) => !COMMIT_PINNED.test(action));
-}
-
-export function assertPinned(file, text) {
-    const loose = unpinnedActions(text);
-
+export function assertActionPins(file, actions) {
+    const loose = actions.filter((action) => !action.startsWith("./") && !COMMIT_PINNED.test(action));
     if (loose.length > 0) {
         throw new Error(
             `${file}: actions must be pinned to a commit SHA, not a tag: ${
@@ -59,22 +51,28 @@ export function assertPinned(file, text) {
     }
 }
 
-/*
- * Runner images are pinned by name. A `-latest` label moves to a new operating
- * system on GitHub's schedule, so the same commit can verify on one image and
- * release from another.
- */
-const FLOATING_RUNNER = /^\s*runs-on:\s*\S*-latest\b/gmu;
-
-export function floatingRunners(text) {
-    return [...String(text).matchAll(FLOATING_RUNNER)].map((match) => match[0].trim());
+function usesIn(job) {
+    // Reusable workflows use the job-level key. Ordinary actions use the step key.
+    const steps = Array.isArray(job?.steps) ? job.steps : [];
+    return [job?.uses, ...steps.map((step) => step?.uses)].filter((value) => typeof value === "string");
 }
 
-export function assertRunnersPinned(file, text) {
-    const floating = floatingRunners(text);
-    if (floating.length > 0) {
-        throw new Error(`${file}: runner images must be named, not floating: ${floating.join(", ")}`);
-    }
+function runnerLabels(job) {
+    const runner = job?.["runs-on"];
+    const labels = runner?.labels ?? runner;
+    return Array.isArray(labels) ? labels : [labels];
+}
+
+function workflowJobs(file, text) {
+    try { return Object.values(parse(text)?.jobs ?? {}); }
+    catch (error) { throw new Error(`${file}: invalid workflow YAML.`, { cause: error }); }
+}
+
+function checkPolicies(file, text) {
+    const jobs = workflowJobs(file, text);
+    assertActionPins(file, jobs.flatMap(usesIn));
+    // Checks literal labels only. The native matrix producer checks its own output.
+    assertNamedRunners(file, jobs.flatMap(runnerLabels));
 }
 
 async function workflowFiles() {
@@ -103,10 +101,6 @@ export function hasActionlint(probe = probeActionlint) {
  * It is optional in the same way shellcheck is: the gate must stay runnable on
  * a machine that does not have it, and CI installs it.
  */
-/*
- * Workflows live in one place and are text, not bytes: read as a Buffer the
- * pinning patterns would match nothing and every workflow would look clean.
- */
 export function readWorkflow(file, read = readFile) {
     return read(path.join(root, WORKFLOW_ROOT, file), "utf8");
 }
@@ -126,11 +120,7 @@ export async function checkWorkflows(options = {}) {
 
     const read = options.read ?? readWorkflow;
 
-    await Promise.all(found.map(async (file) => {
-        const text = await read(file);
-        assertPinned(file, text);
-        assertRunnersPinned(file, text);
-    }));
+    await Promise.all(found.map(async (file) => checkPolicies(file, await read(file))));
 
     if (!available) {
         return `${found.length} workflows (actionlint not installed, skipped)`;

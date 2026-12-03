@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { root } from "../repository.mjs";
@@ -107,10 +106,18 @@ export function directiveProblems(comments) {
     });
 }
 
+function sourceComments(relativePath, content, sourceType) {
+    try {
+        return commentsIn(content, "latest", sourceType);
+    } catch (error) {
+        throw new Error(`${relativePath}: ${error.message}`, { cause: error });
+    }
+}
+
 function checkDisableDirectives(relativePath, content) {
     if (!/\.(?:js|mjs|cjs)$/u.test(relativePath)) { return; }
     const sourceType = relativePath.endsWith(".mjs") ? "module" : "script";
-    const problems = directiveProblems(commentsIn(content, "latest", sourceType));
+    const problems = directiveProblems(sourceComments(relativePath, content, sourceType));
     if (problems.length > 0) {
         throw new Error(`${relativePath}: ${problems.join("; ")}`);
     }
@@ -123,19 +130,7 @@ export function checkContent(relativePath, content) {
     checkDisableDirectives(relativePath, content);
 }
 
-/*
- * Parsed by the same Node that will parse it in anger, then read as text for
- * the structural rules. Both halves address the same file: checking one path
- * and reading another would pass a file nobody looked at.
- */
-export async function checkSourceFile(
-    relativePath,
-    exec = execFileSync,
-    read = readFile
-) {
+export async function checkSourceFile(relativePath, read = readFile) {
     const absolute = path.join(root, relativePath);
-
-    exec(process.execPath, ["--check", absolute], { stdio: "inherit" });
-
     checkContent(relativePath, await read(absolute, "utf8"));
 }

@@ -40,5 +40,9 @@ function markInvalid(ns, control, objc) {
     fill.setAccessibilityElement(false);
     fill.frame = control.frame;
     control.superview.addSubviewPositionedRelativeTo(fill, ns.NSWindowAbove, control);
+    return () => {
+        // eslint-disable-next-line no-unused-expressions -- Native zero-argument selector.
+        fill.removeFromSuperview;
+    };
 }
 module.exports = { markInvalid };

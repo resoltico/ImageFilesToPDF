@@ -5,25 +5,27 @@ const test = require("node:test");
 const { createFakeObjC } = require("../ports/fake-objc.cjs");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const { previewContext } = require("../ports/preview-context.cjs");
-const { scriptedChild, hooks, session } = require("../ports/finder-engine-fixture.cjs");
+const { PREVIEW, scriptedChild, hooks, session, engineLines } = require("../ports/finder-engine-fixture.cjs");
 const { VERSION, MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+const { message } = require("../../../src/core/messages.js");
 
 const RECEIPT = { settings: DEFAULT_SETTINGS, duplicates: [], skipped: [], state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] };
 const CONTEXT = previewContext(1);
 const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
-const line = (event) => `${JSON.stringify(event)}\n`;
+const line = engineLines;
 const { progressObserver } = inspectModule(require.resolve("../../../src/finder/quick-action/main.js"), ["progressObserver"]);
 const { build, panelSink, APPEARANCE_DELAY } = inspectModule(require.resolve("../../../src/finder/quick-action/panel.js"),
     ["build", "panelSink", "APPEARANCE_DELAY"]);
-const SAVED = { ...RECEIPT, documents: [{ state: "saved", sources: ["/in/a.png"], pages: 1, issues: [], output: "/out/a.pdf" }] };
+const SAVED = { ...RECEIPT, documents: [{ state: "saved", sources: ["/in/a.png"], pages: 1, issues: [], intended: "/out/a.pdf", output: "/out/a.pdf" }] };
 const PDF_PROGRESS = ["progressAssemblingPdf", "progressValidatingPdf", "progressSavingPdf"].map((phase) =>
     ({ type: "progress", phase, images: 1, done: 1, total: 1 }));
 
 function afterSettings(output, options = {}) {
     const replies = {
         start: [line({ type: "settings-needed", context: CONTEXT })],
-        settings: output
+        settings: [line(PREVIEW)],
+        create: output
     };
     return scriptedChild({ output: [line(HELLO)], answer: (event) => replies[event.type] ?? [], ...options });
 }
@@ -70,12 +72,12 @@ test("Stop becoming pending during the read of a saved receipt never writes to t
         };
         engine.inputBroken = () => broken;
         assert.deepEqual(session(engine, hooks({ stopped: () => requested })).run(), SAVED);
-        assert.deepEqual(engine.sent.map(({ type }) => type), ["start", "settings"]);
+        assert.deepEqual(engine.sent.map(({ type }) => type), ["start", "settings", "create"]);
         assert.equal(requested, true);
     }
 });
 
-test("Stop during a partial outcome can still fail the live pipe and a later receipt stays attached", () => {
+test("Stop during delivery of a final outcome leaves the reporting pipe open", () => {
     const saved = line({ type: "outcome", receipt: SAVED });
     let requested = false;
     let broken = false;
@@ -92,11 +94,62 @@ test("Stop during a partial outcome can still fail the live pipe and a later rec
         send(bytes);
     };
     engine.inputBroken = () => broken;
-    assert.throws(session(engine, hooks({ stopped: () => requested })).run, (error) => {
+    assert.deepEqual(session(engine, hooks({ stopped: () => requested })).run(), SAVED);
+    assert.deepEqual(engine.sent.map(({ type }) => type), ["start", "settings", "create"]);
+});
+
+test("a progress frame after a complete receipt is refused while the saved path remains available", () => {
+    const accepted = line({ type: "settings-accepted", values: DEFAULT_SETTINGS });
+    const completed = line({ type: "outcome", receipt: SAVED });
+    const engine = afterSettings([accepted, completed, line(PDF_PROGRESS[0])]);
+    assert.throws(session(engine, hooks()).run, (error) => {
         assert.deepEqual(error.outcome, SAVED);
-        assert.equal(error.diagnostic.process, "native input failure");
-        assert.equal(error.diagnostic.status, 0);
+        assert.match(error.diagnostic.message, /out of order/u);
         return true;
     });
-    assert.deepEqual(engine.sent.map(({ type }) => type), ["start", "settings", "stop"]);
+});
+
+test("losing the engine after Create yields an unconfirmed outcome even before a receipt starts", () => {
+    assert.throws(session(afterSettings([]), hooks()).run, (error) => {
+        assert.deepEqual(error.outcome.documents, []);
+        assert.deepEqual(error.outcome.issues, [{
+            code: "outcome-unconfirmed", stage: "reporting", params: {}, message: message("engineOutcomeInterrupted")
+        }]);
+        return true;
+    });
+});
+
+test("saved paths require an acknowledged Create", () => {
+    const completed = line({ type: "outcome", receipt: SAVED });
+    const exercise = (engine, overrides) => {
+        assert.throws(session(engine, hooks(overrides)).run, (error) => {
+            assert.equal(error.outcome.state, "incomplete");
+            assert.deepEqual(error.outcome.documents, []);
+            assert.ok(error.outcome.issues.some(({ code }) => code === "outcome-unconfirmed"));
+            return true;
+        });
+    };
+    exercise(afterSettings([completed]));
+    const falseAcknowledgement = scriptedChild({
+        output: [line(HELLO)],
+        answer: (event) => event.type === "start" ? [
+            line({ type: "settings-needed", context: CONTEXT }),
+            line({ type: "settings-accepted", values: DEFAULT_SETTINGS }),
+            completed
+        ] : []
+    });
+    exercise(falseAcknowledgement, { stopped: () => falseAcknowledgement.sent.length > 0 });
+    const progressOnly = afterSettings([line(PDF_PROGRESS[0]), completed]);
+    exercise(progressOnly, { stopped: () => progressOnly.sent.some(({ type }) => type === "create") });
+});
+
+test("an interrupted document card arriving before Create is flagged and exposes no paths", () => {
+    const frames = line({ type: "outcome", receipt: SAVED }).split("\n");
+    const partial = `${frames.slice(0, 2).join("\n")}\n`;
+    const engine = scriptedChild({ output: [line(HELLO)], answer: () => [partial] });
+    assert.throws(session(engine, hooks()).run, (error) => {
+        assert.deepEqual(error.outcome.documents, []);
+        assert.ok(error.outcome.issues.some(({ code }) => code === "outcome-unconfirmed"));
+        return true;
+    });
 });

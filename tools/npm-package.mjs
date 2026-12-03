@@ -16,7 +16,7 @@ import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { nodeArtifactName, nodeArtifactPath } from "./release.mjs";
+import { nodeArtifactName, nodeArtifactPath } from "./artifact-files.mjs";
 import { root } from "./repository.mjs";
 
 const JSON_INDENT = 2;
@@ -41,13 +41,13 @@ export function renderPackageManifest(development) {
     };
 }
 
-export async function stagePackage(directory, base = root) {
-    const development = JSON.parse(await readFile(path.join(base, "package.json"), "utf8"));
+async function stagePackage(directory) {
+    const development = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
     const manifest = renderPackageManifest(development);
     await writeFile(path.join(directory, "package.json"), `${JSON.stringify(manifest, null, JSON_INDENT)}\n`, "utf8");
     await copyFile(nodeArtifactPath, path.join(directory, nodeArtifactName));
-    await copyFile(path.join(base, "LICENSE"), path.join(directory, "LICENSE"));
-    await copyFile(path.join(base, "README.md"), path.join(directory, "README.md"));
+    await copyFile(path.join(root, "LICENSE"), path.join(directory, "LICENSE"));
+    await copyFile(path.join(root, "README.md"), path.join(directory, "README.md"));
     return manifest;
 }
 

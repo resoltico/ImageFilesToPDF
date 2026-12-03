@@ -35,7 +35,7 @@ async function processStart(owner, commands, windows) {
             return /^\d+$/u.test(ticks) && boot ? `${boot}:${ticks}` : undefined;
         }
         const snapshot = await commands.request([MAC_PS, "-p", String(owner), "-o", "lstart="]);
-        return snapshot.status === 0 && snapshot.stdout.trim() ? snapshot.stdout.trim() : undefined;
+        return snapshot.status === 0 && !snapshot.error && snapshot.stdout.trim() ? snapshot.stdout.trim() : undefined;
     } catch (error) {
         if (isUserCanceled(error)) { throw error; }
         return error.code === "ESRCH" ? null : undefined;
@@ -118,13 +118,35 @@ async function reclaimCandidate(directory, { commands, inspect, release, windows
     }
 }
 
+function guardWriters(currentWorkspace) {
+    const state = { writers: 0, unsettled: false };
+    const uncertain = () => { state.unsettled = true; };
+    return async (argv, request) => {
+        const current = currentWorkspace();
+        if (!current) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
+        const guard = `${current.directory}/${IN_FLIGHT}`;
+        if (state.writers === 0 && !state.unsettled) { writeNew(guard, "Native command settlement has not been acknowledged.\n"); }
+        state.writers += 1;
+        try {
+            const result = await request(argv);
+            if (result?.settlement === "uncertain") { uncertain(); }
+            return result;
+        } catch (error) {
+            uncertain();
+            throw error;
+        } finally {
+            state.writers -= 1;
+            // Keep the guard across a crash or uncertain native settlement.
+            if (state.writers === 0 && !state.unsettled) { fs.unlinkSync(guard); }
+        }
+    };
+}
+
 async function workspaceStore(files, commands, windows) {
     const { root, downloads } = await locations(files, windows);
     await createPrivateRoot(files, windows, root);
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;
-    let writers = 0;
-    let unsettled = false;
     function inspect(directory) {
         if (dirname(directory) !== `${root}/` || !isWorkspaceName(directory.slice(root.length + 1)) ||
             rootIdentity !== identity(fs.lstatSync(root, BIGINT))) {
@@ -181,19 +203,7 @@ async function workspaceStore(files, commands, windows) {
             return diagnostics;
         },
         canReleaseFiles() { return !current || !present(`${current.directory}/${IN_FLIGHT}`); },
-        async command(argv, request) {
-            if (!current) { return request(argv); }
-            const guard = `${current.directory}/${IN_FLIGHT}`;
-            if (writers === 0) { writeNew(guard, "Native command settlement has not been acknowledged.\n"); }
-            writers += 1;
-            const settled = Promise.resolve().then(() => request(argv)).catch((error) => { unsettled = true; throw error; });
-            try { return await settled; }
-            finally {
-                writers -= 1;
-                // Keep the guard across a crash or uncertain native settlement.
-                if (writers === 0 && !unsettled) { fs.unlinkSync(guard); }
-            }
-        }
+        command: guardWriters(() => current)
     };
 }
 

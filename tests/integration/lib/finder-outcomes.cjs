@@ -4,6 +4,33 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { outcomePackets } = require("../../../src/finder-wire/outcome.js");
+const { previewContext } = require("../../unit/ports/preview-context.cjs");
+
+function alternatePeer(hello, receipt, terminal) {
+    const [{ sources, output }] = receipt.documents;
+    const replies = {
+        start: { type: "settings-needed", context: previewContext(sources.length) },
+        settings: { type: "preview", previewId: 1, issues: [], plan: { settings: receipt.settings, destination: { kind: "beside-sources" },
+            documents: [{ sources, target: { kind: "automatic", path: output, occupancy: "occupied" } }] } }
+    };
+    const accepted = `${JSON.stringify({ type: "settings-accepted", values: receipt.settings })}\n`;
+    return `const replies = ${JSON.stringify(replies)};
+        process.stdout.write(${JSON.stringify(hello)});
+        require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+            const { type } = JSON.parse(line);
+            if (type !== "create") { process.stdout.write(JSON.stringify(replies[type]) + "\\n"); return; }
+            process.stderr.write("Fixture end failure.\\n");
+            process.stdout.write(${JSON.stringify(accepted + terminal)}, () => process.exit(7));
+        });`;
+}
+
+function verifyPartialOutcome(invoke, { probe, fixture }, alternate, engineReceipt) {
+    const { receipt } = invoke(probe, fixture, { alternate });
+    assert.deepEqual(receipt.documents.map(({ output }) => output), [engineReceipt.documents[0].output]);
+    assert.equal(receipt.state, "incomplete");
+    assert.ok(receipt.issues.some(({ code }) => code === "outcome-unconfirmed"));
+}
 
 function verifySessionFaults(invoke, { probe, fixture, bundle, work }) {
     const { VERSION } = require("../../../src/core/product.js");
@@ -18,13 +45,11 @@ function verifySessionFaults(invoke, { probe, fixture, bundle, work }) {
     assert.equal(fs.existsSync(unexpected), false);
 
     const { engineReceipt } = invoke(probe, fixture);
-    const outcome = `${JSON.stringify({ type: "outcome", receipt: engineReceipt })}\n`;
+    const packets = [...outcomePackets({ type: "outcome", receipt: engineReceipt })]
+        .map((packet) => `${JSON.stringify(packet)}\n`);
+    const outcome = packets.join("");
     for (const trailing of ["", "{incomplete\n"]) {
-        const alternate = `process.stdout.write(${JSON.stringify(hello(bundle.identity))});
-            process.stdin.once("data", () => {
-                process.stderr.write("Fixture end failure.\\n");
-                process.stdout.write(${JSON.stringify(outcome + trailing)}, () => process.exit(7));
-            });`;
+        const alternate = alternatePeer(hello(bundle.identity), engineReceipt, outcome + trailing);
         const { receipt } = invoke(probe, fixture, { alternate });
         assert.deepEqual(receipt.documents, engineReceipt.documents);
         assert.deepEqual(receipt.rejected, engineReceipt.rejected);
@@ -32,6 +57,7 @@ function verifySessionFaults(invoke, { probe, fixture, bundle, work }) {
         assert.equal(receipt.issues.at(-1).stage, "reporting");
         assert.ok(fs.existsSync(receipt.documents[0].output));
     }
+    verifyPartialOutcome(invoke, { probe, fixture }, alternatePeer(hello(bundle.identity), engineReceipt, packets.slice(0, 2).join("")), engineReceipt);
 }
 
 function verifyExactPreview(invoke, probe, fixture) {
@@ -43,7 +69,7 @@ function verifyExactPreview(invoke, probe, fixture) {
     assert.deepEqual(issues, []);
     assert.equal(plan.settings.imageMetadata, "preserve");
     assert.equal(plan.destination.kind, "file");
-    assert.equal(plan.documents[0].intended, exactDestination);
+    assert.deepEqual(plan.documents[0].target, { kind: "exact-file", path: exactDestination, occupancy: "available" });
     assert.equal(engineReceipt.documents[0].output, exactDestination);
     assert.deepEqual(plan.documents[0].sources, engineReceipt.documents[0].sources);
     assert.deepEqual(fs.readdirSync(fixture.photos), before);

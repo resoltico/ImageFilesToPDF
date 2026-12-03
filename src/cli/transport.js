@@ -8,7 +8,7 @@ const { message } = require("../core/messages.js");
 const { progressText } = require("../core/progress.js");
 const { formatDuration, plural } = require("../core/formatting.js");
 const { describeOmissions } = require("../core/selection-policy.js");
-const { planDiagnosticLines } = require("../core/plan-diagnostics.js");
+const { targetLine } = require("../core/plan-diagnostics.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { exitCode } = require("./exit-code.js");
 const { resultText, displayPath: nativePath } = require("./receipt.js");
@@ -38,11 +38,10 @@ function humanResult(operation, result) {
     const omissions = describeOmissions(result, humanPath);
     if (operation === "plan") {
         if (!plan) { return omissions; }
-        const ordered = plan.documents.flatMap(({ intended, sources }) => [
-            `Planned PDF ${humanPath(intended)}`, ...sources.map((source) => `  ${humanPath(source)}`)
+        const ordered = plan.documents.flatMap(({ target, sources }) => [
+            targetLine(target, humanPath), ...sources.map((source) => `  ${humanPath(source)}`)
         ]);
         return [`Plan includes ${plural(plan.documents.length, "PDF")}.`, "Effective page settings", ...effectiveSettings(plan.settings),
-            ...(plan.provisionalNames ? ["Separate filenames are provisional until conversion checks the destination filesystem."] : []),
             ...ordered, omissions].filter(Boolean).join("\n");
     }
     let heading = "noPdfCreated";
@@ -60,7 +59,6 @@ function humanIssues(result) {
         return issue.source ? `${humanPath(issue.source)} — ${wording}` : wording;
     }),
         ...result.rejected.map(({ path, name, reason }) => `${humanPath(path || name)} — ${safe(reason)}`),
-        ...planDiagnosticLines(result.diagnostics, humanPath),
         ...result.diagnostics.filter(({ stage }) => stage === "workspace").map(({ message: wording, diagnostic }) =>
             `${safe(wording)} ${humanPath(diagnostic.path)}`)].join("\n");
 }

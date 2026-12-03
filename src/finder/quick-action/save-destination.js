@@ -9,7 +9,7 @@ const { plural } = require("../../core/formatting.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
 const { dirname, basename } = require("../../core/paths.js");
 const { displayPath } = require("../../core/display-path.js");
-const { planDiagnosticLines } = require("../../core/plan-diagnostics.js");
+const { targetLine } = require("../../core/plan-diagnostics.js");
 const { showDetails } = require("./details-dialog.js");
 const { appkitBridge } = require("./objc-bridge.js");
 
@@ -58,9 +58,8 @@ function previewText(plan, selection, diagnostics) {
         : "Eligible JPEGs will keep their image metadata.";
     return [
         metadata,
-        ...(plan.provisionalNames ? ["Filenames are provisional until conversion checks the destination filesystem."] : []),
-        ...planDiagnosticLines(diagnostics),
-        ...plan.documents.map(({ intended, sources }) => [intended, ...sources].map(displayPath).join("\n")),
+        diagnostics?.map((issue) => issue.message).filter(Boolean).join("\n\n"),
+        ...plan.documents.map(({ target, sources }) => [targetLine(target, displayPath), ...sources.map(displayPath)].join("\n")),
         describeOmissions(selection ?? {})
     ].filter(Boolean).join("\n\n");
 }

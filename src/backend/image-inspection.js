@@ -27,7 +27,7 @@ async function pngFacts(sources, path, facts) {
 }
 
 async function optionalField(app, tool, path, field) {
-    try { return await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingOptionalMetadata")); }
+    try { return await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingOptionalMetadata"), { readOnly: true }); }
     catch (error) {
         if (fieldAbsent(diagnosticText(error), field)) { return undefined; }
         throw error;
@@ -37,7 +37,7 @@ async function optionalField(app, tool, path, field) {
 async function scalarFacts(app, tool, path) {
     const fields = {};
     for (const field of REQUIRED_FIELDS) {
-        fields[field] = (await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingMetadata"))).trim();
+        fields[field] = (await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingMetadata"), { readOnly: true })).trim();
     }
     for (const field of OPTIONAL_FIELDS) {
         const value = await optionalField(app, tool, path, field);
@@ -48,7 +48,7 @@ async function scalarFacts(app, tool, path) {
 
 async function parsedHeader(app, tool, path) {
     try {
-        const text = await app.run(buildHeaderArgv(tool, [path]), message("operationCheckingHeader"));
+        const text = await app.run(buildHeaderArgv(tool, [path]), message("operationCheckingHeader"), { readOnly: true });
         return readMetadata(text, path);
     } catch (error) {
         expectedHeaderFailure(error);
@@ -84,7 +84,7 @@ async function confirmBatch(app, tool, paths, parsed) {
     for (const field of OPTIONAL_FIELDS) {
         const indices = parsed.flatMap((entry, index) => entry.optional.includes(field) ? [index] : []);
         if (indices.length > 0) {
-            const text = await app.run(buildFieldArgv(tool, field, indices.map((index) => paths[index])), message("operationCheckingOptionalMetadata"));
+            const text = await app.run(buildFieldArgv(tool, field, indices.map((index) => paths[index])), message("operationCheckingOptionalMetadata"), { readOnly: true });
             const values = scalarValues(text, indices.length);
             indices.forEach((index, position) => { raw[index] = optionalValue(raw[index], field, values[position]); });
         }
@@ -94,7 +94,7 @@ async function confirmBatch(app, tool, paths, parsed) {
 
 async function inspectBatch(app, tools, sources, entries) {
     const paths = entries.map((entry) => app.toolPath(entry.source.path));
-    const text = await app.run(buildHeaderArgv(tools.vipsheader, paths), message("operationCheckingHeaders"));
+    const text = await app.run(buildHeaderArgv(tools.vipsheader, paths), message("operationCheckingHeaders"), { readOnly: true });
     const parsed = paths.length === 1 ? [readMetadata(text, paths[0])] : readMetadataBatch(text, paths);
     const confirmed = await confirmBatch(app, tools.vipsheader, paths, parsed);
     const facts = [];

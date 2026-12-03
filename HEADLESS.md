@@ -104,23 +104,36 @@ requires explicit file operands and uses the first admitted occurrence of
 each identity. Repeated folders and admitted image identities, including hard
 links and folder overlap, can omit operands without failing the run.
 
+Directory scans and UTF-8 machine requests accept a genuine U+FFFD in a name.
+Use a percent-encoded file URL for such a name on the command line. A literal
+U+FFFD in an argument is ambiguous and produces an `ambiguous-path` refusal.
+An observed name that cannot be represented is an `unrepresentable-name`
+refusal. It reports the containing directory in `path` and hexadecimal name
+bytes in `name`. It counts as an input refusal under strict and partial rules.
+On Windows, a directory whose complete native listing exceeds the
+transport limit produces a `folder-too-large` refusal. Other selected
+branches remain eligible under partial rules.
+
 By default, an input refusal prevents publication. `--allow-partial` permits
 saving the admitted images and yields an incomplete result. It still requires
 valid settings, setup and destination. Combined mode requires every admitted
 page to prepare successfully. Separate PDFs commit independently, so a later
 failure can leave earlier confirmed output.
 
-A plan is advisory. It reports effective settings, source order, grouping
-and destination intent without making PDFs, probing names in the case tree or
-reclaiming workspaces. The human plan lists every effective page setting.
-Separate filenames can be provisional. A read-only check reports occupied
-provisional candidates as `provisional-output-occupied` diagnostics, or
-`provisional-occupancy-unavailable` if the check cannot establish occupancy.
-Each diagnostic records its observed candidate in `params.path`. These
-diagnostics leave plan status unchanged. Conversion resolves and checks
-the final names independently. Windows may
-hydrate cloud placeholders during inspection. Conversion rechecks inputs and
-destinations and verifies private source captures before rendering.
+A plan is advisory. It requires `vipsheader` and reports effective settings,
+source order, grouping and destination intent using read-only destination
+checks. It leaves destination names and workspaces untouched. Windows may
+hydrate cloud placeholders during source inspection. Conversion qualifies all
+three tools, rechecks inputs and destinations, and verifies private source
+captures before rendering.
+
+An `exact-file` target uses the requested path. An `exact-directory` target
+estimates a name in the selected directory. Conversion checks filesystem
+equivalence when assigning the batch's final names. An `automatic` target is
+the initial beside-source path. Conversion can number the name or keep the
+PDF for recovery. Occupancy is `available`, `occupied` or `unknown` at the time
+of observation. Occupied automatic targets and estimated batch names are
+advisory. An occupied exact file or single exact-directory target is refused.
 
 ## Page settings
 
@@ -207,7 +220,7 @@ refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences.
 
 Each handled machine operation writes one newline-terminated JSON result with
-`schemaVersion: 2` and `toolVersion`, the product version printed by
+`schemaVersion: 3` and `toolVersion`, the product version printed by
 `--version`. Both plan and convert have required top-level selection arrays.
 
 | Field | Contents |
@@ -229,11 +242,14 @@ PDFs, use explicit files and check the conversion's confirmed source lists
 and omission arrays. A separate advisory plan can differ if sources change.
 
 A plan contains effective settings, ordered documents and destination intent,
-or `plan: null` if planning did not produce a description. A conversion's
+or `plan: null` if planning did not produce a description. Each planned
+document has `sources` and a `target` object with `kind`, `path` and `occupancy`.
+Clients updating from result v2 should read `target` in place of each planned
+document's `intended` and the plan's `provisionalNames`. A conversion's
 `settings` is null until execution starts and then preserves the complete
 normalized settings passed to execution. Confirmed saved and recovered
 documents always have settings. Conversions also carry ordered document
-outcomes and integer `elapsedMs` when timed. Each document identifies its
+outcomes and monotonic integer `elapsedMs` when timed. Each document identifies its
 sources, prepared pages and intended target. A saved or recovered PDF has at
 least one prepared page. Failed and canceled work can have zero. Use `output`
 for a confirmed saved path and `recovery` for a verified recovered PDF.

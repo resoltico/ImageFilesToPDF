@@ -85,7 +85,7 @@ test("Stop is observed after a native setup probe settles", async () => {
         checkpoint() { if (settled) { throw new UserCanceled(); } }
     });
     await assert.rejects(() => checkRequiredTools(result), UserCanceled);
-    assert.deepEqual(checked, ["vips"]);
+    assert.deepEqual(checked, ["vips", "vipsheader", "pdfcpu"]);
 });
 
 
@@ -146,14 +146,75 @@ test("vips is judged by its output file and vipsheader by its answer", async () 
     });
 });
 
-test("a Stop checkpoint follows every capability probe", async () => {
-    const events = [];
+test("setup starts all probes before observing Stop or reporting diagnostics", async () => {
+    const events = [], launched = [], probes = new Map();
     const { result } = fixture({
-        locate(name) { events.push(`locate ${name}`); return { file: `/tools/${name}` }; },
-        run(args) { events.push(`probe ${args[0].split("/").pop()}`); return { status: 0, stdout: args[0].endsWith("pdfcpu") ? "version: v0.16.4" : "1" }; },
+        run([program]) {
+            const name = program.split("/").pop();
+            const pending = Promise.withResolvers();
+            probes.set(name, pending);
+            launched.push(name);
+            return pending.promise;
+        },
         checkpoint() { events.push("checkpoint"); }
     });
-    await checkRequiredTools(result);
-    assert.deepEqual(events, ["checkpoint", "locate vips", "probe vips", "checkpoint", "checkpoint", "locate vipsheader", "probe vipsheader", "checkpoint",
-        "checkpoint", "locate pdfcpu", "probe pdfcpu", "checkpoint"]);
+    let done = false;
+    const pending = checkRequiredTools(result).catch((error) => { done = true; return error; });
+    await Promise.resolve();
+    assert.deepEqual(launched, ["vips", "vipsheader", "pdfcpu"]);
+    probes.get("pdfcpu").resolve({ status: 1 });
+    probes.get("vipsheader").resolve({ status: 1 });
+    await Promise.resolve();
+    assert.equal(done, false);
+    probes.get("vips").resolve({ status: 1 });
+    const error = await pending;
+    assert.deepEqual(error.issues.slice(0, 3).map((issue) => issue.params.name), ["vips", "vipsheader", "pdfcpu"]);
+    assert.deepEqual(events, ["checkpoint", "checkpoint"]);
+});
+
+test("advisory planning qualifies only its image header capability", async () => {
+    const { result, checked, argv } = fixture({ locate: (name) => ({ file: name === "vipsheader" ? "/tools/vipsheader" : null }) });
+    assert.deepEqual(await checkRequiredTools(result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    assert.deepEqual(checked, ["vipsheader"]);
+    assert.equal(argv.length, 1);
+    await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
+        issues[0].params.name === "vips" && issues[1].params.name === "pdfcpu");
+});
+
+
+test("only an uncertain writer retains the private setup sample", async () => {
+    for (const [supportRetention, settlement, expected] of [[true, "uncertain", [0]], [false, "uncertain", []], [true, "settled", []]]) {
+        const retained = [];
+        const { result } = fixture({
+            run: ([tool]) => tool.endsWith("/pdfcpu")
+                ? { status: 0, stdout: "version: v0.16.4" }
+                : { status: 1, error: "Native probe failed.", settlement }
+        });
+        let sampleIndex = 0;
+        result.withSample = (inspect) => {
+            const index = sampleIndex;
+            sampleIndex += 1;
+            return inspect({ input: "/sample/input.png", output: "/sample/output.png", outputExists: () => false,
+                ...(supportRetention ? { retain: () => retained.push(index) } : {}) });
+        };
+        await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
+            issues[0].params.name === "vips" && issues[1].params.name === "vipsheader");
+        assert.deepEqual(retained, expected);
+    }
+});
+
+test("an unexpected probe fault escapes setup only after the remaining probes settle", async () => {
+    const commandFault = new Error("The tool probe adapter failed.");
+    const remaining = Promise.withResolvers();
+    const { result } = fixture({ run([tool]) {
+        if (tool.endsWith("/vips")) { throw commandFault; }
+        if (tool.endsWith("/pdfcpu")) { return remaining.promise; }
+        return { status: 0, stdout: "1" };
+    } });
+    let completed = false;
+    const pending = checkRequiredTools(result).catch((error) => { completed = true; return error; });
+    await Promise.resolve();
+    assert.equal(completed, false);
+    remaining.resolve({ status: 0, stdout: "version: v0.16.4" });
+    assert.equal(await pending, commandFault);
 });

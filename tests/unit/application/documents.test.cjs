@@ -233,10 +233,15 @@ test("inherited recovery is never accepted as publication authority", async () =
 test("source work runs in bounded waves while encoding and queue handoff stay ordered", async () => {
     const { setImmediate } = require("node:timers/promises");
     const active = { count: 0, peak: 0 };
-    const closed = [], encoded = [];
+    const closed = [], encoded = [], inspected = [];
     const sample = fixture(7, {
         parallelism: 3,
         ports: {
+            inspect(captures) {
+                assert.equal(active.count, 0, "metadata waits until every started capture has settled");
+                inspected.push(captures);
+                return captures;
+            },
             capture(source) {
                 active.count += 1;
                 active.peak = Math.max(active.peak, active.count);
@@ -250,16 +255,32 @@ test("source work runs in bounded waves while encoding and queue handoff stay or
     const { prepare } = sample.ports;
     sample.ports.prepare = (source, index, unused, observed) => {
         assert.equal(active.count, 0, "the wave has settled before encoding");
-        assert.equal(observed, source.path);
+        assert.deepEqual(observed, { capture: source.path, facts: source.path });
         encoded.push(index);
         return prepare(source, index);
     };
     const [record] = await executeDocuments(sample.ports, sample.plans);
     assert.equal(active.peak, 3);
     assert.deepEqual(encoded, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(inspected, [record.sources.slice(0, 3), record.sources.slice(3, 6), record.sources.slice(6)]);
     assert.deepEqual(closed, record.sources);
     assert.equal(record.state, "saved");
     assert.equal(record.pages, 7);
+});
+
+test("capture byte and worker budgets independently partition inspection groups", async () => {
+    const groups = [];
+    const sample = fixture(4, { parallelism: 4, ports: {
+        capture: (source) => ({ ready: Promise.resolve(source.path), close: () => undefined }),
+        inspect(captures) { groups.push(captures); return captures; }
+    } });
+    const [plan] = sample.plans;
+    for (const [index, bytes] of [40, 40, 70, 1].entries()) {
+        plan.sources[index].admission = { size: String(bytes * 1024 * 1024) };
+    }
+    const [record] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "saved");
+    assert.deepEqual(groups, record.sources.map((path) => [path]));
 });
 
 test("a capture close failure prevents publication and preserves the primary preparation issue", async () => {

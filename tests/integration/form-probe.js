@@ -10,6 +10,7 @@ const { detailsAlert, layoutDetails, runDetailsModal } = require("../../src/find
 const { conversionForm } = require("../../src/finder/quick-action/conversion-form.js");
 const { DEFAULT_SETTINGS } = require("../../src/core/settings.js");
 const { chooseDestination, previewText } = require("../../src/finder/quick-action/save-destination.js");
+const { checkLiveDraft } = require("./lib/live-form-draft.js");
 const { checkInvalidTint } = require("./lib/invalid-tint.js");
 const SMALLEST_VISIBLE_HEIGHT = 744;
 const PNG_TYPE = 4;
@@ -247,7 +248,7 @@ function checkConversionForm() {
     try {
         const submitted = editor.present(bridge, formSpec());
         requireNative(submitted.destination.kind === "beside-sources", "Cancel changed the destination.");
-        const accepted = editor.preview({ settings: DEFAULT_SETTINGS, documents: [], provisionalNames: false }, []);
+        const accepted = editor.preview({ settings: DEFAULT_SETTINGS, documents: [] }, []);
         requireNative(accepted, "Create did not accept the current preview.");
         requireNative(windows.length === 4 && ObjC.unwrap(windows[1].title) === "Save to…", "Save to… did not open the native chooser.");
         requireNative(windows[0].isEqual(windows[2]) && windows[2].isEqual(windows[3]), "The conversion form was recreated.");
@@ -258,106 +259,10 @@ function checkConversionForm() {
     }
 }
 
-function nativeControl(view, name, property = "accessibilityLabel") {
-    if (ObjC.unwrap(view[property]) === name) { return view; }
-    const children = view.subviews;
-    for (let index = 0; index < Number(children.count); index += 1) {
-        const found = nativeControl(children.objectAtIndex(index), name, property);
-        if (found) { return found; }
-    }
-    return null;
-}
-
-function editQuality(window, value) {
-    const field = nativeControl(window.contentView, "JPEG quality:");
-    requireNative(field && window.makeFirstResponder(field), "Could not focus the native JPEG quality field.");
-    const text = field.currentEditor;
-    const range = $.NSMakeRange(0, ObjC.unwrap(text.string).length);
-    text.setSelectedRange(range);
-    text.insertTextReplacementRange($(value), range);
-    requireNative(ObjC.unwrap(text.string) === value, "The native field editor did not contain the new quality.");
-}
-
-function sendReturn(window) {
-    const event = $.NSEvent.keyEventWithTypeLocationModifierFlagsTimestampWindowNumberContextCharactersCharactersIgnoringModifiersIsARepeatKeyCode(
-        $.NSEventTypeKeyDown, $.NSMakePoint(0, 0), 0, 0, window.windowNumber, $(), "\r", "\r", false, 36
-    );
-    window.sendEvent(event);
-}
-
-function checkLiveDraft() {
-    const application = $.NSApplication.sharedApplication;
-    const bridge = appkitBridge(ObjC, $);
-    const editor = conversionForm(null);
-    const plan = (settings) => ({ settings, documents: [], provisionalNames: false });
-    let act = null;
-    let idle = 0;
-    let failure = null;
-    let expecting = "opening";
-    const callback = ObjC.block(["void", ["id"]], () => {
-        const window = application.modalWindow;
-        if (!window || window.isNil() || !window.visible) { return; }
-        try {
-            if (act) { const next = act; act = null; next(window); }
-            else {
-                idle += 1;
-                if (idle > 25) { throw new Error(`Return did not activate ${expecting}.`); }
-            }
-        } catch (error) {
-            failure = error;
-            // eslint-disable-next-line no-unused-expressions -- Native zero-argument method.
-            application.abortModal;
-        }
-    });
-    const timer = $.NSTimer.timerWithTimeIntervalRepeatsBlock(MODAL_SCROLL_DELAY, true, callback);
-    $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode);
-    const withAction = (action, perform) => {
-        act = action;
-        idle = 0;
-        try {
-            const result = perform();
-            if (failure) { throw failure; }
-            return result;
-        } catch (error) { throw failure ?? error; }
-    };
-    const button = (window, title) => nativeControl(window.contentView, title, "title");
-    try {
-        withAction(() => application.stopModalWithCode(1000), () => editor.present(bridge, formSpec()));
-        const accepted = withAction((window) => {
-            requireNative(button(window, "Create"), "The initial preview has no Create action.");
-            editQuality(window, "999");
-            requireNative(button(window, "Preview"), "An invalid live edit should disable Create.");
-            editQuality(window, "82");
-            requireNative(button(window, "Create"), "Restoring the approved setting should restore Create.");
-            const orientation = nativeControl(window.contentView, "Orientation:");
-            orientation.selectItemAtIndex(1);
-            orientation.sendActionTo(orientation.action, orientation.target);
-            requireNative(button(window, "Preview"), "Changing a native pop-up should disable Create.");
-            editQuality(window, "36");
-            requireNative(button(window, "Preview") && !button(window, "Create"), "Create stayed visible while typing.");
-            expecting = "Preview from the edited field";
-            sendReturn(window);
-        }, () => editor.preview(plan(DEFAULT_SETTINGS), []));
-        requireNative(!accepted, "Return created from stale consent.");
-        const { settings } = editor.present(bridge, formSpec());
-        requireNative(settings.quality === 36 && settings.orientation === "Landscape", "Return did not submit the edited draft.");
-        const approved = withAction((window) => {
-            requireNative(button(window, "Create"), "Fresh engine preview should enable Create.");
-            expecting = "Create after the renewed preview";
-            sendReturn(window);
-        }, () => editor.preview(plan(settings), []));
-        requireNative(approved, "Return did not accept the refreshed preview.");
-        console.log("Native field editing, pop-up changes and Return used current preview consent.");
-    } finally {
-        // eslint-disable-next-line no-unused-expressions -- Native zero-argument method.
-        timer.invalidate;
-    }
-}
-
 function checkPreviewCopy() {
     const intended = "/case/été.pdf";
     const mixed = "/case/دفتر-אב.png";
-    const detail = previewText({ settings: DEFAULT_SETTINGS, documents: [{ intended, sources: [mixed] }] });
+    const detail = previewText({ settings: DEFAULT_SETTINGS, documents: [{ target: { kind: "automatic", path: intended, occupancy: "available" }, sources: [mixed] }] });
     const alert = detailsAlert($, { title: "Preview", summary: "Review", detail, buttons: ["OK"] });
     const text = alert.accessoryView.documentView;
     const pasteboard = $.NSPasteboard.pasteboardWithUniqueName;
@@ -365,9 +270,7 @@ function checkPreviewCopy() {
         requireNative(text.selectable, "Preview text is not selectable.");
         const pathOffset = detail.indexOf(intended);
         requireNative(pathOffset >= 0, "The preview did not display the intended path.");
-        const start = detail.lastIndexOf("\n", pathOffset) + 1;
-        const end = detail.indexOf("\n", pathOffset);
-        text.setSelectedRange($.NSMakeRange(start, end - start));
+        text.setSelectedRange($.NSMakeRange(pathOffset, intended.length));
         requireNative(text.writeSelectionToPasteboardTypes(pasteboard, text.writablePasteboardTypes), "Could not copy the path.");
         requireNative(ObjC.unwrap(pasteboard.stringForType($.NSPasteboardTypeString)) === intended, "The copied path has extra marks.");
         requireNative(detail.split("\n").includes(`\u2068${mixed}\u2069`), "The mixed-direction source lacks isolation.");
@@ -384,7 +287,7 @@ function run(input) {
     $.NSApplication.sharedApplication;
     for (const mode of ["combined", "separate"]) { checkChooserCancellation(mode, String(input[0])); }
     checkConversionForm();
-    checkLiveDraft();
+    checkLiveDraft(requireNative, MODAL_SCROLL_DELAY);
     checkPreviewCopy();
     const scenarios = scenariosFor(String(input[1]));
     for (const appearance of ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"]) {

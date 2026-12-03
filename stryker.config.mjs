@@ -19,9 +19,9 @@ export default {
     jsonReporter: { fileName: "reports/mutation/report.json" },
     clearTextReporter: { maxTestsToLog: 0 },
     /*
-     * Incremental mode stays off. A full run takes about 13 minutes locally and
-     * 15 on CI, but an incremental run reuses results for tests and mutants it
-     * judges unchanged, and a stale reuse would let a survivor pass unseen.
+     * Full runs take tens of minutes, depending on runner capacity. Incremental
+     * runs reuse results for tests and mutants they judge unchanged, and a stale
+     * result could let a survivor pass unseen.
      */
     incremental: false,
     // Every mutant must be killed. An equivalent mutant is removed by simplifying

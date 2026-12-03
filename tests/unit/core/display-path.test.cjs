@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { displayPath, visibleText } = require("../../../src/core/display-path.js");
 const { issueMessage, message, renderTemplate } = require("../../../src/core/messages.js");
-const { planDiagnosticLines, provisionalOccupancy } = require("../../../src/core/plan-diagnostics.js");
+const { targetLine } = require("../../../src/core/plan-diagnostics.js");
 
 test("path encoding preserves ordinary spelling and distinguishes controls from escape text", () => {
     assert.equal(displayPath("C:\\Photos\\Front.png"), "C:\\Photos\\Front.png");
@@ -43,13 +43,10 @@ test("copyable Unicode paths retain their spelling unless their bidi class requi
     }
 });
 
-test("only known planning diagnostics are rendered, with path encoding at the insertion", () => {
-    assert.deepEqual(planDiagnosticLines(), []);
-    const diagnostic = provisionalOccupancy("C:/case/\u202e.pdf", true);
-    const missingCheck = provisionalOccupancy("C:/case/file.pdf", false);
+test("target wording reflects the policy and encodes the path at the insertion", () => {
     const native = (value) => displayPath(value.replaceAll("/", "\\"));
-    assert.deepEqual(planDiagnosticLines([diagnostic, { code: "workspace-retained" }, missingCheck], native), [
-        "The provisional PDF destination is currently occupied: C:\\case\\\\\\u{202e}.pdf. Conversion will check the final name.",
-        "The provisional PDF destination could not be checked: C:\\case\\file.pdf. Conversion will check the final name."
-    ]);
+    assert.equal(targetLine({ kind: "exact-file", path: "C:/case/\u202e.pdf", occupancy: "occupied" }, native),
+        "Exact PDF destination: C:\\case\\\\\\u{202e}.pdf. This path is currently occupied.");
+    assert.equal(targetLine({ kind: "automatic", path: "C:/case/file.pdf", occupancy: "unknown" }, native),
+        "Automatic PDF destination: C:\\case\\file.pdf. Conversion may number the name or retain the PDF for recovery. Occupancy could not be verified.");
 });

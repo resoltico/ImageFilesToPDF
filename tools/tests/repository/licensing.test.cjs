@@ -48,9 +48,9 @@ test("the Unicode data permission notice travels with each standalone bundle", a
 test("the full license is uploaded, attested and verified as a release asset", async () => {
     const workflow = await read(".github/workflows/release.yml");
 
-    assert.match(workflow, /subject-path: \|\n(?: {12}[^\n]+\n)* {12}LICENSE\n/u);
-    assert.match(workflow, /for subject in [^\n]* INSTALL\.txt LICENSE; do/u);
-    assert.match(workflow, /gh release create [\s\S]*?\n {12}LICENSE \\\n/u);
+    assert.match(workflow, /subject-path: \|\n(?: {12}[^\n]+\n)* {12}release\/LICENSE\n/u);
+    assert.match(workflow, /node tools\/release-provenance\.mjs [^\n]+\\\n[^\n]+ release\/LICENSE\n/u);
+    assert.match(workflow, /gh release create [\s\S]*?\n {12}release\/LICENSE \\\n/u);
 });
 
 test("the pending commercial route grants nothing and points to the public license", async () => {

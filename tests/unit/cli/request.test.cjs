@@ -43,8 +43,8 @@ test("machine and human transports normalize equivalent requests", async (contex
     const file = settingsAt(context);
     fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, inputs: ["one.jpg", "two.jpg"],
         destination: { kind: "file", path: "case/out.pdf" }, order: "given", allowPartial: true }));
-    assert.deepEqual(await read(["machine", "convert", "--request", file]),
-        await read(["convert", "--output", "case/out.pdf", "--order", "given", "--allow-partial", "one.jpg", "two.jpg"]));
+    const human = await read(["convert", "--output", "case/out.pdf", "--order", "given", "--allow-partial", "one.jpg", "two.jpg"]);
+    assert.deepEqual(await read(["machine", "convert", "--request", file]), { ...human, verifiedPathText: true });
 });
 
 test("machine request reports field errors collectively where validated together", async (context) => {

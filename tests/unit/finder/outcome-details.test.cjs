@@ -226,7 +226,7 @@ test("completion labels outputs, failures, recoveries and original refusals with
         { state: "not-started", sources: ["/unattempted.png"], issues: [] }
     ], [{ path: "/a/same.gif", reason: "unsupported" }, { path: "/b/same.gif", reason: "unsupported" }]);
     const text = completionMessage(value);
-    for (const expected of ["Stopped.", "Saved to:", "saved.pdf", "/bad.png: damaged", "/Downloads/kept.pdf", "Not started: 1", "/a/same.gif", "/b/same.gif"]) { assert.ok(text.includes(expected), expected); }
+    for (const expected of ["Finished with issues.", "Saved to:", "saved.pdf", "/bad.png: damaged", "/Downloads/kept.pdf", "Not started: 1", "/a/same.gif", "/b/same.gif"]) { assert.ok(text.includes(expected), expected); }
     assert.doesNotMatch(text, /private stack|unattempted|diagnostic/u);
 });
 

@@ -25,7 +25,7 @@ when the upstream range excludes affected versions.
 | --- | --- |
 | `npm run build` | Regenerate both standalone bundles and their checksum manifest |
 | `npm test` | Run unit and repository tests |
-| `npm run quality` | Check source, unit coverage, fuzzing, mutation, and artifact freshness |
+| `npm run quality` | Check source, repository tests, unit coverage, fuzzing, mutation, and artifact freshness |
 | `npm run test:fuzz` | Property tests of trust-boundary parsers at 2,000 cases each; `IFTP_FC_SEED` reproduces a run |
 | `npm run test:integration:macos` | Real macOS/backend/filesystem/renderer suites |
 | `npm run release` | Local build followed by the full quality gate; does not publish |
@@ -34,16 +34,18 @@ For native integration, install the same tools required by CI:
 
 ```sh
 brew update
-brew install vips pdfcpu qpdf poppler libtiff exiftool shellcheck actionlint
+brew install vips pdfcpu qpdf poppler libtiff exiftool
 ```
 
 See [QA.md](QA.md) for verification requirements and live-host checks.
+The hosted source gate requires ShellCheck and actionlint. To require the
+same checks locally, install both and set `IFTP_REQUIRE_STATIC_TOOLS=1`.
 Commit both generated bundles and checksums alongside source changes that affect them.
 
 ## Source and ownership boundaries
 
 - `src/core/` declares portable settings, source and output rules, outcome
-  kinds, wording, previews, progress phases and the private session contract.
+  kinds, wording, previews and progress phases.
 - `src/application/` owns admission, planning, consent and finalization through one
   workflow. It sequences conversion, publication and recovery through ports.
 - `src/backend/` implements conversion operations and owns tool arguments, batch
@@ -51,6 +53,8 @@ Commit both generated bundles and checksums alongside source changes that affect
 - `src/engine/` provides Node filesystem, process, platform and workspace ports.
 - `src/cli/` owns terminal grammar, path rendering and the versioned machine schemas and results.
   `src/serve/` runs the engine's UTF-8 JSON-lines session.
+- `src/finder-wire/` owns the private message grammar, framing and conversation
+  states used by Finder and the engine's session adapter.
 - `src/finder/` collects Shortcuts and Finder input, presents AppKit interfaces,
   remembers page settings, and invokes the embedded engine.
 
@@ -59,13 +63,29 @@ imports and dependencies from the application to the backend. The source gate
 checks host globals and nonliteral import specifiers, which lack reliable
 compiled edges. The Finder client and engine share one conversation declaration.
 The build hashes the ordered production source paths and bytes to pair the client
-with its engine. The cache filename separately identifies the embedded bytes.
+with its engine. The artifact fingerprint separately identifies the embedded
+bytes. Finder writes and verifies a private engine file for each invocation.
+It removes the owned file after the child and its pipes settle or when launch
+is known to have failed before starting. An uncertain launch can leave its
+file in temporary storage.
+
+Finder and the engine exchange bounded UTF-8 JSON lines. Each frame has a
+1 MiB byte limit. Individual events can span ordered chunks up to 32 Mi UTF-16
+code units. Final reports stream document outcomes before their remaining
+details. The report budgets technical diagnostics separately and marks omissions.
+If the connection closes during reporting, Finder preserves every confirmed
+path received and marks the result incomplete.
 
 The macOS helper reads native package and alias properties and performs
 exclusive rename. The Windows helper supplies hidden attributes, drive type,
 known Downloads, workspace ACLs, process start times and exclusive move.
 Helper lifetimes follow the process and its input stream. Linux needs
 no platform helper.
+
+Native helper requests and replies are limited to 8 MiB per frame. macOS
+package attributes are joined from bounded batches. Windows refuses a directory
+observation if the complete reply exceeds the frame limit. The refusal applies
+to that directory and the helper continues serving other branches.
 
 The workspace guard exists before the engine starts a native writer. It stays
 until the writer and its streams close. During parallel source work it
@@ -153,7 +173,9 @@ imports are limited to Node built-ins. The two artifacts
 have a shared checksum manifest.
 
 Native JXA probes import production modules through `tools/build-probe.mjs`.
-The terminal tests invoke the committed CJS and validate its PDFs independently.
+The terminal tests invoke an explicit CJS input and validate its PDFs independently.
+The default is the checkout's committed CLI. Source coverage selects a
+temporary runner. Release tests select the downloaded candidate.
 Tests use owned fixtures, temporary workspaces and test-only tool overrides.
 See the native test commands and required environments in [QA.md](QA.md).
 
@@ -192,15 +214,26 @@ license.
 Release publication requires separate authorization. A `v<version>` tag must
 match the version declarations and the newest dated changelog heading. Push the
 tag from the exact merged `main` commit to start the
-[release workflow](.github/workflows/release.yml). It runs source, macOS, and
-native CLI qualification, verifies the committed bundles, and reproduces them
-on a clean runner. It packs the npm tarball once and verifies and attests every
-release asset before publishing the GitHub release.
+[release workflow](.github/workflows/release.yml). The shared source gate
+verifies output with a clean rebuild. Release jobs qualify one prepared
+candidate across macOS and the native CLI matrix, verify its digest at each
+handoff, and attest those bytes. Publication verifies the signer workflow,
+source tag and commit, and checks that the tag still refers to that commit.
 
 When `NPM_TRUSTED_PUBLISHING` is `enabled`, the workflow stages that same tarball
 on npm with stage-only trusted publishing. A package maintainer reviews the
 stage and approves it with two-factor authentication. Verify that the GitHub
 release and the approved npm version are both public. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
+
+Verify the public tag's commit, npm's dist-tag, and the downloaded GitHub and
+npm tarballs separately. Their bytes must match the candidate.
+
+Set up the npm trusted publisher close to a release. npm expires a new connection
+if its first publish does not succeed within two days. If staging fails with
+`E401`, check the connection status in the npm package settings. Replace an
+expired connection with a stage-only connection for the same workflow. If the
+GitHub release succeeded, rerun the failed jobs on the existing release run and
+approve the staged version after npm's automated review. [npm trusted publisher expiry](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)
 
 Release notes are extracted from `CHANGELOG.md`. Follow its writing rules in
 `AGENTS.md`. Keep the changelog as the single source for the public release summary.

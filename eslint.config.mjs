@@ -17,14 +17,6 @@ import {
 } from "./tools/eslint/globals.mjs";
 import { areaExceptions, deliberateExceptions, tunedRules } from "./tools/eslint/rules.mjs";
 
-/*
- * The Finder client runs in JavaScriptCore under osascript, not in Node. Its
- * syntax is held to ES2022, which the JavaScriptCore of the macOS floor
- * (Safari 16.6, tools/finder-floor.mjs) supports in full; tools and tests run
- * on Node 26. tools/lint/language-target.mjs checks the built-ins.
- */
-const JXA_ECMA_VERSION = 2022;
-
 export default [
     {
         ignores: [
@@ -45,10 +37,10 @@ export default [
     },
 
     {
-        // Portable planning core: CommonJS for Node, isolated by esbuild for JXA.
-        files: ["src/core/**/*.js", "src/application/**/*.js", "src/backend/**/*.js", "src/entry.js"],
+        // Portable CommonJS. The compiled Finder graph supplies the JavaScriptCore scope.
+        files: ["src/core/**/*.js", "src/application/**/*.js", "src/backend/**/*.js", "src/finder-wire/**/*.js", "src/entry.js"],
         languageOptions: {
-            ecmaVersion: JXA_ECMA_VERSION,
+            ecmaVersion: "latest",
             sourceType: "commonjs",
             globals: commonjsGlobals
         }
@@ -58,7 +50,7 @@ export default [
         // macOS host layer: the same, plus the JavaScriptCore globals.
         files: ["src/finder/**/*.js"],
         languageOptions: {
-            ecmaVersion: JXA_ECMA_VERSION,
+            ecmaVersion: "latest",
             sourceType: "commonjs",
             globals: { ...commonjsGlobals, ...jxaGlobals }
         }

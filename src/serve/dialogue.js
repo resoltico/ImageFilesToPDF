@@ -5,22 +5,22 @@ const { UserCanceled } = require("../core/errors.js");
 function dialogue(commands, session) {
     let pending = null;
     return {
-        expect(type) {
+        expect(event) {
             commands.checkpoint();
-            session.accept(type);
+            session.accept(event);
             const waiter = Promise.withResolvers();
             waiter.promise.catch(() => undefined);
             pending = waiter;
             return waiter.promise;
         },
         receive(answer) {
-            session.accept(answer.type);
+            session.accept(answer);
             const { resolve } = pending;
             pending = null;
             resolve(answer);
         },
         stop() {
-            session.accept("stop");
+            session.accept({ type: "stop" });
             commands.requestStop();
             pending?.reject(new UserCanceled());
             pending = null;

@@ -6,6 +6,7 @@
  */
 
 const { calculatePageGeometry } = require("../../../src/core/geometry.js");
+const { inspectCaptures, verifiedCapture } = require("../../../src/application/source-inspection.js");
 const { beginPagePreparation } = require("../../../src/application/pages.js");
 const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { conversionOperations } = require("../../../src/backend/conversion.js");
@@ -60,10 +61,18 @@ function imageOf(path) {
     };
 }
 
+async function inspectCaptured(job, owned, original) {
+    const [facts] = await inspectCaptures(job, [owned]);
+    return verifiedCapture(owned, facts, original);
+}
+
 async function preparePage(job, source, index) {
     const work = beginPagePreparation(job, source, index);
-    try { return await work.finish(await work.ready); }
-    finally { work.close(); }
+    try {
+        const captured = await work.ready;
+        const [facts] = await inspectCaptures(job, [captured]);
+        return await work.finish(await work.verify({ capture: captured, facts }));
+    } finally { work.close(); }
 }
 
 async function createJob(operations, settings, timestamp, { tools: executables, ...environment }) {
@@ -81,4 +90,4 @@ async function runJob(job, sources) {
     return runOutcome(documents, [], issues, job.progress.diagnostics);
 }
 
-module.exports = { makeJob, imageOf, preparePage, createJob, runJob, conversionOperations, checkRequiredTools };
+module.exports = { makeJob, imageOf, preparePage, inspectCaptured, createJob, runJob, conversionOperations, checkRequiredTools };

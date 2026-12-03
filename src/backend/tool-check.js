@@ -6,12 +6,8 @@ const { TOOL_NAMES } = require("../core/executable-search.js");
 
 function probeArgv(name, file, sample) {
     if (name === "pdfcpu") { return buildPdfcpuProbeArgv(file); }
-    if (name === "vipsheader") { return [...buildVipsheaderProbeArgv(file), sample.input]; }
-    const args = buildVipsProbeArgv(file);
-    const firstPath = 2;
-    const pathCount = 2;
-    args.splice(firstPath, pathCount, sample.input, sample.output);
-    return args;
+    if (name === "vipsheader") { return buildVipsheaderProbeArgv(file, sample.input); }
+    return buildVipsProbeArgv(file, sample);
 }
 
 function probeAccepted(name, result, sample) {
@@ -25,7 +21,7 @@ function checkedTool(ports, name, found) {
     if (!found.file) { return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override); }
     const inspect = async (sample) => {
         const result = await ports.run(probeArgv(name, found.file, sample));
-        ports.checkpoint();
+        if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
         if (probeAccepted(name, result, sample)) { return null; }
         const issue = setupToolProblem("tool-unusable", name, found.override);
         return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, message: result.error || result.stderr || result.stdout } };
@@ -33,15 +29,22 @@ function checkedTool(ports, name, found) {
     return name === "pdfcpu" ? inspect(null) : ports.withSample(inspect);
 }
 
-async function checkRequiredTools(ports) {
-    const tools = {};
-    const issues = [];
-    for (const name of TOOL_NAMES) {
-        ports.checkpoint();
+async function checkRequiredTools(ports, capability) {
+    ports.checkpoint();
+    const names = capability === "inspection" ? ["vipsheader"] : TOOL_NAMES;
+    const probes = await Promise.allSettled(names.map(async (name) => {
         const found = await ports.locate(name);
         const issue = await checkedTool(ports, name, found);
+        return { name, file: found.file, issue };
+    }));
+    ports.checkpoint();
+    const tools = {};
+    const issues = [];
+    for (const probe of probes) {
+        if (probe.status === "rejected") { throw probe.reason; }
+        const { name, file, issue } = probe.value;
         if (issue) { issues.push(issue); }
-        else { tools[name] = found.file; }
+        else { tools[name] = file; }
     }
     if (issues.length > 0) { throw setupFailure(issues, ports.platform); }
     return tools;

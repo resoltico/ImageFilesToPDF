@@ -2,8 +2,6 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { report } = require("../../../src/cli/transport.js");
-const { runOutcome } = require("../../../src/core/outcomes.js");
 
 function stream({ fail = false } = {}) {
     return {
@@ -19,7 +17,18 @@ function stream({ fail = false } = {}) {
 const original = "/case/photo\n\u001b\u202e.pdf";
 const saved = { state: "saved", sources: ["/case/photo.png"], intended: original, output: original, pages: 1, issues: [] };
 
+test("the machine result schema publishes its version and settings rules", () => {
+    const { schemaText } = require("../../../src/cli/schemas.js");
+    const result = JSON.parse(schemaText("result"));
+    const [plan, conversion] = result.oneOf;
+    assert.equal(plan.properties.schemaVersion.const, 3);
+    assert.equal(conversion.properties.schemaVersion.const, 3);
+    assert.deepEqual(conversion.properties.settings.anyOf[0].properties.quality, { type: "integer", minimum: 1, maximum: 100 });
+});
+
 test("separate transports preserve the observed path and human output escapes controls", async () => {
+    const { report } = require("../../../src/cli/transport.js");
+    const { runOutcome } = require("../../../src/core/outcomes.js");
     const result = { ...runOutcome([saved]), elapsedMs: 1000 };
     const errors = stream(), output = stream();
     assert.equal(await report({ operation: "convert", machine: false }, result, output, errors), 0);
@@ -32,6 +41,8 @@ test("separate transports preserve the observed path and human output escapes co
 });
 
 test("diagnostics omit structured stacks without changing the current outcome", async () => {
+    const { report } = require("../../../src/cli/transport.js");
+    const { runOutcome } = require("../../../src/core/outcomes.js");
     const diagnostic = { stack: "internal", message: "Corrupt", nested: { stack: "inner", message: "condition" } };
     const result = runOutcome([saved], [], [{ code: "cleanup", stage: "cleanup", message: "Trouble\rhere", params: {}, diagnostic }]);
     const errors = stream(), output = stream();
@@ -45,6 +56,8 @@ test("diagnostics omit structured stacks without changing the current outcome", 
 });
 
 test("a failed machine write attempts one plain diagnostic and leaves the saved outcome intact", async () => {
+    const { report } = require("../../../src/cli/transport.js");
+    const { runOutcome } = require("../../../src/core/outcomes.js");
     const result = runOutcome([saved]);
     const errors = stream();
     assert.equal(await report({ operation: "convert", machine: true }, result, stream({ fail: true }), errors), 1);

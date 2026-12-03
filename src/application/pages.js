@@ -4,7 +4,7 @@ const { SUPPORTED_FORMATS } = require("../core/formats.js");
 const { failureIssues, ISSUE } = require("../core/outcomes.js");
 const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { calculatePlacement, canPassThrough } = require("../core/geometry.js");
-const { inspectCaptured } = require("./source-inspection.js");
+const { verifiedCapture } = require("./source-inspection.js");
 const { sourceIssue, matchesAdmission, changedSourceIssue } = require("../core/source-policy.js");
 const { removeOwned } = require("./owned-cleanup.js");
 
@@ -27,25 +27,25 @@ function preparationFailure(error, imageFile) {
     throw damaged(error, imageFile.path);
 }
 
-async function inspectInput(job, imageFile, capturedPath) {
-    if (!imageFile.admission) { throw new TypeError("Source admission facts are required before capture."); }
-    const captured = await job.sources.capture(imageFile.path, capturedPath);
-    const source = await inspectCaptured(job, captured, imageFile.path);
+async function verifyPage(job, imageFile, { captured, facts }) {
+    const source = verifiedCapture(captured, facts, imageFile.path);
     requireAdmission(imageFile, source);
     const placement = calculatePlacement(job.geometry, source);
     const pass = job.settings.imageMetadata !== "strip" && canPassThrough(source, placement);
-    try { if (pass) { await job.conversion.checkDecode(captured.path); } }
-    catch (error) { preparationFailure(error, imageFile); }
+    if (pass) {
+        try { await job.conversion.checkDecode(captured.path); }
+        catch (error) { preparationFailure(error, imageFile); }
+        job.sources.verifyCaptured(captured);
+    }
     return { captured, source, placement, pass };
 }
 
-async function encodePage(job, imageFile, index, { captured, source, placement, pass }) {
+async function encodePage(job, imageFile, index, { captured, source, placement }) {
     const extension = SUPPORTED_FORMATS.find((format) => format.family === source.format).pageEncoding === "jpeg" ? "jpg" : "png";
     const path = `${job.workspace}/${index}-page.${extension}`;
     try {
-        if (pass) { await job.sources.capture(captured.path, path); }
-        else { await job.conversion.prepareImage({ captured, source, page: { path, placement }, settings: job.settings,
-            remove: (file) => removeOwned(job, file) }); }
+        await job.conversion.prepareImage({ captured, source, page: { path, placement }, settings: job.settings,
+            remove: (file) => removeOwned(job, file) });
         return { path, placement };
     } catch (error) {
         removeOwned(job, path);
@@ -53,15 +53,28 @@ async function encodePage(job, imageFile, index, { captured, source, placement, 
     }
 }
 
-/** Captures may overlap. Only the ordered consumer creates encoded pages. */
+/** A slot owns its capture until the ordered page queue takes a verified JPEG. */
 function beginPagePreparation(job, imageFile, index) {
-    const capturedPath = `${job.workspace}/input-${index}`;
-    let closed = false;
+    if (!imageFile.admission) { throw new TypeError("Source admission facts are required before capture."); }
+    const extension = imageFile.admission.image.format === "JPEG" ? ".jpg" : "";
+    const capturedPath = `${job.workspace}/input-${index}${extension}`;
+    let ownsCapture = true;
     return {
-        ready: inspectInput(job, imageFile, capturedPath),
-        finish: (facts) => encodePage(job, imageFile, index, facts),
+        ready: Promise.resolve().then(() => job.sources.capture(imageFile.path, capturedPath, imageFile.admission)),
+        verify: ({ capture, facts }) => verifyPage(job, imageFile, { captured: capture, facts }),
+        finish(verified) {
+            job.sources.verifyCaptured(verified.captured);
+            if (verified.pass) {
+                ownsCapture = false;
+                return Promise.resolve({ path: capturedPath, placement: verified.placement });
+            }
+            return encodePage(job, imageFile, index, verified);
+        },
         close() {
-            if (!closed) { closed = true; removeOwned(job, capturedPath); }
+            if (ownsCapture) {
+                ownsCapture = false;
+                removeOwned(job, capturedPath);
+            }
         }
     };
 }

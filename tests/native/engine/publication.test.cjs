@@ -8,6 +8,7 @@
  */
 
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -127,6 +128,23 @@ test("a macOS exclusive rename is judged by what happened to the files, not only
     assert.equal((await claim((from, to) => { fs.writeFileSync(to, "someone else"); return { status: -1, errno: 17 }; })).state, "exists");
 });
 
+test("a failed macOS helper leaves publication unverified", async (context) => {
+    const base = folder(context);
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/occupied.pdf`;
+    fs.writeFileSync(from, "staged");
+    fs.writeFileSync(to, "previous");
+    const refused = new Error("Helper connection closed.");
+    const mac = { request(event) {
+        assert.deepEqual(event, { type: "renameExclusive", from, to });
+        return Promise.reject(refused);
+    } };
+    const { publication } = operations({ mac });
+    assert.deepEqual(await publication.rename(from, to), { state: "unknown", diagnostic: { message: String(refused) } });
+    assert.equal(fs.readFileSync(from, "utf8"), "staged");
+    assert.equal(fs.readFileSync(to, "utf8"), "previous");
+});
+
 test("a published PDF must be the file expected, under one name only", (context) => {
     const base = folder(context);
     const { publication } = operations();
@@ -134,9 +152,27 @@ test("a published PDF must be the file expected, under one name only", (context)
     const expected = publication.facts(`${base}/out.pdf`);
     assert.equal(publication.actualPath(`${base}/out.pdf`, expected), `${base}/out.pdf`);
     assert.throws(() => publication.actualPath(`${base}/out.pdf`, { ...expected, size: 99 }), isMessage("publishedPdfIdentityUnverified"));
-    // A name the folder listing leaves out cannot be confirmed as the one published.
-    fs.writeFileSync(`${base}/\uFFFD.pdf`, "pdf");
-    assert.throws(() => publication.actualPath(`${base}/\uFFFD.pdf`, publication.facts(`${base}/\uFFFD.pdf`)), isMessage("publishedPdfNameAmbiguous"));
+    const unicode = `${base}/\uFFFD.pdf`;
+    fs.writeFileSync(unicode, "pdf");
+    assert.equal(publication.actualPath(unicode, publication.facts(unicode)), unicode);
+});
+
+test("an incomplete listing only confirms an exact published name", (context) => {
+    const base = folder(context);
+    const file = `${base}/\u00e9.pdf`;
+    fs.writeFileSync(file, "pdf");
+    const { publication } = operations();
+    const expected = publication.facts(file);
+    const { readdirSync } = fs;
+    let observed = Buffer.from("e\u0301.pdf");
+    context.mock.method(fs, "readdirSync", (directory, options) => {
+        if (directory === `${base}/` && options?.encoding === "buffer") { return [observed, Buffer.from([255])]; }
+        return readdirSync(directory, options);
+    });
+    assert.throws(() => publication.actualPath(file, expected), isMessage("publishedPdfNameAmbiguous"));
+    assert.deepEqual(publication.facts(file), expected);
+    observed = Buffer.from("\u00e9.pdf");
+    assert.equal(publication.actualPath(file, expected), file);
 });
 
 test("a staging area that cannot be identified, or is lost, is reported for cleanup", (context) => {
@@ -159,6 +195,24 @@ test("a staging area that cannot be identified, or is lost, is reported for clea
     assert.equal(staging.closeStaging(lost)[0].diagnostic.message, message("stagingDirectoryOwnershipLost"));
     fs.rmdirSync(lost.directory);
     assert.equal(staging.closeStaging(lost)[0].diagnostic.path, lost.directory, "a staging area that is gone");
+});
+
+test("staging cleanup refuses a replaced file even inside its owned directory", (context) => {
+    const base = folder(context);
+    const { operations: staging, publication } = operations();
+    const area = staging.stagingArea(`${base}/out.pdf`);
+    staging.openStaging(area);
+    fs.writeFileSync(area.file, "pdf");
+    area.fileIdentity = publication.facts(area.file).identity;
+    const original = `${base}/original.pdf`;
+    fs.renameSync(area.file, original);
+    fs.writeFileSync(area.file, "new");
+    const issues = staging.closeStaging(area);
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0].code, "cleanup");
+    assert.deepEqual(issues[0].diagnostic, { path: area.directory, message: message("stagingFileOwnershipLost") });
+    assert.equal(fs.readFileSync(area.file, "utf8"), "new");
+    assert.equal(fs.readFileSync(original, "utf8"), "pdf");
 });
 
 function windowsBench(context) {

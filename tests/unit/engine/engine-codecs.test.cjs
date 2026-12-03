@@ -73,3 +73,18 @@ test("a null helper reply is refused in the catalog's words", () => {
     const { message } = require("../../../src/core/messages.js");
     assert.throws(() => windowsReply(null), (error) => error.message === message("windowsHelperInvalidReply"));
 });
+
+
+test("only the Windows entries operation accepts a complete directory-limit refusal", () => {
+    const refusal = { ok: false, refusal: "directory-too-large" };
+    assert.equal(windowsReply(refusal, { type: "entries" }), refusal);
+    for (const [reply, request] of [
+        [refusal, { type: "hidden" }],
+        [refusal, undefined],
+        [{ ...refusal, ok: true }, { type: "entries" }],
+        [{ ...refusal, refusal: "unexpected" }, { type: "entries" }],
+        [{ ...refusal, value: [] }, { type: "entries" }]
+    ]) {
+        assert.throws(() => windowsReply(reply, request), /invalid response/u);
+    }
+});

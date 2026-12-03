@@ -141,8 +141,10 @@ test("a failed exact publish retains the verified private PDF and leaves the req
     const [document] = receipt.documents;
     assert.equal(document.state, "recovered");
     assert.equal(path.normalize(document.intended), intended);
-    assert.ok(document.recovery.endsWith("/staged-0.pdf"));
+    const workspace = path.dirname(document.recovery);
+    assert.match(path.basename(workspace), /^run-[A-Za-z0-9]{6}$/u);
+    assert.equal(path.extname(document.recovery), ".pdf");
     assert.ok(!fs.existsSync(intended));
     execFileSync("qpdf", ["--check", document.recovery], { stdio: "pipe" });
-    fs.rmSync(path.dirname(document.recovery), { recursive: true });
+    fs.rmSync(workspace, { recursive: true });
 });

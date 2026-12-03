@@ -18,12 +18,12 @@ function linking(app, decide) {
     app.publication.link = (from, to) => decide(from, to) ?? link(from, to);
 }
 
-test("an original that cannot be measured is refused with no expectation", async () => {
+test("an original that cannot be measured is refused against its validation proof", async () => {
     const { app, job } = fixture();
     app.publication.facts = () => { throw new Error("stat failed"); };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
         assert.equal(error.message, message("publicationOriginalUnknown"));
-        assert.equal(error.issues[0].diagnostic.expected, null);
+        assert.deepEqual(error.issues[0].diagnostic.expected, job.artifacts.get(staged).verified);
         return true;
     });
 });
@@ -137,11 +137,13 @@ test("a stored name that cannot be read back, even as nothing, keeps the origina
     });
 });
 
-test("an original measured as empty is refused with what was measured", async () => {
+test("an original measured as empty reports both the verification proof and the current measurement", async () => {
     const { app, job } = fixture();
     app.publication.facts = () => ({ identity: "", size: 0 });
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.deepEqual([error.issues[0].diagnostic.path, error.issues[0].diagnostic.expected], [staged, { identity: "", size: 0 }]);
+        assert.deepEqual(error.issues[0].diagnostic, {
+            path: staged, expected: job.artifacts.get(staged).verified, observed: { identity: "", size: 0 }
+        });
         return true;
     });
 });
@@ -201,6 +203,7 @@ function stoppedDocument(original) {
     app.files.set(privatePath, facts(staged));
     job.artifacts = sample.artifacts;
     sample.plans[0].destination = target;
+    sample.ports.validate = (file) => ({ ...job.publication.facts(file) });
     sample.ports.publish = (file, output) => publishPdf(job, file, output);
     const observations = [];
     let stopping = false;
@@ -224,7 +227,7 @@ for (const original of ["present", "missing", "unreadable"]) {
         const { executeDocuments } = require("../../../src/application/documents.js");
         const { sample, privatePath, observations } = stoppedDocument(original);
         const [record, next] = await executeDocuments(sample.ports, sample.plans);
-        assert.deepEqual(observations, [privatePath, target, privatePath]);
+        assert.deepEqual(observations, [privatePath, privatePath, target, privatePath]);
         assert.ok(record.issues.some(({ code }) => code === "canceled"));
         assert.match(JSON.stringify(record.issues), /EACCES.*Destination observation denied|Destination observation denied.*EACCES/u);
         assert.equal(next.state, "not-started");
@@ -337,6 +340,7 @@ test("a new fault while handling Stop preserves Stop without inferring a recover
     const { app, job } = fixture({ faults: { copyBeside: new UserCanceled() } });
     app.files.set("/work/0.pdf", app.publication.facts(staged));
     job.artifacts = sample.artifacts;
+    sample.ports.validate = (file) => ({ ...job.publication.facts(file) });
     sample.ports.publish = (file, output) => publishPdf(job, file, output);
     app.publication.link = () => ({ state: "cross-device" });
     const prototype = Object.assign(new Error("Staging cleanup failed unexpectedly."), { recovery: "/unverified.pdf" });

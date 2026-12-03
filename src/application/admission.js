@@ -45,7 +45,7 @@ async function collectImageFiles(app, inputItems, tree, { order, recursive, evid
         skip(path, code) {
             if (!seenSkips.has(path)) { seenSkips.add(path); evidence.skipped.push({ path, code }); }
         },
-        refuse(path, code) { evidence.rejected.push(selectionRefusal(path, code)); }
+        refuse(path, code, name) { evidence.rejected.push(selectionRefusal(path, code, name)); }
     };
     const roots = await selectedItems(tree, inputItems, outcome.rejected, order);
     const seenFolders = new Set();

@@ -69,32 +69,16 @@ test("cohesive sources have no physical line cap", async () => {
     assert.doesNotThrow(() => checkContent("a.js", "// a cohesive source\n".repeat(200)));
 });
 
-test("the file that is parsed is the file that is read", async () => {
-    // Two paths built separately could diverge, and the gate would then be
-    // parsing one file and applying its structural rules to another.
+test("source is parsed in-process from the contents read from its own path", async () => {
     const { checkSourceFile } = await loadRules();
-    const parsed = [];
-
-    await checkSourceFile(
-        "src/core/paths.js",
-        (...args) => parsed.push(args),
-        (absolute, encoding) => {
-            assert.equal(absolute, parsed[0][1][1], "the same path, both times");
-            assert.equal(encoding, "utf8", "text, not bytes");
-
-            return Promise.resolve("const value = 1;\n");
-        }
-    );
-
-    assert.equal(parsed.length, 1);
-    assert.match(parsed[0][1][1], /\/src\/core\/paths\.js$/u);
-    // Inherited, so a syntax error is printed where the person running the
-    // gate can read it; the running Node, so the parse is the one that counts.
-    assert.deepEqual(parsed[0], [
-        process.execPath,
-        ["--check", parsed[0][1][1]],
-        { stdio: "inherit" }
-    ]);
+    await assert.rejects(() => checkSourceFile("src/core/paths.js", (absolute, encoding) => {
+        assert.match(absolute.replaceAll("\\", "/"), /\/src\/core\/paths\.js$/u);
+        assert.equal(encoding, "utf8");
+        return Promise.resolve("const x = ;\n");
+    }), /src\/core\/paths\.js: Unexpected token/u);
+    await assert.doesNotReject(() => checkSourceFile("tools/repo.mjs", () => Promise.resolve('export const x = 1;\n')));
+    await assert.rejects(() => checkSourceFile("tools/repo.cjs", () => Promise.resolve('export const x = 1;\n')),
+        /sourceType: module/u);
 });
 
 test("the structural rules are applied to what was read", async () => {
@@ -103,7 +87,6 @@ test("the structural rules are applied to what was read", async () => {
     await assert.rejects(
         () => checkSourceFile(
             "src/core/paths.js",
-            () => undefined,
             () => Promise.resolve('const tool = "/bin/cp";\n')
         ),
         /names \/bin\/cp directly/u

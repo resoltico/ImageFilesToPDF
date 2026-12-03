@@ -42,12 +42,28 @@ function run() {
 }
 `;
 
+const PACKAGE_BATCH = 128;
+
+function validate(reply, request) {
+    if (request.type === "packages" && Array.isArray(reply) && reply.length === request.paths.length) { return reply; }
+    if (request.type === "renameExclusive" && [0, -1].includes(reply?.status) && Number.isInteger(reply.errno)) { return reply; }
+    throw new Error("The macOS helper returned an incomplete or invalid response.");
+}
+
 function darwinHelper() {
     let native = null;
+    function ask(request) {
+        native ??= helperSession(MAC_OSASCRIPT, ["-l", "JavaScript", "-e", HELPER], { detached: true, ascii: true, validate });
+        return native.request(request);
+    }
     return {
-        request(request) {
-            native ??= helperSession(MAC_OSASCRIPT, ["-l", "JavaScript", "-e", HELPER], { detached: true, ascii: true });
-            return native.request(request);
+        async request(request) {
+            if (request.type !== "packages" || request.paths.length <= PACKAGE_BATCH) { return ask(request); }
+            const facts = [];
+            for (let offset = 0; offset < request.paths.length; offset += PACKAGE_BATCH) {
+                facts.push(...await ask({ type: "packages", paths: request.paths.slice(offset, offset + PACKAGE_BATCH) }));
+            }
+            return facts;
         },
         close() { return native?.close(); }
     };
