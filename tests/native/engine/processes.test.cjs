@@ -2,8 +2,8 @@
 
 /*
  * Native commands as the engine runs them: real child processes, with their
- * output limit, their failures and a deadline. Only the clock is a stand-in,
- * because the deadline is fifteen minutes.
+ * output limit, their failures and a deadline. A controlled clock and child
+ * stand-ins exercise failures that the operating system cannot provide on cue.
  */
 
 const assert = require("node:assert/strict");
@@ -253,5 +253,32 @@ test("the drain deadline retains collected output and refuses uncertain writes o
             !(error instanceof OperationError) && error.diagnostic.settlement === "uncertain");
         assert.throws(() => commandOutput(result, argv, "reading", true), (error) => error instanceof OperationError &&
             error.diagnostic.settlement === "uncertain");
+    } finally { commands.close(); }
+});
+
+test("a killed command with no close acknowledgement retains its original failure", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const child = Object.assign(new EventEmitter(), {
+        exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
+        kill: context.mock.fn(() => true), unref: context.mock.fn()
+    });
+    context.mock.method(childProcess, "spawn", () => child);
+    const commands = freshProcesses().commandSession();
+    try {
+        const response = commands.request(node(""));
+        child.stderr.write("prior evidence");
+        context.mock.timers.tick(900000);
+        assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);
+        assert.equal(child.stdout.destroyed, false);
+        context.mock.timers.tick(DRAIN_MS - 1);
+        assert.equal(child.stderr.destroyed, false);
+        context.mock.timers.tick(1);
+        const result = await response;
+        assert.deepEqual(result, {
+            status: null, signal: null, error: "The native command timed out.",
+            settlement: "uncertain", stdout: "", stderr: "prior evidence"
+        });
+        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+        assert.equal(child.unref.mock.callCount(), 1);
     } finally { commands.close(); }
 });

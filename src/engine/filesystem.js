@@ -110,7 +110,7 @@ async function withVerifiedFile(file, facts, use) {
 }
 function privateFacts(file) { return fileFacts(fs.lstatSync(file, BIGINT)); }
 
-async function copyPrivate(file, destination, checkpoint = () => undefined) {
+async function copyPrivate(file, destination, checkpoint) {
     const result = await withVerifiedFile(file, privateFacts, (input, opened) => copyExclusive(input, destination, opened.size, checkpoint));
     return result.output;
 }

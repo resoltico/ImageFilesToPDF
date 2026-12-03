@@ -60,6 +60,8 @@ function rootOf(workspace) { return path.dirname(workspace).replaceAll("\\", "/"
 test("a workspace is made private, owned, released, and its guard kept only when a command failed", async (context) => {
     home(context);
     const workspaces = await store(context);
+    await assert.rejects(() => workspaces.command([], () => assert.fail("A writer has no owned workspace.")),
+        isMessage("workspaceOwnershipUnknown"));
     const directory = await workspaces.create();
     assert.ok(JSON.parse(fs.readFileSync(`${directory}/owner.json`, "utf8")).started);
     assert.equal(await workspaces.command(["x"], () => Promise.resolve("ran")), "ran");

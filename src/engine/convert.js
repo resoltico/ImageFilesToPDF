@@ -25,7 +25,7 @@ function configure(commands, verifiedPathText) {
     const mac = platform === "darwin" ? darwinHelper() : null;
     const files = localFilesystem(windows, mac, commands.checkpoint);
     let storage = null;
-    const writer = (run) => storage ? storage.command([], run) : run();
+    const writer = (run) => storage.command([], run);
     const destination = destinationOperations(files,
         mac && { request: (request) => writer(() => mac.request(request)) },
         windows && { move: (from, to) => writer(() => windows.move(from, to)) });
@@ -45,7 +45,7 @@ function configure(commands, verifiedPathText) {
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
             async run(argv, label, { readOnly = false } = {}) {
                 commands.checkpoint();
-                const result = await (storage && !readOnly ? storage.command(argv, commands.request) : commands.request(argv));
+                const result = await (readOnly ? commands.request(argv) : storage.command(argv, commands.request));
                 return commandOutput(result, argv, label, readOnly);
             },
             resolve: (value) => resolvedSource(value, verifiedPathText),
@@ -82,7 +82,6 @@ function convert(invocation, commands, { session, toolPaths, sink } = {}) {
         ...ports, progress, interaction, planningTime: new Date(),
         conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
         reclaim: (storage) => storage.reclaim(),
-        now: () => new Date(),
         duration: () => performance.now()
     });
 }

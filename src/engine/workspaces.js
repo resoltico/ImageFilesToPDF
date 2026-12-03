@@ -123,7 +123,7 @@ function guardWriters(currentWorkspace) {
     const uncertain = () => { state.unsettled = true; };
     return async (argv, request) => {
         const current = currentWorkspace();
-        if (!current) { return request(argv); }
+        if (!current) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
         const guard = `${current.directory}/${IN_FLIGHT}`;
         if (state.writers === 0 && !state.unsettled) { writeNew(guard, "Native command settlement has not been acknowledged.\n"); }
         state.writers += 1;

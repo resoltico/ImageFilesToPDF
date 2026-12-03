@@ -8,11 +8,12 @@
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const childProcess = require("node:child_process");
-const { EventEmitter } = require("node:events");
+const { EventEmitter, once } = require("node:events");
 const path = require("node:path");
 const test = require("node:test");
 const { setImmediate } = require("node:timers");
 const { helperSession } = require("../../../src/engine/line-helper.js");
+const { NATIVE_FRAME_BYTES } = require("../../../src/engine/platform/helper-codec.js");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
 const helper = (script) => helperSession(process.execPath, ["-e", script], { detached: false });
@@ -176,4 +177,38 @@ test("EOF in the middle of a JSON frame refuses it", async () => {
     const session = helper("process.stdin.once('data', () => { process.stdout.write('{\"valid\":true}', () => process.exit(0)); });");
     await assert.rejects(session.request({}), /ended before answering/u);
     await session.close();
+});
+
+test("an oversized encoded request is refused while the same native helper can answer later requests", async () => {
+    const session = helper(ECHO);
+    const budget = NATIVE_FRAME_BYTES - Buffer.byteLength(JSON.stringify({ value: "" }));
+    try {
+        await assert.rejects(session.request({ value: "a".repeat(budget + 1) }), /request exceeded its byte limit/u);
+        assert.deepEqual(await session.request({ next: true }), { next: true });
+    } finally { await session.close(); }
+});
+
+test("shutdown terminates a native helper that stays alive after its input ends", { timeout: 8000 }, async (context) => {
+    const { spawn } = childProcess;
+    let child = null;
+    context.mock.method(childProcess, "spawn", (...args) => { child = spawn(...args); return child; });
+    const file = require.resolve("../../../src/engine/line-helper.js");
+    delete require.cache[file];
+    const { helperSession: start } = require("../../../src/engine/line-helper.js");
+    const listeners = process.listenerCount("exit");
+    const session = start(process.execPath, ["-e", String.raw`
+        process.stdin.once("data", () => process.stdout.write("true\n"));
+        process.stdin.resume();
+        setInterval(() => {}, 1000);
+    `], { detached: false });
+    context.after(() => {
+        if (child.exitCode === null && child.signalCode === null) { child.kill("SIGKILL"); }
+    });
+    const reaped = once(child, "close");
+    assert.equal(await session.request({ ready: true }), true);
+    await assert.rejects(session.close(), /did not settle after shutdown/u);
+    const [, signal] = await reaped;
+    assert.equal(signal, "SIGKILL");
+    assert.ok(child.stdin.destroyed && child.stdout.destroyed && child.stderr.destroyed);
+    assert.equal(process.listenerCount("exit"), listeners);
 });
