@@ -134,6 +134,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Long-path PDF failed strict validation.' }
     Write-Host ("Converted and validated an image at a " + $source.Length + "-character path.")
     Test-OversizedDirectory $tool $work $fixture $settings
+    # The partial-conversion assertion deliberately expects exit 1.
+    $global:LASTEXITCODE = 0
 } finally {
     $env:LOCALAPPDATA = $previousLocalAppData
     Unregister-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue

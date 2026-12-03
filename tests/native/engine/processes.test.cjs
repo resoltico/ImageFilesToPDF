@@ -171,12 +171,14 @@ async function inheritedPipeEvidence(folder, observation) {
         fs.writeFileSync(path.join(folder, "exit"), "");
         assert.deepEqual(await terminal, [0, null]);
         fs.writeFileSync(path.join(folder, "write"), "");
-        const attempt = await readWitness(folder, "attempted");
         const retained = await waitFor(() => {
             if (observation.output.includes(LATE_OUTPUT)) { return "retained"; }
             return observation.closed && "closed";
         });
         assert.equal(exited(descendant), false, "The descendant remains alive while the pipe is observed.");
+        // A retained pipe must carry the witnessed write. After actual pipe
+        // closure, the descendant's attempted write need not finish.
+        const attempt = retained === "retained" ? await readWitness(folder, "attempted") : null;
         return { attempt, retained, descendant };
     } catch (error) {
         if (!exited(descendant)) { process.kill(descendant, "SIGKILL"); }
