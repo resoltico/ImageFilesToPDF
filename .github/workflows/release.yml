@@ -107,7 +107,10 @@ jobs:
         run: |
           node tools/release-candidate.mjs verify release "$CANDIDATE_DIGEST"
           set -- "$GITHUB_WORKSPACE"/release/image-files-to-pdf-*.tgz
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one npm tarball" >&2; exit 1; }
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "expected one npm tarball" >&2
+            exit 1
+          fi
           IFTP_TEST_TARBALL="$1" npm run test:integration:macos
           node tools/release-candidate.mjs verify release "$CANDIDATE_DIGEST"
 
@@ -146,7 +149,10 @@ jobs:
       - name: Name the npm tarball
         run: |
           set -- release/image-files-to-pdf-*.tgz
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one npm tarball" >&2; exit 1; }
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "expected one npm tarball" >&2
+            exit 1
+          fi
           echo "NPM_TARBALL=$1" >> "$GITHUB_ENV"
       # Every file this release offers, each one a subject in its own right.
       # Attesting the manifest alone would cover what the manifest lists --
@@ -233,7 +239,10 @@ jobs:
         run: |
           node tools/release-candidate.mjs verify release "$CANDIDATE_DIGEST"
           set -- release/image-files-to-pdf-*.tgz
-          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one npm tarball" >&2; exit 1; }
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "expected one npm tarball" >&2
+            exit 1
+          fi
           node tools/release-provenance.mjs "$1"
           echo "NPM_TARBALL=$PWD/$1" >> "$GITHUB_ENV"
       - name: Stage the version for owner approval
