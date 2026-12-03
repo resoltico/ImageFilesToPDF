@@ -10,13 +10,19 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const childProcess = require("node:child_process");
+const { EventEmitter, once } = require("node:events");
+const { PassThrough } = require("node:stream");
 const { setImmediate } = require("node:timers/promises");
 const { performance } = require("node:perf_hooks");
 const test = require("node:test");
 const { commandSession, commandOutput } = require("../../../src/engine/processes.js");
 const { message } = require("../../../src/core/messages.js");
+const { IssueError, OperationError } = require("../../../src/core/errors.js");
 
 const node = (script) => [process.execPath, "-e", script];
+const DRAIN_MS = 1000;
+const LATE_OUTPUT = "descendant wrote after direct exit\n";
 
 test("a command that writes more than the output limit is stopped and says why", async () => {
     const commands = commandSession();
@@ -109,31 +115,136 @@ function exited(pid) {
     }
 }
 
-test("an exited child with inherited pipes cannot delay the result beyond the drain deadline", { timeout: 5000 }, async (context) => {
-    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-inherited-pipes-"));
-    const ready = path.join(scratch.path, "ready");
-    const commands = freshProcesses().commandSession();
+const HOLD_OUTPUT = `
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const file = (name) => path.join(process.argv[1], name);
+    function witness(name, value) {
+        fs.writeFileSync(file(name + ".new"), JSON.stringify(value));
+        fs.renameSync(file(name + ".new"), file(name));
+    }
+    let written = false;
+    witness("ready", process.pid);
+    setInterval(() => {
+        if (written || !fs.existsSync(file("write"))) { return; }
+        written = true;
+        try { witness("attempted", { bytes: fs.writeSync(1, ${JSON.stringify(LATE_OUTPUT)}) }); }
+        catch (error) { witness("attempted", { error: error.code }); }
+    }, 5);
+    setTimeout(() => process.exit(1), 15000);
+`;
+
+const START_HOLDER = `
+    const { spawn } = require("node:child_process");
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const child = spawn(process.execPath, ["-e", process.argv[1], process.argv[2]], { stdio: ["ignore", 1, "ignore"] });
+    child.on("error", (error) => { throw error; });
+    setInterval(() => {
+        if (fs.existsSync(path.join(process.argv[2], "exit"))) { process.exit(0); }
+    }, 5);
+    setTimeout(() => process.exit(1), 15000);
+`;
+
+function readWitness(folder, name) {
+    const file = path.join(folder, name);
+    return waitFor(() => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, "utf8")));
+}
+
+function observeChild(context) {
+    const { spawn } = childProcess;
+    const observation = { child: null, closed: false, output: "" };
+    context.mock.method(childProcess, "spawn", (...args) => {
+        const child = spawn(...args);
+        observation.child = child;
+        child.once("close", () => { observation.closed = true; });
+        child.stdout.on("data", (bytes) => { observation.output += bytes.toString("utf8"); });
+        return child;
+    });
+    return observation;
+}
+
+async function inheritedPipeEvidence(folder, observation) {
+    const terminal = once(observation.child, "exit");
+    const descendant = await readWitness(folder, "ready");
     try {
-        const script = `
-            const { spawn } = require("node:child_process");
-            const fs = require("node:fs");
-            const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 8000)"], { stdio: ["ignore", 1, 2] });
-            child.once("spawn", () => {
-                const temporary = process.argv[1] + ".new";
-                fs.writeFileSync(temporary, JSON.stringify({ direct: process.pid, descendant: child.pid }));
-                fs.renameSync(temporary, process.argv[1]);
-                child.unref();
-            });
-        `;
-        const start = [...node(script), ready];
-        const response = commands.request(start);
-        const { direct, descendant } = await waitFor(() => fs.existsSync(ready) && JSON.parse(fs.readFileSync(ready, "utf8")));
-        context.after(() => { if (!exited(descendant)) { process.kill(descendant, "SIGKILL"); } });
-        await waitFor(() => exited(direct));
-        assert.equal(exited(descendant), false);
+        fs.writeFileSync(path.join(folder, "exit"), "");
+        assert.deepEqual(await terminal, [0, null]);
+        fs.writeFileSync(path.join(folder, "write"), "");
+        const attempt = await readWitness(folder, "attempted");
+        const retained = await waitFor(() => {
+            if (observation.output.includes(LATE_OUTPUT)) { return "retained"; }
+            return observation.closed && "closed";
+        });
+        assert.equal(exited(descendant), false, "The descendant remains alive while the pipe is observed.");
+        return { attempt, retained, descendant };
+    } catch (error) {
+        if (!exited(descendant)) { process.kill(descendant, "SIGKILL"); }
+        throw error;
+    }
+}
+
+async function checkDrain(context, response, observed, { attempt, retained }) {
+    context.diagnostic(JSON.stringify({ platform: process.platform, state: retained, directExitCode: observed.child.exitCode,
+        descendantAlive: true, descendantWrite: attempt, stdoutEnded: observed.child.stdout.readableEnded, stderrEnded: observed.child.stderr.readableEnded }));
+    if (retained === "retained") {
+        assert.deepEqual(attempt, { bytes: LATE_OUTPUT.length });
+        assert.equal(observed.closed, false);
+        context.mock.timers.tick(DRAIN_MS);
         const result = await response;
         assert.equal(result.error, "The native command did not drain its output.");
         assert.equal(result.settlement, "uncertain");
-        assert.throws(() => commandOutput(result, start, "writing"), ({ diagnostic }) => diagnostic.settlement === "uncertain");
+        assert.equal(result.stdout, LATE_OUTPUT);
+    } else {
+        assert.equal(process.platform, "win32", "POSIX must retain the inherited stdout pipe.");
+        assert.ok(observed.child.stdout.readableEnded && observed.child.stderr.readableEnded);
+        const result = await response;
+        assert.equal(result.error, "");
+        assert.equal(result.settlement, "settled");
+        assert.equal(result.stdout, "");
+    }
+}
+
+test("the native drain follows observed inherited-pipe lifetime after the direct child exits", { timeout: 8000 }, async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-inherited-pipes-"));
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const observed = observeChild(context);
+    const commands = freshProcesses().commandSession();
+    let evidence = null;
+    try {
+        const response = commands.request([...node(START_HOLDER), HOLD_OUTPUT, scratch.path]);
+        evidence = await inheritedPipeEvidence(scratch.path, observed);
+        await checkDrain(context, response, observed, evidence);
+    } finally {
+        if (evidence && !exited(evidence.descendant)) { process.kill(evidence.descendant, "SIGKILL"); }
+        if (observed.child?.exitCode === null && observed.child.signalCode === null) { observed.child.kill("SIGKILL"); }
+        commands.close();
+    }
+});
+
+test("the drain deadline retains collected output and refuses uncertain writes on any platform", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const child = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough() });
+    child.unref = context.mock.fn();
+    context.mock.method(childProcess, "spawn", () => child);
+    const commands = freshProcesses().commandSession();
+    try {
+        const argv = node("");
+        const response = commands.request(argv);
+        child.stdout.write("prior evidence");
+        child.emit("exit", 0, null);
+        context.mock.timers.tick(DRAIN_MS - 1);
+        assert.equal(child.stdout.destroyed, false);
+        assert.equal(child.stderr.destroyed, false);
+        context.mock.timers.tick(1);
+        const result = await response;
+        assert.deepEqual(result, { status: 0, signal: null, error: "The native command did not drain its output.",
+            settlement: "uncertain", stdout: "prior evidence", stderr: "" });
+        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+        assert.equal(child.unref.mock.callCount(), 1);
+        assert.throws(() => commandOutput(result, argv, "writing"), (error) => error instanceof IssueError &&
+            !(error instanceof OperationError) && error.diagnostic.settlement === "uncertain");
+        assert.throws(() => commandOutput(result, argv, "reading", true), (error) => error instanceof OperationError &&
+            error.diagnostic.settlement === "uncertain");
     } finally { commands.close(); }
 });

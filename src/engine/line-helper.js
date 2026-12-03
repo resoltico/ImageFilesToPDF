@@ -16,19 +16,23 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 function helperReplies(child, terminate, validate) {
     let chunks = [], length = 0, pending = null, poison = null;
     let diagnosticBytes = 0, diagnostics = [];
-    function fail(error) {
+    let drain = null;
+    const terminal = Promise.withResolvers();
+    function seal(error) {
+        clearTimeout(drain);
         poison ??= error;
+        terminal.resolve(poison);
         pending?.reject(poison);
         pending = null;
         chunks = [];
+    }
+    function fail(error) {
+        seal(error);
         terminate();
     }
     function ended() {
         const detail = Buffer.concat(diagnostics).toString("utf8").trim();
-        poison ??= new Error(detail || "The platform helper ended before answering.");
-        pending?.reject(poison);
-        pending = null;
-        chunks = [];
+        seal(new Error(detail || "The platform helper ended before answering."));
     }
     function receive(chunk) {
         if (poison) { return; }
@@ -53,7 +57,14 @@ function helperReplies(child, terminate, validate) {
             length = 0;
         } catch (error) { fail(error); }
     }
-
+    function beginDraining() {
+        if (!poison) { drain ??= setTimeout(() => { ended(); terminate(); }, DRAIN_LIMIT_MS); }
+    }
+    function inputFailed(error) {
+        // Windows reports EOF and POSIX commonly reports EPIPE for a closed input pipe.
+        if (error.code === "EPIPE" || error.code === "EOF") { beginDraining(); }
+        else { fail(error); }
+    }
     child.stdout.on("data", receive);
     child.stderr.on("data", (chunk) => {
         diagnosticBytes += chunk.length;
@@ -63,18 +74,19 @@ function helperReplies(child, terminate, validate) {
         } else { diagnostics.push(chunk); }
     });
     child.on("error", fail);
+    child.on("exit", beginDraining);
     child.on("close", ended);
-    child.stdin.on("error", (error) => { if (error.code !== "EPIPE") { fail(error); } });
-
+    child.stdin.on("error", inputFailed);
     return {
         async ask(frame, request) {
             if (poison) { throw poison; }
-            if (child.exitCode !== null || child.signalCode !== null) { throw new Error("The platform helper ended before answering."); }
+            if (drain !== null) { throw await terminal.promise; }
             const result = Promise.withResolvers();
             pending = { ...result, request };
             const deadline = setTimeout(() => fail(new Error("The platform helper did not answer before its deadline.")), REQUEST_LIMIT_MS);
             try {
-                child.stdin.write(frame);
+                try { child.stdin.write(frame); }
+                catch (error) { inputFailed(error); }
                 return await result.promise;
             } finally { clearTimeout(deadline); }
         }

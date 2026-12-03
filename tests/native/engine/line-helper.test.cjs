@@ -6,10 +6,14 @@
  */
 
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
+const childProcess = require("node:child_process");
+const { EventEmitter } = require("node:events");
 const path = require("node:path");
 const test = require("node:test");
-const { setImmediate, setTimeout } = require("node:timers");
+const { setImmediate } = require("node:timers");
 const { helperSession } = require("../../../src/engine/line-helper.js");
+const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
 const helper = (script) => helperSession(process.execPath, ["-e", script], { detached: false });
 const ECHO = "require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => process.stdout.write(line + '\\n'));";
@@ -30,10 +34,92 @@ test("a helper that ends without answering is reported by what it said, or by it
     await silent.close();
 });
 
-test("a helper that stops reading fails the request without breaking the engine", async () => {
-    const session = helper("process.stdin.destroy(); setTimeout(() => {}, 300);");
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-    await assert.rejects(session.request({ large: "x".repeat(1048576) }), /ended before answering/u);
+test("a helper that closes stdin preserves stderr and settles queued requests", { timeout: 5000 }, async () => {
+    const session = helper(`
+        process.stdin.once('data', () => {
+            process.stdin.once('close', () => {
+                process.stdout.write('"input closed"\\n');
+                setTimeout(() => process.stderr.write('The helper closed its input.\\n'), 100);
+            });
+            process.stdin.destroy();
+        });
+    `);
+    assert.equal(await session.request({ begin: true }), "input closed");
+    const results = await Promise.allSettled([session.request({ large: "x".repeat(1048576) }), session.request({ later: true })]);
+    assert.deepEqual(results.map(({ status }) => status), ["rejected", "rejected"]);
+    assert.equal(results[0].reason, results[1].reason);
+    assert.equal(results[0].reason.message, "The helper closed its input.");
+    await session.close();
+});
+
+function closedInputChild(code, synchronous = false) {
+    const writes = [];
+    const input = new EventEmitter();
+    input.write = (frame) => {
+        writes.push(frame);
+        const error = Object.assign(new Error(`write ${code}`), { code });
+        if (synchronous) { throw error; }
+        input.emit("error", error);
+    };
+    input.end = () => undefined;
+    const child = Object.assign(new EventEmitter(), {
+        stdin: input, stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: null, signalCode: null,
+        kill(signal) { this.signalCode = signal; this.emit("exit", null, signal); this.emit("close", null, signal); }
+    });
+    return { child, writes };
+}
+
+for (const [code, synchronous] of [["EPIPE", false], ["EOF", false], ["EOF", true]]) {
+    test(`input ${code} (${synchronous ? "throw" : "event"}) drains diagnostics before bounding the wait for a live peer`,
+        { timeout: 2000 }, async (context) => {
+            context.mock.timers.enable({ apis: ["setTimeout"] });
+            const { child, writes } = closedInputChild(code, synchronous);
+            context.mock.method(childProcess, "spawn", () => child);
+            context.after(() => { if (child.signalCode === null) { child.kill("SIGKILL"); } });
+            const { helperSession: start } = inspectModule(require.resolve("../../../src/engine/line-helper.js"), ["helperSession"]);
+            const session = start(process.execPath, [], { detached: false });
+            const pending = Promise.allSettled([session.request({ active: true }), session.request({ queued: true })]);
+            await Promise.resolve();
+            assert.equal(child.signalCode, null, "A write-side close must allow stderr to drain.");
+            child.stderr.emit("data", Buffer.from("The helper closed its input."));
+            context.mock.timers.tick(1000);
+            assert.equal(child.signalCode, "SIGKILL");
+            const [active, queued] = await pending;
+            assert.equal(active.reason, queued.reason);
+            assert.equal(active.reason.message, "The helper closed its input.");
+            assert.deepEqual(writes, ['{"active":true}\n']);
+            await session.close();
+        });
+}
+
+test("a substantive write error keeps its native diagnosis for active and queued requests", async (context) => {
+    const { child, writes } = closedInputChild("EIO");
+    context.mock.method(childProcess, "spawn", () => child);
+    const { helperSession: start } = inspectModule(require.resolve("../../../src/engine/line-helper.js"), ["helperSession"]);
+    const session = start(process.execPath, [], { detached: false });
+    const [active, queued] = await Promise.allSettled([session.request({ active: true }), session.request({ queued: true })]);
+    assert.equal(active.reason.code, "EIO");
+    assert.equal(active.reason.message, "write EIO");
+    assert.equal(active.reason, queued.reason);
+    assert.deepEqual(writes, ['{"active":true}\n']);
+    await session.close();
+});
+
+test("a last in-flight reply may settle its request but an unsolicited reply cannot settle the unsent queue", async (context) => {
+    const { child, writes } = closedInputChild("EPIPE");
+    context.mock.method(childProcess, "spawn", () => child);
+    const { helperSession: start } = inspectModule(require.resolve("../../../src/engine/line-helper.js"), ["helperSession"]);
+    const session = start(process.execPath, [], { detached: false });
+    const first = session.request({ active: true });
+    const next = session.request({ queued: true });
+    const refused = assert.rejects(next, /unsolicited response/u);
+    await Promise.resolve();
+    child.stdout.emit("data", Buffer.from('"last valid reply"\n'));
+    assert.equal(await first, "last valid reply");
+    await new Promise((resolve) => { setImmediate(resolve); });
+    child.stdout.emit("data", Buffer.from('"unsolicited"\n'));
+    await refused;
+    assert.deepEqual(writes, ['{"active":true}\n']);
     await session.close();
 });
 

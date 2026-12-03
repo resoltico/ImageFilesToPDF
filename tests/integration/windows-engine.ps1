@@ -23,6 +23,12 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
     $siblingImage = Join-Path $sibling 'sibling.png'
     $independentImage = Join-Path $workspace 'independent.png'
     foreach ($target in @($omitted, $rootImage, $siblingImage, $independentImage)) { [IO.File]::Copy($image, $target) }
+    # Images admitted by a folder selection are saved at the selected root.
+    $expectedOutputs = @{
+        $rootImage = (Join-Path $root 'root.pdf')
+        $siblingImage = (Join-Path $root 'sibling.pdf')
+        $independentImage = (Join-Path $workspace 'independent.pdf')
+    }
     $nativeLarge = $namespace + [IO.Path]::GetFullPath($large)
     if (-not [IO.Directory]::Exists($large) -or -not [IO.File]::Exists($omitted) -or
         @([IO.Directory]::EnumerateFileSystemEntries($nativeLarge)).Count -ne ($count + 1)) {
@@ -34,9 +40,8 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
         @($strict.rejected).Count -ne 1 -or $strict.rejected[0].path -cne $large -or $strict.rejected[0].code -ne 'folder-too-large') {
         throw 'Strict conversion did not report only the oversized branch and refuse publication.'
     }
-    foreach ($target in @($omitted, $rootImage, $siblingImage, $independentImage)) {
-        if ([IO.File]::Exists([IO.Path]::ChangeExtension($target, 'pdf'))) { throw 'Strict conversion wrote an output.' }
-    }
+    if (@([IO.Directory]::EnumerateFiles(($namespace + [IO.Path]::GetFullPath($root)), '*.pdf', [IO.SearchOption]::AllDirectories)).Count -ne 0 -or
+        [IO.File]::Exists($expectedOutputs[$independentImage])) { throw 'Strict conversion wrote an output.' }
     Write-Output "Strict conversion refused the oversized branch with no PDF published."
     $request = Get-Content -LiteralPath $requestFile -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
     $request['allowPartial'] = $true
@@ -44,14 +49,16 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
     $partial = (& node $engine machine convert --request $requestFile) | ConvertFrom-Json
     if ($LASTEXITCODE -ne 1 -or $partial.state -ne 'incomplete' -or @($partial.documents).Count -ne 3 -or
         @($partial.rejected).Count -ne 1 -or $partial.rejected[0].path -cne $large -or $partial.rejected[0].code -ne 'folder-too-large') {
+        Write-Output (ConvertTo-Json -InputObject $partial -Depth 8 -Compress)
         throw 'Partial conversion did not retain the oversized branch refusal and all unaffected sources.'
     }
     foreach ($target in @($rootImage, $siblingImage, $independentImage)) {
         $saved = @($partial.documents | Where-Object {
             $_.state -eq 'saved' -and $_.sources.Count -eq 1 -and $_.sources[0] -ceq $target
         })
-        $expected = [IO.Path]::ChangeExtension($target, 'pdf')
+        $expected = $expectedOutputs[$target]
         if ($saved.Count -ne 1 -or $saved[0].output -cne $expected -or -not [IO.File]::Exists($expected)) {
+            Write-Output (ConvertTo-Json -InputObject $partial -Depth 8 -Compress)
             throw "Missing unaffected PDF for $target."
         }
     }
