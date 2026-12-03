@@ -64,4 +64,8 @@ runs:
       env:
         IFTP_REQUIRE_STATIC_TOOLS: "1"
         MUTATION_SHARD: ${{ inputs.mutation-shard }}
-      run: node tools/mutation-shards.mjs run "$MUTATION_SHARD" reports/mutation/shard
+      run: |
+        sudo --preserve-env -- /usr/bin/unshare --pid --fork --mount-proc --kill-child \
+          /usr/bin/setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+          /usr/bin/env PATH="$PATH" HOME="$HOME" \
+          node tools/mutation-shards.mjs run "$MUTATION_SHARD" reports/mutation/shard
