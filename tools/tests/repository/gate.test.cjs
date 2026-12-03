@@ -161,7 +161,7 @@ test("the source gate refuses real composite shell syntax errors", async (contex
     populateGateFixture(fixture.path);
     const action = path.join(fixture.path, ".github/actions/source-quality/action.yml");
     const original = readFileSync(action, "utf8");
-    const invalid = original.replace("run: npm run quality", "run: if true; then");
+    const invalid = original.replace("run: npm run quality:source", "run: if true; then");
     assert.notEqual(invalid, original);
     writeFileSync(action, invalid);
     const result = requiredGate(fixture.path);

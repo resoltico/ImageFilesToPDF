@@ -45,6 +45,7 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/lint/test-imports.mjs",
     "tools/lint/toolchain.mjs",
     "tools/lint/workflow-rules.mjs",
+    "tools/mutation-report.mjs",
     "tools/native-matrix.mjs",
     "tools/node-boot.mjs",
     "tools/npm-package.mjs",

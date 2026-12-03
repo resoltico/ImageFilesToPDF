@@ -13,7 +13,7 @@
 - Finder verifies a private engine file per invocation and removes it after confirmed shutdown.
 - Finder streams final paths before report details. A broken connection preserves received paths and reports uncertainty about the rest.
 - Windows refuses an oversized directory listing as a single branch and continues checking other selections.
-- Source qualification is shared by pull requests and tags. Native release checks bind to the candidate bytes, and coverage runs use temporary runners with producer-bound evidence.
+- Pull requests and tags share a four-job mutation gate that verifies complete results at 100%. Native release checks bind to the candidate bytes, and coverage records identify their producers.
 
 ## [6.0.0] - 2026-12-02
 

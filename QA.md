@@ -104,12 +104,20 @@ mise.toml; clean restores use `npm ci --ignore-scripts` with the declared npm
 version.
 
 The [Quality workflow](.github/workflows/quality.yml) runs on pull requests,
-pushes to `main`, a weekly schedule, and manual dispatch. The shared source job
-runs `npm run quality` against a clean restore. Native artifact
-jobs exercise the generated bundles for the run's source tree. Separate native
-coverage jobs run against the corresponding source. Local runs provide
-preflight and diagnostic evidence. Link to the hosted run for each candidate
-when reporting completion of the recurring matrix.
+pushes to `main`, a weekly schedule, and manual dispatch. Source checks use
+clean dependency restores. Native artifact jobs exercise the generated bundles
+for the run's source tree. Separate native coverage jobs run against the
+corresponding source. Local runs provide preflight and diagnostic evidence.
+Link to the hosted run for each candidate when reporting completion of the
+recurring matrix.
+
+Hosted mutation testing splits whole files among four jobs. Each job runs the
+full unit test set with the same Stryker settings. The required source job
+independently instruments the full scope and verifies that the reports match
+the exact mutation inventory, sources, tests, and workflow attempt. It keeps
+one merged report and requires a score of 100. An interrupted or incomplete
+shard fails the source job. Rerun all jobs to keep the reports in one attempt.
+Locally, `npm run quality` still runs the full mutation campaign in one job.
 
 [Branch protection](https://github.com/resoltico/ImageFilesToPDF/settings/branches)
 tracks the required Quality workflow checks on `main`. The top-level
