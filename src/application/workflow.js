@@ -8,7 +8,7 @@ const { makeTimestamp } = require("../core/timestamps.js");
 const { createJob, unitsOf, runJob } = require("./job.js");
 const { selectionContext, selectionEvidence } = require("../core/selection-policy.js");
 const { validateSettings } = require("../core/settings.js");
-const { AUTOMATIC_DESTINATION, destinationIssues, resolvedDestination, invalidRequest } = require("../core/conversion-request.js");
+const { AUTOMATIC_DESTINATION, destinationIssues, resolvedDestination, invalidRequest, pageSettings, modeFor } = require("../core/conversion-request.js");
 const { ISSUE, RUN_OUTCOME, runOutcome, noImagesIssue, issuesOf } = require("../core/outcomes.js");
 const { planDocuments, requirePlanParent } = require("./planner.js");
 
@@ -43,22 +43,23 @@ function describePlan(settings, destination, planned) {
 }
 
 function requestPlan(invocation, selection, ports, advisory) {
-    const { settings, destination, timestamp, previewParent } = invocation;
+    const { settings, destination, previewParent } = invocation;
+    const { timestamp } = destination;
     const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
     return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
 }
 
-async function normalizeIntent(request, operations) {
-    const { settings, destination = AUTOMATIC_DESTINATION, timestamp } = request;
-    const target = await resolvedDestination(destination, operations.resolvePath);
-    const issues = destinationIssues(settings, target, timestamp || undefined);
+async function normalizeIntent(request, operations, draft = false) {
+    const { settings, destination = AUTOMATIC_DESTINATION } = request;
+    const target = await resolvedDestination(destination, operations.resolvePath, draft);
+    const issues = destinationIssues(target);
     if (issues.length > 0) { throw invalidRequest(issues); }
-    return { ...request, destination: target };
+    return { ...request, settings: { ...settings, mode: modeFor(target) }, destination: target };
 }
 
 async function previewDraft({ settings, destination }, selection, options, ports) {
     try {
-        const request = await normalizeIntent({ settings, destination }, options.operations);
+        const request = await normalizeIntent({ settings, destination }, options.operations, true);
         const preview = options.interaction.preview ? requestPlan(request, selection, ports, true) : null;
         return { request, preview };
     } catch (error) {
@@ -69,9 +70,9 @@ async function previewDraft({ settings, destination }, selection, options, ports
 }
 
 async function confirmDraft(answer, selection, options, ports) {
-    const { settings, issues } = validateSettings(answer.values ?? answer);
+    const { settings, issues } = validateSettings({ ...answer.values, mode: modeFor(answer.destination) });
     if (!settings) { return { issues }; }
-    const draft = await previewDraft({ settings, destination: answer.destination }, selection, options, ports);
+    const draft = await previewDraft({ settings: pageSettings(settings), destination: answer.destination }, selection, options, ports);
     if (!draft.request) { return draft; }
     const { request, preview } = draft;
     if (preview) {
@@ -100,12 +101,13 @@ async function interactiveRequest(selection, options, ports, run) {
     return result.request;
 }
 
-async function executePlan(settings, environment, options, { run, planned }) {
+async function executePlan(request, environment, options, { run, planned }) {
+    const { destination, settings } = request;
     const { operations, duration, progress } = options;
     run.stage = "setup";
     const storage = environment.storage ?? await options.openStorage();
     progress.diagnostics.push(...await options.reclaim(storage));
-    Object.assign(run, { stage: "execution", settings });
+    Object.assign(run, { stage: "execution", settings, destination });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });
     const started = duration();
@@ -139,7 +141,7 @@ async function processRequest(invocation, options, run) {
     }
     if (run.issues.length > 0) { return; }
 
-    await executePlan(request.settings, environment, options, { run, planned });
+    await executePlan(request, environment, options, { run, planned });
 }
 
 async function finish(run, { duration, progress, close }) {
@@ -160,6 +162,7 @@ async function execute(invocation, options) {
     if (run.plan && run.issues.length === 0 && run.selection.rejected.length === 0) { outcome.state = RUN_OUTCOME.complete; }
     return {
         ...outcome, ...run.selection, settings: run.settings,
+        ...(run.destination ? { destination: run.destination } : {}),
         ...(run.plan ? { plan: run.plan } : {}),
         ...(run.reviewed ? { reviewed: true } : {}),
         ...(run.elapsedMs === undefined ? {} : { elapsedMs: run.elapsedMs })

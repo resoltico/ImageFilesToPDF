@@ -5,7 +5,7 @@ const { displayPath } = require("./display-path.js");
 const phases = new Set([
     "progressCheckingTools", "progressFindingImages", "progressCheckingAccess", "progressCheckingImages",
     "progressCapturing", "progressPreparing", "progressPrepared", "progressCreatingPdf",
-    "progressAssemblingPdf", "progressValidatingPdf", "progressSavingPdf", "progressSaved", "progressFinished"
+    "progressValidatingPdf", "progressSavingPdf", "progressSaved", "progressFinished"
 ]);
 
 function isPhase(phase) { return phases.has(phase); }

@@ -35,7 +35,6 @@ function makeJob(app) {
         timestamp: "20260904_010203",
         workspace: "/tmp/ImageFilesToPDF.X",
         artifacts: new Map(),
-        parts: new Map(),
         cleanupIssues: [],
         storage: app.storage,
         destinationNames: app.destinationNames,

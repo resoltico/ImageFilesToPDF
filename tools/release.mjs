@@ -12,6 +12,7 @@ import { artifactName, manifestPath, nodeArtifactName } from "./artifact-files.m
 import { guardedBundle } from "./node-boot.mjs";
 
 const HASH_PREFIX_LENGTH = 12;
+const WIRE_PAIRING = "finder-wire/2";
 const ENGINE_DEFINE = "globalThis.iftpEmbeddedEngine";
 
 export { MINIMUM_MACOS } from "./finder-floor.mjs";
@@ -43,8 +44,8 @@ export async function renderArtifacts(base = root) {
     const manifest = JSON.parse(await readFile(path.join(base, MANIFEST), "utf8"));
     const minimumNode = manifest.engines.node.slice(">=".length);
     // The pairing identity covers the source tree before either bundle embeds it.
-    const identity = digestOf(JSON.stringify(await Promise.all(files.map(async (file) =>
-        [file, await readFile(path.join(base, file), "utf8")]))));
+    const sources = await Promise.all(files.map(async (file) => [file, await readFile(path.join(base, file), "utf8")]));
+    const identity = `${WIRE_PAIRING}/${digestOf(JSON.stringify(sources))}`;
     const definitions = { "globalThis.iftpWireIdentity": JSON.stringify(identity) };
     const [meta, node, engine] = await Promise.all([
         readMetadata((relative) => readFile(path.join(base, relative), "utf8"), MINIMUM_MACOS),

@@ -1,14 +1,15 @@
 "use strict";
 
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
-const { DESTINATION_MODES, TIMESTAMP_DESTINATION } = require("../core/conversion-request.js");
+const { DESTINATIONS } = require("../core/conversion-request.js");
 const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT } = require("../core/outcomes.js");
 const { TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
 
 const REQUEST_VERSION = 2;
+const REQUEST_CONTRACT = "image-files-to-pdf/request/destination";
 const RESULT_VERSION = 3;
-const RESULT_CONTRACT = "image-files-to-pdf/result/3";
+const RESULT_CONTRACT = "image-files-to-pdf/result/destination";
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const text = { type: "string" };
 const path = { ...text, minLength: 1 };
@@ -20,7 +21,7 @@ const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const value = (constant) => ({ const: constant });
 const record = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
 
-const settings = (colorPattern) => Object.fromEntries(Object.entries(SETTINGS_SCHEMA).map(([name, rule]) => {
+const settings = (colorPattern) => Object.fromEntries(Object.entries(SETTINGS_SCHEMA).filter(([field]) => field !== "mode").map(([name, rule]) => {
     if (rule.kind === "integer") { return [name, { type: "integer", minimum: rule.minimum, maximum: rule.maximum }]; }
     return [name, rule.kind === "choice" ? { enum: rule.choices.map((choice) => choice.value) }
         : { type: "string", pattern: colorPattern }];
@@ -30,31 +31,27 @@ const requestFilePath = { ...path, anyOf: [
     { pattern: "^[fF][iI][lL][eE]://" },
     { pattern: "(?:^|/)[^/]+[.][pP][dD][fF](?![\\s\\S])" }
 ] };
-const destinationFor = (filePath) => ({ oneOf: [
-    record({ kind: value("file"), path: filePath }),
-    record({ kind: value("directory"), path }),
-    record({ kind: value("beside-sources") })
-] });
-
 const properties = (fields) => ({ type: "object", properties: fields });
 const has = (...fields) => ({ type: "object", required: fields });
 const kindIs = (kind) => properties({ kind: value(kind) });
 const when = (condition, constraints) => ({ if: condition, then: constraints });
+const timestamp = { type: "string", pattern: "^[0-9]{8}_[0-9]{6}$" };
 
-const placementRules = Object.keys(DESTINATION_MODES).map((kind) => when(
-    properties({ destination: kindIs(kind) }), properties({ settings: { not: has("mode") } })));
-placementRules.push(when(has("timestamp"), properties({
-    destination: kindIs(TIMESTAMP_DESTINATION.kind), settings: properties({ mode: value(TIMESTAMP_DESTINATION.mode) })
-})));
+const destinationFor = (filePath) => ({ oneOf: Object.entries(DESTINATIONS).map(([kind, rule]) => {
+    if (!rule.modes) { return record({ kind: value(kind), path: kind === "file" ? filePath : path }); }
+    return {
+        ...record({ kind: value(kind), mode: { enum: rule.modes }, timestamp }, ["kind", "mode"]),
+        ...when(has("timestamp"), properties({ mode: value(rule.timestampMode) }))
+    };
+}) });
 
 const request = {
     $schema: DIALECT, title: `Image Files to PDF request v${REQUEST_VERSION}`,
     ...record({
-        schemaVersion: value(REQUEST_VERSION), inputs: { ...array(path), minItems: 1 },
+        schemaVersion: value(REQUEST_VERSION), contract: value(REQUEST_CONTRACT), inputs: { ...array(path), minItems: 1 },
         destination: destinationFor(requestFilePath), settings: record(settings("^\\s*#?[a-fA-F0-9]{6}\\s*$"), []), order: { enum: ["given", "natural"] },
-        recursive: boolean, allowPartial: boolean, timestamp: { type: "string", pattern: "^[0-9]{8}_[0-9]{6}$" }
-    }, ["schemaVersion", "inputs", "destination"]),
-    allOf: placementRules
+        recursive: boolean, allowPartial: boolean
+    }, ["schemaVersion", "contract", "inputs", "destination"])
 };
 
 const issue = record({
@@ -88,7 +85,7 @@ const plan = {
         settings: effectiveSettings, destination: destinationFor(path),
         documents: array(record({ sources: nonempty(path), target }))
     }),
-    allOf: ["file", "directory", "beside-sources"].map((kind) =>
+    allOf: Object.keys(DESTINATIONS).map((kind) =>
         when(properties({ destination: kindIs(kind) }),
             properties({ documents: array(properties({ target: kindIs(targetKindFor(kind)) })) })))
 };
@@ -104,16 +101,18 @@ const planResult = {
     ...record({ ...envelope, operation: value("plan"), plan: { anyOf: [ref("plan"), value(null)] } }),
     ...complete({ plan: properties({ documents: { type: "array", minItems: 1 } }) })
 };
+const conversionDetails = { destination: destinationFor(path), settings: effectiveSettings };
 const convertFields = {
-    ...envelope, operation: value("convert"), settings: { anyOf: [effectiveSettings, value(null)] }, documents: array(ref("document"))
+    ...envelope, operation: value("convert"), destination: {}, settings: {}, documents: array(ref("document"))
+};
+const beforeExecution = {
+    ...properties({ destination: value(null), settings: value(null), documents: empty }),
+    not: has("elapsedMs")
 };
 const convertResult = {
     ...record({ ...convertFields, elapsedMs: count }, Object.keys(convertFields)),
-    allOf: [
-        complete({ settings: effectiveSettings, documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) }),
-        when(properties({ documents: { type: "array", contains: properties({ state: { enum: confirmedStates } }) } }),
-            properties({ settings: effectiveSettings }))
-    ]
+    anyOf: [properties(conversionDetails), beforeExecution],
+    ...complete({ documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) })
 };
 
 const result = {
@@ -125,4 +124,4 @@ function schemaText(name) {
     return `${JSON.stringify(name === "request" ? request : result)}\n`;
 }
 
-module.exports = { REQUEST_VERSION, RESULT_VERSION, RESULT_CONTRACT, schemaText };
+module.exports = { REQUEST_VERSION, REQUEST_CONTRACT, RESULT_VERSION, RESULT_CONTRACT, schemaText };

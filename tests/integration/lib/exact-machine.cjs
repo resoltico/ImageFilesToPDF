@@ -6,16 +6,17 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const Ajv = require("ajv/dist/2020");
 
-const SETTINGS = { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+const SETTINGS = { imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
     resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
-const ENVELOPE = { schemaVersion: 3, contract: "image-files-to-pdf/result/3", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const ENVELOPE = { schemaVersion: 3, contract: "image-files-to-pdf/result/destination", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const { assertReceipt } = require("./receipt.cjs");
 const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
 
 function documentCardinality(result) {
     const base = { ...ENVELOPE, state: "incomplete" };
     const source = { sources: ["photo.png"], intended: "annex.pdf" };
     const document = { ...source, pages: 1, issues: [] };
-    const conversion = { ...base, operation: "convert", settings: SETTINGS };
+    const conversion = { ...base, operation: "convert", destination: { kind: "beside-sources", mode: "combined" }, settings: SETTINGS };
     for (const [state, location] of [["saved", "output"], ["recovered", "recovery"]]) {
         const record = { ...document, state, [location]: "annex.pdf" };
         const receipt = { ...conversion, state: state === "saved" ? "complete" : "incomplete" };
@@ -27,9 +28,9 @@ function documentCardinality(result) {
     for (const state of ["canceled", "failed", "not-started"]) {
         assert.equal(result({ ...conversion, documents: [{ ...document, state, pages: 0 }] }), true);
     }
-    const plan = { settings: { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+    const plan = { settings: { imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
         resolutionLimit: 300, quality: 82, background: "#FFFFFF" },
-        destination: { kind: "beside-sources" } };
+        destination: { kind: "beside-sources", mode: "combined" } };
     const planning = { ...base, operation: "plan", state: "complete" };
     const planned = { sources: source.sources, target: { kind: "automatic", path: source.intended, occupancy: "available" } };
     assert.equal(result({ ...planning, plan: { ...plan, documents: [planned] } }), true);
@@ -45,17 +46,17 @@ function installedSchemas(discover) {
     const file = { kind: "file", path: "annex.pdf" };
     for (const candidate of ["annex.PdF", "dir with spaces/写真.PDF", "C:\\out\\a.PDF", "dir\\.pdf",
         "file:///tmp/annex%2Epdf", "FILE://localhost/C:/A%20B.%50DF", "name%2E.pdf"]) {
-        assert.equal(request({ schemaVersion: 2, inputs: ["photo.png"], destination: { ...file, path: candidate } }), true, candidate);
+        assert.equal(request({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["photo.png"], destination: { ...file, path: candidate } }), true, candidate);
     }
     for (const candidate of ["bad.txt", ".pdf", "/dir/.pdf", "annex.pdf/", "annex.pdf\\", "annex.pdf.bak", "annex.pdf\n"]) {
-        assert.equal(request({ schemaVersion: 2, inputs: ["photo.png"], destination: { ...file, path: candidate } }), false, candidate);
+        assert.equal(request({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["photo.png"], destination: { ...file, path: candidate } }), false, candidate);
     }
     const directory = { kind: "directory", path: "converted" };
-    const automatic = { kind: "beside-sources" };
-    const base = { schemaVersion: 2, inputs: ["photo.png"] };
+    const automatic = { kind: "beside-sources", mode: "combined" };
+    const base = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["photo.png"] };
     for (const [destination, settings, timestamp, accepted] of [
         [file, {}, undefined, true], [directory, { mode: "separate" }, undefined, false],
-        [automatic, {}, "20261201_010203", true], [file, { mode: "separate" }, undefined, false],
+        [{ ...automatic, timestamp: "20261201_010203" }, {}, undefined, true], [file, { mode: "separate" }, undefined, false],
         [directory, {}, undefined, true], [directory, { mode: "combined" }, undefined, false],
         [directory, { mode: "separate" }, "20261201_010203", false],
         [automatic, { mode: "separate" }, "20261201_010203", false], [file, {}, "20261201_010203", false]
@@ -64,7 +65,7 @@ function installedSchemas(discover) {
         assert.equal(request(sample), accepted, JSON.stringify(sample));
     }
     const envelope = { ...ENVELOPE, state: "complete" };
-    const conversion = { ...envelope, operation: "convert", settings: SETTINGS };
+    const conversion = { ...envelope, operation: "convert", destination: { kind: "beside-sources", mode: "combined" }, settings: SETTINGS };
     const failed = { state: "failed", sources: ["photo.png"], intended: "annex.pdf", pages: 0, issues: [] };
     assert.equal(result({ ...envelope, operation: "plan", plan: null }), false);
     assert.equal(result({ ...conversion, documents: [] }), false);
@@ -114,7 +115,7 @@ async function verifyColdRoots({ artifact, root, source, output }) {
         const target = path.join(output, `cold-${index}.pdf`);
         const request = path.join(root, `cold-${index}.json`);
         fs.mkdirSync(state);
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "file", path: target } }));
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: target } }));
         const machine = machineRunner(artifact, root, { ...process.env, LOCALAPPDATA: state });
         await raceTarget(machine, request, target);
         execFileSync("qpdf", ["--check", target], { stdio: "pipe" });
@@ -125,12 +126,16 @@ async function verifyColdRoots({ artifact, root, source, output }) {
 async function checkExactTarget(machine, { request, source, target, output }) {
     const planned = await machine("plan", request);
     assert.equal(planned.status, 0);
+    assert.deepEqual(planned.receipt.plan.destination, { kind: "file", path: target });
     assert.deepEqual(planned.receipt.plan.documents, [{ sources: [source], target: { kind: "exact-file", path: target, occupancy: "available" } }]);
     assert.deepEqual(fs.readdirSync(output), []);
     // Exercise publication after the private workspace has been initialized.
     const initialized = await machine("convert", request);
     assert.equal(initialized.status, 0);
+    assert.deepEqual(initialized.receipt.destination, planned.receipt.plan.destination);
+    assert.equal(initialized.receipt.documents[0].intended, initialized.receipt.destination.path);
     assert.equal(initialized.receipt.documents[0].output, target);
+    assert.throws(() => assertReceipt({ ...initialized.receipt, destination: null }));
     fs.unlinkSync(target);
     await raceTarget(machine, request, target);
     const original = fs.readFileSync(target);
@@ -151,13 +156,13 @@ async function verifyExactMachine(artifact, root, source) {
     const machine = machineRunner(artifact, root, { ...process.env, HOME: state, XDG_STATE_HOME: state, LOCALAPPDATA: state });
     const target = path.join(output, "Exact annex.pdf");
     const request = path.join(root, "exact.json");
-    const value = { schemaVersion: 2, inputs: [source], destination: { kind: "file", path: target }, order: "given" };
+    const value = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: target }, order: "given" };
     fs.writeFileSync(request, JSON.stringify(value));
     await checkExactTarget(machine, { request, source, target, output });
     fs.writeFileSync(request, JSON.stringify({ ...value, settings: { mode: "separate" } }));
     const wrongMode = await machine("plan", request);
     assert.equal(wrongMode.status, 2);
-    assert.equal(wrongMode.receipt.issues[0].code, "destination-mode");
+    assert.equal(wrongMode.receipt.issues[0].code, "unknown");
     if (process.platform === "win32") { await verifyColdRoots({ artifact, root, source, output }); }
 }
 

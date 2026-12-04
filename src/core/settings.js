@@ -25,19 +25,24 @@ const SETTINGS_SCHEMA = Object.freeze({
 const SETTINGS_FIELDS = Object.keys(SETTINGS_SCHEMA);
 const DEFAULT_SETTINGS = Object.freeze(Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, SETTINGS_SCHEMA[field].default])));
 
-function settingValueIssue(field, value, naming) {
+function settingProblem(field, code, id, params = {}) {
+    const subject = SETTINGS_SCHEMA[field].name;
+    const messageParams = { ...params, subject };
+    return { field, code, stage: "settings", params, message: message(id, messageParams), messageId: id, messageParams };
+}
+
+function settingValueIssue(field, value) {
     const rule = SETTINGS_SCHEMA[field];
-    const subject = naming === "keys" ? `\`${field}\`` : rule.name;
     if (rule.kind === "color") {
         try { normalizeColor(value); return null; }
-        catch { return { field, ...issueMessage("color", "settings", "settingsColor", { subject }) }; }
+        catch { return settingProblem(field, "color", "settingsColor"); }
     }
     if (rule.kind === "choice") {
         return rule.choices.some((choice) => choice.value === value) ? null
-            : { field, ...issueMessage("choice", "settings", "settingsChoice", { subject, choices: rule.choices.map((choice) => choice.value).join(", ") }) };
+            : settingProblem(field, "choice", "settingsChoice", { choices: rule.choices.map((choice) => choice.value).join(", ") });
     }
     return Number.isInteger(value) && value >= rule.minimum && value <= rule.maximum ? null
-        : { field, ...issueMessage("integer", "settings", "settingsInteger", { subject, minimum: rule.minimum, maximum: rule.maximum }) };
+        : settingProblem(field, "integer", "settingsInteger", { minimum: rule.minimum, maximum: rule.maximum });
 }
 
 function settingType(value) {
@@ -45,29 +50,43 @@ function settingType(value) {
     return Array.isArray(value) ? "array" : typeof value;
 }
 
-function settingIssue(field, value, naming) {
-    // A valid value has the expected type, so it returns the absent issue below.
-    const issue = settingValueIssue(field, value, naming);
-    if (value === undefined) { return { ...issue, ...(naming === "keys" ? issueMessage(issue.code, "settings", "settingsMissing", { subject: `\`${field}\`` }) : {}), diagnostic: { missing: true } }; }
+function settingIssue(field, value) {
+    const issue = settingValueIssue(field, value);
+    if (value === undefined) { return { ...issue, diagnostic: { missing: true } }; }
     const expectedType = SETTINGS_SCHEMA[field].kind === "integer" ? "number" : "string";
     const actualType = settingType(value);
-    if (actualType === expectedType) { return issue; }
-    const description = actualType === "null" ? "null" : `${["array", "object"].includes(actualType) ? "an" : "a"} ${actualType}`;
-    return { ...issue, ...(naming === "keys" ? issueMessage(issue.code, "settings", "settingsType", { subject: `\`${field}\``, expectedType, description }) : {}), diagnostic: { expectedType, actualType } };
+    return actualType === expectedType ? issue : { ...issue, diagnostic: { expectedType, actualType } };
 }
 
-function validateSettings(input, naming, partial = false) {
+function presentSettingIssue(issue, subject, json = false) {
+    const { field, code, diagnostic } = issue;
+    if (!field) { return issue; }
+    const facts = { ...issue.params };
+    let id = issue.messageId;
+    if (json && code === "unknown") { id = "settingsUnknownKey"; facts.key = JSON.stringify(field); }
+    else if (json && diagnostic?.missing) { id = "settingsMissing"; }
+    else if (json && diagnostic?.expectedType) {
+        id = "settingsType";
+        const { expectedType, actualType } = diagnostic;
+        const description = actualType === "null" ? "null" : `${["array", "object"].includes(actualType) ? "an" : "a"} ${actualType}`;
+        Object.assign(facts, { expectedType, description });
+    }
+    const messageParams = { ...facts, subject };
+    return { ...issue, message: message(id, messageParams), messageId: id, messageParams };
+}
+
+function validateSettings(input, { partial = false, fields = SETTINGS_FIELDS } = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         return { issues: [issueMessage("object", "settings", "settingsObject")] };
     }
-    const issues = Object.keys(input).filter((key) => !SETTINGS_FIELDS.includes(key))
-        .map((field) => ({ field, ...issueMessage("unknown", "settings", naming === "keys" ? "settingsUnknownKey" : "settingsUnknownField", naming === "keys" ? { key: JSON.stringify(field) } : { field }) }));
-    const fields = partial ? SETTINGS_FIELDS.filter((field) => Object.hasOwn(input, field)) : SETTINGS_FIELDS;
-    for (const field of fields) {
-        const issue = settingIssue(field, input[field], naming);
+    const issues = Object.keys(input).filter((key) => !fields.includes(key))
+        .map((field) => ({ field, ...issueMessage("unknown", "settings", "settingsUnknownField", { field }) }));
+    const present = partial ? fields.filter((field) => Object.hasOwn(input, field)) : fields;
+    for (const field of present) {
+        const issue = settingIssue(field, input[field]);
         if (issue) { issues.push(issue); }
     }
-    return issues.length > 0 ? { issues } : { issues: [], settings: Object.fromEntries(fields.map((field) =>
+    return issues.length > 0 ? { issues } : { issues: [], settings: Object.fromEntries(present.map((field) =>
         [field, SETTINGS_SCHEMA[field].kind === "color" ? normalizeColor(input[field]) : input[field]])) };
 }
 
@@ -81,4 +100,4 @@ function normalizeSettings(input) {
 }
 
 function isSeparateMode(settings) { return settings.mode === PDF_MODE.separate; }
-module.exports = { PDF_MODE, SETTINGS_SCHEMA, DEFAULT_SETTINGS, SETTINGS_FIELDS, settingIssue, validateSettings, normalizeSettings, isSeparateMode };
+module.exports = { PDF_MODE, SETTINGS_SCHEMA, DEFAULT_SETTINGS, SETTINGS_FIELDS, settingIssue, presentSettingIssue, validateSettings, normalizeSettings, isSeparateMode };

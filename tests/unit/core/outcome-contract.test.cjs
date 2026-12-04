@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {runOutcome,issuesOf}=require("../../../src/core/outcomes.js");
+const {runOutcome,issuesOf,documentIssues,hasFatalIssue}=require("../../../src/core/outcomes.js");
 const {UserCanceled,OperationError}=require("../../../src/core/errors.js");
 const saved={state:"saved",sources:["a"],pages:1,output:"/a.pdf",issues:[]};
 const failed={state:"failed",sources:["b"],pages:0,issues:[]};
@@ -100,4 +100,26 @@ test("an unreadable issue collection retains the failure stage in a catalog diag
 test("cancellation during settings does not make the request invalid", () => {
     assert.equal(runOutcome([], [], [{ code: "canceled", stage: "settings" }]).state, "canceled");
     assert.equal(runOutcome([], [], [{ code: "operation", stage: "capture" }]).state, "incomplete");
+});
+
+test("document stages classify their own failures and retain independent issue kinds", () => {
+    const error = new OperationError("Output could not be opened.", { diagnostic: { path: "/work/output.pdf" } });
+    const [writing] = documentIssues(error, "writing");
+    assert.equal(writing.code, "writer");
+    assert.equal(writing.diagnostic.message, "Output could not be opened.");
+    assert.equal(writing.diagnostic.path, "/work/output.pdf");
+    const [validation] = documentIssues(error, "validation");
+    assert.equal(validation.code, "validation");
+    assert.equal(validation.stage, "validation");
+    assert.equal(validation.message, error.message);
+    for (const stage of ["writing", "validation"]) {
+        assert.equal(documentIssues(new UserCanceled(), stage)[0].code, "canceled");
+    }
+    assert.equal(documentIssues(new TypeError("validator bug"), "validation")[0].code, "fault");
+    assert.equal(documentIssues(new TypeError("writer bug"), "writing")[0].code, "writer");
+    const workspace = { code: "workspace", message: "Private workspace could not be confirmed." };
+    assert.deepEqual(documentIssues({ issues: [workspace] }, "writing"), [workspace]);
+    assert.deepEqual(documentIssues({ issues: [workspace] }, "validation"), [workspace]);
+    assert.equal(hasFatalIssue([workspace]), true);
+    assert.equal(hasFatalIssue([validation]), false);
 });

@@ -1,4 +1,5 @@
 "use strict";
+const { INSPECTION_BUDGETS, MAX_DECODED_SOURCE_BYTES, decodedSourceBytes } = require("./limits.js");
 const { ISSUE } = require("./outcomes.js");
 const { issueMessage } = require("./messages.js");
 const { basename } = require("./paths.js");
@@ -14,11 +15,19 @@ function sourceIssue(code, facts = {}, diagnostic = null) {
         "not-an-image": "sourceNotImage",
         "unsupported-content": "sourceUnsupportedContent",
         "multiple-images": Number.isSafeInteger(facts.pages) && facts.pages > 1 ? "sourceMultipleImages" : "sourceImageSequence",
-        damaged: "sourceDamaged"
+        damaged: "sourceDamaged",
+        "jpeg-header-budget": "sourceJpegHeaderBudget",
+        "jpeg-scan-budget": "sourceJpegScanBudget",
+        "jpeg-fill-budget": "sourceJpegFillBudget",
+        "webp-chunk-budget": "sourceWebpChunkBudget",
+        "heif-box-budget": "sourceHeifBoxBudget",
+        "png-chunk-budget": "sourcePngChunkBudget",
+        "source-budget": "sourceDecodeBudget"
     };
     if (!Object.hasOwn(messages, code)) { throw new Error("Unknown source issue code."); }
     const params = { ...code === "multiple-images" ? { pages: facts.pages } : {},
-        ...code === "unsupported-content" ? { formats: supportedFormatList() } : {} };
+        ...code === "unsupported-content" ? { formats: supportedFormatList() } : {},
+        ...Object.hasOwn(INSPECTION_BUDGETS, code) ? { limit: INSPECTION_BUDGETS[code] } : {} };
     return { ...issueMessage(code, "inspection", messages[code], params), ...(diagnostic ? { diagnostic } : {}) };
 }
 
@@ -37,7 +46,9 @@ function sourceIssues(descriptor) {
         .every((value) => Number.isSafeInteger(value) && value > 0) || descriptor.orientation > LAST_ORIENTATION) {
         return [sourceIssue("damaged")];
     }
-    return descriptor.pages === 1 ? [] : [sourceIssue("multiple-images", descriptor)];
+    if (descriptor.pages !== 1) { return [sourceIssue("multiple-images", descriptor)]; }
+    if (decodedSourceBytes(descriptor) > MAX_DECODED_SOURCE_BYTES) { return [sourceIssue("source-budget")]; }
+    return [];
 }
 
 function orientedSize(width, height, orientation) {

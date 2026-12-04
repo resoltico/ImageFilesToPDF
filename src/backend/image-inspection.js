@@ -16,7 +16,7 @@ function expectedHeaderFailure(caught) {
 
 function failedInspection(caught) {
     const { error, issue } = expectedHeaderFailure(caught);
-    return { problem: issue.code === "damaged" ? "damaged" : headerFailureCode(diagnosticText(error)),
+    return { problem: issue.code === "damaged" || error.evidence === "damaged-source" ? "damaged" : headerFailureCode(diagnosticText(error)),
         diagnostic: { ...issue.diagnostic, message: diagnosticText(error), command: commandOf(error) } };
 }
 
@@ -25,11 +25,14 @@ async function qualifiedFacts(sources, path, facts) {
     try {
         const proof = facts.format === "PNG" ? await sources.pngPictures(path) : await sources.pictures(path, facts);
         if (proof.kind === "malformed") { return { ...facts, problem: "damaged", diagnostic: { message: message("pictureStructureUnverified") } }; }
+        if (proof.kind === "budget") { return { ...facts, problem: proof.code }; }
         if (proof.kind === "ambiguous") { return { ...facts, problem: "unsupported-content" }; }
         if (["multiple", "sequence"].includes(proof.kind)) { return { ...facts, problem: "multiple-images", pages: proof.count }; }
         if (facts.format !== "PNG" && facts.pages !== undefined && facts.pages !== proof.count) { return { ...facts, problem: "unsupported-content" }; }
-        return { ...facts, pages: proof.count };
-    } catch (error) { return { ...facts, ...failedInspection(error), problem: "damaged" }; }
+        const { frame } = proof;
+        const pdfJpeg = frame && frame.width === facts.width && frame.height === facts.height && frame.channels === facts.bands;
+        return { ...facts, pages: proof.count, ...(pdfJpeg ? { pdfJpeg: true } : {}) };
+    } catch (error) { return { ...facts, ...failedInspection(error) }; }
 }
 
 async function optionalField(app, tool, path, field) {

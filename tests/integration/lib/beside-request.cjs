@@ -6,11 +6,11 @@ const { fileURLToPath } = require("node:url");
 
 function besideRequest(file, inputs) {
     const path = file.startsWith("file:") ? fileURLToPath(file) : file;
-    const { timestamp, ...settings } = JSON.parse(fs.readFileSync(path, "utf8"));
+    const { timestamp, mode, ...settings } = JSON.parse(fs.readFileSync(path, "utf8"));
     return JSON.stringify({
-        schemaVersion: 2, inputs, destination: { kind: "beside-sources" }, recursive: true, allowPartial: true,
-        settings: { imageMetadata: "preserve", ...settings },
-        ...(settings.mode === "combined" && timestamp !== undefined ? { timestamp } : {})
+        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, destination: { kind: "beside-sources", mode,
+            ...(mode === "combined" && timestamp !== undefined ? { timestamp } : {}) }, recursive: true, allowPartial: true,
+        settings: { imageMetadata: "preserve", ...settings }
     });
 }
 

@@ -17,7 +17,7 @@ function engineLines(event) {
 }
 
 const PREVIEW = { type: "preview", previewId: 1, issues: [], plan: {
-    settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" },
+    settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources", mode: "combined" },
     documents: [{ sources: ["/in/a.png"], target: { kind: "automatic", path: "/in/a.pdf", occupancy: "available" } }]
 } };
 

@@ -313,15 +313,14 @@ Required lifecycle cases:
   verify field highlighting, draft retention, and persistence after acceptance.
 - Source changes before, during and after capture; inspection and rendering must
   use identical private bytes.
-- Page queue bounds: at most 32 queued pages and 64 MiB of encoded page data, a
-  122,880-byte POSIX command budget, and merges of at most 32 inputs per level. One newly
-  prepared page may coexist with a full queue, an oversized page is imported alone,
-  and the final page count must be exact. Measure retained page records and bytes
-  separately from process memory.
-  The POSIX fixture observes actual header batches for 205 candidate paths and
-  two page imports for 40 admitted images. Valid SVG headers account for the
-  remaining refusals. The fixture checks import size, queue occupancy, source
-  bytes and the PDF page count independently of the CLI receipt.
+- The writer consumes one prepared raster at a time with at most one 256 KiB
+  raster block in flight. Its cross-reference offsets cost 32 bytes per page.
+  Native faults exercise short writes, a stalled sink, a rejected write, lost
+  close acknowledgement, SIGINT during a write and abrupt engine death.
+- The POSIX fixture observes actual header batches for 205 candidates and
+  checks the admitted 40-page PDF with qpdf. Independent raster checks inspect
+  embedded matte and vector margin separately, verify 16-bit samples and JPEG
+  bytes, and check physical rectangles and 105 distinct ordered sources.
 - At least 12 two-process publication rounds per mode, with unique actual paths,
   complete valid PDFs and occupied entries preserved.
 - Faults at workspace registration, validation, release, disposal and reporting;
@@ -378,12 +377,16 @@ inspection batches the closed private captures under separate byte and
 argument limits. The capture
 phase shows no individual filename. During ordered page preparation it shows the
 image being encoded, and the PDF phases clear that detail. The engine admits
-encoded pages in plan order, one at a time. The encoded queue holds up to 32
-pages and 64 MiB. An oversized page is imported alone before another is encoded.
-The workspace writer guard remains until every in-flight writer settles.
-An uncertain writer leaves its guard in place for subsequent reclamation.
-A sole PDF part goes directly to strict validation. TIFF, PNG and JPEG
-page order and content remain covered by independent artifact checks.
+encoded pages in plan order. The PDF 1.7 writer copies the compressed JPEG
+or normalized PNG image data with bounded reads and writes. The decoded
+source budget is 1 GiB. Normalization uses one libvips operation at a time
+with two libvips workers and a 32 MiB disk threshold. Those settings govern
+the raster estimate and working strategy. Process RSS also includes codec
+scratch space, pipes, runtime allocations and the operating system.
+The PDF writer guard remains until close is known, including cancellation.
+An uncertain writer leaves its guard in place for inspection. pdfcpu
+independently counts and strictly validates the completed candidate before
+exclusive publication.
 
 ## Setup and runtime refusals
 
@@ -419,8 +422,13 @@ redirected receipt open.
 `tools/prepare-candidate.mjs` uses the same reproduced CLI bytes for the
 standalone candidate and its tarball. `tools/release-candidate.mjs verify`
 checks the prepared files and digest without installed build dependencies.
-The release workflow attests the tarball and lists it in `SHA256SUMS`. The same
-tarball goes to GitHub and npm staging. See [release publication](CONTRIBUTING.md#documentation-and-releases).
+The canonical packer is the Ubuntu x64 [release build job](.github/workflows/release.yml)
+using the upstream Node.js distribution pinned in `.node-version` and npm
+pinned in `package.json`. Node builds with a different zlib can
+produce different gzip bytes from identical tar contents. Compare inflated
+tar bytes when investigating those builds. Release qualification uses the
+original compressed bytes and their SHA-256. The release workflow attests
+that one tarball and sends it to GitHub and npm staging. See [release publication](CONTRIBUTING.md#documentation-and-releases).
 
 ## Exact-destination and stdin checks
 
@@ -449,23 +457,38 @@ Hosted macOS CI verifies the client, paired engine and native form probes.
 
 Use an isolated macOS login. Install a disposable Quick Action using the
 [Finder setup instructions](README.md#install-in-shortcuts) and the complete
-candidate JXA.
+candidate JXA. Keep Shortcuts iCloud sync disabled in that login.
 Use synthetic inputs and keep personal shortcuts and settings out of the
 test.
 
-In both PDF modes, select **Save to…** in the conversion form. Verify the
-native chooser returns the intended exact file or directory and the engine
-preview shows paths, source order and metadata policy. Switch modes after
-choosing a destination and verify the explicit destination is cleared and
-the preview refreshed. Cancel the chooser and
-check keyboard focus and the retained preview. Cancel the review and check that
-no PDF appears. Try an occupied target and verify its original bytes.
+In both modes, select **Save to…** and choose an existing folder. Verify the
+folder's full absolute path in the form, including its parent directories.
+Check the source order and metadata policy in each preview.
+
+- In combined mode, enter a free filename including `.pdf` in the inline
+  **PDF filename** field. Select **Preview** and verify the full absolute
+  output path, including the exact filename, before selecting **Create**.
+  Verify the saved PDF at that path and check its page count. In a separate
+  run, enter the name of an occupied file in the same folder. Record its
+  SHA-256 before preview, verify the refusal identifies the full absolute
+  path and withholds **Create**, then confirm the checksum is unchanged.
+- In separate mode, verify the **PDF filename** field is hidden. Check that
+  each estimated output path has the intended absolute folder as its parent.
+  Select **Create**, then verify each reported PDF is in that folder and
+  check its page count. The generated filename may acquire a number if
+  a file already occupies the estimated path.
+
+Edit the combined filename after an accepted preview. Verify **Create**
+returns to **Preview**, and request a new preview before authorizing output.
+Switch modes after choosing a destination and verify the explicit destination
+is cleared and the preview reflects **Beside Sources**. Cancel the chooser
+and check keyboard focus and the retained preview. Cancel the review and check
+that no PDF appears.
 
 In separate runs, reselect the current exact destination and reselect
 **Beside Sources** when it is already selected. Each action must leave the form
-open with its preview and produce no PDF. Select **Create** on the approved
-exact preview and verify the resulting PDF path and page count. Confirm that
-accepted preferences exclude explicit paths.
+open with its preview and produce no PDF. Confirm that accepted preferences
+exclude explicit paths.
 
 The panel applies each accepted change to visible progress regardless of pipe
 read boundaries. A brief phase can fall between screen refreshes. For live phase
@@ -483,8 +506,10 @@ only refused items and a mixed selection. Test unreadable saved settings, **Use
 Defaults**, and **Cancel** retaining the original record. Confirm no text-result files are returned
 to Shortcuts.
 
-During a long vips command, time Stop feedback. The button must show
-“Stopping…” within 250 milliseconds. Confirm the engine starts its macOS
+During a deliberately slow run, measure from a physical click on **Stop**
+to the first visible frame showing the disabled **Stopping…** button in the
+installed ShortcutsMacHelper workflow. The interval must be at most 250
+milliseconds. Confirm the engine starts its macOS
 osascript helper inside ShortcutsMacHelper, and check that the run's Node and
 osascript processes have exited after completion and after Stop.
 

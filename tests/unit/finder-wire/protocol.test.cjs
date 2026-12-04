@@ -1,4 +1,5 @@
 "use strict";
+const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -18,7 +19,7 @@ const issue = { code: "tool-missing", stage: "setup", params: {}, message: "A re
 const receipt = { ...evidence, settings: null, state: "setup-failed", documents: [], rejected: [], issues: [issue], diagnostics: [] };
 const client = [
     { type: "start", inputItems: ["/photos/one.png"], toolPaths: { vips: "/my tools/vips", pdfcpu: "/bin/pdfcpu" } },
-    { type: "continue" }, { type: "cancel" }, { type: "settings", values: settings }, { type: "stop" }
+    { type: "continue" }, { type: "cancel" }, { type: "settings", values: pageSettings(settings), destination: besideSources(settings.mode) }, { type: "stop" }
 ];
 const engine = [
     { type: "hello", version: "4.0.0", runtime: "26.13.1", identity: "paired" },
@@ -28,6 +29,14 @@ const engine = [
     { type: "settings-needed", context }, { type: "settings-invalid", issues: [issue] },
     { type: "outcome", receipt }, { type: "outcome", receipt: { ...receipt, elapsedMs: 1000 } }
 ];
+
+test("settings reject arrays and do not accept grouping inside page settings", () => {
+    const destination = { kind: "beside-sources", mode: "combined" };
+    for (const values of [{ mode: "combined" }, [], "quality", true]) {
+        assert.throws(() => loaded.encodeMessage("client", { type: "settings", values, destination }), /fields are invalid/u);
+    }
+    assert.throws(() => loaded.encodeMessage("client", { type: "start", inputItems: [], toolPaths: [] }), /fields are invalid/u);
+});
 
 test("each declared message is accepted only from its sender", () => {
     for (const [side, opposite, messages] of [["client", "engine", client], ["engine", "client", engine]]) {
@@ -154,12 +163,12 @@ test("acceptance is an engine-only frame with complete valid settings", () => {
 });
 
 test("Finder preview validates exact destination drafts and ordered engine intent", () => {
-    const submission = { type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: "/out/annex.pdf" } };
+    const submission = { type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: { kind: "file", folder: "/out", filename: "annex.pdf" } };
     assert.deepEqual(loaded.decodeMessage("client", loaded.encodeMessage("client", submission)), submission);
     for (const destination of [{ kind: "remote", path: "/out" }, { kind: "file" }, { kind: "beside-sources", path: "/out" }]) {
         assert.throws(() => loaded.encodeMessage("client", { ...submission, destination }), /fields/u);
     }
-    const plan = { settings: DEFAULT_SETTINGS, destination: submission.destination,
+    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "file", path: "/out/annex.pdf" },
         documents: [{ sources: ["/in/b.png", "/in/a.png"], target: { kind: "exact-file", path: "/out/annex.pdf", occupancy: "available" } }] };
     const preview = { type: "preview", previewId: 1, plan, issues: [] };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", preview)), preview);
@@ -175,15 +184,15 @@ test("Finder preview validates exact destination drafts and ordered engine inten
 });
 
 test("the paired protocol accepts both placement choices and refuses a single bad entry in a valid preview", () => {
-    const submission = { type: "settings", values: DEFAULT_SETTINGS };
-    for (const destination of [{ kind: "beside-sources" }, { kind: "directory", path: "/out" }]) {
+    const submission = { type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: besideSources() };
+    for (const destination of [besideSources(), { kind: "directory", path: "/out" }]) {
         assert.deepEqual(loaded.decodeMessage("client", loaded.encodeMessage("client", { ...submission, destination })).destination, destination);
     }
     for (const destination of [null, {}, { kind: "", path: "/out" }, { kind: "directory", path: 4 }]) {
         assert.throws(() => loaded.encodeMessage("client", { ...submission, destination }), /fields are invalid/u);
     }
     const entry = { sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf", occupancy: "occupied" } };
-    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" },
+    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources", mode: "combined" },
         documents: [entry] };
     for (const changes of [{ duplicates: null }, { skipped: [] },
         { documents: [entry, { ...entry, sources: [false] }] }]) {
@@ -237,7 +246,7 @@ test("a complete outcome is supported by clean saved records and effective setti
 test("a single malformed preview target or receipt detail refuses the whole packet", () => {
     const good = { sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf", occupancy: "available" } };
     const bad = { ...good, target: { ...good.target, kind: "exact-directory" } };
-    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, documents: [good, bad] };
+    const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources", mode: "combined" }, documents: [good, bad] };
     assert.throws(() => loaded.encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan }), /fields are invalid/u);
     for (const entry of [null, { field: "sources", value: null, index: 0 },
         { field: "constructor", value: {} }, { field: "diagnostics", value: {}, index: -1 }]) {

@@ -12,7 +12,7 @@ function fixture(name) {
     const output = path.join(folder, "photo.pdf"), source = path.join(folder, "photo.jpg");
     fs.copyFileSync(path.join(work, "photo.jpg"), source);
     const configuration = path.join(folder, "settings.json");
-    fs.writeFileSync(configuration, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(configuration, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: output } }));
     return { source, output, bytes: fs.readFileSync(source), args: [artifact, "machine", "convert", "--request", configuration] };
 }
 

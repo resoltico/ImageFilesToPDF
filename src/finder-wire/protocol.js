@@ -4,6 +4,7 @@ const { supportsNode } = require("../core/runtime.js");
 const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, runOutcome } = require("../core/outcomes.js");
 const { PDF_MODE, validateSettings } = require("../core/settings.js");
+const { validDestination } = require("../core/conversion-request.js");
 const { isPhase } = require("../core/progress.js");
 const { TOOL_NAMES } = require("../core/executable-search.js");
 const { TARGET_KIND, TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
@@ -66,7 +67,7 @@ function effectiveSettings(value) {
 }
 const receiptSettings = (settings) => settings === null || effectiveSettings(settings);
 const receiptFacts = { state, settings: receiptSettings };
-const receiptOptions = { elapsedMs: count, reviewed: boolean };
+const receiptOptions = { elapsedMs: count, reviewed: boolean, destination: (value) => validDestination(value) };
 const outcomeCollections = { ...selection, issues, diagnostics: records };
 const outcomeDetail = { sources: paths, issues, diagnostics: records };
 
@@ -92,17 +93,12 @@ function progressDetail(value) {
         fields(value, { required: { index: count, total: count, name: text } });
 }
 
-function destination(value) {
-    return value?.kind === "beside-sources" ? fields(value, { required: { kind: text } })
-        : fields(value, { required: { kind: (kind) => ["file", "directory"].includes(kind), path } });
-}
-
 const target = (value) => fields(value, { required: { path,
     kind: (kind) => Object.values(TARGET_KIND).includes(kind),
     occupancy: (occupancy) => Object.values(TARGET_OCCUPANCY).includes(occupancy)
 } });
 const plan = (description) => fields(description, {
-    required: { settings: effectiveSettings, destination,
+    required: { settings: effectiveSettings, destination: (value) => validDestination(value),
         documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: paths, target } })) }
 }) && description.documents.every((entry) => entry.target.kind === targetKindFor(description.destination.kind) &&
     (entry.target.kind !== TARGET_KIND.file || entry.target.path === description.destination.path));
@@ -117,7 +113,7 @@ const MESSAGES = {
     client: {
         start: { required: { inputItems: strings, toolPaths: (value) => fields(value, {
             optional: Object.fromEntries(TOOL_NAMES.map((name) => [name, text]))
-        }) } }, continue: {}, cancel: {}, settings: { required: { values: record }, optional: { destination } },
+        }) } }, continue: {}, cancel: {}, settings: { required: { values: (value) => record(value) && !Object.hasOwn(value, "mode"), destination: (value) => validDestination(value, true) } },
         create: { required: { previewId: positive } }, revise: { required: { previewId: positive } }, stop: {}
     },
     engine: {

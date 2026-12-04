@@ -1,5 +1,6 @@
 "use strict";
 
+const { DESTINATIONS } = require("../core/conversion-request.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 
 const { COMMAND } = require("../core/product.js");
@@ -8,6 +9,7 @@ const MACHINE_LINE = `${COMMAND} machine <convert|plan> --request FILE|-`;
 const OPERATIONS = new Set(["plan", "convert"]);
 const SETTING_FLAGS = Object.fromEntries(Object.keys(SETTINGS_SCHEMA)
     .map((key) => [`--${key.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`, key]));
+const DESTINATION_FLAGS = Object.fromEntries(Object.entries(DESTINATIONS).map(([kind, { flag }]) => [flag, kind]));
 const SWITCHES = new Set(["--beside-sources", "--recursive", "--allow-partial"]);
 const VALUES = new Set(["--output", "--output-dir", "--order", "--settings", "--timestamp", ...Object.keys(SETTING_FLAGS)]);
 
@@ -43,7 +45,7 @@ function humanArgs(args) {
             }
         }
     }
-    const destinations = ["--output", "--output-dir", "--beside-sources"].filter((flag) => flags.has(flag));
+    const destinations = Object.keys(DESTINATION_FLAGS).filter((flag) => flags.has(flag));
     if (destinations.length !== 1) { return { problem: "Choose one of --output, --output-dir or --beside-sources." }; }
     if (inputItems.length === 0) { return { problem: "Provide at least one input path." }; }
     return { kind: "run", inputItems, flags, destination: destinations[0] };
@@ -61,4 +63,4 @@ function parseArgs(args) {
     return { problem: "Choose convert, plan or machine." };
 }
 
-module.exports = { COMMAND, RUN_LINE, MACHINE_LINE, SETTING_FLAGS, parseArgs };
+module.exports = { COMMAND, RUN_LINE, MACHINE_LINE, SETTING_FLAGS, DESTINATION_FLAGS, parseArgs };

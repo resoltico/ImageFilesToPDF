@@ -97,11 +97,12 @@ test("the terminal stream restores document details without overwriting confirme
     const issue = { code: "cleanup", stage: "cleanup", params: {}, message: "Cleanup failed.", diagnostic };
     const document = { ...card.document, sources: ["/a.png", "/b.png"], issues: [issue],
         diagnostics: [diagnostic, diagnostic, diagnostic] };
-    const receipt = { state: "incomplete", settings: DEFAULT_SETTINGS, elapsedMs: 43, reviewed: true, documents: [document],
+    const destination = { kind: "beside-sources", mode: "combined" };
+    const receipt = { state: "incomplete", settings: DEFAULT_SETTINGS, elapsedMs: 43, reviewed: true, destination, documents: [document],
         duplicates: [], skipped: [], rejected: [], issues: [issue], diagnostics: [diagnostic] };
     const { first, remaining } = loaded.outcomePackets({ type: "outcome", receipt });
     const packets = [first, ...remaining];
-    assert.deepEqual(packets.slice(0, 2), [{ ...start, elapsedMs: 43, reviewed: true },
+    assert.deepEqual(packets.slice(0, 2), [{ ...start, elapsedMs: 43, reviewed: true, destination },
         { ...card, document: { ...card.document, diagnostics: [] } }]);
     assert.deepEqual(packets.at(-1), end);
     const reader = loaded.engineEventReader();

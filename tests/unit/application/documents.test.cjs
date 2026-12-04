@@ -18,26 +18,18 @@ test("plan groups ordered sources and chooses per-source destinations", () => {
     assert.deepEqual(documentPlan({ mode: "combined" }, [], "stamp"), []);
 });
 
-for (const [count, size, argv, expected, output] of [
-    [1, 1, 100, [1], "/out/0.pdf.actual"],
-    [32, 1, 100, [32], "/out/Images 2026-10-29 at 12.34.56.pdf.actual"],
-    [33, 1, 100, [32, 1], "/out/Images 2026-10-29 at 12.34.56.pdf.actual"],
-    [3, 32 * 1024 * 1024, 100, [2, 1], "/out/Images 2026-10-29 at 12.34.56.pdf.actual"],
-    [2, 65 * 1024 * 1024, 100, [1, 1], "/out/Images 2026-10-29 at 12.34.56.pdf.actual"],
-    [5, 1, 2, [2, 2, 1], "/out/Images 2026-10-29 at 12.34.56.pdf.actual"]
-]) {
-    test(`bounded import: ${count} pages of ${size} bytes, argv ${argv}`, async () => {
-        const sample = fixture(count, { size, argv });
-        const result = (await executeDocuments(sample.ports, sample.plans));
-        assert.equal(result[0].state, "saved");
-        assert.equal(result[0].output, output);
-        assert.equal(result[0].pages, count);
-        assert.deepEqual(sample.events.filter(([kind]) => kind === "import").map(([, pages]) => pages.length), expected);
-        assert.equal(sample.owned.size, 0);
-        const kinds = sample.events.map(([kind]) => kind);
-        assert.ok(kinds.indexOf("validate") < kinds.indexOf("publish"));
-    });
-}
+test("the ordered writer closes before independent validation and publication", async () => {
+    const sample = fixture(35);
+    const [record] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "saved");
+    assert.equal(record.pages, 35);
+    assert.deepEqual(sample.events.filter(([kind]) => kind === "append").map(([, page]) => page),
+        Array.from({ length: 35 }, (unused, index) => `/work/${index}.jpg`));
+    const actions = sample.events.map(([kind]) => kind);
+    assert.ok(actions.indexOf("closed") < actions.indexOf("validate"));
+    assert.ok(actions.indexOf("validate") < actions.indexOf("publish"));
+    assert.equal(sample.owned.size, 0);
+});
 
 test("a combined source failure cannot publish a surviving subset", async () => {
     const sample = fixture(3, { fail: 1 });
@@ -63,7 +55,7 @@ test("a failed publication cannot turn an unconfirmed candidate into an output",
     assert.equal(Object.hasOwn(result, "output"), false);
 });
 
-for (const operation of ["beginning", "prepare", "import", "validate"]) {
+for (const operation of ["beginning", "prepare", "append", "validate"]) {
     test(`${operation} stop removes only disposable work`, async () => {
         const sample = fixture(2, { mode: "separate", ports: { [operation]: () => { throw new UserCanceled(); } } });
         const records = (await executeDocuments(sample.ports, sample.plans));
@@ -73,7 +65,7 @@ for (const operation of ["beginning", "prepare", "import", "validate"]) {
     });
 }
 
-for (const operation of ["import", "validate"]) {
+for (const operation of ["append", "validate"]) {
     test(`${operation} failure never publishes`, async () => {
         const sample = fixture(1, { ports: { [operation]: () => { throw new OperationError("backend"); } } });
         assert.equal((await executeDocuments(sample.ports, sample.plans))[0].state, "failed");
@@ -109,24 +101,24 @@ test("a saved result survives a faulted observer", async () => {
     assert.ok(result.diagnostics.length > 0);
 });
 
-test("empty plan has no imports and produces an incomplete run", async () => {
+test("empty plan has no writes and produces an incomplete run", async () => {
     const sample = fixture(0);
     assert.deepEqual((await executeDocuments(sample.ports, sample.plans)), []);
     assert.equal(runOutcome([]).state, "incomplete");
 });
 
-test("a failed flush also releases the just-prepared page outside the queued batch", async () => {
-    const sample=fixture(33,{ports:{import:()=>{throw new OperationError("disk full");}}});
+test("a failed append releases its prepared page", async () => {
+    const sample=fixture(33,{ports:{append:()=>{throw new OperationError("disk full");}}});
     const [record]=(await executeDocuments(sample.ports,sample.plans));
     assert.equal(record.state,"failed");
-    assert.equal(record.issues[0].stage,"import");
+    assert.equal(record.issues[0].stage,"writing");
     assert.equal(sample.owned.size,0);
 });
 
 test("source mappings, ordered page arguments and semantic failure stages are retained",async ()=>{
     const sample=fixture(3);const records=(await executeDocuments(sample.ports,sample.plans));
     assert.deepEqual(records,[{state:"saved",sources:["/source/0.png","/source/1.png","/source/2.png"],pages:3,issues:[],intended:"/out/Images 2026-10-29 at 12.34.56.pdf",output:"/out/Images 2026-10-29 at 12.34.56.pdf.actual"}]);
-    assert.deepEqual(sample.events.find(([kind])=>kind==="import")[1],["/work/0.jpg","/work/1.jpg","/work/2.jpg"]);
+    assert.deepEqual(sample.events.filter(([kind])=>kind==="append").map(([,page])=>page),["/work/0.jpg","/work/1.jpg","/work/2.jpg"]);
     for(const stage of ["validate","publish"]) {
         const failed=fixture(1,{ports:{[stage]:()=>{throw new OperationError("refused");}}});
         const [record]=(await executeDocuments(failed.ports,failed.plans));
@@ -146,12 +138,12 @@ test("fault mixtures and recovered cancellation stop subsequent work without los
     }
 });
 
-test("an empty defensive document cannot issue an empty import",async ()=>{
+test("an empty defensive document cannot issue an empty page append",async ()=>{
     const {executeDocument}=inspectModule(require.resolve("../../../src/application/documents.js"), ["executeDocument"]);
     const sample=fixture(0,{ports:{validate:()=>{throw new OperationError("empty document");}}});
     const result=(await executeDocument(sample.ports,{sources:[],destination:"/out.pdf"},0));
     assert.equal(result.state,"failed");
-    assert.ok(!sample.events.some(([kind])=>kind==="import"));
+    assert.ok(!sample.events.some(([kind])=>kind==="append"));
 });
 
 test("a combined source failure names the responsible original input",async ()=>{
@@ -170,27 +162,19 @@ test("malformed issue arrays cannot discard earlier confirmed outputs",async ()=
 });
 
 
-test("consecutive placement groups flush separately before assembly and validation", async () => {
-    const sample = fixture(4);
-    const { prepare } = sample.ports;
-    sample.ports.prepare = (source, index) => ({ ...prepare(source, index), group: index < 2 ? "large" : "small", placement: { relativeScale: index < 2 ? 1 : 0.5 } });
-    const groups = [];
-    const imported = sample.ports.import;
-    sample.ports.import = (staged, pages, placement) => { groups.push(placement.relativeScale); imported(staged, pages); };
-    assert.equal((await executeDocuments(sample.ports, sample.plans))[0].state, "saved");
-    assert.deepEqual(groups, [1, 0.5]);
-    const kinds = sample.events.map(([kind]) => kind);
-    assert.ok(kinds.indexOf("assemble") < kinds.indexOf("validate"));
-    assert.ok(kinds.indexOf("validate") < kinds.indexOf("publish"));
-});
-
-test("assembly failure leaves the candidate disposable and prevents validation", async () => {
-    const sample = fixture(1, { ports: { assemble() { throw new OperationError("merge failed"); } } });
-    const [record] = (await executeDocuments(sample.ports, sample.plans));
+test("finalization failure leaves a disposable candidate and prevents validation", async () => {
+    const sample = fixture(1);
+    const { write } = sample.ports;
+    sample.ports.write = async (...args) => {
+        await write(...args);
+        throw new OperationError("Finalization failed.");
+    };
+    const [record] = await executeDocuments(sample.ports, sample.plans);
     assert.equal(record.state, "failed");
-    assert.equal(record.issues[0].stage, "assembly");
+    assert.equal(record.issues[0].stage, "writing");
     assert.equal(sample.artifacts.get("/work/0.pdf").state, "building");
     assert.ok(!sample.events.some(([kind]) => kind === "validate"));
+    assert.equal(sample.owned.size, 0);
 });
 
 test("retain is established before validation and a retention failure prevents validation", async () => {
@@ -230,7 +214,7 @@ test("inherited recovery is never accepted as publication authority", async () =
     assert.ok(result.issues.some(({ message: detail }) => /no trustworthy recovery path/u.test(detail)));
 });
 
-test("source work runs in bounded waves while encoding and queue handoff stay ordered", async () => {
+test("source work runs in bounded waves while encoding and writer handoff stay ordered", async () => {
     const { setImmediate } = require("node:timers/promises");
     const active = { count: 0, peak: 0 };
     const closed = [], encoded = [], inspected = [];

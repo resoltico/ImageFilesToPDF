@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { inspectCaptures } = require("../../../src/application/source-inspection.js");
 const { beginPagePreparation } = require("../../../src/application/pages.js");
-const { OperationError } = require("../../../src/core/errors.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { issuesOf } = require("../../../src/core/outcomes.js");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { makeJob, imageOf, preparePage } = require("../ports/fake-job.cjs");
@@ -24,6 +24,16 @@ test("normalization reads only the captured input and returns an image-sized pag
 test("programming faults during normalization retain fault meaning", async () => {
     const app = createConversionFixture({ files: ["/source.png"], faults: { run: ([, operation]) => operation === "thumbnail" ? new TypeError("adapter bug") : undefined } });
     await assert.rejects(() => preparePage(makeJob(app), imageOf("/source.png"), 0), (error) => issuesOf(error, "preparation")[0].code === "fault");
+});
+
+test("preparation preserves cancellation and software faults instead of wrapping them", async () => {
+    const source = imageOf("/source.png");
+    for (const failure of [new UserCanceled(), new TypeError("Raster adapter failed.")]) {
+        const host = createConversionFixture({ files: [source.path] });
+        const job = makeJob(host);
+        job.conversion.prepareImage = () => { throw failure; };
+        await assert.rejects(() => preparePage(job, source, 0), (error) => error === failure);
+    }
 });
 
 test("captured facts that differ from admission refuse before rendering", async () => {
@@ -74,7 +84,7 @@ test("successful pass-through owns a verified private JPEG copy after full decod
     Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
     const job = makeJob(host);
     const source = imageOf("/source.jpg");
-    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48 });
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48 });
     const calls = [];
     const { run } = job.operations;
     job.operations.run = (args, label) => { calls.push([args[1], label]); return run(args, label); };
@@ -84,6 +94,7 @@ test("successful pass-through owns a verified private JPEG copy after full decod
     const page = await preparePage(job, source, 0);
     assert.deepEqual(captures, [[source.path, page.path]]);
     assert.equal(page.path, `${job.workspace}/input-0.jpg`);
+    assert.equal(page.encoding, "jpeg");
     assert.ok(host.files.has(page.path));
     assert.deepEqual(calls.filter(([operation]) => ["avg", "thumbnail", "flatten"].includes(operation)), [
         ["avg", "checking image data"]
@@ -96,7 +107,7 @@ test("decoder failure abandons the incomplete page and reports source and stage"
     const { run } = job.operations;
     const draft = `${job.workspace}/0-page.png`;
     job.operations.run = (argv, label) => {
-        if (argv[1] === "thumbnail") { host.files.set(draft, { identity: "partial", size: 1 }); throw new OperationError("Decoder refused data.", { command: "thumbnail" }); }
+        if (argv[1] === "thumbnail") { host.files.set(draft, { identity: "partial", size: 1 }); throw new OperationError("Decoder refused data.", { command: "thumbnail", diagnostic: { message: "VipsPng: end of stream" } }); }
         return run(argv, label);
     };
     const source = imageOf("/source.png");
@@ -104,7 +115,7 @@ test("decoder failure abandons the incomplete page and reports source and stage"
         assert.equal(error.message, "/source.png: This image is damaged or incomplete.");
         assert.deepEqual(error.issues, [{
             code: "damaged", stage: "preparation", params: {}, source: "/source.png", message: "This image is damaged or incomplete.", messageId: "sourceDamaged",
-            diagnostic: { message: "Decoder refused data.", command: "thumbnail" }
+            diagnostic: { message: "VipsPng: end of stream", command: "thumbnail" }
         }]);
         return true;
     });
@@ -116,6 +127,7 @@ test("encoded output type and alpha determine whether a lossless intermediate is
     const opaque = createConversionFixture({ files: ["/plain.png"] });
     const plain = await preparePage(makeJob(opaque), imageOf("/plain.png"), 0);
     assert.ok(plain.path.endsWith(".png"));
+    assert.equal(plain.encoding, "png");
     assert.ok(!opaque.commands.some((command) => command.some((argument) => argument.includes("-page.png.v"))));
     const transparent = createConversionFixture({ files: ["/source.webp"], bands: 4 });
     transparent.loader = "webpload";
@@ -123,6 +135,7 @@ test("encoded output type and alpha determine whether a lossless intermediate is
     Object.assign(source.admission.image, { format: "WebP", loader: "webpload", bands: 4 });
     const page = await preparePage(makeJob(transparent), source, 0);
     assert.ok(page.path.endsWith(".jpg"));
+    assert.equal(page.encoding, "jpeg");
     assert.ok(!transparent.commands.some((command) => command.some((argument) => argument.includes("-page.jpg.v")) || command.includes("flatten")));
 });
 
@@ -160,7 +173,7 @@ test("successful full decode does not establish that the JPEG capture stayed own
     Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
     const job = makeJob(host);
     const source = imageOf("/source.jpg");
-    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48 });
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48 });
     const work = beginPagePreparation(job, source, 0);
     try {
         const captured = await work.ready;

@@ -2,10 +2,11 @@
 
 const { conversionForm } = require("../../../src/finder/quick-action/conversion-form.js");
 const { formSpec, defaultAnswers } = require("../../../src/finder/quick-action/settings-model.js");
+const { basename, dirname } = require("../../../src/core/paths.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 
 function consentEditor({ path, reselect, stop, intended }, observations) {
-    const exact = { kind: "file", path };
+    const exact = path ? { kind: "file", folder: dirname(path), filename: basename(path) } : null;
     const actions = [path ? "choose" : "submit", reselect, "submit"];
     const editor = conversionForm(null, () => ({
         show(unused, primary) {

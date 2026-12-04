@@ -81,7 +81,8 @@ function answerSettings(scenario, context, observation, exchange) {
                 return scenario === "refused-preferences" ? "{corrupt" : undefined;
             },
             remember(text) {
-                observation.remembered = JSON.parse(text);
+                const { grouping, settings } = JSON.parse(text);
+                observation.remembered = { ...settings, mode: grouping };
                 observation.writes = (observation.writes ?? 0) + 1;
             },
             diagnostics: []

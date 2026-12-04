@@ -24,20 +24,10 @@ function fixtureFiles(options) {
     return { files, put };
 }
 
-function pdfOutput({ files }, put, argv) {
-    const [, operation,,,,, output] = argv;
-    if (operation === "import") {
-        const pages = argv.slice(7);
-        if (pages.some((path) => !files.has(path))) { throw new Error("An import input is absent."); }
-        put(output, { pages: (files.get(output)?.pages ?? 0) + pages.length });
-    } else if (operation === "merge") {
-        put(output, { pages: argv.slice(7).reduce((total, path) => total + (files.get(path)?.pages ?? 0), 0) });
-    } else {
-        const file = files.get(argv.at(-1));
-        if (!file) { throw new Error("The PDF is absent."); }
-        if (operation === "info") { return `Page count: ${file.pages ?? 0}`; }
-    }
-    return "";
+function pdfOutput({ files }, argv) {
+    const file = files.get(argv.at(-1));
+    if (!file) { throw new Error("The PDF is absent."); }
+    return argv[1] === "info" ? `Page count: ${file.pages ?? 0}` : "";
 }
 
 function toolOutput(fixture, put, argv) {
@@ -49,7 +39,7 @@ function toolOutput(fixture, put, argv) {
         return paths.length === 1 ? text : paths.map((path) =>
             `${path}: ${fixture.width ?? 600}x${fixture.height ?? 400} uchar, 3 bands, srgb, ${fixture.loader ?? "pngload"}\n${text.split("\n").filter(Boolean).map((line) => `${path}: ${line}`).join("\n")}`).join("\n");
     }
-    if (tool.endsWith("/pdfcpu")) { return pdfOutput(fixture, put, argv); }
+    if (tool.endsWith("/pdfcpu")) { return pdfOutput(fixture, argv); }
     if (operation === "avg") { return "0"; }
     if (!fixture.files.has(argv[2])) { throw new Error(`The raster input is absent: ${argv[2]}`); }
     put(argv[3].replace(/\[.*$/u, ""));
@@ -101,13 +91,29 @@ function workspaceStorage(files, put) {
     };
 }
 
+function pdfFixtureWriter(files, put, events, fault) {
+    return async (path, geometry, expected, produce) => {
+        let pages = 0;
+        await produce({ append(page) {
+            fault("appendPage", [path, page]);
+            if (!files.has(page.path)) { throw new Error("The prepared page is absent."); }
+            pages += 1;
+            events.push(["appendPage", page.path, path]);
+        } });
+        put(path, { pages });
+    };
+}
+
+function pictureFixture(fixture, facts) {
+    return { kind: "still", count: 1, ...(facts.format === "JPEG" ? { frame: { width: fixture.width, height: fixture.height, channels: facts.bands } } : {}) };
+}
+
 function createConversionFixture(options = {}) {
     const { files, put } = fixtureFiles(options);
     const directories = new Set(options.directories);
     const occupied = (path) => files.has(path) || directories.has(path) || (options.danglingLinks ?? []).includes(path);
     const facts = (path) => files.get(path) ?? { identity: "", size: -1 };
     const fixture = { files, commands: [], events: [], bands: options.bands ?? 3 };
-    const storage = workspaceStorage(files, put);
     function copy(from, to) {
         if (!files.has(from)) { throw new Error("The source is absent."); }
         put(to, { size: facts(from).size });
@@ -133,6 +139,7 @@ function createConversionFixture(options = {}) {
         toolPath: (path) => path,
         checkpoint: () => undefined,
         preparationConcurrency: 1,
+        writePdf: pdfFixtureWriter(files, put, fixture.events, fault),
         fits: (argv) => commandBytes(argv) <= PORT_BUDGET,
         run(argv, label) {
             fixture.commands.push(argv);
@@ -177,9 +184,8 @@ function createConversionFixture(options = {}) {
         readable: (path) => files.has(path),
         capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: [] }; },
         verifyCaptured: () => undefined,
-        prefix: () => [], pictures: () => ({ kind: "still", count: 1 }), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
+        prefix: () => [], pictures: (unused, image) => pictureFixture(fixture, image), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
     };
-    return Object.assign(fixture, { operations, storage, publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupied } });
+    return Object.assign(fixture, { operations, storage: workspaceStorage(files, put), publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupied } });
 }
-
 module.exports = { createConversionFixture };

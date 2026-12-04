@@ -36,9 +36,9 @@ test("settings issue records keep stable fields, codes, stages and bounded expla
     const bad={...DEFAULT_SETTINGS,paperSize:"Legal",resolutionLimit:true,background:"purple",typo:1};
     assert.deepEqual(validateSettings(bad).issues,[
         {field:"typo",code:"unknown",stage:"settings",params:{field:"typo"},message:"Unknown setting: typo.",messageId:"settingsUnknownField"},
-        {field:"paperSize",code:"choice",stage:"settings",params:{subject:"Paper size",choices:"A4, Letter"},message:"Paper size must be one of: A4, Letter.",messageId:"settingsChoice"},
-        {field:"resolutionLimit",code:"integer",stage:"settings",params:{subject:"Maximum resolution",minimum:72,maximum:1017},message:"Maximum resolution must be a whole number from 72 to 1,017.",messageId:"settingsInteger",diagnostic:{expectedType:"number",actualType:"boolean"}},
-        {field:"background",code:"color",stage:"settings",params:{subject:"Page background"},message:"Page background must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported.",messageId:"settingsColor"}
+        {field:"paperSize",code:"choice",stage:"settings",params:{choices:"A4, Letter"},messageParams:{subject:"Paper size",choices:"A4, Letter"},message:"Paper size must be one of: A4, Letter.",messageId:"settingsChoice"},
+        {field:"resolutionLimit",code:"integer",stage:"settings",params:{minimum:72,maximum:1017},messageParams:{subject:"Maximum resolution",minimum:72,maximum:1017},message:"Maximum resolution must be a whole number from 72 to 1,017.",messageId:"settingsInteger",diagnostic:{expectedType:"number",actualType:"boolean"}},
+        {field:"background",code:"color",stage:"settings",params:{},messageParams:{subject:"Page background"},message:"Page background must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported.",messageId:"settingsColor"}
     ]);
     assert.throws(()=>normalizeSettings(bad),(error)=>error.message===validateSettings(bad).issues.map((issue)=>issue.message).join("\n"));
 });

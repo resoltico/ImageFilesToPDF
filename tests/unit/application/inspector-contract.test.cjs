@@ -72,7 +72,7 @@ test("ordinary candidates are inspected in bounded batches before producing admi
 test("exact final page count is independently required before strict validation", async () => {
     for (const count of ["not found", "Page count: 2"]) {
         const host = createConversionFixture({ files: ["/stage.pdf"], faults: { run: ([, operation]) => operation === "info" ? count : undefined } });
-        await assert.rejects(() => validatePdf(makeJob(host), "/stage.pdf", 1), /page count could not be verified|2 pages where 1/u);
+        await assert.rejects(() => validatePdf(makeJob(host), "/stage.pdf", 1), /page count could not be verified|2 pages. Expected 1/u);
         assert.ok(!host.commands.some((command) => command.includes("validate")));
     }
 });

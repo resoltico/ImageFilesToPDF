@@ -1,18 +1,12 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const { SUPPORTED_FORMATS } = require("../core/formats.js");
-const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
-const { OperationError, isUserCanceled } = require("../core/errors.js");
+const { failureIssues, hasFatalIssue, issuesOf } = require("../core/outcomes.js");
+const { OperationError, isUserCanceled, diagnosticText, commandOf } = require("../core/errors.js");
 const { calculatePlacement, canPassThrough } = require("../core/geometry.js");
 const { verifiedCapture } = require("./source-inspection.js");
 const { sourceIssue, matchesAdmission, changedSourceIssue } = require("../core/source-policy.js");
 const { removeOwned } = require("./owned-cleanup.js");
-
-function damaged(error, path) {
-    const issue = { ...sourceIssue("damaged", {}, { message: error.diagnostic?.message ?? error.message, command: error.command ?? "" }), stage: "preparation", source: path };
-    const failure = new OperationError(message("fileIssue", { path, reason: issue.message }), { cause: error, issues: [issue] });
-    return failure;
-}
 
 function requireAdmission(imageFile, captured) {
     if (!matchesAdmission(imageFile.admission, captured)) {
@@ -24,7 +18,12 @@ function requireAdmission(imageFile, captured) {
 
 function preparationFailure(error, imageFile) {
     if (isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
-    throw damaged(error, imageFile.path);
+    const details = { message: diagnosticText(error), command: commandOf(error) };
+    const [reported] = issuesOf(error, "preparation");
+    const issue = error.evidence === "damaged-source"
+        ? { ...sourceIssue("damaged", {}, details), stage: "preparation", source: imageFile.path }
+        : { ...reported, source: imageFile.path, diagnostic: { ...reported.diagnostic, ...details } };
+    throw new OperationError(message("fileIssue", { path: imageFile.path, reason: issue.message }), { cause: error, issues: [issue] });
 }
 
 async function verifyPage(job, imageFile, { captured, facts }) {
@@ -46,7 +45,7 @@ async function encodePage(job, imageFile, index, { captured, source, placement }
     try {
         await job.conversion.prepareImage({ captured, source, page: { path, placement }, settings: job.settings,
             remove: (file) => removeOwned(job, file) });
-        return { path, placement };
+        return { path, placement, encoding: extension === "jpg" ? "jpeg" : "png" };
     } catch (error) {
         removeOwned(job, path);
         return preparationFailure(error, imageFile);
@@ -66,7 +65,7 @@ function beginPagePreparation(job, imageFile, index) {
             job.sources.verifyCaptured(verified.captured);
             if (verified.pass) {
                 ownsCapture = false;
-                return Promise.resolve({ path: capturedPath, placement: verified.placement });
+                return Promise.resolve({ path: capturedPath, placement: verified.placement, encoding: "jpeg" });
             }
             return encodePage(job, imageFile, index, verified);
         },

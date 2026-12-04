@@ -35,7 +35,7 @@ function machineRefusal(result, code, field) {
 
 test("machine plan refuses mistyped fields before opening a plan", (context) => {
     const { run } = fixture(context);
-    const base = { schemaVersion: 2, inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
+    const base = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
     const args = ["machine", "plan", "--request", "-"];
     const valid = run(args, JSON.stringify(base));
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -104,7 +104,7 @@ test("human plans preserve settings from a local file URL and apply typed flags"
     const invalid = run([...args, "--quality", "17.5"]);
     assert.equal(invalid.status, 2, invalid.stderr + invalid.stdout);
     assert.equal(invalid.stdout, "");
-    assert.match(invalid.stderr, /`quality` must be a JSON number/u);
+    assert.match(invalid.stderr, /--quality must be a whole number/u);
     assert.deepEqual(fs.readdirSync(cwd).sort(), ["page settings.json", "source.png"]);
 });
 
@@ -117,4 +117,27 @@ test("a malformed human invocation directs the user to usage", (context) => {
         assert.match(result.stderr, /Unknown option --bad-option\./u);
         assert.match(result.stderr, /Run image-files-to-pdf --help for usage\./u);
     }
+});
+
+test("the human CLI limits mode and timestamp to the corresponding destination", (context) => {
+    const { cwd, run } = fixture(context);
+    fs.writeFileSync(path.join(cwd, "mode.json"), '{"mode":"combined"}');
+    fs.copyFileSync(path.join(cwd, "source.png"), path.join(cwd, "other.png"));
+    const timestamp = "20261205_123456";
+    const cases = [
+        [["--output", "planned.pdf", "--mode", "combined"], /Choose a PDF mode only when saving beside sources/u],
+        [["--output", "planned.pdf", "--settings", "mode.json"], /Choose a PDF mode only when saving beside sources/u],
+        [["--output", "planned.pdf", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
+        [["--beside-sources", "--mode", "separate", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u]
+    ];
+    for (const [options, wording] of cases) {
+        const result = run(["plan", ...options, "source.png"]);
+        assert.equal(result.status, 2, result.stderr + result.stdout);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, wording);
+    }
+    const accepted = run(["plan", "--beside-sources", "--mode", "combined", "--timestamp", timestamp, "source.png", "other.png"]);
+    assert.equal(accepted.status, 0, accepted.stderr + accepted.stdout);
+    assert.match(accepted.stdout, /Images 2026-12-05 at 12\.34\.56\.pdf/u);
+    assert.deepEqual(fs.readdirSync(cwd).sort(), ["mode.json", "other.png", "source.png"]);
 });

@@ -25,8 +25,8 @@ function fixture(context, names) {
     for (const file of inputs) { fs.writeFileSync(file, pngFixtures().still); }
     const request = path.join(root, "request.json");
     fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 2, inputs, order: "given", allowPartial: true,
-        settings: { mode: "separate" }, destination: { kind: "beside-sources" }
+        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, order: "given", allowPartial: true,
+        destination: { kind: "beside-sources", mode: "separate" }
     }));
     const run = (phase, { index = 0, errno, deny, handle, primary, closeFails, crossDevice } = {}) => {
         const preload = phase || handle ? ["--require", PRELOAD] : [];
@@ -62,7 +62,7 @@ for (const phase of ["access", "admission", "inspection"]) {
 }
 
 for (const [phase, errno, code] of [["access", "EACCES", "unreadable"], ["admission", "ENOENT", "unreadable"],
-    ["inspection", "EIO", "damaged"]]) {
+    ["inspection", "EIO", "unexaminable"]]) {
     test(`an ordinary ${phase} refusal allows the other image under partial conversion`, { skip: WINDOWS }, (context) => {
         const { run, images, inputs } = fixture(context, ["a", "b"]);
         const { status, receipt } = run(phase, { errno });

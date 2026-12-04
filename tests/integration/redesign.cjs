@@ -46,7 +46,7 @@ function verifyPdf(pdf, pages) {
 }
 
 function makeRequest(inputs, destination, options = {}) {
-    return { schemaVersion: 2, inputs, destination, ...options };
+    return { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, destination, ...options };
 }
 
 function jpeg(name, color) {
@@ -76,7 +76,7 @@ function transport() {
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
         assert.equal(value.schemaVersion, 3);
-        assert.equal(value.contract, "image-files-to-pdf/result/3");
+        assert.equal(value.contract, "image-files-to-pdf/result/destination");
         assert.equal(value.toolVersion, "7.0.0");
         return value;
     }

@@ -138,3 +138,17 @@ test("a setting to correct takes the focus", () => {
     presentForm(bridge, formSpec({ ...defaultAnswers(), quality: "500" }, [{ key: "quality", message: "JPEG quality is invalid" }]));
     assert.equal(bridge.state.alerts[0].window.initialFirstResponder.stringValue, "500");
 });
+
+test("the inline filename control can be shown and hidden without losing its editable value", () => {
+    const { ns, objc } = createFakeObjC();
+    const spec = formSpec();
+    spec.rows.push({ key: "filename", kind: "text", value: "Exact.PDF", label: "PDF filename", hint: "Include .pdf." });
+    const modal = settingsModal({ ns, objc }, spec);
+    assert.ok(modal.built.view.subviews.includes(modal.built.controls.filename));
+    assert.equal(modal.answers().filename, "Exact.PDF");
+    modal.setRowVisible("filename", false);
+    assert.equal(modal.built.controls.filename.hidden, true);
+    modal.setRowVisible("filename", true);
+    assert.equal(modal.built.controls.filename.hidden, false);
+    assert.equal(modal.answers().filename, "Exact.PDF");
+});

@@ -1,11 +1,13 @@
 {
   "schemaVersion": 2,
+  "contract": "image-files-to-pdf/request/destination",
   "inputs": [
     "materials/source/front.jpg",
     "materials/source/rear.jpg"
   ],
-  "timestamp": "20261130_120000",
   "destination": {
-    "kind": "beside-sources"
+    "kind": "beside-sources",
+    "mode": "combined",
+    "timestamp": "20261130_120000"
   }
 }

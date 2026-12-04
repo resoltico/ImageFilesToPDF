@@ -1,4 +1,5 @@
 "use strict";
+const { besideSources, pageSettings } = require("../../core/conversion-request.js");
 const { VERSION } = require("../../core/product.js");
 const { supportsNode, runtimeUnavailableIssue } = require("../../core/runtime.js");
 const { OperationError, errorMessage, isUserCanceled } = require("../../core/errors.js");
@@ -110,8 +111,8 @@ function reply(hooks, event, context) {
             return { type: decision === true ? "create" : "revise", previewId: event.previewId };
         }
         const values = hooks.settings(event.context, event.issues);
-        const destination = hooks.destination?.(values);
-        return { type: "settings", values, ...(destination ? { destination } : {}) };
+        const destination = hooks.destination?.(values) ?? besideSources(values.mode);
+        return { type: "settings", values: pageSettings(values), destination };
     } catch (error) {
         if (!isUserCanceled(error)) { throw error; }
         return { type: event.type === "review" ? "cancel" : "stop" };

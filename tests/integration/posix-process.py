@@ -52,10 +52,10 @@ def wait_for_helper_exit(helper):
     wait_for(exited, "the macOS helper survived the engine")
 
 
-def args(settings, source):
+def args(settings, source, mode="combined"):
     request = settings.with_suffix(".request.json")
-    request.write_text(json.dumps(dict(schemaVersion=2, inputs=[str(source)],
-                                       destination={"kind": "beside-sources"}, settings=json.loads(settings.read_text()),
+    request.write_text(json.dumps(dict(schemaVersion=2, contract="image-files-to-pdf/request/destination", inputs=[str(source)],
+                                       destination={"kind": "beside-sources", "mode": mode}, settings=json.loads(settings.read_text()),
                                        recursive=True, allowPartial=True)), encoding="utf-8")
     return [str(NODE), str(ARTIFACT), "machine", "convert", "--request", str(request)]
 
@@ -104,7 +104,7 @@ def probe_env(folder, env, tool, executable):
 def stop_from_terminal(folder, settings, source, env, saved=None):
     stdout = folder / "receipt"
     stderr = folder / "stderr"
-    command = args(settings, source)
+    command = args(settings, source, "separate" if saved else "combined")
     pid, terminal = pty.fork()
     if pid == 0:
         with stdout.open("wb") as output, stderr.open("wb") as errors:
@@ -158,12 +158,10 @@ def stop_after_publication(folder, settings, original, env):
     inputs.mkdir()
     for name in ("first.png", "second.png"):
         (inputs / name).write_bytes(original)
-    separate = folder / "separate.json"
-    separate.write_text(settings.read_text().replace('"combined"', '"separate"'), encoding="utf-8")
     saved = inputs / "first.pdf"
     tool = wrapper(folder, "vips", "thumbnail*input-0*")
     delayed = {**probe_env(folder, env, "vips", tool), "IFTP_TEST_AFTER_SAVE": str(saved)}
-    stop_from_terminal(folder, separate, inputs, delayed, saved)
+    stop_from_terminal(folder, settings, inputs, delayed, saved)
     assert sorted(file.name for file in inputs.iterdir()) == ["first.pdf", "first.png", "second.png"]
     assert all(file.read_bytes() == original for file in inputs.glob("*.png"))
 
@@ -262,7 +260,7 @@ def long_arguments(folder, settings, original, env):
     for index in range(5):
         depth = depth / (str(index) + ("d" * 100))
     depth.mkdir(parents=True)
-    images = 40  # Exceed one full 32-page queue.
+    images = 40
     sources = [depth / (f"{index:03d}" + ("n" * 165) + ".png") for index in range(205)]
     assert sum(len(os.fsencode(file)) + 1 for file in sources) > 131072
     svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>'
@@ -271,13 +269,8 @@ def long_arguments(folder, settings, original, env):
     header = trace_tool(folder, "vipsheader", r'''if [ "$1" = -a ]; then
     printf '%s\n' "$@" >> "$IFTP_HEADER_TRACE"
 fi''')
-    pdf = trace_tool(folder, "pdfcpu", r'''if [ "$1" = import ]; then
-    ( output=$6; shift 6; imported=$#; set -- "${output%/*}"/*-page.*; printf '%s %s\n' "$imported" "$#" ) >> "$IFTP_PDF_TRACE"
-fi''')
     header_log = folder / "header-trace"
-    pdf_log = folder / "pdf-trace"
-    recorded = {**env, "IMAGE_FILES_TO_PDF_VIPSHEADER": str(header), "IFTP_HEADER_TRACE": str(header_log),
-                "IMAGE_FILES_TO_PDF_PDFCPU": str(pdf), "IFTP_PDF_TRACE": str(pdf_log)}
+    recorded = {**env, "IMAGE_FILES_TO_PDF_VIPSHEADER": str(header), "IFTP_HEADER_TRACE": str(header_log)}
     started = time.monotonic()
     result = cli(settings, folder, recorded, status=1, timeout=180)
     assert result["state"] == "incomplete"
@@ -295,13 +288,10 @@ fi''')
     assert all(1 <= len(batch) <= 4 for batch in captured)
     assert all(len(os.fsencode(header)) + sum(len(os.fsencode(file)) + 1 for file in batch) + 4 <= 122880
                for batch in batches)
-    imports = [tuple(map(int, entry.split())) for entry in pdf_log.read_text().splitlines()]
-    assert len(imports) > 1 and sum(imported for imported, _ in imports) == images
-    assert all(0 < imported <= 32 and imported <= on_disk <= 33 for imported, on_disk in imports)
     assert int(subprocess.check_output(["qpdf", "--show-npages", document["output"]], text=True)) == images
     assert all(file.read_bytes() == (original if index < images else svg) for index, file in enumerate(sources))
     print(f"Native argv budget: {len(observed)} source and {len(captured)} capture header batches; "
-          f"page imports {imports}; {time.monotonic() - started:.1f}s.")
+          f"{images} pages; {time.monotonic() - started:.1f}s.")
 
 
 def main():
@@ -316,7 +306,7 @@ def main():
                      if sys.platform == "darwin" else state / "image-files-to-pdf/workspaces")
         env = {**os.environ, "TMPDIR": str(work), "HOME": str(home), "XDG_STATE_HOME": str(state), "XDG_CONFIG_HOME": str(folder / "config")}
         settings = folder / "settings.json"
-        settings.write_text('{"mode":"combined","paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}')
+        settings.write_text('{"paperSize":"A4","orientation":"Portrait","resolutionLimit":300,"quality":82,"background":"#FFFFFF"}')
         source = folder / "input.png"
         subprocess.run(["vips", "black", source, "64", "48"], check=True, capture_output=True)
         original = source.read_bytes()

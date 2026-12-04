@@ -81,14 +81,15 @@ function workspaceOf(pid, existing) {
     return null;
 }
 
-async function registeredWorkspace(existing) {
-    for (let attempt = 0; attempt < 1000; attempt += 1) {
+async function registeredWorkspace(existing, diagnostic) {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline && activeChild.exitCode === null && activeChild.signalCode === null) {
         const workspace = workspaceOf(activeChild.pid, existing);
         if (workspace) { return workspace; }
         // Wait for this child's ownership registration before delivering any signal.
         await new Promise((resolve) => { setTimeout(resolve, 10); });
     }
-    return assert.fail("actual child registered no workspace");
+    return assert.fail(`actual child registered no workspace: ${diagnostic()}`);
 }
 
 async function childEnded(child) {
@@ -105,7 +106,7 @@ async function signalRun(delivered, input) {
     let stderr = "", stdout = "";
     activeChild.stdout.setEncoding("utf8"); activeChild.stderr.setEncoding("utf8");
     activeChild.stdout.on("data", (text) => { stdout += text; }); activeChild.stderr.on("data", (text) => { stderr += text; });
-    await registeredWorkspace(existing);
+    await registeredWorkspace(existing, () => stderr || stdout);
     const ended = childEnded(activeChild);
     for (const signal of delivered) { activeChild.kill(signal); }
     const [code, signal] = await ended;
@@ -162,7 +163,7 @@ function embedding() {
 function placementAndNaming(pdf) {
     const qdf=execFileSync("qpdf",["--qdf","--object-streams=disable",pdf,"-"],{encoding:"latin1"});
     assert.match(qdf,/400(?:\.0+)? 0(?:\.0+)? 0(?:\.0+)? 200(?:\.0+)? 97\.6\d* 320\.9\d* cm/u,"natural-size centered placement");
-    assert.match(qdf,/ rg .* re [Bf]/u,"vector page background");
+    assert.match(qdf,/ rg\s+0 0 [\d.]+ [\d.]+ re f/u,"vector page background");
     const separate=at("separate.json");fs.writeFileSync(separate,JSON.stringify({...settings,mode:"separate"}));
     const names=convert(0,["photo.jpg","photo.png"],separate).documents.map((document)=>path.basename(document.output)).sort();
     assert.deepEqual(names,["photo 3.pdf","photo 4.pdf"]);

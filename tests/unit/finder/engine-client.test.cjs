@@ -47,7 +47,7 @@ test("a conversation answers review and settings, reports progress, and returns 
     assert.deepEqual(run(), RECEIPT);
     assert.deepEqual(hookSet.calls, [["progress", "progress"], ["review", 1], ["settings", null], ["accepted", DEFAULT_SETTINGS]]);
     assert.deepEqual(engine.sent, [{ type: "start", inputItems: ["/in/a.png"], toolPaths: { vips: "/v/vips" } },
-        { type: "continue" }, { type: "settings", values: { quality: 80 } }, { type: "create", previewId: 1 }]);
+        { type: "continue" }, { type: "settings", values: { quality: 80 }, destination: { kind: "beside-sources", mode: "combined" } }, { type: "create", previewId: 1 }]);
     assert.deepEqual(materialized, [[{ identity: "paired" }, "/temp"]]);
     assert.deepEqual(launched.at(-1), { executable: loaded.NODE, args: ["/temp/engine.cjs", "--serve"] });
     assert.equal(engine.inputFinished, true);
@@ -359,7 +359,7 @@ test("the paired client forwards exact intent and only sends Create after previe
                 stop: [loaded.engineLines(OUTCOME)]
             })[type] ?? []
         });
-        const choice = loaded.hooks({ destination: () => destination, ...(decision === null ? { preview: undefined } : {
+        const choice = loaded.hooks({ destination: () => ({ kind: "file", folder: "/out", filename: destination.path.split("/").at(-1) }), ...(decision === null ? { preview: undefined } : {
             preview(observed, issues, context, diagnostics) {
                 assert.deepEqual(observed, plan);
                 assert.deepEqual(issues, []);
@@ -369,7 +369,7 @@ test("the paired client forwards exact intent and only sends Create after previe
             }
         }) });
         assert.deepEqual(loaded.session(engine, choice).run(), RECEIPT);
-        assert.deepEqual(engine.sent[1].destination, destination);
+        assert.deepEqual(engine.sent[1].destination, { kind: "file", folder: "/out", filename: "report.pdf" });
         const expected = new Map([[true, "create"], [false, "revise"]]);
         assert.deepEqual(engine.sent[2], expected.has(decision) ? { type: expected.get(decision), previewId: 1 } : { type: "stop" });
     }

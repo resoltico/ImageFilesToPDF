@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("../../../src/backend/metadata.js");
+const { readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage } = require("../../../src/backend/metadata.js");
 const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\n";
 const expected = { loader: "jpegload", format: "JPEG", gainMap: false, width: 400, height: 200, bands: 3, orientation: 1, pages: undefined, icc: false, interpretation: "srgb" };
 
@@ -49,7 +49,7 @@ test("complete raw filenames are removed before inspecting isolated responses", 
     const text = `${path}: 400x200 uchar, 3 bands, srgb, jpegload\nwidth: 400\nheight: 200\nbands: 3\nfilename: ${path}\nvips-loader: jpegload\ninterpretation: srgb\n`;
     assert.deepEqual(readMetadata(text, path), { raw: expected, optional: [] });
     assert.equal(readMetadata(`${path}: no further header`, path).raw.width, 0);
-    assert.throws(() => readMetadata(`${base}width: 99\n`), (error) => error.issues[0].code === "damaged" && error.diagnostic.message === "Duplicate image metadata field: width");
+    assert.throws(() => readMetadata(`${base}width: 99\n`), (error) => error.issues[0].code === "unexaminable" && error.diagnostic.message === "Duplicate image metadata field: width");
     assert.equal(readMetadata(`ignored: comment\n${base}`).raw.width, 400);
 });
 
@@ -85,12 +85,12 @@ test("only the actual absent-field diagnostic establishes an optional default", 
     assert.equal(fieldAbsent('vips_image_get: field "width" not found', "orientation"), false);
     assert.equal(fieldAbsent('path has field "orientation" not found in its name', "orientation"), false);
     assert.equal(headerFailureCode("vipsheader: VipsJpeg: truncated header"), "damaged");
-    assert.equal(headerFailureCode("Command failed.\r\rvipsheader: VipsPng: broken"), "damaged");
+    assert.equal(headerFailureCode("Command failed.\r\rvipsheader: VipsPng: broken"), "unexaminable");
     assert.equal(headerFailureCode('vipsheader:\t  VipsForeignLoad: "/tmp/text.png" is not a known file format \t\n'), "not-an-image");
     assert.equal(headerFailureCode('VipsForeignLoad: "/tmp/a\nb.png" is not a known file format'), "not-an-image");
     assert.equal(headerFailureCode("vipsheader: webp: unable to parse image"), "damaged", "a truncated WebP is damaged");
     for (const detail of ["heif: Invalid input: No meta box", "vipsheader: heif: Insufficient data", "Command failed.\r\nheif: bad seek"]) {
-        assert.equal(headerFailureCode(detail), "damaged");
+        assert.equal(headerFailureCode(detail), "unexaminable");
     }
     for (const detail of [
         'vipsheader: VipsForeignLoad: file "/tmp/missing.png" does not exist',
@@ -103,6 +103,14 @@ test("only the actual absent-field diagnostic establishes an optional default", 
 });
 
 test("scalar enum responses normalize to the same interpretation facts as printable dumps", () => {
+    const depth = rawMetadata({ "vips-loader": "pngload", format: "ushort" });
+    assert.equal(depth.sampleFormat, "ushort");
+    assert.equal(optionalValue(depth, "format", " ((VipsBandFormat) VIPS_FORMAT_UCHAR)\n").sampleFormat, "uchar");
+    assert.equal(optionalValue(depth, "format", undefined).sampleFormat, undefined);
+    for (const raw of ["((VipsBandFormat) VIPS_FORMAT_USHORT) plus detail",
+        "prefix ((VipsBandFormat) VIPS_FORMAT_USHORT)"]) {
+        assert.equal(optionalValue(depth, "format", raw).sampleFormat, raw);
+    }
     for (const [serialized, interpretation] of [["((VipsInterpretation) VIPS_INTERPRETATION_sRGB)", "srgb"], ["((VipsInterpretation) VIPS_INTERPRETATION_B_W)", "b-w"], ["((VipsInterpretation) VIPS_INTERPRETATION_CMYK)", "cmyk"], ["srgb", "srgb"]]) {
         assert.equal(rawMetadata({ interpretation: serialized }).interpretation, interpretation);
     }
@@ -116,7 +124,7 @@ test("field spacing is normalized without accepting keys inside unrelated text",
     assert.equal(readMetadata(base.replace("jpegload", "_bufferjpegload")).raw.format, undefined);
     assert.equal(fieldAbsent('  vips_image_get: field "orientation" not found \t', "orientation"), true);
     assert.equal(headerFailureCode("VipsJpeg: truncated header"), "damaged");
-    assert.equal(headerFailureCode("vipsheader:\t \tVipsPng: broken"), "damaged");
+    assert.equal(headerFailureCode("vipsheader:\t \tVipsPng: broken"), "unexaminable");
 });
 
 test("unprefixed continuation text cannot become a batch fact", () => {
@@ -150,9 +158,9 @@ test("every nonempty unmapped loader is refused with its name; a missing loader 
     assert.deepEqual([missing.problem, missing.diagnostic], ["not-an-image", undefined]);
 });
 
-test("a damaged-metadata refusal carries the parser's own words", () => {
+test("an unexamined-metadata refusal carries the parser's own words", () => {
     assert.throws(() => readMetadata(`${base}bands: 4\n`), (error) =>
-        error.issues.length === 1 && error.issues[0].code === "damaged" &&
+        error.issues.length === 1 && error.issues[0].code === "unexaminable" &&
         error.issues[0].diagnostic.message === "Duplicate image metadata field: bands");
 });
 
@@ -171,6 +179,7 @@ test("measured header diagnostics classify truncated fixtures on all native plat
         "(vipsheader:67249): VIPS-WARNING **: 14:39:26.053: not enough data\n\nvipsheader:",
         "(vipsheader.exe:6756): VIPS-WARNING **: 05:00:46.638: not enough data\r\n\r\nvipsheader.exe:",
         "vipsheader: pngload: end of stream",
+        "heif: Invalid input: No 'meta' box: Cannot read full meta box (2.104)",
         "vipsheader: magickload: Magick: Can not read TIFF directory count. `TIFFFetchDirectory' @ error/tiff.c/TIFFErrors/565 (null)",
         "vipsheader: magickload: Magick: cut.tif: Can not read TIFF directory count. `TIFFFetchDirectory' @ error/tiff.c/TIFFErrors/586 (null)",
         "vipsheader.exe: webp: unable to parse image"
@@ -203,4 +212,21 @@ test("damage texts are matched exactly, at a line end or the end of the text", (
     assert.equal(headerFailureCode(warning), "damaged");
     assert.equal(headerFailureCode(`${warning}\nvipsheader: `), "damaged");
     assert.equal(headerFailureCode(`${warning}s`), "unexaminable");
+});
+
+test("measured decoder damage requires the diagnostic's complete prefix or exact line", () => {
+    const heif = "heif: Invalid input: No 'meta' box: Cannot read full meta box (2.104)";
+    const tiff = "magickload: Magick: Can not read TIFF directory count.";
+    const damaged = [
+        "vips: VipsPng: end of stream", "vips.exe:VipsPng: end of stream",
+        "vipsheader:\t VipsJpeg: truncated", "(vips.exe:123): VIPS-WARNING **: 15:00:00.123: Premature end of JPEG file",
+        `${heif} \t\nNext diagnostic.`, `${tiff} \t\nNext diagnostic.`
+    ];
+    const inconclusive = [
+        "A path contained VipsPng: end of stream", "prefix (vips:123): VIPS-WARNING **: 15:00:00.123: not enough data",
+        `prefix ${heif}`, `${heif} extra`, `prefix ${tiff}`, `${tiff} extra`
+    ];
+    for (const detail of damaged) { assert.equal(decodingDamage(detail), true, detail); }
+    for (const detail of inconclusive) { assert.equal(decodingDamage(detail), false, detail); }
+    assert.equal(headerFailureCode('VipsForevipsheader: ignLoad: "input.jpg" is not a known file format'), "unexaminable");
 });

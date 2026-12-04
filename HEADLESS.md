@@ -157,6 +157,14 @@ fields and wrong types. Each supplied layer must be valid before precedence appl
 
 Animated PNG, WebP and HEIF/AVIF sequences are refused, including one-frame animations.
 
+Structural inspection refuses an image when it reaches the applicable limit
+before completing its safety check. JPEG uses `jpeg-header-budget` at 4,096
+header records, including fill bytes and the start of scan. It uses
+`jpeg-scan-budget` at 4,096 scan-structure records and `jpeg-fill-budget`
+above 4,096 fill bytes between post-scan markers. WebP and HEIF/AVIF use
+`webp-chunk-budget` and `heif-box-budget` at 4,096 chunks or boxes.
+PNG uses `png-chunk-budget` at 131,072 chunks.
+
 With `strip`, source EXIF, GPS, XMP, IPTC and comments are removed from PDF
 image payloads. Eligible JPEGs are re-encoded using the JPEG quality setting,
 which can change their bytes and appearance. `preserve` embeds eligible
@@ -170,7 +178,10 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 ## Machine interface
 
 Use the dedicated JSON interface from scripts. These commands expose the
-installed schemas. The provisional 7.0.0 build accepts request schema v2 and emits result schema v3. Validate each independently. Remove `settings.mode` from explicit file and directory requests.
+installed schemas. The provisional 7.0.0 build accepts request schema v2 with
+`contract: "image-files-to-pdf/request/destination"` and emits result schema v3
+with `contract: "image-files-to-pdf/result/destination"`. Require both fields
+at each boundary. Move automatic grouping and any timestamp into `destination`.
 
 ```sh
 image-files-to-pdf machine schema request
@@ -187,12 +198,13 @@ or `$?` in a POSIX shell.
 
 A request is one UTF-8 JSON object without a BOM, with at most 1 MiB of input.
 Surrounding whitespace is allowed. Duplicate keys, malformed UTF-8 or JSON,
-unknown fields, unsupported versions and wrong types are refused. A terminal
+unknown fields, unsupported versions, missing or unsupported contract identifiers, and wrong types are refused. A terminal
 used as stdin is refused immediately. Stop can interrupt a pipe read.
 
 ```json
 {
   "schemaVersion": 2,
+  "contract": "image-files-to-pdf/request/destination",
   "inputs": [
     "materials/source/front.jpg",
     "materials/source/rear.jpg"
@@ -210,10 +222,12 @@ Example requests cover [combined output](examples/combined.request.json),
 [automatic placement](examples/beside-sources.request.json).
 
 Other destinations use `{"kind":"directory","path":"materials/converted"}`
-or `{"kind":"beside-sources"}`.
-Optional `settings`, `order`, `recursive`, `allowPartial` and `timestamp`
-follow the rules above. The request schema checks placement and timestamp
-compatibility with the effective PDF mode. For an exact file destination, the
+or `{"kind":"beside-sources","mode":"combined"}`.
+Beside-source placement requires `mode` and accepts `timestamp` only with
+`"combined"`. An exact PDF file implies combined output. An existing output
+directory implies separate PDFs. Optional `settings`, `order`, `recursive`
+and `allowPartial` follow the rules above. Machine `settings` contains only
+page rendering fields. For an exact file destination, the
 schema accepts a `file://` prefix or checks for a nonempty filename stem
 followed by `.pdf` in any letter case. The lexical check recognizes forward
 slashes as separators. A backslash can be a POSIX filename byte or a Windows
@@ -224,7 +238,7 @@ refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences.
 
 Each handled machine operation writes one newline-terminated JSON result with
-`schemaVersion: 3`, `contract: "image-files-to-pdf/result/3"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays.
+`schemaVersion: 3`, `contract: "image-files-to-pdf/result/destination"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays. A plan includes destination intent and effective page settings. A conversion receipt reports destination and effective page settings together once execution starts. Before execution, both fields may be null.
 
 | Field | Contents |
 | --- | --- |

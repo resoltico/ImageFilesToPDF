@@ -11,6 +11,21 @@ const REQUIRED_SIGNATURES = [
     [[0, [0x4d, 0x4d, 0x00, 0x2a]]],
     [[0, [0x52, 0x49, 0x46, 0x46]], [WEBP_TAG_OFFSET, [0x57, 0x45, 0x42, 0x50]]]
 ];
+const PDF_JPEG_FRAME_MARKERS = Object.freeze([0xc0, 0xc1, 0xc2]);
+const JPEG_FRAME_FIELDS = 6;
+const JPEG_SEGMENT_LENGTH_FIELD = 2;
+
+function pdfJpegFrameLength(tag, length) {
+    return PDF_JPEG_FRAME_MARKERS.includes(tag) && length >= JPEG_FRAME_FIELDS + JPEG_SEGMENT_LENGTH_FIELD ? JPEG_FRAME_FIELDS : 0;
+}
+
+function pdfJpegFrame(bytes) {
+    const [depth, , , , , channels] = bytes;
+    if (depth !== 8 || ![1, 3].includes(channels)) { return null; }
+    const fields = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: fields.getUint16(3), height: fields.getUint16(1), depth, channels };
+}
+
 /* eslint-enable no-magic-numbers */
 
 function unknownFormatCode(prefix) {
@@ -19,4 +34,4 @@ function unknownFormatCode(prefix) {
     return recognized ? "damaged" : "not-an-image";
 }
 
-module.exports = { PNG_SIGNATURE, SIGNATURE_BYTES, unknownFormatCode };
+module.exports = { PNG_SIGNATURE, SIGNATURE_BYTES, pdfJpegFrameLength, pdfJpegFrame, unknownFormatCode };

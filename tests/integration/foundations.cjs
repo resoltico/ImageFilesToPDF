@@ -27,7 +27,7 @@ function fixture(context, temporary = os.tmpdir()) {
     const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: config, XDG_STATE_HOME: state };
     const exact = (name) => ({ kind: "file", path: path.join(root, name) });
     function machine(operation, request, status, extra = {}) {
-        const input = JSON.stringify({ schemaVersion: 2, destination: { kind: "beside-sources" }, ...request });
+        const input = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", destination: { kind: "beside-sources", mode: "combined" }, ...request });
         const child = spawnSync(process.execPath, [cli, "machine", operation, "--request", "-"],
             { cwd: root, env: { ...env, ...extra }, input, encoding: "utf8", timeout: 60000 });
         assert.ifError(child.error);
@@ -135,7 +135,7 @@ test("read-only inputs use Downloads per PDF and an exact save ignores that rout
     fs.chmodSync(album, 0o555);
     try {
         assert.throws(() => fs.writeFileSync(path.join(album, "control"), ""), { code: "EACCES" });
-        const result = machine("convert", { inputs: [album, writable], settings: { mode: "separate" } }, 1);
+        const result = machine("convert", { inputs: [album, writable], destination: { kind: "beside-sources", mode: "separate" } }, 1);
         assert.equal(result.documents.length, 3);
         assert.deepEqual(result.documents.slice(0, 2).map(({ recovery }) => path.dirname(recovery)), [downloads, downloads]);
         for (const { recovery, output } of result.documents) { pages(recovery ?? output, 1); }
@@ -143,7 +143,7 @@ test("read-only inputs use Downloads per PDF and an exact save ignores that rout
         fs.chmodSync(downloads, 0);
         const exactResult = machine("convert", { inputs: [writable], destination: exact("exact.pdf") }, 0);
         pages(exactResult.documents[0].output, 1);
-        const fallback = machine("convert", { inputs: [album], settings: { mode: "separate" } }, 1);
+        const fallback = machine("convert", { inputs: [album], destination: { kind: "beside-sources", mode: "separate" } }, 1);
         for (const { recovery } of fallback.documents) {
             assert.notEqual(path.dirname(recovery), downloads);
             pages(recovery, 1);
@@ -247,7 +247,7 @@ function overlappingSelection(context, variant) {
     const workspace = process.platform === "darwin" ? path.join(home, "Library", "Application Support", "Image Files to PDF") : state;
     const occupied = path.join(album, "page2.pdf");
     fs.writeFileSync(occupied, "pre-existing bytes");
-    const request = (inputs) => ({ inputs, recursive: true, settings: { mode: "separate" } });
+    const request = (inputs) => ({ inputs, recursive: true, destination: { kind: "beside-sources", mode: "separate" } });
     return { root, album, inner, ancestor, machine, occupied, workspace, request };
 }
 

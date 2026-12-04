@@ -136,6 +136,7 @@ test("late teardown and reporting faults keep a confirmed output and elapsed tim
         capabilities: caps, duration: () => ticks.shift(), close() { throw new Error("Helper close failed."); } });
     const result = failedRun(new Error("Transport failed."), receipt);
     assert.equal(result.documents[0].output, "/source.pdf");
+    assert.deepEqual(result.destination, { kind: "beside-sources", mode: "combined" });
     assert.equal(result.elapsedMs, 1500);
     assert.deepEqual(result.issues.map(({ stage }) => stage), ["cleanup", "reporting"]);
 });

@@ -1,5 +1,7 @@
 "use strict";
 
+const { INSPECTION_BUDGETS } = require("../core/limits.js");
+
 const MARKER_PREFIX = 0xff;
 const ESCAPED_PREFIX = 0;
 const FIRST_RESTART = 0xd0;
@@ -9,7 +11,7 @@ const START_OF_SCAN = 0xda;
 const DEFINE_LINES = 0xdc;
 const MARKER_SIZE = 2;
 const READ_BLOCK = 65536;
-const MAX_SEGMENTS = 4096;
+const MAX_SEGMENTS = INSPECTION_BUDGETS["jpeg-scan-budget"];
 
 function isScanMarker(marker) {
     return marker !== ESCAPED_PREFIX && (marker < FIRST_RESTART || marker > LAST_RESTART);
@@ -38,13 +40,14 @@ async function nextScanMarker(read, offset, end) {
 }
 
 function nextHeaderMarker(read, start, limit) {
-    const fillLimit = Math.min(start + MAX_SEGMENTS, limit - MARKER_SIZE);
+    const lastMarker = limit - MARKER_SIZE;
+    const fillLimit = Math.min(start + INSPECTION_BUDGETS["jpeg-fill-budget"], lastMarker);
     for (let offset = start; offset <= fillLimit; offset += 1) {
         const [prefix, marker] = read(offset, MARKER_SIZE);
         if (prefix !== MARKER_PREFIX) { return null; }
         if (marker !== MARKER_PREFIX) { return { marker, offset }; }
     }
-    return null;
+    return fillLimit < lastMarker ? { kind: "budget", code: "jpeg-fill-budget" } : null;
 }
 
 /** Start at the first scan. libvips separately validates the pixels. */
@@ -64,11 +67,11 @@ async function jpegStreamEnd({ read, scan }, start, limit) {
             ({ marker, offset } = next);
         } else {
             const next = nextHeaderMarker(read, offset, limit);
-            if (!next) { return null; }
+            if (!next || next.kind === "budget") { return next; }
             ({ marker, offset } = next);
         }
     }
-    return null;
+    return offset + MARKER_SIZE <= limit ? { kind: "budget", code: "jpeg-scan-budget" } : null;
 }
 
 module.exports = { jpegStreamEnd };
