@@ -99,6 +99,17 @@ test("a client that leaves before starting signals a lost connection", async () 
     assert.match(result.stderr, /did not complete/u);
 });
 
+test("a client that leaves while the engine is waiting for settings cannot publish", async (context) => {
+    const { folder, image } = workArea(context);
+    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }],
+        (event) => event.type === "settings-needed" ? null : []);
+    assert.equal(result.status, 0, result.stderr);
+    const outcome = result.received.at(-1);
+    assert.equal(outcome.type, "outcome");
+    assert.ok(outcome.receipt.issues.some(({ code, stage }) => code === "protocol" && stage === "transport"));
+    assert.deepEqual(fs.readdirSync(folder), ["photo.png"]);
+});
+
 test("Stop during the run ends it with what was done", async (context) => {
     const { image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {

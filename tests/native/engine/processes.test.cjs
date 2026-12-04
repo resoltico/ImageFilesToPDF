@@ -13,6 +13,7 @@ const path = require("node:path");
 const childProcess = require("node:child_process");
 const { EventEmitter, once } = require("node:events");
 const { PassThrough } = require("node:stream");
+const { Buffer } = require("node:buffer");
 const { setTimeout: delay } = require("node:timers/promises");
 const { performance } = require("node:perf_hooks");
 const test = require("node:test");
@@ -305,5 +306,29 @@ test("a killed command with no close acknowledgement retains its original failur
         });
         assert.ok(child.stdout.destroyed && child.stderr.destroyed);
         assert.equal(child.unref.mock.callCount(), 1);
+    } finally { commands.close(); }
+});
+
+test("late output overflow preserves the first error and the existing drain deadline", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const child = Object.assign(new EventEmitter(), {
+        exitCode: 1, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
+        kill: context.mock.fn(() => false), unref: context.mock.fn()
+    });
+    context.mock.method(childProcess, "spawn", () => child);
+    const commands = freshProcesses().commandSession();
+    try {
+        const response = commands.request(node(""));
+        child.emit("error", new Error("first failure"));
+        child.emit("exit", 1, null);
+        context.mock.timers.tick(DRAIN_MS - 1);
+        child.stdout.write(Buffer.alloc(9 * 1024 * 1024));
+        child.emit("error", new Error("later failure"));
+        assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);
+        assert.equal(child.stdout.destroyed, false);
+        context.mock.timers.tick(1);
+        assert.deepEqual(await response, { status: 1, signal: null, error: "first failure",
+            settlement: "uncertain", stdout: "", stderr: "" });
+        assert.equal(child.stdout.destroyed, true);
     } finally { commands.close(); }
 });

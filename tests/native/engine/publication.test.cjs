@@ -1,10 +1,8 @@
 "use strict";
 
 /*
- * Putting a finished PDF in place on the real filesystem: comparing names a
- * folder treats as the same, claiming the name, and the staging area beside
- * it. Changes happen to real files at the moment the code looks; the macOS and
- * Windows helpers are stand-ins that move real files and report as they would.
+ * Publication and staging on the real filesystem. Stand-in platform helpers
+ * move real files and report what the operating system would report.
  */
 
 const assert = require("node:assert/strict");
@@ -32,7 +30,6 @@ function operations(helpers = {}) {
     const files = localFilesystem(null, null);
     return { files, ...destinationOperations(files, helpers.mac ?? null, helpers.windows ?? null) };
 }
-
 
 test("a file that cannot be looked at is a fault, and one that is not there is unknown", { skip: !POSIX || process.getuid?.() === 0 }, (context) => {
     const base = folder(context);
@@ -65,9 +62,11 @@ test("a link claim reports what the filesystem said, and what it did not do", (c
     assert.equal(onWindows.link(`${base}/staged.pdf`, `${base}/same.pdf`).state, "unknown", "the target is the source itself");
     context.mock.method(fs, "lstatSync", (file, ...rest) => {
         if (String(file).endsWith("/broken.pdf")) { throw Object.assign(new Error("unreadable"), { code: "EIO" }); }
-        return lstatSync(file, ...rest);
+        const stat = lstatSync(file, ...rest);
+        return file === `${base}/other.pdf` ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { ino: 0n }) : stat;
     });
     assert.equal(onWindows.link(`${base}/staged.pdf`, `${base}/broken.pdf`).state, "unknown");
+    assert.equal(onWindows.link(`${base}/staged.pdf`, `${base}/other.pdf`).state, "unknown", "a target with no verified identity");
 });
 
 test("a real link collision remains uncertain when the target cannot be re-observed", { skip: !POSIX }, (context) => {
@@ -184,6 +183,9 @@ test("a published PDF must be the file expected, under one name only", (context)
     fs.writeFileSync(`${base}/out.pdf`, "pdf");
     const expected = publication.facts(`${base}/out.pdf`);
     assert.equal(publication.actualPath(`${base}/out.pdf`, expected), `${base}/out.pdf`);
+    assert.throws(() => publication.actualPath(`${base}/absent.pdf`, expected), isMessage("publishedPdfIdentityUnverified"));
+    fs.writeFileSync(`${base}/other.pdf`, "pdf");
+    assert.throws(() => publication.actualPath(`${base}/other.pdf`, expected), isMessage("publishedPdfIdentityUnverified"));
     assert.throws(() => publication.actualPath(`${base}/out.pdf`, { ...expected, size: 99 }), isMessage("publishedPdfIdentityUnverified"));
     const unicode = `${base}/\uFFFD.pdf`;
     fs.writeFileSync(unicode, "pdf");
@@ -285,8 +287,8 @@ test("staging cleanup removes an empty owned directory and refuses a regular fil
 
 function windowsBench(context) {
     const base = folder(context);
-    const files = localFilesystem(null, null);
-    const claim = (move, directoryIdentity = files.directoryIdentity, facts = pdfFacts) =>
+    const { files, publication } = operations();
+    const claim = (move, directoryIdentity = files.directoryIdentity, facts = publication.facts) =>
         windowsClaim({ move }, directoryIdentity, facts, () => undefined)(`${base}/staged.pdf`, `${base}/out.pdf`);
     const stage = () => { fs.rmSync(`${base}/out.pdf`, { force: true }); fs.writeFileSync(`${base}/staged.pdf`, "pdf"); };
     return { base, files, claim, stage };
@@ -311,9 +313,53 @@ test("a Windows move is judged by its reply and by the files", async (context) =
     stage();
     assert.equal((await claim(() => Promise.resolve({ ok: true, value: true }))).state, "unknown", "a success that left the source in place");
     stage();
+    assert.equal((await claim(moving({ ok: false, code: 5 }))).state, "unknown", "a refusal that changed the filesystem");
+    stage();
+    assert.equal((await claim(moving({ ok: true, value: false }))).state, "unknown", "a reply that does not confirm the move");
+    stage();
     assert.equal((await claim((from, to) => { fs.renameSync(from, to); fs.appendFileSync(to, "!"); return Promise.resolve({ ok: true, value: true }); })).state, "unknown");
     stage();
     assert.equal((await claim(() => Promise.reject(new Error("helper failed")))).diagnostic.message, "helper failed");
+});
+
+test("a Windows claim keeps its failed close as independent uncertainty", async (context) => {
+    const { claim, stage } = windowsBench(context);
+    stage();
+    const { closeSync } = fs;
+    const close = context.mock.method(fs, "closeSync", (fd) => {
+        closeSync(fd);
+        throw new Error("Handle close failed.");
+    });
+    const refusal = { ok: false, code: 5 };
+    const result = await claim(() => Promise.resolve(refusal));
+    close.mock.restore();
+    assert.deepEqual(result, { state: "unknown", diagnostic: {
+        previous: { state: "denied", diagnostic: refusal }, message: "Handle close failed."
+    } });
+});
+
+test("Windows publication cannot confirm a move once the held file no longer matches", async (context) => {
+    const base = folder(context);
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/output.pdf`;
+    fs.writeFileSync(from, "staged PDF");
+    const { publication } = operations({ windows: { move(source, target) {
+        fs.renameSync(source, target);
+        return Promise.resolve({ ok: true, value: true });
+    } } });
+    const result = await publication.rename(from, to);
+    assert.equal(result.state, "created");
+    try {
+        const { fstatSync } = fs;
+        const held = context.mock.method(fs, "fstatSync", (fd, ...options) => {
+            const stat = fstatSync(fd, ...options);
+            return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { size: stat.size + 1n });
+        });
+        assert.throws(() => publication.actualPath(to, result.claimed), isMessage("publishedPdfNameAmbiguous"));
+        held.mock.restore();
+        assert.equal(publication.actualPath(to, result.claimed), to);
+        assert.equal(fs.readFileSync(to, "utf8"), "staged PDF");
+    } finally { result.close(); }
 });
 
 test("a Windows move is not trusted when a folder or the source changes around it", async (context) => {

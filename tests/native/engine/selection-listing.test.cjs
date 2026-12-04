@@ -8,7 +8,7 @@ const test = require("node:test");
 const { execFileSync } = require("node:child_process");
 const { collectImageFiles } = require("../../../src/application/admission.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
-const { UserCanceled } = require("../../../src/core/errors.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { darwinHelper } = require("../../../src/engine/platform/darwin.js");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
@@ -287,8 +287,20 @@ test("a native name-read failure refuses the folder and preserves Stop separatel
     const { tree } = localFilesystem(windows, null);
     const expected = await tree.inspect(area.nested);
     assert.deepEqual(await tree.entries(area.nested, expected, true), { kind: "unreadable", path: area.nested });
+    windows.entries = () => { throw new OperationError("The native helper could not list the folder."); };
+    assert.deepEqual(await tree.entries(area.nested, expected, true), { kind: "unreadable", path: area.nested });
     windows.entries = () => { throw new UserCanceled(); };
     await assert.rejects(() => tree.entries(area.nested, expected, true), UserCanceled);
+});
+
+test("a refused hidden-status observation prevents folder enumeration", async (context) => {
+    const area = fixture(context);
+    const windows = { local: () => true,
+        hidden() { throw new OperationError("The native helper could not observe the folder."); },
+        entries() { assert.fail("A refused folder cannot be enumerated."); } };
+    const { tree } = localFilesystem(windows, null);
+    const expected = await tree.inspect(area.nested);
+    assert.deepEqual(await tree.entries(area.nested, expected, false), { kind: "unreadable", path: area.nested });
 });
 
 test("an oversized Windows listing refuses its own branch and keeps later sibling images", async (context) => {

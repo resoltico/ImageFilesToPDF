@@ -45,6 +45,34 @@ test("nested capture handles each close once and preserve all three failures in 
     assert.deepEqual(order, ["output", "input"]);
 });
 
+test("a rejection without a reason remains fatal when closing the handle also fails", async (context) => {
+    const { input } = fixture(context);
+    const handle = await fs.promises.open(input, "r");
+    const { close } = handle;
+    const closing = context.mock.method(handle, "close", async () => {
+        await close.call(handle);
+        throw Object.assign(new Error("Cannot close the source handle."), { code: "EIO" });
+    });
+    // eslint-disable-next-line prefer-promise-reject-errors -- Model a rejected operation without a fault value.
+    await assert.rejects(useFileHandle(handle, input, "preparation", () => Promise.reject()), (error) => {
+        assert.deepEqual(error.issues.map(({ code, message: text }) => [code, text]), [
+            ["fault", "Unknown error"], ["cleanup", "Cannot close the source handle."]
+        ]);
+        return true;
+    });
+    assert.equal(closing.mock.callCount(), 1);
+});
+
+test("a capture without a fault value propagates the original rejection", async (context) => {
+    const { input, output, sources } = fixture(context);
+    const admitted = await sources.facts(input);
+    const { open } = fs.promises;
+    // eslint-disable-next-line prefer-promise-reject-errors -- Model a rejected operation without a fault value.
+    context.mock.method(fs.promises, "open", (file, ...options) => file === input ? Promise.reject() : open(file, ...options));
+    await assert.rejects(sources.capture(input, output, admitted), (error) => error === undefined);
+    assert.equal(fs.existsSync(output), false);
+});
+
 test("capture refuses a different stored file after the exclusive copy handle closes", async (context) => {
     const { input, output, sources } = fixture(context);
     const { open } = fs.promises;
@@ -135,6 +163,22 @@ test("an invalid enumeration value surfaces the decoder fault", async (context) 
     context.mock.method(fs, "readdirSync", (target, ...args) =>
         target === directory && args[0]?.encoding === "buffer" ? [Symbol("invalid native entry")] : readdirSync(target, ...args));
     await assert.rejects(() => tree.entries(directory, expected, true), { code: "ERR_INVALID_ARG_TYPE" });
+});
+
+test("a decoder fault without a reason propagates separately from malformed UTF-8", async (context) => {
+    const { input } = fixture(context);
+    const directory = path.dirname(input);
+    const { tree } = localFilesystem(null, null);
+    const expected = await tree.inspect(directory);
+    // eslint-disable-next-line no-throw-literal -- Model a native decoder failure without a fault value.
+    context.mock.method(TextDecoder.prototype, "decode", () => { throw undefined; });
+    await assert.rejects(tree.entries(directory, expected, true), (error) => error === undefined);
+});
+
+test("an invalid macOS helper response makes a file unexaminable", async (context) => {
+    const { input } = fixture(context);
+    const { tree } = localFilesystem(null, { request: () => ({}) });
+    assert.equal((await tree.inspect(input)).kind, "unexaminable");
 });
 
 test("hydration can update the version while a same-size replacement cannot stand in for the source", async (context) => {

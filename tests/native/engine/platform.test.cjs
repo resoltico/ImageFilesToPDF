@@ -15,6 +15,7 @@ const { execFileSync } = require("node:child_process");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 const { resolvedSource } = require("../../../src/engine/paths.js");
 const { locations } = require("../../../src/engine/workspace-locations.js");
+const { workspaceStore } = require("../../../src/engine/workspaces.js");
 const { message } = require("../../../src/core/messages.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
@@ -42,10 +43,13 @@ function folder(context) {
     return fs.realpathSync(made);
 }
 
-test("with no search path at all, nothing is searched", (context) => {
-    const key = WINDOWS ? Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") : "PATH";
-    environment(context, { [key]: undefined });
+test("with no search path at all, nothing is searched", async (context) => {
+    const key = WINDOWS ? Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH" : "PATH";
+    environment(context, { [key]: undefined, IMAGE_FILES_TO_PDF_VIPSHEADER: undefined });
     assert.deepEqual(inheritedSearch(), [""]);
+    const commands = { checkpoint() { return undefined; }, request() { assert.fail("There is no tool to run."); } };
+    await assert.rejects(checkTools(commands, undefined, "inspection"), (error) =>
+        error.issues[0].code === "tool-missing" && error.issues[0].params.name === "vipsheader");
 });
 
 test("the Finder's search reads macOS path files, and skips what it cannot read", { skip: WINDOWS }, (context) => {
@@ -100,6 +104,17 @@ test("macOS permits parent traversal through the verified system aliases", { ski
         assert.equal(fs.realpathSync.native(alias), `/private${alias}`);
         assert.equal((await resolvedSource(`${alias}/../`, true, tree.inspect)).path, "/private/");
     }
+});
+
+test("the physical ancestors of a macOS system alias must still be directories", { skip: process.platform !== "darwin" }, (context) => {
+    const { checkedPath } = require("../../../src/engine/path-observation.js");
+    using directory = fs.mkdtempDisposableSync("/tmp/iftp-system-alias-");
+    assert.equal(checkedPath(directory.path, true).kind, "directory");
+    const { lstatSync } = fs;
+    const changed = context.mock.method(fs, "lstatSync", (file, ...rest) =>
+        file === "/private/tmp" ? lstatSync(__filename, ...rest) : lstatSync(file, ...rest));
+    try { assert.equal(checkedPath(directory.path, true).kind, "unexaminable"); }
+    finally { changed.mock.restore(); }
 });
 
 test("an access-denied real ancestor remains a refusal after a parent traversal", {
@@ -203,6 +218,7 @@ test("Downloads that cannot be found is no Downloads, and anything else that fai
     }
     const checked = (code) => ({ checked() { throw Object.assign(new Error(code), { code }); } });
     const helper = (downloads) => (WINDOWS ? { downloads: () => Promise.resolve(downloads) } : undefined);
+    assert.equal(await locations({ checked: () => ({ kind: "file" }) }, helper("C:\\Users\\x\\Downloads")).downloads(), null);
     if (WINDOWS) {
         assert.equal(await (locations(checked("ENOENT"), helper("C:\\Users\\x\\Downloads"))).downloads(), null);
         assert.equal(await (locations(checked("ENOENT"), helper(null))).downloads(), null, "a helper that knows no Downloads");
@@ -251,6 +267,15 @@ test("on Windows, the helper needs the system folder, and a fact it cannot give 
     await stopping.entries(folder(context));
     await stopping.close();
     await assert.rejects(stopping.downloads(), { name: "UserCanceled" });
+    await assert.rejects(stopping.move("C:/staged.pdf", "C:/output.pdf"), (error) =>
+        !(error instanceof UserCanceled), "a move failure must remain observable after Stop");
+});
+
+test("the Windows helper cannot start without SystemRoot", (context) => {
+    const { windowsNative } = require("../../../src/engine/platform/win32.js");
+    environment(context, { SystemRoot: undefined });
+    assert.throws(() => windowsNative({ stopped: () => false }),
+        (error) => error.message === message("windowsSystemDirectoryUnavailable"));
 });
 
 test("traversal observation distinguishes missing and denied paths from faults and Stop", async (context) => {
@@ -269,4 +294,54 @@ test("traversal observation distinguishes missing and denied paths from faults a
             await assert.rejects(() => resolve(input, true, inspect), (error) => error === fault);
         }
     }
+});
+
+test("a workspace cannot be made below a root that disappears", async (context) => {
+    const made = folder(context);
+    environment(context, { HOME: made, XDG_STATE_HOME: path.join(made, "state") });
+    const real = localFilesystem(null, null);
+    const root = WINDOWS ? "C:/" : "/";
+    if (WINDOWS) { environment(context, { LOCALAPPDATA: `${root}state` }); }
+    const files = { checked(candidate) {
+        if (candidate.startsWith(root)) { throw Object.assign(new Error("volume went away"), { code: "ENOENT" }); }
+        return real.checked(candidate);
+    } };
+    const windows = WINDOWS ? { local: () => Promise.resolve(true) } : null;
+    await assert.rejects(workspaceStore(files, null, windows), { message: message("workspaceParentUnverified") });
+});
+
+test("a workspace preserves conflicting parent and root files", { skip: WINDOWS }, async (context) => {
+    const made = folder(context);
+    environment(context, { HOME: made, XDG_STATE_HOME: path.join(made, "state") });
+    const { root } = locations(localFilesystem(null, null), null);
+    const parent = path.dirname(root);
+    fs.mkdirSync(path.dirname(parent), { recursive: true });
+    fs.writeFileSync(parent, "parent file");
+    await assert.rejects(workspaceStore(localFilesystem(null, null), null, null), { message: message("workspaceParentUnverified") });
+    assert.equal(fs.readFileSync(parent, "utf8"), "parent file");
+    fs.unlinkSync(parent);
+    fs.mkdirSync(parent);
+    fs.writeFileSync(root, "root file");
+    await assert.rejects(workspaceStore(localFilesystem(null, null), null, null), { message: message("workspaceStorageUnverified") });
+    assert.equal(fs.readFileSync(root, "utf8"), "root file");
+});
+
+test("a denied parent inspection is reported, and a private-looking root with a different owner is refused", {
+    skip: WINDOWS
+}, async (context) => {
+    const made = folder(context);
+    environment(context, { HOME: made, XDG_STATE_HOME: path.join(made, "state") });
+    const files = localFilesystem(null, null);
+    const { root } = locations(files, null);
+    const parent = `${path.dirname(root)}/`;
+    const denied = Object.assign(new Error("denied parent inspection"), { code: "EACCES" });
+    await assert.rejects(workspaceStore({ checked: (file) => {
+        if (file === parent) { throw denied; }
+        return files.checked(file);
+    } }, null, null), (error) => error === denied);
+
+    await assert.rejects(workspaceStore({ checked: (file) => {
+        const observation = files.checked(file);
+        return file === root ? { ...observation, stats: { ...observation.stats, uid: BigInt(process.getuid()) + 1n } } : observation;
+    } }, null, null), { message: message("workspaceStorageNotPrivate") });
 });

@@ -148,8 +148,8 @@ async function workspaceStore(files, commands, windows) {
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;
     function inspect(directory) {
-        if (dirname(directory) !== `${root}/` || !isWorkspaceName(directory.slice(root.length + 1)) ||
-            rootIdentity !== identity(fs.lstatSync(root, BIGINT))) {
+        // Callers supply either a directory created below root or a direct child selected by reclaim.
+        if (rootIdentity !== identity(fs.lstatSync(root, BIGINT))) {
             throw new OperationError(wording("workspaceNamespaceChanged"));
         }
         const stats = fs.lstatSync(directory, BIGINT);

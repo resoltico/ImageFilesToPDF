@@ -366,3 +366,16 @@ test("the reporting entry point renders the chosen locale without changing the m
     assert.equal(await produce(true, "en-IN"), await produce(true, "fr-FR"));
     assert.equal(JSON.parse(await produce(true, "en-IN")).elapsedMs, envelope.elapsedMs);
 });
+
+test("human reporting escapes a diagnostic without template parameters", async () => {
+    const { Writable } = require("node:stream");
+    const { report } = require("../../../src/cli/transport.js");
+    const chunks = [];
+    const output = new Writable({
+        write(chunk, encoding, done) { chunks.push(chunk.toString("utf8")); done(); }
+    });
+    const outcome = { state: "incomplete", documents: [], rejected: [], diagnostics: [],
+        issues: [{ code: "fault", stage: "setup", message: "Invalid\u001b[0m output." }] };
+    await report({ operation: "plan", machine: false, locale: "en-US" }, outcome, output, output);
+    assert.match(chunks.join(""), /Invalid\\u\{1b\}\[0m output\./u);
+});
