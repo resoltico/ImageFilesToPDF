@@ -28,11 +28,9 @@ test("the macOS helper refuses existing names and renames a private file to a fr
 test("a malformed rename reply poisons the native helper instead of acknowledging a claim", async (context) => {
     const { helperSession } = transport;
     let response = null;
-    context.mock.method(transport, "helperSession", (file, args, options) => {
-        const reply = JSON.stringify(`${JSON.stringify(response)}\n`);
-        const script = `process.stdin.once("data", () => { process.stdout.write(${reply}); });`;
-        return helperSession(process.execPath, ["-e", script], options);
-    });
+    const script = 'process.stdin.once("data", () => { process.stdout.write(process.argv[1] + "\\n"); });';
+    context.mock.method(transport, "helperSession", (file, args, options) =>
+        helperSession(process.execPath, ["-e", script, "--", JSON.stringify(response)], options));
     const adapter = require.resolve("../../../src/engine/platform/darwin.js");
     delete require.cache[adapter];
     context.after(() => { delete require.cache[adapter]; });
