@@ -107,7 +107,7 @@ function packWithNpm(args, cwd) {
     return entry ? execFileSync(process.execPath, [path.resolve(entry), ...args], options) : execFileSync("npm", args, options);
 }
 
-/** npm pack writes fixed timestamps, so the same inputs and npm version give the same bytes. */
+// The release workflow owns the canonical packer. Gzip bytes also depend on its Node runtime and zlib.
 const PACK_REPORT_ERROR = "Unrecognized npm pack report. Run packaging with the pinned npm executable and check npm_execpath.";
 
 function parsePackOutput(output) {

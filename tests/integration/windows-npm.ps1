@@ -56,7 +56,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Conversion through the .cmd launcher exited $LASTEXITCODE." }
     $receipt = $utf8.GetString([IO.File]::ReadAllBytes($receiptFile)) | ConvertFrom-Json
     if ($receipt.state -ne 'complete' -or -not [IO.File]::Exists($receipt.documents[0].output)) { throw 'The conversion receipt is not complete.' }
-    if ($receipt.schemaVersion -ne 3 -or $receipt.toolVersion -ne $version -or $receipt.settings.mode -ne 'separate') {
+    if ($receipt.schemaVersion -ne 3 -or $receipt.toolVersion -ne $version -or $receipt.destination.mode -ne 'separate') {
         throw 'The packaged conversion has inconsistent provenance.'
     }
     & pdfcpu validate --mode=strict $receipt.documents[0].output

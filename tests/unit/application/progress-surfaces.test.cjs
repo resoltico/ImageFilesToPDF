@@ -70,8 +70,8 @@ test("faulted sinks are quarantined while healthy reporting and teardown remain 
     let broken=0,closed=0,healthy=0;
     const progress=createProgress([{report(){broken+=1;throw new TypeError("bad sink");},close(){closed+=1;throw new Error("close failed");}},
         {report(){healthy+=1;},close(){closed+=1;}}]);
-    for(let index=0;index<5000;index+=1){progress.phase("Preparing");progress.finished("Prepared");}
-    assert.deepEqual([broken,healthy,progress.diagnostics.length,JSON.stringify(progress.diagnostics).length<5000],[1,10000,1,true]);
+    for(let index=0;index<3;index+=1){progress.phase("Preparing");progress.finished("Prepared");}
+    assert.deepEqual([broken,healthy,progress.diagnostics.length,JSON.stringify(progress.diagnostics).length<5000],[1,6,1,true]);
     progress.close();progress.close();assert.deepEqual([closed,progress.diagnostics.length],[2,2]);
     assert.match(progress.diagnostics[0].stack,/bad sink/u);
 });

@@ -2,9 +2,10 @@
 const { message } = require("./messages.js");
 const { OperationError } = require("./errors.js");
 
+const { INSPECTION_BUDGETS } = require("./limits.js");
 const { PNG_SIGNATURE } = require("./raster-signatures.js");
 const MAX_CHUNK_LENGTH = 0x7fffffff;
-const MAX_CHUNKS = 131072;
+const MAX_CHUNKS = INSPECTION_BUDGETS["png-chunk-budget"];
 const CHUNK_HEADER = 8;
 const CRC_BYTES = 4;
 const CONTROL_SIZE = { acTL: 8, fcTL: 26, IEND: 0, IHDR: 13 };
@@ -13,7 +14,7 @@ const FRAME_FIELDS = { width: 4, height: 8, xOffset: 12, yOffset: 16, dispose: 2
 const LAST_DISPOSE_OP = 2;
 
 function requirePng(ok) {
-    if (!ok) { throw new OperationError(message("pngStructureUnverified")); }
+    if (!ok) { throw new OperationError(message("pngStructureUnverified"), { evidence: "damaged-source" }); }
 }
 
 function readAt(reader, size, position) {
@@ -119,6 +120,6 @@ function inspectPng(reader, fileSize) {
         observeChunk(reader, offset, chunk, state);
         offset = chunk.end;
     }
-    throw new OperationError(message("pngStructureChunkLimit"));
+    return { kind: "budget", code: "png-chunk-budget" };
 }
 module.exports = { inspectPng };

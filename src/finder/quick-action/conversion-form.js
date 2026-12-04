@@ -1,32 +1,36 @@
 "use strict";
 
-const { AUTOMATIC_DESTINATION } = require("../../core/conversion-request.js");
+const { AUTOMATIC_DESTINATION, DESTINATIONS, besideSources } = require("../../core/conversion-request.js");
 const { isSeparateMode } = require("../../core/settings.js");
 const { UserCanceled } = require("../../core/errors.js");
-const { issueMessages } = require("../../core/messages.js");
+const { message } = require("../../core/messages.js");
 const { settingsModal } = require("./appkit.js");
 const { MODAL_UNAVAILABLE } = require("./objc-bridge.js");
-const { nativeDestination, chooseDestination, confirmPreview, previewText } = require("./save-destination.js");
+const { nativeDestination, chooseDestination, confirmPreview, previewText, previewIssues } = require("./save-destination.js");
 const { readAnswers } = require("./settings-model.js");
 const { displayPath } = require("../../core/display-path.js");
 
 const FIRST_BUTTON = 1000;
 const ACTIONS = ["submit", "cancel", "choose", "automatic"];
+const [FOLDER_FIELD, FILENAME_FIELD] = DESTINATIONS.file.form;
 const STALE_PREVIEW = "The previous preview is stale. Preview the current draft before creating PDFs.";
 
 function sameDraft(left, right) {
-    return JSON.stringify(left) === JSON.stringify(right);
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key]);
 }
 
 function openDraft(bridge, spec, createModal = settingsModal) {
     const modal = createModal(bridge, {
         ...spec, detail: "Choose the settings and destination, then preview.",
+        rows: [...spec.rows, { key: FILENAME_FIELD, kind: "text", label: `${message("destinationFilenameLabel")}:`, value: "Images.pdf", hint: message("destinationFilenameHint") }],
         buttons: ["Preview", "Cancel", "Save to…", "Beside Sources"]
     });
     const details = modal.built.details.documentView;
     const primary = modal.alert.buttons.objectAtIndex(0);
     return {
-        show(note, label, onEdit, { problems, focusInvalid } = {}) {
+        show(note, label, onEdit, { problems, focusInvalid, filenameVisible } = {}) {
+            modal.setRowVisible(FILENAME_FIELD, filenameVisible);
             details.string = note;
             primary.title = label;
             modal.showProblems(problems, focusInvalid);
@@ -53,18 +57,30 @@ function openDraft(bridge, spec, createModal = settingsModal) {
 }
 
 function displayDraft(destination, review, issues, locale) {
-    const path = destination.path ? displayPath(destination.path) : "Beside Sources";
-    return [`Destination: ${path}`, review, issues && issueMessages(issues, locale)].filter(Boolean).join("\n\n");
+    const folder = destination[FOLDER_FIELD] ?? destination.path;
+    const path = folder ? displayPath(folder) : "Beside Sources";
+    return [`Destination: ${path}`, review, previewIssues(issues, locale)].filter(Boolean).join("\n\n");
+}
+
+function namedDestination(destination, answers) {
+    return destination.kind === "file" && Object.hasOwn(answers, FILENAME_FIELD)
+        ? { ...destination, [FILENAME_FIELD]: answers[FILENAME_FIELD] } : destination;
+}
+
+function formAnswers(answers) {
+    const settings = { ...answers };
+    delete settings[FILENAME_FIELD];
+    return settings;
 }
 
 function matchesDraft(submitted, settings, destination, changedMode) {
-    return !changedMode && sameDraft(submitted, { settings, destination });
+    return !changedMode && Boolean(submitted && settings) && sameDraft(submitted.settings, settings) && sameDraft(submitted.destination, destination);
 }
 
 function draftFeedback({ submitted, destination, note, problems, primary, locale }) {
     return (answers, changedMode, edited) => {
-        const current = readAnswers(answers);
-        const target = changedMode ? AUTOMATIC_DESTINATION : destination;
+        const current = readAnswers(formAnswers(answers));
+        const target = changedMode ? besideSources(answers.mode) : namedDestination(destination, answers);
         if (submitted && (edited || !matchesDraft(submitted, current.settings, target, changedMode))) {
             return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems, locale), problems: current.problems };
         }
@@ -80,21 +96,23 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
     let pending = null;
 
     function readDraft(next) {
-        const { settings, problems } = readAnswers(next.answers);
+        const answers = formAnswers(next.answers);
+        const { settings, problems } = readAnswers(answers);
         if (!settings) { return { problems }; }
 
         const earlier = destination;
         const changedMode = next.modeChanged || settings.mode !== mode;
-        if (changedMode) { destination = AUTOMATIC_DESTINATION; }
+        if (changedMode) { destination = besideSources(settings.mode); }
         ({ mode } = settings);
 
         const chosen = next.action === "choose" ? modal.choose(settings, destination) : undefined;
         if (chosen) { destination = chosen; }
-        if (next.action === "automatic") { destination = AUTOMATIC_DESTINATION; }
+        if (next.action === "automatic") { destination = besideSources(settings.mode); }
+        destination = namedDestination(destination, next.answers);
 
         const selected = chosen || next.action === "automatic";
         return { changedMode, refresh: selected && !sameDraft(earlier, destination),
-            draft: { answers: next.answers, settings, destination, action: next.action } };
+            draft: { answers, settings, destination, action: next.action } };
     }
 
     function edit({ review = "", issues, submitted }) {
@@ -105,7 +123,7 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
         for (;;) {
             const primary = ready ? "Create" : "Preview";
             const feedback = draftFeedback({ submitted, destination, note, problems, primary, locale });
-            const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid });
+            const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid, filenameVisible: destination.kind === "file" });
             if (!next) { return null; }
 
             const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);
@@ -134,7 +152,7 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
         },
         destination(settings) {
             if (!modal) {
-                if (mode !== settings.mode) { destination = AUTOMATIC_DESTINATION; }
+                if (mode !== settings.mode) { destination = besideSources(settings.mode); }
                 ({ mode } = settings);
                 destination = chooseDestination(app, settings, destination);
             }

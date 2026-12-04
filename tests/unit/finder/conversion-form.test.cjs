@@ -5,10 +5,10 @@ const assert = require("node:assert/strict");
 const { conversionForm } = require("../../../src/finder/quick-action/conversion-form.js");
 const { defaultAnswers } = require("../../../src/finder/quick-action/settings-model.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
-const { createFakeObjC } = require("../ports/fake-objc.cjs");
 
 const exact = { kind: "file", path: "/case/annex.pdf" };
-const automatic = { kind: "beside-sources" };
+const automatic = { kind: "beside-sources", mode: "combined" };
+const separateAutomatic = { ...automatic, mode: "separate" };
 const makePlan = (destination, settings = DEFAULT_SETTINGS) => ({
     destination, settings,
     documents: [{ target: { kind: { file: "exact-file", directory: "exact-directory" }[destination.kind] ?? "automatic",
@@ -38,7 +38,7 @@ function form({ actions, choices = [] }) {
 }
 
 test("the conversion form keeps the same controls through exact selection, chooser cancellation, preview and consent", () => {
-    const { port, displays, choosers, opened } = form({
+    const { port, displays, choosers, feedback, opened } = form({
         actions: [step("choose"), step("choose"), step("submit")], choices: [exact, null]
     });
     const first = port.present({}, {});
@@ -48,6 +48,7 @@ test("the conversion form keeps the same controls through exact selection, choos
     assert.equal(opened(), 1);
     assert.deepEqual(choosers, [{ mode: "combined", draft: automatic }, { mode: "combined", draft: exact }]);
     assert.deepEqual(displays.map(({ label }) => label), ["Preview", "Create", "Create"]);
+    assert.deepEqual(feedback.map(({ filenameVisible }) => filenameVisible), [false, true, true]);
     assert.ok(displays.slice(1).every(({ note }) => note.includes("Exact PDF destination: /case/annex.pdf.\n/input/photo.png")));
 });
 
@@ -60,7 +61,7 @@ test("changed settings or mode require another engine preview before Create", ()
     });
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.deepEqual(choosers[1], { mode: "separate", draft: automatic });
+    assert.deepEqual(choosers[1], { mode: "separate", draft: separateAutomatic });
     assert.deepEqual(port.present({}, {}).destination, directory);
     assert.equal(port.preview(makePlan(directory, separate), []), true);
     assert.match(displays.at(-1).note, /Destination: \/elsewhere/u);
@@ -68,7 +69,7 @@ test("changed settings or mode require another engine preview before Create", ()
 });
 
 test("occupied preview stays on Preview and reports the active issue", () => {
-    const { port, displays } = form({ actions: [step("choose"), step("automatic"), step("submit")], choices: [exact] });
+    const { port, displays } = form({ actions: [step("choose"), step("automatic", { filename: "ignored.pdf" }), step("submit", { filename: "ignored.pdf" })], choices: [exact] });
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), [{ code: "output-exists", message: "That exact target is occupied." }]), false);
     assert.equal(displays.at(-1).label, "Preview");
@@ -86,6 +87,12 @@ test("field validation keeps the draft alive, and native unavailability falls ba
     assert.deepEqual(port.destination(DEFAULT_SETTINGS), automatic);
 });
 
+test("drafts with extra fields require a new preview", () => {
+    const { inspectModule } = require("../ports/inspect-module.cjs");
+    const { sameDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["sameDraft"]);
+    assert.equal(sameDraft({ mode: "combined" }, { mode: "combined", quality: 82 }), false);
+});
+
 function nativeAdapter(responses) {
     const { inspectModule } = require("../ports/inspect-module.cjs");
     const { openDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["openDraft"]);
@@ -100,6 +107,7 @@ function nativeAdapter(responses) {
     let unchangedEdit = false;
     let committed = defaultAnswers();
     const highlighting = [];
+    const visibility = [];
     const reads = [];
     const fakeModal = (unused, spec) => {
         shown = spec;
@@ -115,22 +123,28 @@ function nativeAdapter(responses) {
                 return response;
             },
             answers(commit = true) { reads.push(commit); return commit ? committed : defaultAnswers(); },
+            setRowVisible(field, visible) { visibility.push([field, visible]); },
             showProblems(problems, focusInvalid) { highlighting.push({ problems, focusInvalid }); } };
     };
     const ns = Object.assign((value) => value, {
-        NSSavePanel: { savePanel: { runModal: 1, URL: { path: exact.path } } }, NSModalResponseOK: 1
+        NSOpenPanel: { openPanel: { runModal: 1, URL: { path: "/case" } } }, NSModalResponseOK: 1
     });
-    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, {}, fakeModal);
-    return { native, shown, details, primary, written, highlighting, reads,
+    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, { rows: [{ key: "quality" }] }, fakeModal);
+    return { native, shown, details, primary, written, highlighting, reads, visibility,
         setCommitted(answers) { committed = answers; }, enableUnchangedEdit() { unchangedEdit = true; } };
 }
 
 test("the native form adapter keeps footer actions, preview text and mode invalidation on one alert", () => {
-    const { native, shown, details, primary } = nativeAdapter([1000, 1002, 1003, 1001, 2000, -1001]);
-    assert.deepEqual(native.choose(DEFAULT_SETTINGS, automatic), exact);
+    const { native, shown, details, primary, visibility } = nativeAdapter([1000, 1002, 1003, 1001, 2000, -1001]);
+    assert.deepEqual(native.choose(DEFAULT_SETTINGS, automatic), { kind: "file", folder: "/case" });
     assert.deepEqual(shown.buttons, ["Preview", "Cancel", "Save to…", "Beside Sources"]);
+    assert.deepEqual(shown.rows, [
+        { key: "quality" },
+        { key: "filename", kind: "text", label: "PDF filename:", value: "Images.pdf", hint: "Include .pdf." }
+    ]);
     assert.equal(shown.detail, "Choose the settings and destination, then preview.");
-    const unchanged = native.show("Engine checked the exact path", "Create");
+    const unchanged = native.show("Engine checked the exact path", "Create", undefined, { filenameVisible: true });
+    assert.deepEqual(visibility, [["filename", true]]);
     assert.equal(unchanged.action, "submit");
     assert.equal(unchanged.modeChanged, false);
     assert.equal(unchanged.edited, false);
@@ -253,7 +267,7 @@ test("the detected mode can invalidate approval even when the native change noti
     assert.equal(displays[0].note, "Destination: Beside Sources");
     assert.equal(port.preview(makePlan(exact), []), false);
     assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nExact PDF destination: /case/annex.pdf.\n/input/photo.png");
-    assert.deepEqual(port.present({}, {}).destination, automatic);
+    assert.deepEqual(port.present({}, {}).destination, separateAutomatic);
 });
 
 test("a native mode change clears an exact draft even if the user switches back before accepting", () => {
@@ -261,6 +275,37 @@ test("a native mode change clears an exact draft even if the user switches back 
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), []), false);
     assert.deepEqual(port.present({}, {}).destination, automatic);
+});
+
+test("typing an invalid value on an approved preview immediately removes Create", () => {
+    const invalid = { ...step("submit"), observe(feedback) {
+        const response = feedback({ ...defaultAnswers(), quality: "bad" }, false, false);
+        assert.equal(response.label, "Preview");
+        assert.equal(response.problems[0].field, "quality");
+    } };
+    const { port } = form({ actions: [step("submit"), invalid] });
+    port.present({}, {});
+    assert.equal(port.preview(makePlan(automatic), []), true);
+});
+
+test("the inline filename changes exact intent and does not become a page setting", () => {
+    const chooser = { kind: "file", folder: "/case" };
+    const plan = makePlan({ kind: "file", path: "/case/Exact.PDF" });
+    const { mode, ...settings } = plan.settings;
+    plan.settings = { ...settings, mode };
+    const { port } = form({ actions: [
+        step("choose", { filename: "Exact.PDF" }),
+        step("submit", { filename: "Other.pdf" }),
+        step("submit", { filename: "Other.pdf" })
+    ], choices: [chooser] });
+    const first = port.present({}, {});
+    assert.deepEqual(first.destination, { ...chooser, filename: "Exact.PDF" });
+    assert.equal(Object.hasOwn(first.answers, "filename"), false);
+    assert.equal(port.preview(plan, []), false);
+    const revised = port.present({}, {});
+    assert.deepEqual(revised.destination, { ...chooser, filename: "Other.pdf" });
+    assert.equal(Object.hasOwn(revised.settings, "filename"), false);
+    assert.equal(port.preview(makePlan({ kind: "file", path: "/case/Other.pdf" }, { ...settings, mode }), []), true);
 });
 
 test("editing another setting after preview requires a second, matching consent", () => {
@@ -278,7 +323,7 @@ test("changing mode while choosing then canceling clears the previous path and p
     });
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.deepEqual(port.present({}, {}).destination, automatic);
+    assert.deepEqual(port.present({}, {}).destination, separateAutomatic);
     assert.equal(displays.at(-1).label, "Preview");
     assert.doesNotMatch(displays.at(-1).note, /annex\.pdf/u);
 });
@@ -293,29 +338,6 @@ test("the stepwise fallback can confirm the engine preview when the form is unav
     assert.equal(port.preview(plan, [], selection), true);
     assert.match(details.join("\n"), /Occupancy could not be verified/u);
     assert.match(details.join("\n"), /Skipped \/case\/note\.txt/u);
-});
-
-test("the stepwise destination draft survives revision in the same mode and clears on a mode change", () => {
-    const bridge = createFakeObjC();
-    bridge.ns.NSSavePanel = { savePanel: { runModal: 1, URL: { path: exact.path } } };
-    bridge.ns.NSModalResponseOK = 1;
-    bridge.ns.NSURL = { fileURLWithPath: (path) => path };
-    const prior = { ObjC: globalThis.ObjC, $: globalThis.$ };
-    const defaults = [];
-    const app = {
-        displayDialog(_note, { defaultButton }) {
-            defaults.push(defaultButton);
-            return { buttonReturned: defaults.length <= 2 ? "Save to…" : "Beside Sources" };
-        }
-    };
-    Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
-    try {
-        const editor = conversionForm(app);
-        assert.deepEqual(editor.destination(DEFAULT_SETTINGS), exact);
-        assert.deepEqual(editor.destination(DEFAULT_SETTINGS), exact);
-        assert.deepEqual(editor.destination({ ...DEFAULT_SETTINGS, mode: "separate" }), automatic);
-        assert.deepEqual(defaults, ["Beside Sources", "Save to…", "Beside Sources"]);
-    } finally { Object.assign(globalThis, prior); }
 });
 
 for (const action of ["automatic", "choose"]) {

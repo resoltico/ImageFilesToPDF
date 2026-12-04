@@ -47,12 +47,10 @@ function formSize(rowCount) {
     };
 }
 
-// The name of a setting, in the column before its control.
 function labelRect(index, rowCount) {
     return rowRect(index, rowCount, 0, LABEL_WIDTH);
 }
 
-// The column a control is laid out in, whatever width it ends up taking.
 function controlRect(index, rowCount) {
     return rowRect(index, rowCount, CONTROL_LEFT, CONTROL_WIDTH);
 }
@@ -202,8 +200,14 @@ function addNumber(context, row, rect) {
         make: (frame) => context.widgets.makeField(context.ns, row.value, frame)
     });
 }
+function addText(context, row, rect) {
+    const control = context.widgets.makeField(context.ns, row.value, rect);
+    context.view.addSubview(control);
+    return { control };
+}
 
 const ADD_ROW = {
+    text: addText,
     choice: addChoice,
     color: addColor,
     number: addNumber
@@ -242,7 +246,6 @@ function modeController(bridge, built, spec) {
     return controller;
 }
 
-
 function buildForm(bridge, spec, widgets) {
     const rowCount = spec.rows.length;
     const { width, height } = formSize(rowCount);
@@ -254,13 +257,11 @@ function buildForm(bridge, spec, widgets) {
     const context = { ns: bridge.ns, objc: bridge.objc, widgets, view };
     const controls = {};
     const renderProblems = {};
+    const rowViews = {};
 
     spec.rows.forEach((row, index) => {
-        view.addSubview(widgets.makeLabel(
-            bridge.ns,
-            row.label,
-            labelRect(index, rowCount)
-        ));
+        const label = widgets.makeLabel(bridge.ns, row.label, labelRect(index, rowCount));
+        view.addSubview(label);
 
         const { control, hint } = ADD_ROW[row.kind](
             context,
@@ -282,10 +283,12 @@ function buildForm(bridge, spec, widgets) {
         };
         renderProblems[row.key](row.invalid ? "Invalid value. Correct this setting." : "");
         controls[row.key] = control;
+        rowViews[row.key] = [label, control, hint].filter(Boolean);
     });
 
     const built = {
         view, controls, details,
+        setRowVisible(key, visible) { for (const widget of rowViews[key]) { widget.hidden = !visible; } },
         showProblems(problems) {
             const byField = new Map(problems?.map((issue) => [issue.field ?? issue.key, issue.message]));
             for (const { key } of spec.rows) { renderProblems[key](byField.get(key) ?? ""); }
@@ -299,7 +302,6 @@ function buildForm(bridge, spec, widgets) {
 const { MODAL_UNAVAILABLE } = require("./objc-bridge.js");
 const { makeDetails, runDetailsModal } = require("./details-dialog.js");
 
-// Gathered into one object so a test can substitute the whole widget layer.
 const WIDGETS = {
     makeDetails,
     makeView,
@@ -342,7 +344,6 @@ function readControls(bridge, spec, controls, commit = true) {
 
     return answers;
 }
-
 function runWithEdits(bridge, { spec, built, primary }, run, changed) {
     const { ns, objc } = bridge;
     const { controller, controls } = built;
@@ -376,7 +377,7 @@ function settingsModal(bridge, spec, widgets = WIDGETS) {
     const focus = spec.rows.find((row) => row.invalid) ?? spec.rows.find((row) => row.kind === "number");
     alert.window.initialFirstResponder = controls[focus.key];
     const run = () => runDetailsModal(bridge, alert, [built.details]);
-    return { built, alert,
+    return { built, alert, setRowVisible: built.setRowVisible,
         run: (changed) => changed ? runWithEdits(bridge, { spec, built, primary: alert.buttons.objectAtIndex(0) }, run, changed) : run(),
         showProblems(problems, focusInvalid = false) {
             const first = built.showProblems(problems);

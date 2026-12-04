@@ -43,6 +43,7 @@ async function buildHarness(folder, engineBundle, plugins = []) {
         const { executableMemory } = require("./src/finder/quick-action/executable-choice.js");
         const { answerSettings } = require("./tests/integration/lib/settings-answers.js");
         const { progressText } = require("./src/core/progress.js");
+        const { dirname, basename } = require("./src/core/paths.js");
         const { DEFAULT_SETTINGS } = require("./src/core/settings.js");
         const bundle = ${JSON.stringify(engineBundle)};
         function run([temporaryDirectory, photos, refused, configuration]) {
@@ -78,7 +79,7 @@ async function buildHarness(folder, engineBundle, plugins = []) {
             };
             if (exactDestination) {
                 ports.conversionForm = () => ({
-                    destination: () => ({ kind: "file", path: exactDestination }),
+                    destination: () => ({ kind: "file", folder: dirname(exactDestination), filename: basename(exactDestination) }),
                     preview(plan, issues) {
                         previews.push({ plan, issues });
                         return issues.length === 0;

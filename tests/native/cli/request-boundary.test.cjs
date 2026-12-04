@@ -35,7 +35,7 @@ function machineRefusal(result, code, field) {
 
 test("machine plan refuses mistyped fields before opening a plan", (context) => {
     const { run } = fixture(context);
-    const base = { schemaVersion: 2, inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
+    const base = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
     const args = ["machine", "plan", "--request", "-"];
     const valid = run(args, JSON.stringify(base));
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -104,7 +104,7 @@ test("human plans preserve settings from a local file URL and apply typed flags"
     const invalid = run([...args, "--quality", "17.5"]);
     assert.equal(invalid.status, 2, invalid.stderr + invalid.stdout);
     assert.equal(invalid.stdout, "");
-    assert.match(invalid.stderr, /`quality` must be a JSON number/u);
+    assert.match(invalid.stderr, /--quality must be a whole number/u);
     assert.deepEqual(fs.readdirSync(cwd).sort(), ["page settings.json", "source.png"]);
 });
 

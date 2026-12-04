@@ -1,6 +1,6 @@
 "use strict";
 
-const { DEFAULT_SETTINGS, PDF_MODE, validateSettings } = require("./settings.js");
+const { DEFAULT_SETTINGS, PDF_MODE } = require("./settings.js");
 const { readTimestamp } = require("./timestamps.js");
 const { basename } = require("./paths.js");
 const { utf8Length } = require("./utf8.js");
@@ -10,10 +10,24 @@ const { PathRefusal, PATH_PROBLEM } = require("./path-refusal.js");
 
 const MAX_FILENAME_BYTES = 255;
 const PDF_SUFFIX = ".pdf";
-const AUTOMATIC_DESTINATION = Object.freeze({ kind: "beside-sources" });
+const BESIDE_SOURCES = "beside-sources";
+const DESTINATIONS = Object.freeze({
+    file: { mode: PDF_MODE.combined, flag: "--output", form: ["folder", "filename"] },
+    directory: { mode: PDF_MODE.separate, flag: "--output-dir", form: ["path"] },
+    [BESIDE_SOURCES]: { flag: "--beside-sources", modes: Object.values(PDF_MODE), timestampMode: PDF_MODE.combined }
+});
 
-const DESTINATION_MODES = Object.freeze({ file: PDF_MODE.combined, directory: PDF_MODE.separate });
-const TIMESTAMP_DESTINATION = Object.freeze({ kind: AUTOMATIC_DESTINATION.kind, mode: PDF_MODE.combined });
+function besideSources(mode, timestamp) {
+    return { kind: BESIDE_SOURCES, mode: mode ?? DEFAULT_SETTINGS.mode, ...(timestamp === undefined ? {} : { timestamp }) };
+}
+
+const AUTOMATIC_DESTINATION = Object.freeze(besideSources());
+
+function pageSettings(settings) {
+    return Object.fromEntries(Object.entries(settings).filter(([field]) => field !== "mode"));
+}
+
+function modeFor(destination) { return DESTINATIONS[destination?.kind]?.mode ?? destination?.mode; }
 
 function requestIssue(code, field, id, params) {
     return { ...issueMessage(code, "request", id, params), field };
@@ -23,28 +37,58 @@ function invalidRequest(issues) {
     return new OperationError(issueMessages(issues), { issues });
 }
 
-function destinationIssues(settings, destination, timestamp) {
-    const issues = [];
-    const requiredMode = DESTINATION_MODES[destination.kind];
-    if (requiredMode && settings.mode !== requiredMode) {
-        issues.push(requestIssue("destination-mode", "destination", "destinationModeMismatch"));
+function requireTimestamp(timestamp) {
+    try { return readTimestamp(timestamp); }
+    catch (error) {
+        throw invalidRequest([{ code: "timestamp", stage: "request", field: "destination.timestamp", params: {}, message: error.message }]);
     }
-    if (destination.kind === "file") {
-        const name = basename(destination.path);
-        if (destination.path.endsWith("/") || name.length <= PDF_SUFFIX.length || !name.toLowerCase().endsWith(PDF_SUFFIX) ||
-            utf8Length(name) > MAX_FILENAME_BYTES) {
-            issues.push(requestIssue("destination-filename", "destination.path", "destinationFileRequired"));
-        }
-    }
-    if (timestamp !== undefined && (settings.mode !== TIMESTAMP_DESTINATION.mode || destination.kind !== TIMESTAMP_DESTINATION.kind)) {
-        issues.push(requestIssue("destination-timestamp", "timestamp", "destinationTimestampMismatch"));
-    }
-    return issues;
 }
 
-async function resolvedDestination(destination, resolve) {
-    if (destination.kind === "beside-sources") { return AUTOMATIC_DESTINATION; }
-    try { return { kind: destination.kind, path: await resolve(destination.path) }; }
+function nonempty(value) { return typeof value === "string" && value !== ""; }
+function exactFields(value, fields) { return Object.keys(value).every((key) => fields.includes(key)); }
+
+function validDestination(value, draft = false) {
+    if (!value || !Object.hasOwn(DESTINATIONS, value.kind)) { return false; }
+    const { modes, timestampMode, form } = DESTINATIONS[value.kind];
+    if (modes) {
+        return exactFields(value, ["kind", "mode", "timestamp"]) && modes.includes(value.mode) &&
+            (!Object.hasOwn(value, "timestamp") || value.mode === timestampMode && nonempty(value.timestamp));
+    }
+    const required = draft ? form : ["path"];
+    return exactFields(value, ["kind", ...required]) && required.every((field) => draft && field === "filename" ? typeof value[field] === "string" : nonempty(value[field]));
+}
+
+function requireDestination(value, draft = false) {
+    if (!validDestination(value, draft)) {
+        throw invalidRequest([requestIssue("request-destination", "destination", "destinationIntentRequired")]);
+    }
+    return Object.hasOwn(value, "timestamp")
+        ? besideSources(value.mode, requireTimestamp(value.timestamp)) : value;
+}
+
+function validFilename(name) {
+    return name.length > PDF_SUFFIX.length && name.toLowerCase().endsWith(PDF_SUFFIX) &&
+        !/[/\p{Cs}]/u.test(name) && !name.includes("\0") && utf8Length(name) <= MAX_FILENAME_BYTES;
+}
+
+function destinationIssues(destination) {
+    return destination.kind === "file" && (destination.path.endsWith("/") || !validFilename(basename(destination.path)))
+        ? [requestIssue("destination-filename", "destination.path", "destinationFileRequired")] : [];
+}
+
+async function resolvedDestination(value, resolve, draft = false) {
+    const destination = requireDestination(value, draft);
+    if (destination.kind === BESIDE_SOURCES) { return destination; }
+    let { path } = destination;
+    if (draft && destination.kind === "file") {
+        if (!validFilename(destination.filename) || /\p{Cc}/u.test(destination.filename)) {
+            throw invalidRequest([requestIssue("destination-filename", "filename", "destinationFileRequired")]);
+        }
+        // Resolve the folder first so URL syntax can never reinterpret literal filename bytes.
+        const folder = await resolvedDestination({ kind: "directory", path: destination.folder }, resolve);
+        path = `${folder.path.replace(/\/+$/u, "")}/${destination.filename}`;
+    }
+    try { return { kind: destination.kind, path: await resolve(path) }; }
     catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }
         const wording = {
@@ -54,26 +98,9 @@ async function resolvedDestination(destination, resolve) {
             [PATH_PROBLEM.link]: "destinationComponentUnverified",
             [PATH_PROBLEM.unexaminable]: "destinationComponentUnverified"
         };
-        throw invalidRequest([requestIssue("destination-path", "destination.path", wording[error.problem], { path: destination.path })]);
+        throw invalidRequest([requestIssue("destination-path", "destination.path", wording[error.problem], { path })]);
     }
 }
 
-function resolveSettings(destination, ...layers) {
-    const requiredMode = DESTINATION_MODES[destination.kind];
-    const validated = layers.map((layer) => validateSettings(layer, "keys", true));
-    const issues = validated.flatMap((layer) => layer.issues);
-    if (requiredMode && validated.some((layer) => Object.hasOwn(layer.settings ?? {}, "mode"))) {
-        issues.push(requestIssue("destination-mode", "mode", "destinationModeInferred"));
-    }
-    if (issues.length > 0) { throw invalidRequest(issues); }
-    return Object.assign({}, DEFAULT_SETTINGS, ...validated.map(({ settings }) => settings), requiredMode ? { mode: requiredMode } : {});
-}
-
-function requireTimestamp(timestamp) {
-    try { return readTimestamp(timestamp); }
-    catch (error) {
-        throw invalidRequest([{ code: "timestamp", stage: "request", field: "timestamp", params: {}, message: error.message }]);
-    }
-}
-
-module.exports = { AUTOMATIC_DESTINATION, DESTINATION_MODES, TIMESTAMP_DESTINATION, destinationIssues, resolvedDestination, resolveSettings, requireTimestamp, invalidRequest };
+module.exports = { AUTOMATIC_DESTINATION, BESIDE_SOURCES, DESTINATIONS, besideSources, modeFor, pageSettings, validDestination, requireDestination,
+    destinationIssues, resolvedDestination, invalidRequest };

@@ -23,7 +23,7 @@ test.before(() => {
         inspectModule(require.resolve("../../../src/finder/quick-action/main.js"), ["progressObserver"]));
 });
 const SAVED = { ...RECEIPT, documents: [{ state: "saved", sources: ["/in/a.png"], pages: 1, issues: [], intended: "/out/a.pdf", output: "/out/a.pdf" }] };
-const PDF_PROGRESS = ["progressAssemblingPdf", "progressValidatingPdf", "progressSavingPdf"].map((phase) =>
+const PDF_PROGRESS = ["progressCreatingPdf", "progressValidatingPdf", "progressSavingPdf"].map((phase) =>
     ({ type: "progress", phase, images: 1, done: 1, total: 1 }));
 
 function afterSettings(output, options = {}) {
@@ -54,7 +54,7 @@ test("the Finder panel receives each PDF phase regardless of how the pipe groups
         assert.deepEqual(loaded.session(engine, loaded.hooks(observer)).run(), SAVED);
         // Separate reads also paint while polling for Stop, so discard those repeats.
         assert.deepEqual(painted.filter(([headline], index) => index === 0 || headline !== painted[index - 1][0]),
-            [["Assembling PDF", ""], ["Validating PDF", ""], ["Saving PDF", ""]]);
+            [["Creating PDF", ""], ["Validating PDF", ""], ["Saving PDF", ""]]);
     }
 });
 

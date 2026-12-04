@@ -1,57 +1,9 @@
 "use strict";
-const { message, issueMessage, issueMessages } = require("../core/messages.js");
+const { issueMessage, issueMessages } = require("../core/messages.js");
 const { IssueError, isUserCanceled } = require("../core/errors.js");
-const { ISSUE, issuesOf, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
+const { ISSUE, issuesOf, documentIssues, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 
 const MAX_CAPTURE_BYTES = 67108864;
-const MAX_QUEUED_PAGES = 32;
-const MAX_QUEUED_BYTES = 67108864;
-
-function removePages(ports, pages) {
-    const issues = [];
-    for (const page of pages) {
-        try { ports.remove(page.path); }
-        catch (error) { issues.push(...issuesOf(error, "cleanup")); }
-    }
-    return issues;
-}
-
-function failedHandoff(ports, context, page, error) {
-    context.record.issues.push(...removePages(ports, [page]));
-    throw error;
-}
-
-/** A queue owns rendered pages until import succeeds; the partial PDF is disposable. */
-function pageQueue(ports, context) {
-    let pages = [];
-    let bytes = 0;
-    const clear = () => {
-        const issues = removePages(ports, pages);
-        pages = []; bytes = 0;
-        if (issues.length > 0) { const error = new IssueError(message("pageCleanupFailed"), { issues }); throw error; }
-    };
-    const flush = async () => {
-        if (pages.length > 0) {
-            context.stage = "import";
-            const paths = pages.map((page) => page.path);
-            if (!ports.fits(context.artifact.path, paths, pages[0].placement)) {
-                throw new IssueError(message("pdfImportArgumentBudgetExceeded"));
-            }
-            await ports.import(context.artifact.path, paths, pages[0].placement);
-            clear();
-        }
-    };
-    return { clear, flush, async add(page) {
-        try {
-            if (pages.length > 0 && (pages[0].group !== page.group || bytes + page.size > MAX_QUEUED_BYTES ||
-                !ports.fits(context.artifact.path, [...pages, page].map((entry) => entry.path), page.placement))) { await flush(); }
-            pages.push(page);
-            bytes += page.size;
-        } catch (error) { failedHandoff(ports, context, page, error); }
-        if (bytes >= MAX_QUEUED_BYTES || pages.length >= MAX_QUEUED_PAGES) { await flush(); }
-    } };
-}
-
 function closePreparations(slots) {
     const issues = [];
     for (const slot of slots) {
@@ -85,7 +37,7 @@ async function inspectedCaptures(ports, slots, results) {
     }));
 }
 
-async function prepareCaptured(ports, context, group, { queue, slots, results }) {
+async function prepareCaptured(ports, context, group, { writer, slots, results }) {
     requireUninterrupted(context, group, results);
     Object.assign(context, { stage: "preparation", source: group[0][1].path });
     const inspected = await inspectedCaptures(ports, slots, results);
@@ -97,12 +49,16 @@ async function prepareCaptured(ports, context, group, { queue, slots, results })
         ports.beginning(source, index, context.documentIndex);
         const page = await ports.prepare(source, index, slots[offset], outcome.value);
         context.record.pages += 1;
-        await queue.add(page);
+        context.page = page.path;
+        context.stage = "writing";
+        await writer.append(page);
+        Object.assign(context, { stage: "cleanup", page: undefined });
+        ports.remove(page.path);
         ports.prepared();
     }
 }
 
-async function prepareGroup(ports, context, queue, group) {
+async function prepareGroup(ports, context, writer, group) {
     const slots = [];
     ports.capturing();
     const results = await Promise.allSettled(group.map(async ([index, source], offset) => {
@@ -110,7 +66,7 @@ async function prepareGroup(ports, context, queue, group) {
         slots[offset] = slot;
         return await slot.ready;
     }));
-    try { await prepareCaptured(ports, context, group, { queue, slots, results }); }
+    try { await prepareCaptured(ports, context, group, { writer, slots, results }); }
     catch (error) {
         context.record.issues.push(...closePreparations(slots));
         throw error;
@@ -119,20 +75,20 @@ async function prepareGroup(ports, context, queue, group) {
     if (issues.length > 0) { throw new IssueError(issueMessages(issues), { issues }); }
 }
 
-async function prepareDocument(ports, plan, context, queue) {
+async function prepareDocument(ports, plan, context, writer) {
     let group = [];
     let bytes = 0;
     for (const [index, source] of plan.sources.entries()) {
         const size = Number(source.admission?.size ?? 0);
         if (group.length > 0 && (group.length >= ports.parallelism || bytes + size > MAX_CAPTURE_BYTES)) {
-            await prepareGroup(ports, context, queue, group);
+            await prepareGroup(ports, context, writer, group);
             group = [];
             bytes = 0;
         }
         group.push([index, source]);
         bytes += size;
     }
-    if (group.length > 0) { await prepareGroup(ports, context, queue, group); }
+    if (group.length > 0) { await prepareGroup(ports, context, writer, group); }
 }
 
 async function validateDocument(ports, plan, context) {
@@ -150,11 +106,7 @@ function markFatal(record) {
     if (hasFatalIssue(record.issues)) { record.fatal = true; }
 }
 
-async function finishDocument(ports, plan, context, queue) {
-    await queue.flush();
-    context.stage = "assembly";
-    const candidate = await ports.assemble(context.artifact.path);
-    Object.assign(context, { artifact: candidate });
+async function finishDocument(ports, plan, context) {
     await validateDocument(ports, plan, context);
     Object.assign(context, { stage: "publication" });
     const saved = await ports.publish(context.artifact.path, plan.destination, { parent: plan.exactParent, exactFile: plan.exactFile });
@@ -167,7 +119,7 @@ async function finishDocument(ports, plan, context, queue) {
 function resolveValidationFailure(context) {
     const { artifact, record } = context;
     if (artifact?.state === "validating") {
-        if (record.issues.every((issue) => issue.code === ISSUE.operation || issue.code === ISSUE.canceled)) {
+        if (record.issues.every((issue) => [ISSUE.operation, ISSUE.validation, ISSUE.canceled].includes(issue.code))) {
             artifact.state = "building";
         } else {
             record.issues.push(issueMessage(ISSUE.fault, "validation", "validationUnconfirmed", { path: artifact.path }));
@@ -177,7 +129,7 @@ function resolveValidationFailure(context) {
 
 function documentFailure(context, error) {
     const { record, stage } = context;
-    record.issues.push(...issuesOf(error, stage).map((issue) => stage === "preparation"
+    record.issues.push(...documentIssues(error, stage).map((issue) => stage === "preparation"
         ? { ...issue, source: issue.source ?? context.source } : issue));
     if (record.state === "validated") {
         const recovery = error && Object.hasOwn(error, "recovery") ? error.recovery : undefined;
@@ -202,9 +154,14 @@ function observeCompletion(ports, record) {
     catch (error) { record.diagnostics = issuesOf(error, "observer"); }
 }
 
-function discardDisposable(ports, context, queue) {
-    try { queue.clear(); }
-    catch (error) { context.record.issues.push(...issuesOf(error, "cleanup")); context.record.fatal = true; }
+function discardDisposable(ports, context) {
+    if (context.page) {
+        try { ports.remove(context.page); }
+        catch (error) {
+            context.record.issues.push(...issuesOf(error, "cleanup").map((issue) => ({ ...issue, code: ISSUE.cleanup })));
+            context.record.fatal = true;
+        }
+    }
     if (context.artifact?.state === "building") {
         try { ports.remove(context.artifact.path); }
         catch (error) { context.record.issues.push(...issuesOf(error, "cleanup")); context.record.fatal = true; }
@@ -228,15 +185,18 @@ async function executeDocument(ports, plan, documentIndex) {
     // The record gains its state when the document settles, before anyone reads it.
     const context = { documentIndex, artifact: null, stage: "allocation",
         record: { sources: plan.sources.map((source) => source.path), intended: plan.destination, pages: 0, issues: [] } };
-    const queue = pageQueue(ports, context);
     try {
         context.artifact = ports.allocate(documentIndex);
-        await prepareDocument(ports, plan, context, queue);
-        await finishDocument(ports, plan, context, queue);
+        context.stage = "writing";
+        await ports.write(context.artifact.path, plan.sources.length, async (writer) => {
+            await prepareDocument(ports, plan, context, writer);
+            Object.assign(context, { stage: "writing" });
+        });
+        await finishDocument(ports, plan, context);
     } catch (error) {
         handleDocumentFailure(context, error);
     }
-    finally { discardDisposable(ports, context, queue); }
+    finally { discardDisposable(ports, context); }
     observeCompletion(ports, context.record);
     return context.record;
 }

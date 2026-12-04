@@ -11,7 +11,8 @@ test("the machine result uses native Windows paths without changing confirmed ba
     const outcome = { ...runOutcome([{ state: "saved", sources: ["C:/input/é.png"], intended: "C:/output/é.pdf",
         output: "C:/output/e\u0301.pdf", pages: 1, issues: [] }]), settings: require("../../../src/core/settings.js").DEFAULT_SETTINGS,
         skipped: [{ path: "C:/input/隠.png", code: "hidden" }], duplicates: [{ path: "C:/input/é.png", admitted: "C:/input/é.png", kind: "image" }] };
-    const parsed = JSON.parse(resultText("convert", outcome, nativeWindowsPath));
+    const destination = { kind: "file", path: outcome.documents[0].intended };
+    const parsed = JSON.parse(resultText("convert", { ...outcome, destination }, nativeWindowsPath));
     assertReceipt(parsed);
     assert.deepEqual(parsed.skipped, [{ path: "C:\\input\\隠.png", code: "hidden" }]);
     assert.deepEqual(parsed.duplicates, [{ path: "C:\\input\\é.png", admitted: "C:\\input\\é.png", kind: "image" }]);

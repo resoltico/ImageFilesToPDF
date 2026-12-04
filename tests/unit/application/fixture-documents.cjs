@@ -21,9 +21,12 @@ function fixture(count = 1, options = {}) {
             owned.add(page.path);
             return page;
         },
-        fits: (ignored, pages) => pages.length <= (options.argv ?? 100),
-        import: (staged, pages) => { events.push(["import", pages.slice()]); owned.add(staged); },
-        assemble: (staged) => { events.push(["assemble", staged]); return artifacts.get(staged); },
+        append(staged, page) { events.push(["append", page.path, staged]); },
+        async write(staged, expected, produce) {
+            owned.add(staged);
+            await produce({ append: (page) => ports.append(staged, page) });
+            events.push(["closed", staged]);
+        },
         beforeValidation: () => { events.push(["retain"]); },
         validate: (staged, expected) => { events.push(["validate", staged, expected]); },
         publish: (staged, path) => { events.push(["publish", staged, path]); owned.delete(staged); artifacts.get(staged).state="released"; return { state: "saved", path: `${path}.actual`, issues: [] }; },

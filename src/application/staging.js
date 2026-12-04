@@ -1,6 +1,6 @@
 "use strict";
 const { message } = require("../core/messages.js");
-const { registerArtifact, matchesArtifact } = require("../core/artifacts.js");
+const { matchesArtifact } = require("../core/artifacts.js");
 const { IssueError, OperationError } = require("../core/errors.js");
 const { issuesOf } = require("../core/outcomes.js");
 
@@ -9,25 +9,7 @@ const { issuesOf } = require("../core/outcomes.js");
  * code that the PDF is what it asked for before anybody publishes it.
  */
 
-function partPdfPath(staged, index) { return `${staged}.part-${index}.pdf`; }
-
-function importSettings(job, placement) {
-    return { geometry: job.geometry, placement, background: job.settings.background };
-}
-
-async function importBatch(job, stagedPath, pages, placement) {
-    const parts = job.parts.get(stagedPath);
-    const path = partPdfPath(stagedPath, parts.length);
-    registerArtifact(job.artifacts, path);
-    await job.conversion.importPages(path, pages, importSettings(job, placement));
-    parts.push(path);
-}
-
-/*
- * Structural validity does not establish page completeness. Every import,
- * including a single-page or single-batch import, must contain exactly the
- * prepared pages before publication can claim an output filename.
- */
+// A structurally valid PDF can still be missing a planned page.
 async function verifyEveryPageArrived(job, stagedPath, expected) {
     const found = await job.conversion.pageCount(stagedPath);
 
@@ -74,4 +56,4 @@ async function validatePdf(job, stagedPath, expected) {
     return verified;
 }
 
-module.exports = { partPdfPath, importBatch, validatePdf, importSettings };
+module.exports = { validatePdf };

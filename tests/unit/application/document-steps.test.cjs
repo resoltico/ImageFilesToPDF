@@ -29,8 +29,8 @@ test("a capture that throws before making a slot leaves nothing to close", async
 test("sources are captured in groups of the parallelism, and no empty group follows", async () => {
     let groups = 0;
     const ports = { parallelism: 2, capturing() { groups += 1; }, capture: () => ({ ready: Promise.resolve({}), close: () => undefined }),
-        inspect: (captures) => captures, verify: (slot, report) => report, beginning: () => undefined, prepare: () => Promise.resolve({}), prepared: () => undefined };
-    await prepareDocument(ports, { sources: [{ path: "/a" }, { path: "/b" }] }, { record: { pages: 0, issues: [] } }, { add: () => Promise.resolve() });
+        inspect: (captures) => captures, verify: (slot, report) => report, beginning: () => undefined, prepare: () => Promise.resolve({}), remove: () => undefined, prepared: () => undefined };
+    await prepareDocument(ports, { sources: [{ path: "/a" }, { path: "/b" }] }, { record: { pages: 0, issues: [] } }, { append: () => Promise.resolve() });
     assert.equal(groups, 1);
 });
 
@@ -66,9 +66,9 @@ test("an unconfirmed validation is recorded at the validation stage", () => {
     assert.deepEqual([record.issues[1].code, record.issues[1].stage], ["fault", "validation"]);
 });
 
-test("a queue that cannot be cleared is a fatal cleanup issue", () => {
+test("a prepared page that cannot be removed is a fatal cleanup issue", () => {
     const record = { issues: [] };
-    discardDisposable({}, { record, artifact: null }, { clear() { throw new Error("stuck"); } });
+    discardDisposable({ remove() { throw new Error("stuck"); } }, { record, artifact: null, page: "/prepared.png" });
     assert.deepEqual([record.issues[0].stage, record.fatal], ["cleanup", true]);
 });
 
@@ -133,9 +133,9 @@ test("only captured inputs are inspected, and a recoverable capture failure stay
         verify(slot, observed) { assert.deepEqual(observed, { capture: "/first.jpg", facts: "first facts" }); },
         beginning: () => undefined,
         prepare: () => Promise.resolve({}),
-        prepared: () => undefined
+        remove: () => undefined, prepared: () => undefined
     };
-    const queue = { add: () => { context.stage = "import"; } };
+    const queue = { append: () => { context.stage = "import"; } };
     await assert.rejects(() => prepareGroup(ports, context, queue, group), (error) => error === failure);
     assert.deepEqual([context.record.pages, context.stage, context.source], [1, "preparation", "/second.jpg"]);
 });
@@ -184,10 +184,10 @@ test("capture waves permit an oversized singleton and an exact byte-budget pair,
             parallelism: 4, capturing: () => { observed.push([]); },
             capture: (item, index) => { observed.at(-1).push(index); return { ready: Promise.resolve(item), close: () => undefined }; },
             inspect: (captures) => captures, verify: (slot, report) => report,
-            beginning: () => undefined, prepare: () => Promise.resolve({}), prepared: () => undefined
+            beginning: () => undefined, prepare: () => Promise.resolve({}), remove: () => undefined, prepared: () => undefined
         };
         const sources = sizes.map((size) => ({ path: "/page.jpg", admission: { size: String(size * 1024 * 1024) } }));
-        await prepareDocument(ports, { sources }, { record: { pages: 0, issues: [] } }, { add: () => undefined });
+        await prepareDocument(ports, { sources }, { record: { pages: 0, issues: [] } }, { append: () => undefined });
         assert.deepEqual(observed, expected);
     }
 });

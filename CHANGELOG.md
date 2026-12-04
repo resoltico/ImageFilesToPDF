@@ -2,8 +2,12 @@
 
 ## [Unreleased]
 
-- Switch to request v2 and result v3 with the required `contract` field. Plan targets report kind, path and observed occupancy. [Command line](HEADLESS.md)
-- Remove mode from explicit file and directory requests. Use it only beside sources. Every supplied settings layer must be valid before applying precedence.
+- Switch from request v1 and result v2 to request v2 and result v3 with mandatory destination contract identifiers. [Command line](HEADLESS.md)
+- Move automatic grouping and timestamps into `destination`. Read observed occupancy in plan targets and destination intent in conversion receipts.
+- Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
+- Finder exact output uses a folder picker and inline filename. Preview the current name before saving. Older saved preferences require Use Defaults or Cancel.
+- Fix PNG and TIFF alpha mattes and PDF margin colors. Lossless output preserves normalized 16-bit samples. Very thin images retain their physical proportions.
+- Refuse sources estimated to exceed 1 GiB decoded. Stream one prepared page at a time and verify the completed PDF before publication.
 - Finder defaults to stripping JPEG metadata. Choose Use Defaults for older settings or Cancel to keep them. Choose Keep again to preserve eligible JPEGs.
 - Generated names in selected folders and beside sources number on verified collision. An occupied explicit file is refused. Long stems keep whole graphemes.
 - Parent traversals require real, verified directories. Folder aliases are counted once by identity, and natural order compares decimal digits from all scripts.
@@ -15,7 +19,7 @@
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.
 - Directory scans and UTF-8 machine requests accept genuine U+FFFD names. Use an encoded file URL for these arguments. Scans report unrepresentable names as input refusals.
 - Finder marks field errors while editing, requires consent for the current engine preview, and distinguishes Stop from a failure that prevents later work.
-- Conversion batches metadata checks on verified private captures, imports eligible JPEGs directly and validates a sole PDF part without merging it.
+- Conversion batches metadata checks on verified private captures and embeds eligible JPEGs byte for byte with metadata preservation enabled.
 - Large copies check Stop between bounded reads and writes. Conversion measures elapsed time using a monotonic clock.
 - Source faults and failed file closes report separately and stop later work. Confirmed saves and verified recovery paths remain in the receipt.
 - Bounded engine and helper messages preserve verified receipts through shutdown faults. Uncertain native writers keep the workspace guard.

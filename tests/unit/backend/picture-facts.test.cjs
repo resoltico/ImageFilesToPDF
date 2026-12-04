@@ -202,12 +202,16 @@ test("container scans stop at the record budget before a trailing image or metad
     const boundedWebP = riff([...beforeLimit, "VP8 "]);
     const outsideWebP = riff([...beforeLimit, "EXIF", "VP8 "]);
     assert.deepEqual(pictureFacts(reader(boundedWebP), boundedWebP.length, { format: "WebP" }), { kind: "still", count: 1 });
-    assert.deepEqual(pictureFacts(reader(outsideWebP), outsideWebP.length, { format: "WebP" }), { kind: "malformed" });
+    assert.deepEqual(pictureFacts(reader(outsideWebP), outsideWebP.length, { format: "WebP" }), { kind: "budget", code: "webp-chunk-budget" });
 
     const boundedHeif = boxes(["ftyp", ...beforeLimit.slice(1), "meta"]);
     const outsideHeif = boxes(["ftyp", ...beforeLimit, "meta"]);
     assert.deepEqual(pictureFacts(reader(boundedHeif), boundedHeif.length, { format: "HEIF", pages: 1 }), { kind: "still", count: 1 });
-    assert.deepEqual(pictureFacts(reader(outsideHeif), outsideHeif.length, { format: "HEIF", pages: 1 }), { kind: "ambiguous" });
+    assert.deepEqual(pictureFacts(reader(outsideHeif), outsideHeif.length, { format: "HEIF", pages: 1 }), { kind: "budget", code: "heif-box-budget" });
+    const movie = boxes(["ftyp", ...beforeLimit.slice(1), "moov"]);
+    assert.deepEqual(pictureFacts(reader(movie), movie.length, { format: "HEIF", pages: 2 }), { kind: "sequence", count: 2 });
+    const outsideMovie = boxes(["ftyp", ...beforeLimit, "moov"]);
+    assert.deepEqual(pictureFacts(reader(outsideMovie), outsideMovie.length, { format: "HEIF", pages: 2 }), { kind: "budget", code: "heif-box-budget" });
 });
 
 test("JPEG marker loops and reads fail closed at their structural boundaries", async () => {
@@ -220,7 +224,7 @@ test("JPEG marker loops and reads fail closed at their structural boundaries", a
     const brokenScan = Buffer.from("ffd8ffda0004010201ffddffffffd9", "hex");
     assert.equal((await pictureFacts(reader(brokenScan), brokenScan.length, { format: "JPEG" })).kind, "malformed");
     const fill = Buffer.concat([jpeg.subarray(0, 2), Buffer.alloc(4100, 0xff), jpeg.subarray(2)]);
-    assert.equal((await pictureFacts(reader(fill), fill.length, { format: "JPEG" })).kind, "ambiguous");
+    assert.deepEqual((await pictureFacts(reader(fill), fill.length, { format: "JPEG" })), { kind: "budget", code: "jpeg-header-budget" });
     const file = Buffer.from("ffda00040102ffdd00040102ffff", "hex");
     assert.equal(await jpegStreamEnd(reader(file), 0, file.length), null);
     assert.equal(await jpegStreamEnd(reader(file), 0, 6), null);
@@ -234,7 +238,9 @@ test("JPEG marker loops and reads fail closed at their structural boundaries", a
     assert.equal(await jpegStreamEnd(reader(dense), 0, dense.length), dense.length);
     const segments = Buffer.from("ffdd0002".repeat(4096), "hex");
     const abuse = Buffer.concat([prefix, segments, ending]);
-    assert.equal(await jpegStreamEnd(reader(abuse), 0, abuse.length), null);
+    assert.deepEqual(await jpegStreamEnd(reader(abuse), 0, abuse.length), { kind: "budget", code: "jpeg-scan-budget" });
+    const picture = Buffer.concat([jpeg.subarray(0, 2), abuse]);
+    assert.deepEqual(await pictureFacts(reader(picture), picture.length, { format: "JPEG" }), { kind: "budget", code: "jpeg-scan-budget" });
 });
 
 test("JPEG scan markers recognize Huffman tables, restart markers and line definitions", async () => {
@@ -267,7 +273,7 @@ test("JPEG metadata bounds prevent reading past a picture and cap its markers", 
     const allowed = Buffer.concat([head, Buffer.alloc(4096, 0xff), ending]);
     const excessive = Buffer.concat([head, Buffer.alloc(4097, 0xff), ending]);
     assert.equal(await jpegStreamEnd(reader(allowed), 0, allowed.length), allowed.length);
-    assert.equal(await jpegStreamEnd(reader(excessive), 0, excessive.length), null);
+    assert.deepEqual(await jpegStreamEnd(reader(excessive), 0, excessive.length), { kind: "budget", code: "jpeg-fill-budget" });
     const truncated = Buffer.concat([head, Buffer.from("ff", "hex"), ending]);
     const limit = head.length + 1;
     const available = reader(truncated);
@@ -278,7 +284,7 @@ test("JPEG metadata bounds prevent reading past a picture and cap its markers", 
     assert.equal(await jpegStreamEnd({ read: bounded, scan: bounded }, 0, limit), null);
     assert.equal(await jpegStreamEnd({ read: () => assert.fail("no marker fits"), scan: bounded }, 0, 1), null);
     const many = Buffer.concat([head, Buffer.from("ffdd0002".repeat(4094), "hex"), ending]);
-    assert.equal(await jpegStreamEnd(reader(many), 0, many.length), null);
+    assert.deepEqual(await jpegStreamEnd(reader(many), 0, many.length), { kind: "budget", code: "jpeg-scan-budget" });
 });
 
 test("JPEG segment boundaries separate empty blocks from misplaced MPF signatures", async () => {
@@ -304,7 +310,7 @@ test("JPEG segment boundaries separate empty blocks from misplaced MPF signature
 test("JPEG marker qualification stops before the marker beyond its scan limit", async () => {
     const start = Buffer.from("ffd8", "hex");
     const scan = Buffer.from("ffda0004010203ffd9", "hex");
-    for (const [fill, expected] of [[4095, "still"], [4096, "ambiguous"]]) {
+    for (const [fill, expected] of [[4095, "still"], [4096, "budget"]]) {
         const bytes = Buffer.concat([start, Buffer.alloc(fill, 0xff), scan]);
         assert.equal((await pictureFacts(reader(bytes), bytes.length, { format: "JPEG" })).kind, expected);
     }
@@ -389,6 +395,6 @@ test("a too-short JPEG segment is refused before scanning bytes within its lengt
 
 test("an HEIF scan cannot accept earlier metadata with a box still outside its budget", () => {
     const bytes = boxes(["ftyp", "meta", ...Array(4095).fill("free")]);
-    assert.deepEqual(pictureFacts(reader(bytes), bytes.length, { format: "HEIF", pages: 1 }), { kind: "ambiguous" });
+    assert.deepEqual(pictureFacts(reader(bytes), bytes.length, { format: "HEIF", pages: 1 }), { kind: "budget", code: "heif-box-budget" });
     assert.deepEqual(pictureFacts(null, -1, { format: "TIFF", pages: 1 }), { kind: "malformed" });
 });

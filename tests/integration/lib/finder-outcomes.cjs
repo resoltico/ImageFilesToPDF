@@ -11,7 +11,7 @@ function alternatePeer(hello, receipt, terminal) {
     const [{ sources, output }] = receipt.documents;
     const replies = {
         start: { type: "settings-needed", context: previewContext(sources.length) },
-        settings: { type: "preview", previewId: 1, issues: [], plan: { settings: receipt.settings, destination: { kind: "beside-sources" },
+        settings: { type: "preview", previewId: 1, issues: [], plan: { settings: receipt.settings, destination: { kind: "beside-sources", mode: "combined" },
             documents: [{ sources, target: { kind: "automatic", path: output, occupancy: "occupied" } }] } }
     };
     const accepted = `${JSON.stringify({ type: "settings-accepted", values: receipt.settings })}\n`;

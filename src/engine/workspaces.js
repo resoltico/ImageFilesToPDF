@@ -15,6 +15,7 @@ const TAG = "image-files-to-pdf-workspace";
 const OWNER = "owner.json";
 const IN_FLIGHT = "command-in-flight";
 const RETAIN = "retain";
+const PDF_IN_FLIGHT = "pdf-in-flight";
 const OWNER_LIMIT = 4096;
 const PROC_NAME_DELIMITER_LENGTH = 2;
 const PROC_START_INDEX = 19;
@@ -99,7 +100,7 @@ async function reclaimCandidate(directory, { commands, inspect, release, windows
     try {
         const stat = inspect(directory);
         if (windows && files.checked(directory).kind !== "directory") { throw new Error("The workspace is a reparse point."); }
-        if (present(`${directory}/${RETAIN}`) || present(`${directory}/${IN_FLIGHT}`)) {
+        if (present(`${directory}/${RETAIN}`) || (present(`${directory}/${IN_FLIGHT}`) || present(`${directory}/${PDF_IN_FLIGHT}`))) {
             return diagnostic(directory, "retained", "A retained or possibly active workspace was left in place.");
         }
         const owner = ownerAt(`${directory}/${OWNER}`);
@@ -118,14 +119,14 @@ async function reclaimCandidate(directory, { commands, inspect, release, windows
     }
 }
 
-function guardWriters(currentWorkspace) {
+function guardWriters(currentWorkspace, marker = IN_FLIGHT) {
     const state = { writers: 0, unsettled: false };
     const uncertain = () => { state.unsettled = true; };
     return async (argv, request) => {
         const current = currentWorkspace();
         if (!current) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
-        const guard = `${current.directory}/${IN_FLIGHT}`;
-        if (state.writers === 0 && !state.unsettled) { writeNew(guard, "Native command settlement has not been acknowledged.\n"); }
+        const guard = `${current.directory}/${marker}`;
+        if (state.writers === 0 && !state.unsettled) { writeNew(guard, "Writer settlement has not been acknowledged.\n"); }
         state.writers += 1;
         try {
             const result = await request(argv);
@@ -147,6 +148,8 @@ async function workspaceStore(files, commands, windows) {
     await createPrivateRoot(files, windows, root);
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;
+    const pdf = { path: null };
+    const guardPdf = guardWriters(() => current, PDF_IN_FLIGHT);
     function inspect(directory) {
         // Callers supply either a directory created below root or a direct child selected by reclaim.
         if (rootIdentity !== identity(fs.lstatSync(root, BIGINT))) {
@@ -157,7 +160,7 @@ async function workspaceStore(files, commands, windows) {
         return stats;
     }
     function release(directory, expected) {
-        if (identity(inspect(directory)) !== expected || present(`${directory}/${IN_FLIGHT}`) || present(`${directory}/${RETAIN}`)) {
+        if (identity(inspect(directory)) !== expected || (present(`${directory}/${IN_FLIGHT}`) || present(`${directory}/${PDF_IN_FLIGHT}`)) || present(`${directory}/${RETAIN}`)) {
             throw new OperationError(wording("workspaceUnsafeRemoval"));
         }
         fs.rmSync(directory, { recursive: true });
@@ -202,7 +205,16 @@ async function workspaceStore(files, commands, windows) {
             }
             return diagnostics;
         },
-        canReleaseFiles() { return !current || !present(`${current.directory}/${IN_FLIGHT}`); },
+        async writePdf(path, write) {
+            if (pdf.path) { throw new OperationError(wording("workspaceWriterMayBeActive")); }
+            pdf.path = path;
+            const result = await guardPdf([], write);
+            Object.assign(pdf, { path: null });
+            return result;
+        },
+        canReleaseFiles(path) {
+            return !current || (!pdf.path || path !== pdf.path) && !present(`${current.directory}/${IN_FLIGHT}`);
+        },
         command: guardWriters(() => current)
     };
 }

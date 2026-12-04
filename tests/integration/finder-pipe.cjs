@@ -141,7 +141,7 @@ async function runScenario(fixture, mode, expected) {
 }
 
 function verifySourcePairing(identity) {
-    assert.match(identity, /^[\da-f]+$/u);
+    assert.match(identity, /^finder-wire\/2\/[\da-f]{64}$/u);
     const entry = JSON.stringify(path.join(root, "src/serve/entry.js"));
     for (const [definition, expected] of [["", "source"], [`globalThis.iftpWireIdentity = ${JSON.stringify(identity)};`, identity]]) {
         const run = spawnSync(process.execPath, ["-e", `${definition}require(${entry});`, "--", "--serve"],

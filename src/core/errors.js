@@ -26,7 +26,7 @@ function errorMessage(error) {
 class IssueError extends Error {
     constructor(message, options = {}) {
         super(message, options);
-        for (const field of ["issues", "recovery", "command", "outcome", "diagnostic", "params"]) {
+        for (const field of ["issues", "recovery", "command", "outcome", "diagnostic", "params", "evidence"]) {
             if (Object.hasOwn(options, field)) { this[field] = options[field]; }
         }
         this.stack = options.stack ?? this.stack;

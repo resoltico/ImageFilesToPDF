@@ -1,4 +1,5 @@
 "use strict";
+const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { PassThrough } = require("node:stream");
@@ -19,9 +20,9 @@ test.before(() => {
 
 const refused = { path: "/fixture/vector.svg", name: "vector.svg", code: "unsupported-format", stage: "selection", reason: "Unsupported." };
 const start = { type: "start", inputItems: ["/fixture/photo.png"], toolPaths: { vips: "/chosen/vips" } };
-const settings = { type: "settings", values: DEFAULT_SETTINGS };
+const settings = { type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: besideSources() };
 const context = previewContext(1, ["/fixture/"]);
-const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, documents: [
+const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources", mode: "combined" }, documents: [
     { sources: start.inputItems, target: { kind: "automatic", path: "/fixture/photo.pdf", occupancy: "available" } }
 ] };
 const saved = { state: "saved", sources: start.inputItems, pages: 1, intended: "/fixture/photo.pdf", output: "/fixture/photo.pdf", issues: [] };
@@ -68,8 +69,9 @@ function conversion(selection, process) {
         assert.deepEqual(toolPaths, { vips: "/chosen/vips" });
         try {
             if (selection.rejected.length > 0 && !await session.review(selection)) { throw new UserCanceled(); }
-            let chosen = validateSettings((await session.settings(selection)).values);
-            if (!chosen.settings) { chosen = validateSettings((await session.settings(selection, chosen.issues)).values); }
+            const read = ({ values, destination }) => validateSettings({ ...values, mode: destination.mode });
+            let chosen = read(await session.settings(selection));
+            if (!chosen.settings) { chosen = read(await session.settings(selection, chosen.issues)); }
             assert.deepEqual(chosen.settings, DEFAULT_SETTINGS);
             if (!await session.preview(plan, [])) { throw new UserCanceled(); }
             session.acceptSettings(chosen.settings);
@@ -90,8 +92,8 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     assert.deepEqual((await pipe.next("review")).context.rejected, [refused]);
     pipe.send({ type: "continue" });
     await pipe.next("settings-needed");
-    pipe.send({ type: "settings", values: {} });
-    assert.equal((await pipe.next("settings-invalid")).issues.length, 7);
+    pipe.send({ type: "settings", values: {}, destination: besideSources() });
+    assert.equal((await pipe.next("settings-invalid")).issues.length, 6);
     pipe.send(settings);
     const { previewId } = await pipe.next("preview");
     pipe.send({ type: "create", previewId });
@@ -109,7 +111,7 @@ test("Stop and EOF during consent or settings reject the pending answer and fini
         pipe.send(start);
         await pipe.next(review ? "review" : "settings-needed");
         if (scenario === "invalid-settings") {
-            pipe.send({ type: "settings", values: {} });
+            pipe.send({ type: "settings", values: {}, destination: besideSources() });
             await pipe.next("settings-invalid");
         }
         if (scenario === "EOF") { pipe.eof(); }

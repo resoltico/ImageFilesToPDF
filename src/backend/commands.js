@@ -5,9 +5,9 @@ const FAIL_ON_DAMAGE = `--fail-on=${DAMAGE_THRESHOLD}`;
 const GRAY_ALPHA_BANDS = 2;
 const RGB_ALPHA_BANDS = 4;
 
-function backgroundVector(background) {
+function backgroundVector(background, scale = 1) {
     const { red, green, blue } = rgbOf(background);
-    return [red, green, blue].join(",");
+    return [red, green, blue].map((channel) => channel * scale).join(" ");
 }
 
 function hasAlphaBand(bandCount, interpretation) {
@@ -17,14 +17,19 @@ function hasAlphaBand(bandCount, interpretation) {
 
 function buildThumbnailArgv(vipsPath, inputPath, outputPath, options) {
     const { placement, source, background, quality, intermediate } = options;
-    const saver = intermediate ? outputPath : `${outputPath}[keep=none${outputPath.endsWith(".jpg") ? `,Q=${quality},background=${backgroundVector(background).replace(/,/gu, " ")}` : ""}]`;
+    const saver = intermediate ? outputPath : `${outputPath}[keep=none${outputPath.endsWith(".jpg") ? `,Q=${quality},background=${backgroundVector(background)}` : ""}]`;
     const argv = [vipsPath, "thumbnail", inputPath, saver, String(placement.widthPixels), `--height=${placement.heightPixels}`, "--size=down", FAIL_ON_DAMAGE];
     if (source.bands !== 1 || source.icc) { argv.push("--export-profile=srgb"); }
     return argv;
 }
 
-function buildFlattenArgv(vipsPath, inputPath, outputPath, background) {
-    return [vipsPath, "flatten", inputPath, `${outputPath}[keep=none]`, `--background=${backgroundVector(background)}`];
+const USHORT_MATTE_SCALE = 257;
+const USHORT_ALPHA_MAX = 65535;
+
+function buildFlattenArgv(vipsPath, inputPath, outputPath, { background, highPrecision = false }) {
+    return [vipsPath, "flatten", inputPath, outputPath.endsWith(".png") ? `${outputPath}[keep=none]` : outputPath,
+        `--background=${backgroundVector(background, highPrecision ? USHORT_MATTE_SCALE : 1)}`,
+        ...(highPrecision ? [`--max-alpha=${USHORT_ALPHA_MAX}`] : [])];
 }
 function buildDecodeArgv(vipsPath, inputPath) { return [vipsPath, "avg", `${inputPath}[fail-on=${DAMAGE_THRESHOLD}]`]; }
 module.exports = { FAIL_ON_DAMAGE, buildThumbnailArgv, buildFlattenArgv, buildDecodeArgv, hasAlphaBand };

@@ -10,7 +10,7 @@ const settings={paperSize:"A4",orientation:"Portrait",mode:"separate",resolution
 const tools={vips:"/v/vips",vipsheader:"/v/vipsheader",pdfcpu:"/v/pdfcpu"};
 async function fixture(faults={}){
     const app=createConversionFixture({files:["/a/1.png","/a/2.png"],faults});
-    const job=(await createJob(app.operations,settings,"20261029_070000",{tools,storage:app.storage,destinationNames:app.destinationNames}));
+    const job=(await createJob(app.operations,{...settings},"20261029_070000",{tools,storage:app.storage,destinationNames:app.destinationNames}));
     job.sources=app.sources;job.publication=app.publication;
     return {app,job};
 }
@@ -24,17 +24,22 @@ for(const path of ["input-0","-page.png.v"]){
         const result=(await runJob(job,images));
         assert.equal(result.state,"incomplete");assert.deepEqual(result.documents.map((record)=>record.state),["failed","not-started"]);
         assert.equal(result.documents[0].fatal,true);assert.equal(result.documents[0].issues[0].code,"cleanup");
-        assert.ok(!app.commands.some((command)=>command.includes("import")));
+        assert.ok(!app.events.some(([action]) => action === "appendPage"));
         assert.ok(app.files.has("/a/1.png"));assert.ok(app.files.has("/a/2.png"));
     });
 }
 
-test("cleanup after import fails closed before validation and preserves a bounded queue",async ()=>{
+test("cleanup after a successful append stops the rest of the capture wave before encoding",async ()=>{
     const {app,job}=(await fixture({removeFile: (file) => file.includes("-page.png") ? new Error("denied") : undefined}));
+    job.settings.mode = "combined";
+    job.operations.preparationConcurrency = 2;
     const result=(await runJob(job,[imageOf("/a/1.png"),imageOf("/a/2.png")]));
     assert.equal(result.documents[0].issues[0].stage,"cleanup");
+    assert.equal(app.events.filter(([action]) => action === "appendPage").length, 1);
+    assert.equal(app.commands.filter(([, operation]) => operation === "thumbnail").length, 1);
+    assert.equal(result.documents[0].pages, 1);
     assert.ok(!app.commands.some((command)=>command.includes("validate")));
-    assert.equal(result.documents[1].state,"not-started");
+    assert.equal(result.documents[0].state,"failed");
 });
 
 test("cleanup cancellation remains cancellation and never erases prior outcomes",async ()=>{

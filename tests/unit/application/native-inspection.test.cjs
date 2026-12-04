@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { conversionOperations, inspectCaptured } = require("../ports/fake-job.cjs");
 const { inspectCandidates } = require("../../../src/application/source-inspection.js");
+const { renderDiagnostic } = require("../../../src/core/messages.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
 const TOOL = "/tools/vipsheader";
@@ -33,7 +34,7 @@ function fixture(paths, options = {}) {
         readable: () => true,
         verifyCaptured: () => undefined,
         prefix: options.prefix,
-        pictures: () => ({ kind: "still", count: 1 }),
+        pictures: options.pictures ?? (() => ({ kind: "still", count: 1 })),
         pngPictures(path) { counts.push(path); return options.pngPictures ? options.pngPictures() : { kind: "still", count: 1 }; }
     };
     const selection = { images: paths.map((path) => ({ path })), rejected: [] };
@@ -93,7 +94,8 @@ test("malformed combined dumps fall back to labeled and trimmed scalar calls", a
         ["checking image headers", TOOL, "-a", jpeg],
         ["checking the image header", TOOL, "-a", jpeg],
         ...Object.keys(fields).map((field) => ["checking image metadata", TOOL, "-f", field, jpeg]),
-        ...["orientation", "n-pages", "icc-profile-data"].map((field) => ["checking optional image metadata", TOOL, "-f", field, jpeg])
+        ...["orientation", "n-pages", "icc-profile-data"].map((field) => ["checking optional image metadata", TOOL, "-f", field, jpeg]),
+        ["checking optional image metadata", "/tools/vipsheader", "-f", "format", "/images/one.jpg"]
     ]);
 });
 
@@ -144,4 +146,47 @@ test("unknown-format capture inspection classifies the already captured bytes", 
     const captured = { path: "/private", prefix: Buffer.from("ffd8ff", "hex") };
     await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(operations, tools), sources }, captured, jpeg), (error) =>
         error.issues[0].source === jpeg && error.issues[0].code === "damaged");
+});
+
+test("inspection reports JPEG header budget exhaustion and confirms frame agreement before preserving the source", async () => {
+    const read = (flag, args) => headers(args);
+    const limited = await fixture([jpeg], { read, pictures: () => ({ kind: "budget", code: "jpeg-header-budget" }) }).inspect();
+    assert.deepEqual(limited.rejected.map(({ code, reason, stage }) => [code, reason, stage]), [
+        ["jpeg-header-budget", "The JPEG header exceeds the 4,096-record inspection limit.", "inspection"]
+    ]);
+    const frames = [
+        { width: 64, height: 48, channels: 3 }, { width: 65, height: 48, channels: 3 },
+        { width: 64, height: 49, channels: 3 }, { width: 64, height: 48, channels: 1 }
+    ];
+    for (const [index, frame] of frames.entries()) {
+        const { images } = await fixture([jpeg], { read, pictures: () => ({ kind: "still", count: 1, frame }) }).inspect();
+        assert.equal(images[0].admission.image.pdfJpeg, index === 0 ? true : undefined);
+    }
+});
+
+test("a typed structure failure keeps its refusal kind despite an unfamiliar diagnostic", async () => {
+    const failed = fixture([png], { read: (flag, args) => headers(args),
+        pngPictures() { throw new OperationError("Unfamiliar structural detail.", { evidence: "damaged-source" }); } });
+    const result = await failed.inspect();
+    assert.equal(result.rejected[0].code, "damaged");
+    assert.equal(result.rejected[0].diagnostic.message, "Unfamiliar structural detail.");
+});
+
+test("selection reports typed structure budgets with shared wording in both interfaces", async () => {
+    const cases = [
+        [jpeg, "jpeg-scan-budget", "The JPEG scan structure exceeds the 4,096-record inspection limit."],
+        [jpeg, "jpeg-fill-budget", "A JPEG marker has more than 4,096 fill bytes."],
+        [jpeg, "webp-chunk-budget", "The WebP structure exceeds the 4,096-chunk inspection limit."],
+        [jpeg, "heif-box-budget", "The HEIF or AVIF structure exceeds the 4,096-box inspection limit."],
+        [png, "png-chunk-budget", "The PNG structure exceeds the 131,072-chunk inspection limit."]
+    ];
+    for (const [file, code, wording] of cases) {
+        const proof = () => ({ kind: "budget", code });
+        const scan = fixture([file], { read: (flag, args) => headers(args), pictures: proof, pngPictures: proof });
+        const selection = await scan.inspect();
+        assert.deepEqual(selection.images, []);
+        const [refusal] = selection.rejected;
+        assert.deepEqual([refusal.code, refusal.stage, refusal.reason], [code, "inspection", wording]);
+        assert.equal(renderDiagnostic(refusal), wording);
+    }
 });

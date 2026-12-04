@@ -47,7 +47,7 @@ test("the decode operation checks the captured input", async () => {
 });
 
 
-test("decode, page count and validation qualify as read-only while merge is a writer", async () => {
+test("decode, page count and validation qualify as read-only", async () => {
     const observed = [];
     const operations = {
         toolPath: (path) => path,
@@ -58,6 +58,59 @@ test("decode, page count and validation qualify as read-only while merge is a wr
     await conversion.checkDecode("/w/input");
     assert.equal(await conversion.pageCount("/w/candidate.pdf"), 1);
     await conversion.validate("/w/candidate.pdf");
-    await conversion.merge("/w/candidate.pdf", ["/w/first.pdf", "/w/second.pdf"]);
-    assert.deepEqual(observed, [["avg", true], ["info", true], ["validate", true], ["merge", false]]);
+    assert.deepEqual(observed, [["avg", true], ["info", true], ["validate", true]]);
+});
+
+test("16-bit preparation preserves native depth, scales the matte and releases each intermediate", async () => {
+    const source = { width: 20, height: 20, bands: 2, interpretation: "grey16", icc: false };
+    const gray = pageJob();
+    await conversionOperations(gray.operations, gray.tools).prepareImage({ captured: { path: "/w/input" },
+        source, page: PAGE, settings: { ...gray.settings, background: "#8E79E0" }, remove: gray.operations.removeFile });
+    assert.deepEqual(gray.ran, [
+        ["/v/vips", "autorot", "/w/input[fail-on=warning]", "/w/page-0.png-autorot.v"],
+        ["/v/vips", "colourspace", "/w/page-0.png-autorot.v", "/w/page-0.png-colourspace.v", "rgb16"],
+        ["/v/vips", "flatten", "/w/page-0.png-colourspace.v", "/w/page-0.png-flatten.v",
+            "--background=36494 31097 57568", "--max-alpha=65535"],
+        ["/v/vips", "resize", "/w/page-0.png-flatten.v", "/w/page-0.png[keep=none,bitdepth=16]", "0.5", "--vscale=0.5"]
+    ]);
+    assert.deepEqual(gray.removed, ["/w/page-0.png-autorot.v", "/w/page-0.png-colourspace.v", "/w/page-0.png-flatten.v"]);
+
+    const rgb = pageJob();
+    await conversionOperations(rgb.operations, rgb.tools).prepareImage({ captured: { path: "/w/input" },
+        source: { ...source, width: 10, height: 10, bands: 3, interpretation: "rgb16", icc: true },
+        page: PAGE, settings: rgb.settings, remove: rgb.operations.removeFile });
+    assert.deepEqual(rgb.ran.map((argv) => argv[1]), ["autorot", "icc_transform", "copy"]);
+    assert.deepEqual(rgb.ran[1].slice(-3), ["srgb", "--embedded", "--depth=16"]);
+    assert.equal(rgb.ran[2][2], "/w/page-0.png-icc_transform.v");
+    assert.deepEqual(rgb.removed, ["/w/page-0.png-autorot.v", "/w/page-0.png-icc_transform.v"]);
+});
+
+
+test("16-bit opaque gray stays gray and only the axis requiring reduction is scaled", async () => {
+    const job = pageJob();
+    const env = [];
+    const { run } = job.operations;
+    job.operations.run = (argv, label, options) => { env.push(options.env); return run(argv, label, options); };
+    const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+    for (const [width, height] of [[10, 20], [20, 10]]) {
+        const captured = { path: "/w/input" };
+        const source = { width, height, bands: 1, interpretation: "grey16", icc: false };
+        await prepare({ captured, source, page: PAGE, settings: job.settings, remove: job.operations.removeFile });
+    }
+    assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "resize", "autorot", "resize"]);
+    assert.deepEqual(job.ran.filter((argv) => argv[1] === "resize").map((argv) => argv.slice(-2)),
+        [["1", "--vscale=0.5"], ["0.5", "--vscale=1"]]);
+    assert.deepEqual(env, Array.from({ length: 4 }, () => ({ VIPS_CONCURRENCY: "2", VIPS_DISC_THRESHOLD: "32m" })));
+});
+
+test("16-bit RGB alpha flattens without conversion through grayscale, and JPEG encoding stays in the JPEG path", async () => {
+    const run = async (path) => {
+        const job = pageJob();
+        const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+        await prepare({ captured: { path: "/w/input" }, source: { width: 10, height: 10, bands: 4, interpretation: "rgb16" },
+            page: { ...PAGE, path }, settings: job.settings, remove: job.operations.removeFile });
+        return job.ran.map((argv) => argv[1]);
+    };
+    assert.deepEqual(await run("/w/rgb.png"), ["autorot", "flatten", "copy"]);
+    assert.deepEqual(await run("/w/rgb.jpg"), ["thumbnail"]);
 });

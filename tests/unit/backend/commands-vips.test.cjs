@@ -15,7 +15,7 @@ test("normalization is image-sized, down-only, color-managed and damage-sensitiv
 });
 
 test("lossless alpha intermediate is flattened once and metadata is removed at final encode", () => {
-    assert.deepEqual(buildFlattenArgv("vips", "input.v", "image.png", "#8E79E0"), ["vips", "flatten", "input.v", "image.png[keep=none]", "--background=142,121,224"]);
+    assert.deepEqual(buildFlattenArgv("vips", "input.v", "image.png", { background: "#8E79E0" }), ["vips", "flatten", "input.v", "image.png[keep=none]", "--background=142 121 224"]);
     assert.deepEqual(buildDecodeArgv("vips", "input.jpg"), ["vips", "avg", "input.jpg[fail-on=warning]"]);
 });
 

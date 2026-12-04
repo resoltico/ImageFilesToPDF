@@ -62,56 +62,56 @@ test("failure reporting retains a verified recovery even if an issue becomes unr
     assert.equal(record.issues.at(-1).stage, "failure-reporting");
 });
 
-test("all disposable pages receive cleanup attempts without masking the import failure",async ()=>{
-    const sample=fixture(3);sample.ports.import=()=>{throw new OperationError("import disk full");};
-    const removed=[];sample.ports.remove=path=>{removed.push(path);throw new TypeError("cleanup bug");};
-    const [record]=(await executeDocuments(sample.ports,sample.plans));
-    assert.deepEqual([record.pages,record.issues[0].message,record.issues[0].stage,record.fatal],[3,"import disk full","import",true]);
-    assert.deepEqual(removed,["/work/0.jpg","/work/1.jpg","/work/2.jpg","/work/0.pdf"]);
-    assert.equal(record.issues.filter(issue=>issue.stage==="cleanup").length,4);
+test("failure opening the writer is a document-wide writing failure", async () => {
+    const sample = fixture(2, { mode: "separate", ports: {
+        write() { throw new OperationError("Cannot open the staged PDF."); }
+    } });
+    const [failed, remaining] = await executeDocuments(sample.ports, sample.plans);
+    assert.deepEqual(failed.issues.map(({ code, stage }) => [code, stage]), [["writer", "writing"]]);
+    assert.equal(failed.issues[0].diagnostic.message, "Cannot open the staged PDF.");
+    assert.equal(failed.pages, 0);
+    assert.equal(remaining.state, "not-started");
+    assert.ok(!sample.events.some(([action]) => action === "publish"));
 });
 
-test("a failing handoff retains the count of the newly prepared page and the original error",async ()=>{
-    const sample=fixture(3);const {prepare} = sample.ports;const sizes=[40,20,10];
-    sample.ports.prepare=(source,index)=>({...prepare(source,index),size:sizes[index]*1024*1024});
-    sample.ports.import=()=>{throw new OperationError("disk full importing earlier batch");};
-    const [record]=(await executeDocuments(sample.ports,sample.plans));
-    assert.equal(record.pages,3);assert.equal(record.issues[0].stage,"import");
-    assert.equal(record.issues[0].message,"disk full importing earlier batch");assert.equal(sample.owned.size,0);
+test("cleanup after a successful append is distinct from a writer failure", async () => {
+    const sample = fixture(1);
+    const { remove } = sample.ports;
+    sample.ports.remove = (file) => {
+        if (file.endsWith(".jpg")) { throw new Error("Cannot remove the prepared raster."); }
+        remove(file);
+    };
+    const [failed] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(failed.state, "failed");
+    assert.deepEqual(failed.issues.map(({ code, stage, message: detail }) => [code, stage, detail]),
+        [["fault", "cleanup", "Cannot remove the prepared raster."]]);
+    assert.equal(failed.fatal, true);
+    assert.ok(!sample.events.some(([action]) => action === "validate"));
 });
 
-for(const sizes of [[100,100],[40,20,10],[32,32,1]]) {
-    test(`retained page bytes obey queue plus one new page exception for ${sizes}`,async ()=>{
-        const sample=fixture(sizes.length);const held=new Map();let peak=0;const atPreparation=[];
-        sample.ports.prepare=(source,index)=>{
-            atPreparation.push([...held.values()].reduce((sum,size)=>sum+size,0));
-            const page={path:`/page/${index}`,size:sizes[index]*1024*1024};held.set(page.path,page.size);
-            peak=Math.max(peak,[...held.values()].reduce((sum,size)=>sum+size,0));return page;
-        };
-        sample.ports.remove=path=>held.delete(path);
-        const records=(await executeDocuments(sample.ports,sample.plans));
-        assert.deepEqual([records[0].state,held.size,atPreparation.every(bytes=>bytes<64*1024*1024),peak <= Math.max(100,64+Math.max(...sizes))*1024*1024],["saved",0,true,true]);
-        if(sizes[0]===100){assert.deepEqual([atPreparation,peak],[[0,0],100*1024*1024]);}
-    });
-}
+test("a failed append releases its prepared page and keeps both writer and cleanup failures", async () => {
+    const sample = fixture(3);
+    sample.ports.append = () => { throw new OperationError("Writer disk full."); };
+    const removed = [];
+    sample.ports.remove = (path) => { removed.push(path); throw new TypeError("Cleanup error."); };
+    const [record] = await executeDocuments(sample.ports, sample.plans);
+    assert.deepEqual([record.pages, record.issues[0].message, record.issues[0].stage, record.fatal],
+        [1, "The PDF could not be written.", "writing", true]);
+    assert.equal(record.issues[0].diagnostic.message, "Writer disk full.");
+    assert.deepEqual(removed, ["/work/0.jpg", "/work/0.pdf"]);
+    assert.equal(record.issues.filter(({ stage }) => stage === "cleanup").length, 2);
+});
 
 test("cleanup faults after an earlier commit retain saved and failed document records",async ()=>{
-    const sample=fixture(3,{mode:"separate"});const imported=sample.ports.import;
-    sample.ports.import=(path,pages)=>{if(path==="/work/1.pdf"){throw new OperationError("import failure");}imported(path,pages);};
+    const sample=fixture(3,{mode:"separate"});const imported=sample.ports.append;
+    sample.ports.append=(path,pages)=>{if(path==="/work/1.pdf"){throw new OperationError("writer failure");}imported(path,pages);};
     const {remove} = sample.ports;let current="";sample.ports.beginning=source=>{current=source.path;};
     sample.ports.remove=path=>{if(current==="/source/1.png"){throw new TypeError("cleanup fault");}remove(path);};
     const records=(await executeDocuments(sample.ports,sample.plans));
-    assert.deepEqual([records.map(record=>record.state),records[0].output,records[1].issues.map(issue=>issue.stage)],[["saved","failed","not-started"],"/out/0.pdf.actual",["import","cleanup","cleanup"]]);
+    assert.deepEqual([records.map(record=>record.state),records[0].output,records[1].issues.map(issue=>issue.stage)],[["saved","failed","not-started"],"/out/0.pdf.actual",["writing","cleanup","cleanup"]]);
 });
 
-test("uneven encoded sizes flush the previous batch before retaining an over-budget queue",async ()=>{
-    const sample=fixture(3);const {prepare} = sample.ports;
-    sample.ports.prepare=(source,index)=>({...prepare(source,index),size:[40,20,10][index]*1024*1024});
-    assert.equal((await executeDocuments(sample.ports,sample.plans))[0].state,"saved");
-    assert.deepEqual(sample.events.filter(([kind])=>kind==="import").map(([,pages])=>pages),[["/work/0.jpg","/work/1.jpg"],["/work/2.jpg"]]);
-});
-
-for(const operation of ["import","validate","publish"]) {
+for(const operation of ["append","validate","publish"]) {
     test(`${operation} issues are document-wide, without an invented last-source attribution`,async ()=>{
         const sample=fixture(2,{ports:{[operation]:()=>{throw new OperationError("failure");}}});
         const [record]=(await executeDocuments(sample.ports,sample.plans));
@@ -137,7 +137,7 @@ test("failure-normalization faults before validation preserve earlier commits an
 
 test("page-only disposal failure stops later documents even when staged cleanup succeeds",async ()=>{
     const sample=fixture(3,{mode:"separate"});const {remove} = sample.ports;
-    sample.ports.import=()=>{throw new OperationError("import failed");};
+    sample.ports.append=()=>{throw new OperationError("writer failed");};
     sample.ports.remove=path=>{if(path.endsWith(".jpg")){throw new Error("page unlink failed");}remove(path);};
     const records=(await executeDocuments(sample.ports,sample.plans));
     assert.deepEqual(records.map(record=>record.state),["failed","not-started","not-started"]);

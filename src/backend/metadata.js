@@ -8,9 +8,9 @@ const LOADERS = {
     tiffload: { format: "TIFF", gainMap: false }, heifload: { format: "HEIF", gainMap: false }, webpload: { format: "WebP", gainMap: false }
 };
 const REQUIRED_FIELDS = ["width", "height", "bands", "vips-loader", "interpretation"];
-const OPTIONAL_FIELDS = ["orientation", "n-pages", "icc-profile-data"];
+const OPTIONAL_FIELDS = ["orientation", "n-pages", "icc-profile-data", "format"];
 // Lines are already split, so the value runs to the end of its line.
-const FIELD = /^(?<field>width|height|bands|vips-loader|n-pages|icc-profile-data|interpretation|orientation):[ \t]*(?<value>.*)/u;
+const FIELD = /^(?<field>width|height|bands|vips-loader|n-pages|icc-profile-data|interpretation|orientation|format):[ \t]*(?<value>.*)/u;
 const PATH_SEPARATOR = ": ";
 // `.+` starts at the line start whenever the line matches, so no anchor is needed.
 const HEADER = /(?<path>.+):[ \t]+\d+x\d+[ \t]/u;
@@ -19,7 +19,7 @@ function normalized(text) { return String(text).replace(/\r\n?/gu, "\n"); }
 
 function metadataError(id, params) {
     const detail = { message: message(id, params) };
-    const issue = sourceIssue("damaged", {}, detail);
+    const issue = sourceIssue("unexaminable", {}, detail);
     const error = new OperationError(issue.message, { issues: [issue], diagnostic: detail });
     return error;
 }
@@ -39,6 +39,11 @@ function interpretationFrom(value) {
     return match ? match.groups.name.toLowerCase().replace(/_/gu, "-") : text;
 }
 
+function sampleFormat(value) {
+    const text = value?.trim();
+    return /^\(\(VipsBandFormat\) VIPS_FORMAT_(?<name>\w+)\)$/u.exec(text)?.groups.name.toLowerCase() ?? text;
+}
+
 function unmappedLoader(loader) {
     if (!loader) { return { problem: "not-an-image" }; }
     return { problem: "unsupported-content", diagnostic: { loader } };
@@ -53,7 +58,7 @@ function rawMetadata(fields) {
         width: positiveIntegerFrom(fields.width), height: positiveIntegerFrom(fields.height),
         bands: positiveIntegerFrom(fields.bands), orientation,
         pages: fields["n-pages"] === undefined ? undefined : positiveIntegerFrom(fields["n-pages"]),
-        icc: Object.hasOwn(fields, "icc-profile-data"), interpretation: interpretationFrom(fields.interpretation) };
+        icc: Object.hasOwn(fields, "icc-profile-data"), ...(fields.format ? { sampleFormat: sampleFormat(fields.format) } : {}), interpretation: interpretationFrom(fields.interpretation) };
 }
 
 /*
@@ -97,6 +102,7 @@ function finishMetadata(raw) {
 }
 
 function optionalValue(raw, field, value) {
+    if (field === "format") { return { ...raw, sampleFormat: sampleFormat(value) }; }
     if (field === "orientation") { return { ...raw, orientation: value === undefined ? 1 : positiveIntegerFrom(value) }; }
     if (field === "n-pages") { return { ...raw, pages: value === undefined ? undefined : positiveIntegerFrom(value) }; }
     if (field === "icc-profile-data") { return { ...raw, icc: value !== undefined }; }
@@ -115,13 +121,18 @@ function fieldAbsent(text, field) {
 }
 
 // The Windows tool includes its .exe suffix in the diagnostic prefix.
+function decodingDamage(text) {
+    const diagnostic = normalized(text).replace(/^vips(?:header)?(?:\.exe)?:[ \t]*/gmu, "");
+    return /^(?:(?:VipsJpeg|jpegload): .*?(?:truncat|premature end|corrupt jpeg|invalid jpeg|invalid sos)|(?:VipsPng|pngload): .*?(?:end of stream\b|read error|crc error)|webp: unable to parse image)/imu.test(diagnostic) ||
+        /^\(vips(?:header)?(?:\.exe)?:\d+\): VIPS-WARNING \*\*: \d{2}:\d{2}:\d{2}\.\d{3}: (?:not enough data|Premature end of JPEG file)[ \t]*$/mu.test(diagnostic) ||
+        /^heif: Invalid input: No 'meta' box: Cannot read full meta box \(2\.104\)[ \t]*$/mu.test(diagnostic) ||
+        /^magickload: Magick: (?:[^\n]+: )?Can not read TIFF directory count\.(?: `TIFFFetchDirectory' @ error\/tiff\.c\/TIFFErrors\/\d+ \(null\))?[ \t]*$/mu.test(diagnostic);
+}
+
 function headerFailureCode(text) {
     const diagnostic = normalized(text).replace(/^vipsheader(?:\.exe)?:[ \t]*/gmu, "");
     if (/^VipsForeignLoad: "[\s\S]*" is not a known file format[ \t]*\n?$/u.test(diagnostic)) { return "not-an-image"; }
-    if (/(?:^|\n)(?:VipsJpeg|VipsPng|VipsTiff|VipsHeif|VipsWebP|webp|heif):/u.test(diagnostic)) { return "damaged"; }
-    if (/(?:^|\n)pngload: end of stream[ \t]*(?:\n|$)/u.test(diagnostic)) { return "damaged"; }
-    if (/(?:^|\n)\(vipsheader(?:\.exe)?:\d+\): VIPS-WARNING \*\*: \d{2}:\d{2}:\d{2}\.\d{3}: not enough data[ \t]*(?:\n|$)/u.test(diagnostic)) { return "damaged"; }
-    if (/(?:^|\n)magickload: Magick: (?:[^\n]+: )?Can not read TIFF directory count\./u.test(diagnostic)) { return "damaged"; }
+    if (decodingDamage(text)) { return "damaged"; }
     return "unexaminable";
 }
-module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode };
+module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage };

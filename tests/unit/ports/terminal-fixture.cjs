@@ -1,5 +1,6 @@
 "use strict";
 
+const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
 const { PassThrough, Writable } = require("node:stream");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { previewContext } = require("./preview-context.cjs");
@@ -20,7 +21,7 @@ async function serverFrames(serve, receipt, cutoff = Infinity) {
                 packets += 1;
             }
             written.push(frame);
-            if (event.type === "settings-needed") { input.write(line({ type: "settings", values: DEFAULT_SETTINGS })); }
+            if (event.type === "settings-needed") { input.write(line({ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: besideSources() })); }
             if (event.type === "preview") { input.write(line({ type: "create", previewId: event.previewId })); }
             done();
         }

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "inputs": [
+    "source.png"
+  ],
+  "destination": {
+    "kind": "file",
+    "path": "out.pdf"
+  }
+}

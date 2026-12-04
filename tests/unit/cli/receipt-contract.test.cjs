@@ -23,7 +23,7 @@ test("the machine result schema publishes its version and settings rules", () =>
     const [plan, conversion] = result.oneOf;
     assert.equal(plan.properties.schemaVersion.const, 3);
     assert.equal(conversion.properties.schemaVersion.const, 3);
-    assert.deepEqual(conversion.properties.settings.anyOf[0].properties.quality, { type: "integer", minimum: 1, maximum: 100 });
+    assert.deepEqual(conversion.anyOf[0].properties.settings.properties.quality, { type: "integer", minimum: 1, maximum: 100 });
 });
 
 test("separate transports preserve the observed path and human output escapes controls", async () => {

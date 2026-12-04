@@ -73,8 +73,9 @@ which comes with Node.js:
 Update with "npm install -g image-files-to-pdf@latest" and remove with
 "npm uninstall -g image-files-to-pdf". On Windows use PowerShell 7.4 or later
 for UTF-8 stdout redirection. See HEADLESS.md in the repository for settings and
-platform prerequisites. Machine commands accept request schema v2 and emit
-result schema v3 with the image-files-to-pdf/result/3 contract identifier.
+platform prerequisites. Machine commands accept request schema v2 with contract
+image-files-to-pdf/request/destination and emit result schema v3 with
+contract image-files-to-pdf/result/destination.
 
     image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
 
@@ -101,8 +102,8 @@ Use it
 
 Select images or folders in Finder and run Image Files to PDF. Review any items
 that cannot be included, then choose the page settings in the conversion
-form. Use Beside Sources for automatic placement or Save to… to choose a
-PDF filename in combined mode or a folder in separate mode. Review the
+form. Use Beside Sources for automatic placement or Save to… to choose an
+existing folder. In combined mode, enter the complete PDF filename in the form. Review the
 engine preview in the form, then click Create. Changes to the draft switch
 the action back to Preview. The preview and completion show repeated and
 skipped entries. An explicit filename refuses occupation. Generated names can receive numbers. The originals stay

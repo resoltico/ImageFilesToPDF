@@ -16,7 +16,7 @@ Source and releases: https://github.com/resoltico/ImageFilesToPDF
 | Folder depth | Recursive | One level by default, with optional recursion |
 | Page order | Natural order by full path | Natural order by full path, or given order for explicit files |
 | Eligible JPEG metadata | Stripped by default | Stripped by default |
-| Destination | Native Save to… chooser or Beside Sources | Exact filename, existing output folder, or beside sources |
+| Destination | Folder picker with inline PDF filename, or Beside Sources | Exact filename, existing output folder, or beside sources |
 | Review and reporting | Interactive preview and confirmation, with a completion summary | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
 
 Both use the same conversion engine. See [the CLI guide](HEADLESS.md) for
@@ -92,8 +92,8 @@ installing and removing the action.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder; choose **Continue** or **Cancel**.
 3. In the conversion form, choose the settings and use **Save to…** or
-   **Beside Sources**. Combined mode opens a native PDF filename chooser.
-   Separate mode opens a native folder chooser. A mode change clears an
+   **Beside Sources**. **Save to…** opens the native folder picker. In combined
+   mode, enter the complete PDF filename in the form. A mode change clears an
    explicit destination.
 4. Review the engine's proposed PDFs, page order, and metadata policy in the
    form. **Preview** checks the current draft. **Create** saves a draft the
@@ -104,7 +104,7 @@ installing and removing the action.
    exact-name conflict requires correction. Conversion checks the final names
    again.
 5. Progress shows the current image during preparation and the PDF phase during
-   assembly, validation and saving. **Stop** takes effect at the next safe point
+   writing, validation and saving. **Stop** takes effect at the next safe point
    and keeps every PDF already saved.
 6. Completion lists what was saved, where, and anything that failed.
    **Show in Finder** reveals every saved or recovered PDF; **Details** shows
@@ -175,11 +175,17 @@ A standard-range RGB JPEG without an embedded color profile, upright, and no
 larger than the maximum resolution allows is embedded unchanged with `preserve`. With `strip`, those JPEGs are re-encoded at the selected quality. Images requiring normalization are rotated upright,
 converted from their color profile to sRGB (untagged grayscale stays grayscale),
 flattened onto the page background where transparent, and downsampled where
-needed. PNG and TIFF are then stored losslessly; JPEG, HEIC/HEIF, WebP and AVIF
+needed. PNG and TIFF are then stored losslessly at their normalized 8- or 16-bit depth; JPEG, HEIC/HEIF, WebP and AVIF
 are re-encoded as JPEG at the JPEG quality setting. A combined PDF is saved only
 if every image converts. In separate mode, ordinary conversion failures affect
 only their image; Stop, software faults and mandatory cleanup failures end the
 remaining work.
+
+The page keeps the image’s physical aspect ratio even when downsampling a
+very thin image. An axis shorter than one sample at the requested resolution
+keeps one sample, so its effective ppi can exceed the limit. The embedded
+raster is bounded by the selected paper size and resolution. A source
+estimated to exceed 1 GiB when decoded is refused before normalization.
 
 ## Privacy and safety
 

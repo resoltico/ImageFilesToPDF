@@ -29,7 +29,7 @@ function verifyGuides(bytes) {
     const contract = bytes(links[0]).toString("utf8");
     assert.match(contract, /request schema v2/u);
     assert.doesNotMatch(contract, /--mode separate --output-dir/u);
-    assert.match(contract, /image-files-to-pdf\/result\/3/u);
+    assert.match(contract, /image-files-to-pdf\/result\/destination/u);
     for (const link of links) { assert.ok(bytes(link).length > 0); }
     const example = JSON.parse(bytes("docs/examples/separate.request.json"));
     assert.deepEqual([example.schemaVersion, example.destination.kind], [2, "directory"]);

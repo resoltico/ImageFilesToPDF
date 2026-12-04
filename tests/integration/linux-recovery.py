@@ -21,7 +21,7 @@ def verify_recovery(root, mode):
     original = source.read_bytes()
     settings = root / "settings.json"
     settings.write_text(json.dumps(
-        dict(mode=mode, paperSize="A4", orientation="Portrait", resolutionLimit=300, quality=82, background="#FFFFFF")
+        dict(paperSize="A4", orientation="Portrait", resolutionLimit=300, quality=82, background="#FFFFFF")
     ), encoding="utf-8")
     source_dir.chmod(0o500)
     try:
@@ -32,7 +32,7 @@ def verify_recovery(root, mode):
         else:
             raise AssertionError("The selected destination permits writes. Run as an unprivileged user.")
         env = {**os.environ, "HOME": str(home), "XDG_STATE_HOME": str(state), "XDG_CONFIG_HOME": str(root / "config")}
-        request = dict(schemaVersion=2, inputs=[str(source)], destination={"kind": "beside-sources"},
+        request = dict(schemaVersion=2, contract="image-files-to-pdf/request/destination", inputs=[str(source)], destination={"kind": "beside-sources", "mode": mode},
                        settings=json.loads(settings.read_text()))
         result = subprocess.run(["node", ARTIFACT, "machine", "convert", "--request", "-"],
                                 input=json.dumps(request), env=env, capture_output=True, text=True, timeout=30)

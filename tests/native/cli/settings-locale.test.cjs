@@ -28,7 +28,7 @@ test("human CLI errors use the presentation locale and machine diagnostics stay 
     assert.deepEqual(texts.map(({ status }) => status), [2, 2]);
     assert.match(texts[0].stderr, /72 to 1\u00a0017\./u);
     assert.match(texts[1].stderr, /72 to 1,017\./u);
-    const input = JSON.stringify({ schemaVersion: 2, inputs: ["dummy.png"], destination: { kind: "beside-sources" }, settings: { resolutionLimit: 1018 } });
+    const input = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["dummy.png"], destination: { kind: "beside-sources", mode: "combined" }, settings: { resolutionLimit: 1018 } });
     const flagsJson = ["machine", "plan", "--request", "-"];
     const first = cli("en_ZA.UTF-8", flagsJson, input);
     const second = cli("fr_FR.UTF-8", flagsJson, input);
@@ -56,8 +56,8 @@ test("effective numeric settings follow the presentation locale while machine se
         assert.ok(plan.stdout.includes(`  Maximum resolution — ${resolution} ppi\n`), plan.stdout);
         assert.ok(plan.stdout.includes("  JPEG quality — 82 (JPEG re-encoding only)\n"));
         const request = path.join(root, "request.json");
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source],
-            destination: { kind: "beside-sources" }, settings: { resolutionLimit: 1017 } }));
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source],
+            destination: { kind: "beside-sources", mode: "combined" }, settings: { resolutionLimit: 1017 } }));
         const machine = cli(locale, ["machine", "plan", "--request", request]);
         assert.equal(machine.status, 0, machine.stderr);
         assert.equal(JSON.parse(machine.stdout).plan.settings.resolutionLimit, 1017);

@@ -3,6 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { chooseDestination, confirmPreview } = require("../../../src/finder/quick-action/save-destination.js");
+const { conversionForm } = require("../../../src/finder/quick-action/conversion-form.js");
+const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { createFakeObjC } = require("../ports/fake-objc.cjs");
 
 function app(...actions) {
@@ -12,30 +14,35 @@ function app(...actions) {
         displayDialog(text, options) {
             assert.ok(actions.length, "an unexpected dialog would wait for another response");
             dialogs.push({ text, options });
-            return { buttonReturned: actions.shift() };
+            const action = actions.shift();
+            return typeof action === "string" ? { buttonReturned: action } : action;
         }
     };
 }
 
-function bridge({ savePanel, openPanel }) {
+function bridge({ openPanel }) {
     return { objc: { unwrap: (value) => value }, ns: {
-        NSSavePanel: { savePanel }, NSOpenPanel: { openPanel },
+        NSOpenPanel: { openPanel },
         NSURL: { fileURLWithPath: (value) => value }, NSModalResponseOK: 1
     } };
 }
 
 test("combined and separate send a native chosen path with the mode's destination kind", () => {
-    const file = { runModal: 1, URL: { path: "/case/Exact File.pdf" } };
-    const combined = app("Save to…");
-    const result = chooseDestination(combined, { mode: "combined" }, { path: "/case/draft.pdf" }, bridge({ savePanel: file }));
-    assert.deepEqual(result, { kind: "file", path: "/case/Exact File.pdf" });
-    assert.equal(file.nameFieldStringValue, "draft.pdf");
-    assert.equal(file.directoryURL, "/case/");
-    assert.deepEqual(file.allowedFileTypes, ["pdf"]);
-    assert.equal(file.allowsOtherFileTypes, false);
+    const file = { runModal: 1, URL: { path: "/case" } };
+    const combined = app("Save to…", { buttonReturned: "Continue", textReturned: "Exact File.PDF" });
+    const result = chooseDestination(combined, { mode: "combined" }, { folder: "/case", filename: "draft.pdf" }, bridge({ openPanel: file }));
+    assert.deepEqual(result, { kind: "file", folder: "/case", filename: "Exact File.PDF" });
+    assert.equal(file.directoryURL, "/case");
     assert.equal(file.canCreateDirectories, false);
     assert.equal(file.title, "Save to…");
-    assert.equal(file.message, "Choose a new PDF filename. Existing entries are protected.");
+    assert.equal(file.message, "Choose an existing folder for the PDFs.");
+    assert.deepEqual(combined.dialogs[1].options, {
+        withTitle: "Image Files to PDF", defaultAnswer: "draft.pdf", buttons: ["Continue", "Cancel"],
+        defaultButton: "Continue", cancelButton: "Cancel"
+    });
+    const first = app("Save to…", { buttonReturned: "Continue", textReturned: "First.pdf" });
+    chooseDestination(first, { mode: "combined" }, null, bridge({ openPanel: file }));
+    assert.equal(first.dialogs[1].options.defaultAnswer, "Images.pdf");
     assert.deepEqual(combined.dialogs[0], {
         text: "Choose where to save the combined PDF.",
         options: { withTitle: "Image Files to PDF", buttons: ["Beside Sources", "Save to…", "Cancel"],
@@ -57,8 +64,7 @@ test("combined and separate send a native chosen path with the mode's destinatio
 test("chooser cancellation returns to destination choices and Cancel ends the job", () => {
     const panel = { runModal: 0 };
     const scripted = app("Save to…", "Beside Sources");
-    assert.deepEqual(chooseDestination(scripted, { mode: "combined" }, null, bridge({ savePanel: panel })), { kind: "beside-sources" });
-    assert.equal(panel.nameFieldStringValue, "Images.pdf");
+    assert.deepEqual(chooseDestination(scripted, { mode: "combined" }, null, bridge({ openPanel: panel })), { kind: "beside-sources", mode: "combined" });
     assert.equal(scripted.dialogs.length, 2);
     assert.equal(scripted.dialogs[0].options.defaultButton, "Beside Sources");
     assert.equal(panel.directoryURL, undefined);
@@ -83,10 +89,21 @@ test("Finder preview uses engine-provided intent and gates Create on issues", ()
     assert.equal(consent.dialogs[0].text.replace("check\ns", "checks"), "Image metadata will be stripped.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf. Names may be numbered.\n/in/one.png\n/in/two.png");
     const edit = app("Change Settings or Destination");
     assert.equal(confirmPreview(edit, { ...plan, settings: { imageMetadata: "preserve" } },
-        [{ message: "That destination is occupied." }]), false);
+        [{ code: "output-exists", message: "That destination is occupied." }]), false);
     assert.deepEqual(edit.dialogs[0].options.buttons, ["Cancel", "Change Settings or Destination"]);
-    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks"), "Eligible JPEGs will keep their image metadata.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf. Names may be numbered.\n/in/one.png\n/in/two.png\n\nThat destination is occupied.");
+    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks"), "Eligible JPEGs will keep their image metadata.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf. Names may be numbered.\n/in/one.png\n/in/two.png\n\nThat destination is occupied.\nChoose a different PDF filename or folder.");
     assert.throws(() => confirmPreview(app("Cancel"), plan, []), /User canceled/u);
+});
+
+test("a known exact collision appears once and names the next action", () => {
+    const occupied = { kind: "exact-file", path: "/out/Busy.pdf", occupancy: "occupied" };
+    const plan = { settings: { imageMetadata: "strip" }, documents: [{ target: occupied, sources: ["/in/a.png"] }] };
+    const edit = app("Change Settings or Destination");
+    const refusal = { code: "output-exists", message: "The requested PDF destination is occupied: /out/Busy.pdf." };
+    assert.equal(confirmPreview(edit, plan, [refusal]), false);
+    assert.equal(edit.dialogs[0].text.split(occupied.path).length, 2);
+    assert.match(edit.dialogs[0].text, /Choose a different PDF filename or folder/u);
+    assert.equal(edit.dialogs[0].text.trim().split("\n\n")[1], "/in/a.png");
 });
 
 test("the native confirmation reports the exact document count before offering Create", () => {
@@ -108,4 +125,29 @@ test("preview renders engine diagnostic wording and still offers consent when it
     const diagnostics = [{ message: "Occupancy could not be verified." }, { message: "" }, { message: "Check the selected directory." }];
     assert.equal(confirmPreview(consent, plan, [], { diagnostics }), true);
     assert.equal(consent.dialogs[0].text, "Image metadata will be stripped.\n\nOccupancy could not be verified.\n\nCheck the selected directory.");
+});
+
+test("the stepwise destination draft survives revision in the same mode and clears on a mode change", () => {
+    const host = createFakeObjC();
+    host.ns.NSOpenPanel = { openPanel: { runModal: 1, URL: { path: "/case" } } };
+    host.ns.NSModalResponseOK = 1;
+    host.ns.NSURL = { fileURLWithPath: (path) => path };
+    const prior = { ObjC: globalThis.ObjC, $: globalThis.$ };
+    const defaults = [];
+    const dialog = {
+        displayDialog(_note, { defaultButton }) {
+            if (defaultButton === "Continue") { return { textReturned: "annex.pdf" }; }
+            defaults.push(defaultButton);
+            return { buttonReturned: defaults.length <= 2 ? "Save to…" : "Beside Sources" };
+        }
+    };
+    Object.assign(globalThis, { ObjC: host.objc, $: host.ns });
+    const draft = { kind: "file", folder: "/case", filename: "annex.pdf" };
+    try {
+        const editor = conversionForm(dialog);
+        assert.deepEqual(editor.destination(DEFAULT_SETTINGS), draft);
+        assert.deepEqual(editor.destination(DEFAULT_SETTINGS), draft);
+        assert.deepEqual(editor.destination({ ...DEFAULT_SETTINGS, mode: "separate" }), { kind: "beside-sources", mode: "separate" });
+        assert.deepEqual(defaults, ["Beside Sources", "Save to…", "Beside Sources"]);
+    } finally { Object.assign(globalThis, prior); }
 });

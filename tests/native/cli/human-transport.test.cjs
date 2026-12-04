@@ -82,7 +82,7 @@ test("invalid human requests report on standard error with empty standard output
         const run = cli(env, verb, ...args);
         assert.equal(run.status, 2);
         assert.equal(run.stdout, "");
-        assert.equal(run.stderr, "`orientation` must be one of: Portrait, Landscape.\n");
+        assert.equal(run.stderr, "--orientation must be one of: Portrait, Landscape.\n");
     }
     const usage = cli(env, "convert", "--bogus");
     assert.equal(usage.status, 2);
@@ -106,7 +106,7 @@ test("human planning distinguishes a control from literal escape spelling while 
     assert.equal(occupied.status, 1);
     assert.equal(occupied.stderr, `The requested PDF destination is occupied: ${root}/result\\u{a}.pdf.\n`);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [control, literal, mixed],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [control, literal, mixed],
         order: "given", destination: { kind: "file", path: target } }));
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1);
@@ -121,7 +121,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     const output = path.join(root, "out");
     fs.mkdirSync(output);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs,
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs,
         destination: { kind: "directory", path: output } }));
     assert.equal(cli(env, "machine", "plan", "--request", request).status, 0);
     const target = path.join(output, "front.pdf");
@@ -213,7 +213,7 @@ exec "$IFTP_NATIVE_VIPS" "$@"
     const escaped = `${path.join(root, "image")}\\u{202e}.png`;
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, /^No PDF was created\.\nElapsed: \d/u);
-    assert.equal(run.stderr, `${escaped} — This image is damaged or incomplete.\n`);
+    assert.equal(run.stderr, `${escaped} — Command failed while normalizing the image.\n`);
     assert.equal(fs.readFileSync(marker, "utf8"), "Preparation was attempted\n");
     assert.ok(!fs.existsSync(target));
 });
@@ -338,7 +338,7 @@ test("repeated empty folders account for every operand without claiming an admit
     assert.equal(human.stdout.split("Only the first selection was considered.").length, 3);
     assert.doesNotMatch(human.stdout, /\(using /u);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
     for (const operation of ["plan", "convert"]) {
         const machine = cli(env, "machine", operation, "--request", request);
         assert.equal(machine.status, 1);

@@ -75,7 +75,7 @@ test("a usable explicit tool reports unexpected observation faults separately fr
     const entry = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
     const options = { entry, env: { IMAGE_FILES_TO_PDF_VIPSHEADER: executable }, timeout: 30000 };
     const request = path.join(folder, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "beside-sources" } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "beside-sources", mode: "combined" } }));
     const args = ["machine", "plan", "--request", request];
     const working = await run(args, options);
     assert.equal(working.status, 0, working.stderr + working.stdout);
@@ -94,7 +94,7 @@ test("a usable explicit tool reports unexpected observation faults separately fr
 test("malformed request shapes and timestamps produce machine refusals before planning", async (context) => {
     const { file, folder } = requestFile(context);
     const entry = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
-    const base = { schemaVersion: 2, destination: { kind: "beside-sources" }, inputs: ["dummy.png"] };
+    const base = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", destination: { kind: "beside-sources", mode: "combined" }, inputs: ["dummy.png"] };
     const cases = [
         [[], "request-object", "request"],
         [0, "request-object", "request"],
@@ -102,7 +102,7 @@ test("malformed request shapes and timestamps produce machine refusals before pl
         [{ ...base, inputs: undefined }, "request-inputs", "inputs"],
         [{ ...base, inputs: "dummy.png" }, "request-inputs", "inputs"],
         [{ ...base, destination: null }, "request-destination", "destination"],
-        [{ ...base, timestamp: "not-a-timestamp" }, "timestamp", "timestamp"]
+        [{ ...base, destination: { ...base.destination, timestamp: "not-a-timestamp" } }, "timestamp", "destination.timestamp"]
     ];
     const state = path.join(folder, "state");
     for (const [request, code, field] of cases) {
@@ -182,7 +182,7 @@ test("a readable, unwritable explicit parent is advisory and conversion retains 
     const options = { env: { HOME: state, XDG_STATE_HOME: state } };
     for (const kind of ["file", "directory"]) {
         const destination = { kind, path: kind === "file" ? path.join(output, "target.pdf") : output };
-        fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, destination, inputs: [source] }));
+        fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", destination, inputs: [source] }));
         const plan = await run(["machine", "plan", "--request", file], options);
         assert.equal(plan.status, 0, plan.stdout + plan.stderr);
         assert.equal(JSON.parse(plan.stdout).plan.documents[0].target.occupancy, "available");
@@ -203,7 +203,7 @@ test("a one-time reporting failure retains plan and selection evidence in a vers
     fs.writeFileSync(visible, require("../../integration/lib/png-fixtures.cjs").pngFixtures().still);
     fs.writeFileSync(path.join(input, ".hidden.png"), "This must never be opened.");
     const output = path.join(folder, "advisory.pdf");
-    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, inputs: [input, visible], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [input, visible], destination: { kind: "file", path: output } }));
     const result = await run(["machine", "plan", "--request", file], { fault: "receipt-serialization-fails" });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(result.stderr, "");

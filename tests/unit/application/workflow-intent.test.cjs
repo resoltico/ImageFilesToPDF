@@ -25,11 +25,11 @@ test("the workflow carries the explicit source order and recursion option into t
 test("conversion refuses an exact destination with a timestamp before opening storage", async () => {
     const { app, caps, operations } = exactFixture();
     const request = { settings, timestamp: "20261201_010203", inputItems: ["/page2.png"],
-        destination: { kind: "file", path: "/out/result.pdf" } };
+        destination: { kind: "file", timestamp: "20261201_010203", path: "/out/result.pdf" } };
     const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations,
         reclaim() { assert.fail("Invalid intent reached storage."); } });
     const result = await execute(request, options);
-    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["destination-timestamp", "request"]]);
+    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["request-destination", "request"]]);
     assert.deepEqual(result.documents, []);
 });
 
@@ -169,4 +169,12 @@ test("a failure opening storage stays in setup and a replacement at execution pl
     }));
     assert.deepEqual(refusal.issues.map(({ code, stage }) => [code, stage]), [["destination-changed", "planning"]]);
     assert.deepEqual(refusal.documents, []);
+});
+
+test("the engine refuses a non-PDF filename before looking at the selection", async () => {
+    const { app, caps, operations } = exactFixture();
+    const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations,
+        conversion: () => assert.fail("An invalid exact destination cannot reach selection.") });
+    const result = await execute({ inputItems: ["/source.png"], settings, destination: { kind: "file", path: "/out/result.png" } }, options);
+    assert.equal(result.issues[0].code, "destination-filename");
 });

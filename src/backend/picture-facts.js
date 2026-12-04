@@ -2,9 +2,9 @@
 
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
+const { JPEG_HEADER_RECORD_LIMIT, INSPECTION_BUDGETS } = require("../core/limits.js");
+const { pdfJpegFrameLength, pdfJpegFrame } = require("../core/raster-signatures.js");
 const { jpegStreamEnd } = require("./jpeg-stream.js");
-
-const MAX_RECORDS = 4096;
 
 /* eslint-disable no-magic-numbers -- These widths, tags and marker values are defined by the respective file formats. */
 function read(reader, offset, length) {
@@ -93,30 +93,34 @@ function jpegSegment(reader, offset, marker, size) {
     const end = offset + WORD + length;
     if (length < WORD || end >= size) { return null; }
     const mpf = marker === 0xe2 && length >= 6 && tag(read(reader, offset + 4, 4)) === "MPF\0";
-    return { end, mpf };
+    return { end, mpf, length };
 }
 
-async function qualifyJpegScan(reader, { offset, size, gainMap, index }) {
+async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame }) {
     if (index && index.kind !== "auxiliary") { return index; }
     const limit = index?.primaryEnd ?? size;
     const end = await jpegStreamEnd(reader, offset, limit);
     if (end === null) { return { kind: "malformed" }; }
+    if (typeof end !== "number") { return end; }
     if (end !== limit || (!index && gainMap)) { return { kind: "ambiguous" }; }
-    return { kind: index ? "auxiliary" : "still", count: 1 };
+    return { kind: index ? "auxiliary" : "still", count: 1, ...(frame ? { frame } : {}) };
 }
 
 function jpegPictures(reader, size, gainMap) {
     if (!jpegRange(reader, 0, size, size)) { return { kind: "malformed" }; }
     let index = null;
+    let frame = null;
     let offset = WORD;
-    for (let marker = 0; marker < MAX_RECORDS; marker += 1) {
+    for (let marker = 0; marker < JPEG_HEADER_RECORD_LIMIT; marker += 1) {
         const pair = read(reader, offset, WORD);
         if (pair[0] !== 0xff) { return { kind: "malformed" }; }
         if (pair[1] === 0xff) { offset += 1; }
         else {
             const segment = jpegSegment(reader, offset, pair[1], size);
             if (!segment) { return { kind: "malformed" }; }
-            if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, index }); }
+            if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, index, frame }); }
+            const fields = pdfJpegFrameLength(pair[1], segment.length);
+            frame ??= fields ? pdfJpegFrame(read(reader, offset + 4, fields)) : null;
             if (segment.mpf) {
                 if (index) { return { kind: "ambiguous" }; }
                 const base = offset + 8;
@@ -125,7 +129,7 @@ function jpegPictures(reader, size, gainMap) {
             offset = segment.end;
         }
     }
-    return { kind: "ambiguous" };
+    return { kind: "budget", code: "jpeg-header-budget" };
 }
 
 function webpHeader(header, size) {
@@ -138,7 +142,7 @@ function webpPictures(reader, size, pages) {
         return { kind: "malformed" };
     }
     let animated = false, frames = 0, offset = 12, still = 0;
-    for (let index = 0; index < MAX_RECORDS && offset < size; index += 1) {
+    for (let index = 0; index < INSPECTION_BUDGETS["webp-chunk-budget"] && offset < size; index += 1) {
         const chunk = read(reader, offset, 8);
         const type = tag(chunk.subarray(0, 4));
         const length = view(chunk).getUint32(4, true);
@@ -147,7 +151,8 @@ function webpPictures(reader, size, pages) {
         if (type === "ANMF") { frames += 1; }
         if (type === "VP8 " || type === "VP8L") { still += 1; }
     }
-    if (offset !== size) { return { kind: "malformed" }; }
+    if (offset > size) { return { kind: "malformed" }; }
+    if (offset < size) { return { kind: "budget", code: "webp-chunk-budget" }; }
     if (animated && still === 0 && frames > 0 && (pages === undefined || pages === frames)) {
         return { kind: "sequence", count: frames };
     }
@@ -157,7 +162,7 @@ function webpPictures(reader, size, pages) {
 
 function heifPictures(reader, size, pages) {
     let fileType = false, metadata = false, offset = 0;
-    for (let index = 0; index < MAX_RECORDS && offset < size; index += 1) {
+    for (let index = 0; index < INSPECTION_BUDGETS["heif-box-budget"] && offset < size; index += 1) {
         const header = read(reader, offset, 8);
         const type = tag(header.subarray(4));
         const length = view(header).getUint32(0);
@@ -168,7 +173,8 @@ function heifPictures(reader, size, pages) {
         if (type === "meta") { metadata = true; }
         offset += span;
     }
-    if (offset !== size || !metadata || !fileType) { return { kind: "ambiguous" }; }
+    if (offset < size) { return { kind: "budget", code: "heif-box-budget" }; }
+    if (!metadata || !fileType) { return { kind: "ambiguous" }; }
     if (!pages) { return { kind: "ambiguous" }; }
     return { kind: pages === 1 ? "still" : "multiple", count: pages };
 }

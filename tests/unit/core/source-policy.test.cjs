@@ -71,3 +71,11 @@ test("a sequence without an exact multi-image count has its own diagnostic", () 
         assert.match(issue.message, /sequence or animation/u);
     }
 });
+
+test("source budget uses the decoded sample size before normalization", () => {
+    const source = { format: "TIFF", width: 16384, height: 16384, bands: 4, pages: 1, orientation: 1, sampleFormat: "uchar" };
+    assert.deepEqual(sourceIssues(source), []);
+    for (const sampleFormat of ["ushort", "unrecognized"]) {
+        assert.equal(sourceIssues({ ...source, sampleFormat })[0].code, "source-budget");
+    }
+});

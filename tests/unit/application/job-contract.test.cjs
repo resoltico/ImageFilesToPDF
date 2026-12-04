@@ -1,7 +1,6 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {Buffer}=require("node:buffer");
 const { createJob, runJob } = require("../ports/fake-job.cjs");
 const { unitsOf } = require("../../../src/application/job.js");
 const {createConversionFixture}=require("../ports/fake-conversion.cjs");
@@ -25,9 +24,9 @@ async function jobFixture(mode="combined",faults={}) {
 
 test("job carries validated settings, exact geometry, ownership and explicit progress units",async ()=>{
     const {job}=(await jobFixture());
-    assert.equal(job.timestamp,stamp);assert.equal(typeof job.conversion.importPages, "function");
+    assert.equal(job.timestamp,stamp);assert.equal(typeof job.operations.writePdf, "function");
     assert.deepEqual(job.settings,settings);
-    assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898,resolutionLimit:72});
+    assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898,resolutionLimit:72,background:{red:255,green:255,blue:255}});
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
     assert.equal(unitsOf(settings,2),3);assert.equal(unitsOf({...settings,mode:"separate"},2),2);
     job.progress.phase("Checking");assert.deepEqual(job.progress.diagnostics,[]);
@@ -76,16 +75,15 @@ async function longPathFixture() {
     Object.assign(job,{sources:app.sources,publication:app.publication,tools:{...tools,pdfcpu:"/opt/homebrew/Cellar/pdfcpu/0.16.4/bin/pdfcpu"}});
     job.workspace=`/${[246,246,246,245].map((width)=>"'".repeat(width)).join("/")}/ImageFilesToPDF.x`;
     const counts=[];const original=job.operations.run;
-    job.operations.run=(command, label)=>{if(command.includes("thumbnail")){counts.push([...app.files.keys()].filter((path)=>path.endsWith("-page.jpg")).length);}return original(command, label);};
+    job.operations.run=(command, label)=>{if(command.includes("thumbnail")){counts.push([...app.files.keys()].filter((path)=>path.endsWith("-page.png")).length);}return original(command, label);};
     return {app,job,counts,sources};
 }
 
-test("page staging stays bounded across imports with long paths",async ()=>{
+test("page staging stays bounded to one prepared raster with long paths",async ()=>{
     const {app,job,counts,sources}=(await longPathFixture());
     const result=(await runJob(job,sources.map(imageOf)));
-    assert.equal(result.state,"complete");assert.ok(Math.max(...counts)<=32);
-    const imports=app.commands.filter((command)=>command.includes("import"));
-    assert.equal(imports.length,2);assert.ok(imports.every((command)=>command.reduce((bytes, argument) => bytes + Buffer.byteLength(argument) + 1, 0) <= 122880));
+    assert.equal(result.state,"complete");assert.equal(Math.max(...counts), 0);
+    assert.equal(app.events.filter(([kind]) => kind === "appendPage").length, sources.length);
 });
 
 test("a confirmed PDF survives a later executor fault and workspace teardown failure", async () => {
@@ -105,7 +103,7 @@ test("a confirmed PDF survives a later executor fault and workspace teardown fai
 });
 
 
-test("PDF import, validation and publication clear image detail and new images restore their name", async () => {
+test("PDF writing, validation and publication clear image detail and new images restore their name", async () => {
     const phases = ["Creating PDF", "Validating PDF", "Saving PDF"];
     for (const mode of ["combined", "separate"]) {
         const { job, events } = (await jobFixture(mode));
@@ -119,7 +117,7 @@ test("PDF import, validation and publication clear image detail and new images r
     }
 });
 
-test("queue, validation and cleanup keep their progress and ownership boundaries", async () => {
+test("writing, validation and cleanup keep their progress and ownership boundaries", async () => {
     const { job, app, events } = (await jobFixture("combined"));
     const { run } = job.operations;
     const { write } = job.storage;
@@ -187,7 +185,7 @@ test("a failed owned-page release stops before another native write and is inclu
     assert.ok(!app.commands.some((command) => command.includes("thumbnail")));
 });
 
-test("empty prepared output cannot reach import and is removed", async () => {
+test("empty prepared output cannot reach the writer and is removed", async () => {
     const { job, app } = (await jobFixture());
     const {facts} = job.publication;
     job.publication.facts = (file) => file.endsWith("-page.png") ? { identity: "fixture-page", size: 0 } : facts(file);
@@ -195,7 +193,7 @@ test("empty prepared output cannot reach import and is removed", async () => {
     assert.equal(result.documents[0].state, "failed");
     assert.match(result.documents[0].issues[0].message, /Page size is unknown/u);
     assert.ok(![...app.files.keys()].some((file) => file.endsWith("-page.png")));
-    assert.ok(!app.commands.some((command) => command.includes("import")));
+    assert.ok(!app.events.some(([kind]) => kind === "appendPage"));
 });
 
 test("mandatory cleanup failure immediately before validation prevents the validator from writing", async () => {
@@ -217,13 +215,6 @@ test("a marker inspection fault remains visible and prevents workspace removal",
         ["fault", "cleanup", "Workspace marker inspection failed."]
     ]);
     assert.ok(!app.events.some(([event]) => event === "removeWorkspace"));
-});
-
-test("the first page batch of a document is its part 0", async () => {
-    const { job, app } = await jobFixture();
-    await runJob(job, [imageOf("/a/1.png"), imageOf("/a/2.png")]);
-    const imports = app.commands.filter((argv) => argv[1] === "import");
-    assert.match(imports[0].join(" "), /\.part-0\.pdf/u);
 });
 
 test("a prepared page of unknown size is removed before the document fails", async () => {

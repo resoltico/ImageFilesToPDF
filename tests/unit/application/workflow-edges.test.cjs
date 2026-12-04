@@ -1,11 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { registerArtifact } = require("../../../src/core/artifacts.js");
-const { assemblePdf } = require("../../../src/application/assembly.js");
 const { collectImageFiles } = require("../../../src/application/admission.js");
 const { selectedItems } = require("../../../src/application/selection.js");
-const { executeDocuments } = require("../../../src/application/documents.js");
 const { conversionOperations } = require("../ports/fake-job.cjs");
 const { inspectCandidates } = require("../../../src/application/source-inspection.js");
 const { publishPdf } = require("../../../src/application/publish.js");
@@ -16,7 +13,6 @@ const { execute } = require("../../../src/application/workflow.js");
 const { settings, fixture: conversionFixture, workflowOptions } = require("../ports/fake-workflow.cjs");
 const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { treeOf } = require("../ports/fake-tree.cjs");
-const { fixture } = require("../application/fixture-documents.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { makeJob, imageOf, preparePage } = require("../ports/fake-job.cjs");
 
@@ -39,77 +35,24 @@ test("natural selection prioritizes directories before paths, and given order re
     assert.deepEqual(paths(await selectedItems(tree, items, { rejected: [], order: "given" })), ["/c.png", "/a.png", "/z-folder"]);
 });
 
-test("one oversized page fails explicitly before import and releases the queue", async () => {
-    const { ports, events, owned, plans } = fixture(1, { argv: 0 });
-    const [record] = (await executeDocuments(ports, plans));
-    assert.equal(record.state, "failed");
-    assert.equal(record.issues[0].stage, "import");
-    assert.match(record.issues[0].message, /argument budget/u);
-    assert.ok(!events.some(([name]) => name === "import"));
-    assert.equal(owned.size, 0);
-});
-
-test("merge assembles multiple levels and rejects a budget that cannot reduce even a pair", async () => {
-    const sources = Array.from({ length: 33 }, (unused, index) => `/work/part-${index}.pdf`);
-    let lengthReads = 0;
-    const parts = new Proxy(sources, { get(target, key, receiver) {
-        if (key === "length") {
-            lengthReads += 1;
-            assert.ok(lengthReads <= 256, "The assembly did not consume its part list.");
-        }
-        return Reflect.get(target, key, receiver);
-    } });
-    const host = createConversionFixture({ files: parts }), job = makeJob(host), staged = "/work/ready.pdf";
-    for (const artifact of [staged, ...sources]) { registerArtifact(job.artifacts, artifact); }
-    job.parts.set(staged, []);
-    await assert.rejects(() => assemblePdf(job, staged), /No PDF pages/u);
-    job.parts.set(staged, parts.slice(0, 2));
-    let probes = 0;
-    const { phase } = job.progress;
-    job.progress.phase = (name) => {
-        probes += 1;
-        assert.ok(probes <= 3, "Assembly retried after exhausting its merge budget.");
-        phase(name);
-    };
-    job.operations.fits = (argv) => argv.length === 8;
-    await assert.rejects(() => assemblePdf(job, staged), /could not reduce/u);
-    job.operations.fits = () => true;
-    job.parts.set(staged, parts);
-    const outputs = [];
-    const { run, verifyFile } = job.operations;
-    job.operations.run = (argv, label) => {
-        assert.equal(label, "assembling PDF");
-        const [,,,,,, output] = argv;
-        if (output !== staged) { assert.equal(job.artifacts.get(output).state, "building"); }
-        outputs.push(output);
-        return run(argv, label);
-    };
-    job.operations.verifyFile = (file, label) => { assert.equal(label, "assembled PDF"); verifyFile(file, label); };
-    (await assemblePdf(job, staged));
-    assert.deepEqual(outputs, [`${staged}.merge-0-0.pdf`, staged]);
-    assert.ok(host.files.has(staged));
-    assert.ok(parts.every((part) => !host.files.has(part)));
-    assert.equal(job.parts.has(staged), false);
-});
-
-test("eligible JPEG passes through only after full decode; a native issue without argv becomes damage", async () => {
+test("eligible JPEG passes through only after full decode; an unknown native failure stays operational", async () => {
     const host = createConversionFixture({ files: ["/source.jpg"] });
     Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
     const source = imageOf("/source.jpg");
-    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48, gainMap: false });
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48, gainMap: false });
     const job = makeJob(host);
     assert.match((await preparePage(job, source, 0)).path, /input-0\.jpg$/u);
     assert.ok(host.commands.some((command) => command.includes("avg")));
     const { run } = job.operations;
     job.operations.run = (argv, label) => { if (argv.includes("avg")) { throw new OperationError("Unreadable scan."); } return run(argv, label); };
-    await assert.rejects(() => preparePage(job, source, 1), (error) => error.issues[0].code === "damaged" && error.issues[0].diagnostic.command === "");
+    await assert.rejects(() => preparePage(job, source, 1), (error) => error.issues[0].code === "operation" && error.issues[0].stage === "preparation" && error.issues[0].diagnostic.command === "");
 });
 
 test("strip disables byte-for-byte copying even for a JPEG otherwise eligible for pass-through", async () => {
     const host = createConversionFixture({ files: ["/source.jpg"] });
     Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
     const source = imageOf("/source.jpg");
-    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", width: 64, height: 48, gainMap: false });
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48, gainMap: false });
     const job = makeJob(host);
     job.settings.imageMetadata = "strip";
     await preparePage(job, source, 0);
@@ -122,11 +65,11 @@ test("PNG count faults and damaged headers remain visible on the original source
     const host = createConversionFixture({ files: [source.path] });
     const { tools } = makeJob(host);
     const progress = createProgress([]);
-    const selection = { images: [source], rejected: [] };
     for (const error of [new OperationError("Cannot count"), new OperationError("Bad PNG", { issues: [{ code: "damaged", message: "Bad PNG", diagnostic: { detail: "test" } }] })]) {
         const sources = { ...host.sources, pngPictures() { throw error; } };
-        const result = (await inspectCandidates(conversionOperations(host.operations, tools), selection, { sources, progress, order: "given" }));
-        assert.equal(result.rejected[0].code, "damaged");
+        const result = await inspectCandidates(conversionOperations(host.operations, tools),
+            { images: [source], rejected: [] }, { sources, progress, order: "given" });
+        assert.equal(result.rejected[0].code, error.message === "Bad PNG" ? "damaged" : "unexaminable");
         assert.equal(result.rejected[0].path, source.path);
     }
 });

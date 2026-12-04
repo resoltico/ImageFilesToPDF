@@ -122,7 +122,18 @@ test("the version is in the name of the key, so an older run cannot reach it", (
     // the run is already pointed at the key it is about to write. People keep
     // more than one copy of this action pasted about, at more than one
     // version, so this is the ordinary case rather than a remote one.
-    assert.match(KEY, /\.v2$/u);
+    assert.match(KEY, /\.v3$/u);
     assert.equal(DOMAIN, "com.resoltico.ImageFilesToPDF");
-    assert.equal(KEY, "lastSettings.v2");
+    assert.equal(KEY, "lastSettings.v3");
+});
+
+test("the stored preference rejects duplicate grouping fields and all per-run paths", () => {
+    const { mode, ...settings } = require("../../../src/core/settings.js").DEFAULT_SETTINGS;
+    const valid = { grouping: mode, settings };
+    const { recallSettings } = require("../../../src/finder/quick-action/preferences.js");
+    for (const rejected of [{ ...valid, path: "/out/result.pdf" }, { ...valid, settings: { ...settings, mode } }, { ...valid, grouping: undefined }]) {
+        assert.deepEqual(recallSettings({ recall: () => JSON.stringify(rejected) }), { state: "refused" });
+    }
+    const before = { recall: (key) => key === "lastSettings.v2" ? JSON.stringify({ ...settings, mode }) : undefined };
+    assert.deepEqual(recallSettings(before), { state: "refused" });
 });

@@ -5,39 +5,8 @@ const test = require("node:test");
 const {
     buildPdfcpuInfoArgv,
     readPageCountFrom,
-    buildPdfcpuImportArgv,
     buildPdfcpuValidateArgv
 } = require("../../../src/backend/pdfcpu.js");
-const geometry = { widthPoints: 595.2756, heightPoints: 841.8898, resolutionLimit: 300 };
-
-test("pdfcpu import describes the page and preserves page order", () => {
-    assert.deepEqual(
-        buildPdfcpuImportArgv("pdfcpu", "/tmp/output.pdf", ["/tmp/1.jpg", "/tmp/2.jpg"], { geometry, placement: { relativeScale: 1 }, background: "#FFFFFF" }),
-        [
-            "pdfcpu",
-            "import",
-            "--conf",
-            "disable",
-            "--",
-            "dim:595.2756 841.8898, pos:c, sc:1 rel, bgcolor:#FFFFFF",
-            "/tmp/output.pdf",
-            "/tmp/1.jpg",
-            "/tmp/2.jpg"
-        ]
-    );
-});
-
-test("pdfcpu import requires at least one page", () => {
-    assert.throws(
-        () => buildPdfcpuImportArgv("pdfcpu", "/tmp/o.pdf", [], { geometry, placement: { relativeScale: 1 }, background: "#FFFFFF" }),
-        /At least one/u
-    );
-    assert.throws(
-        () => buildPdfcpuImportArgv("pdfcpu", "/tmp/o.pdf", null, { geometry }),
-        /At least one/u
-    );
-});
-
 test("pdfcpu validation is strict and independent of user configuration", () => {
     assert.deepEqual(buildPdfcpuValidateArgv("pdfcpu", "/tmp/output.pdf"),
         ["pdfcpu", "validate", "--conf", "disable", "--mode=strict", "/tmp/output.pdf"]);
@@ -49,7 +18,7 @@ test("pdfcpu page counting is independent of user configuration", () => {
 });
 
 test("a PDF that reports no page count reads as none", () => {
-    // The count is asked for only to catch an import that appended nothing,
+    // The count is asked for only to catch a writer that omitted pages,
     // so output that does not carry one must not read as a number of pages.
     assert.equal(readPageCountFrom("          Page count: 4\n"), 4);
     assert.equal(readPageCountFrom("Page count: 4000"), 4000);

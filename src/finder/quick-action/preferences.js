@@ -1,19 +1,22 @@
 "use strict";
 
+const { pageSettings } = require("../../core/conversion-request.js");
 const { normalizeSettings } = require("../../core/settings.js");
 
 const { PREFERENCES_DOMAIN: DOMAIN } = require("../../core/data-locations.js");
-const KEY = "lastSettings.v2";
-const OLD_KEY = "lastSettings.v1";
+const KEY = "lastSettings.v3";
+const OLD_KEYS = ["lastSettings.v2", "lastSettings.v1"];
 
 function encode(settings) {
-    return JSON.stringify(settings);
+    return JSON.stringify({ grouping: settings.mode, settings: pageSettings(settings) });
 }
 
 function decodePreference(text) {
     if (text === undefined) { return { state: "absent" }; }
     try {
-        return { state: "valid", settings: normalizeSettings(JSON.parse(text)) };
+        const { settings, grouping, ...extra } = JSON.parse(text);
+        if (Object.keys(extra).length > 0 || Object.hasOwn(settings, "mode")) { return { state: "refused" }; }
+        return { state: "valid", settings: normalizeSettings({ ...settings, mode: grouping }) };
     } catch {
         return { state: "refused" };
     }
@@ -21,7 +24,7 @@ function decodePreference(text) {
 
 function recallSettings(memory) {
     const text = memory.recall();
-    const old = text === undefined && memory.recall(OLD_KEY) !== undefined;
+    const old = text === undefined && OLD_KEYS.some((key) => memory.recall(key) !== undefined);
     if (memory.state === "unavailable" || memory.diagnostics?.some(({ code }) => code === "preferences-read")) {
         return { state: "unreadable" };
     }

@@ -58,8 +58,8 @@ function* entries(values, field, budget, position = {}) {
     }
 }
 
-function header({ state, settings, elapsedMs, reviewed }) {
-    return { state, settings, ...(elapsedMs === undefined ? {} : { elapsedMs }), ...(reviewed === undefined ? {} : { reviewed }) };
+function header({ state, settings, destination, elapsedMs, reviewed }) {
+    return { state, settings, ...(destination ? { destination } : {}), ...(elapsedMs === undefined ? {} : { elapsedMs }), ...(reviewed === undefined ? {} : { reviewed }) };
 }
 
 function* outcomeDetails(receipt) {

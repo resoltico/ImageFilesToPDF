@@ -5,6 +5,7 @@
  * lines on its standard streams, converting real images with the real tools.
  */
 
+const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -75,8 +76,8 @@ function session(args, opening, answer = () => [], { fault, timeout } = {}) {
 test("a conversation asks for settings and ends with the receipt of a saved PDF", async (context) => {
     const { folder, image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
-        if (event.type === "settings-needed") { return [{ type: "settings", values: { ...DEFAULT_SETTINGS, quality: 500 } }]; }
-        if (event.type === "settings-invalid") { return [{ type: "settings", values: DEFAULT_SETTINGS }]; }
+        if (event.type === "settings-needed") { return [{ type: "settings", values: { ...pageSettings(DEFAULT_SETTINGS), quality: 500 }, destination: besideSources() }]; }
+        if (event.type === "settings-invalid") { return [{ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: besideSources() }]; }
         if (event.type === "preview") { return [{ type: "create", previewId: event.previewId }]; }
         return event.type === "outcome" ? null : [];
     });
@@ -175,7 +176,7 @@ test("engine teardown after a save retains the confirmed output, settings and se
     const { folder, image } = workArea(context);
     const opening = [{ type: "start", inputItems: [image, image], toolPaths: toolPaths() }];
     const result = await session(["--serve"], opening, (event) => {
-        if (event.type === "settings-needed") { return [{ type: "settings", values: DEFAULT_SETTINGS }]; }
+        if (event.type === "settings-needed") { return [{ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: besideSources() }]; }
         if (event.type === "preview") { return [{ type: "create", previewId: event.previewId }]; }
         return event.type === "outcome" ? null : [];
     }, { fault: "command-close-fails" });
@@ -205,7 +206,7 @@ test("an engine whose client stops reading mid-run, or before the receipt, ends 
         lines.on("line", (line) => {
             const event = JSON.parse(line);
             if (event.type === "preview") { child.stdin.write(`${JSON.stringify({ type: "create", previewId: event.previewId })}\n`); }
-            if (event.type === "settings-needed" && at === "progress") { child.stdin.write(`${JSON.stringify({ type: "settings", values: DEFAULT_SETTINGS })}\n`); }
+            if (event.type === "settings-needed" && at === "progress") { child.stdin.write(`${JSON.stringify({ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: besideSources() })}\n`); }
             if (event.type !== at || at === "progress" && event.phase !== "progressCreatingPdf") { return; }
             lines.close();
             child.stdout.destroy();
@@ -241,10 +242,10 @@ test("paired engine previews exact destinations again after a mode change and wa
     const previews = [];
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") {
-            return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: file } }];
+            return [{ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: { kind: "file", folder: path.dirname(file), filename: path.basename(file) } }];
         }
         if (event.type === "settings-revision") {
-            return [{ type: "settings", values: { ...DEFAULT_SETTINGS, mode: "separate", imageMetadata: "strip" },
+            return [{ type: "settings", values: { ...pageSettings(DEFAULT_SETTINGS), imageMetadata: "strip" },
                 destination: { kind: "directory", path: output } }];
         }
         if (event.type === "preview") {
@@ -274,7 +275,7 @@ test("the paired engine refuses direct, stale and blocked Create without publish
         const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
             if (event.type === "settings-needed" && scenario === "direct") { return [{ type: "create", previewId: 1 }]; }
             if (event.type === "settings-needed" || event.type === "settings-revision") {
-                return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: pathToPdf } }];
+                return [{ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: { kind: "file", folder: path.dirname(pathToPdf), filename: path.basename(pathToPdf) } }];
             }
             if (event.type === "preview") {
                 if (scenario === "stale" && earlierPreview === 0) {
@@ -301,7 +302,7 @@ test("an exact target occupied after preview is refused without replacing it", a
     const output = path.join(folder, "new.pdf");
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
         if (event.type === "settings-needed") {
-            return [{ type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: output } }];
+            return [{ type: "settings", values: pageSettings(DEFAULT_SETTINGS), destination: { kind: "file", folder: path.dirname(output), filename: path.basename(output) } }];
         }
         if (event.type === "preview") {
             assert.deepEqual(event.issues, []);

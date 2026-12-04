@@ -1,5 +1,7 @@
 "use strict";
 
+const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
+const { dirname, basename } = require("../../../src/core/paths.js");
 const assert = require("node:assert/strict");
 const { makeJob } = require("./fake-job.cjs");
 const { createProgress } = require("./fake-progress.cjs");
@@ -21,10 +23,14 @@ function workflowOptions(app, { interaction, capabilities, progress = createProg
     if (scripted.settings) {
         const { settings: reply } = scripted;
         let drafts = 0;
-        scripted.settings = (...args) => {
+        scripted.settings = async (...args) => {
             drafts += 1;
             assert.ok(drafts <= 10, "The synthetic interaction unexpectedly kept requesting settings.");
-            return reply.apply(scripted, args);
+            const draft = await reply.apply(scripted, args);
+            const values = draft.values ?? draft;
+            const target = draft.destination ?? besideSources(values.mode);
+            const destination = target.kind === "file" && target.path ? { kind: "file", folder: dirname(target.path), filename: basename(target.path) } : target;
+            return { values: pageSettings(values), destination };
         };
     }
     return { interaction: scripted, progress, capabilities: () => capabilities,

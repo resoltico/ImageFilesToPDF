@@ -22,42 +22,37 @@ test("setting issues preserve GUI wording and carry authoritative missing/type f
     assert.equal(settingIssue("quality", 101).diagnostic, undefined, "wrong ranges are not wrong types");
 });
 
-test("missing and mistyped settings are worded for their audience and staged as settings", () => {
-    const { validateSettings } = require("../../../src/core/settings.js");
-    const byField = (issues) => Object.fromEntries(issues.map((issue) => [issue.field, issue]));
-    const form = byField(validateSettings({}).issues);
-    const keys = byField(validateSettings({}, "keys").issues);
-    assert.equal(form.mode.message, "PDF files must be one of: combined, separate.");
-    assert.equal(keys.mode.message, "`mode` is missing.");
-    assert.deepEqual(form.mode.diagnostic, { missing: true });
-    const typed = byField(validateSettings({ mode: 5, paperSize: "A4", orientation: "Portrait", resolutionLimit: "300", quality: 82, background: "#FFFFFF" }, "keys").issues);
-    assert.equal(typed.resolutionLimit.message, "`resolutionLimit` must be a JSON number, not a string.");
-    assert.deepEqual(typed.resolutionLimit.diagnostic, { expectedType: "number", actualType: "string" });
-    for (const issue of [...Object.values(form), ...Object.values(keys), ...Object.values(typed)]) { assert.equal(issue.stage, "settings"); }
-    assert.deepEqual(validateSettings({ mode: "combined", imageMetadata: "preserve", paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, quality: 82, background: "#ffffff" }).issues, []);
-});
-
-test("well-typed invalid values name the offending CLI key and its permitted values", () => {
-    const { validateSettings } = require("../../../src/core/settings.js");
+test("settings validation carries field facts and adapters supply the subject", () => {
+    const { validateSettings, presentSettingIssue } = require("../../../src/core/settings.js");
     const fields = { mode: "many", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
-        resolutionLimit: 1018, quality: 0, background: "blue" };
-    const result = validateSettings(fields, "keys");
-    assert.equal(result.settings, undefined);
-    assert.deepEqual(result.issues.map(({ field, message }) => [field, message]), [
-        ["mode", "`mode` must be one of: combined, separate."],
-        ["resolutionLimit", "`resolutionLimit` must be a whole number from 72 to 1,017."],
-        ["quality", "`quality` must be a whole number from 1 to 100."],
-        ["background", "`background` must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported."]
-    ]);
+        resolutionLimit: "300", quality: 0, background: "blue" };
+    const { issues } = validateSettings(fields);
+    const [mode, resolution, quality, background] = issues;
+    assert.equal(mode.message, "PDF files must be one of: combined, separate.");
+    assert.equal(resolution.field, "resolutionLimit");
+    assert.deepEqual(resolution.params, { minimum: 72, maximum: 1017 });
+    assert.equal(presentSettingIssue(resolution, "--resolution-limit").message,
+        "--resolution-limit must be a whole number from 72 to 1,017.");
+    assert.equal(presentSettingIssue(resolution, "`resolutionLimit`", true).message,
+        "`resolutionLimit` must be a JSON number, not a string.");
+    assert.equal(presentSettingIssue(quality, "--quality").message, "--quality must be a whole number from 1 to 100.");
+    assert.equal(presentSettingIssue(quality, "`quality`", true).message, "`quality` must be a whole number from 1 to 100.");
+    assert.match(background.message, /^Page background must be six hexadecimal digits/u);
+    assert.ok(issues.every((issue) => issue.stage === "settings"));
 });
 
-test("unknown keys and non-string values keep their distinct JSON and Finder diagnostics", () => {
-    const { validateSettings, settingIssue } = require("../../../src/core/settings.js");
-    const { issues } = validateSettings({ "quality\n": 17 }, "keys");
-    assert.equal(issues[0].message, '"quality\\n" is not a recognized setting.');
+test("unknown JSON keys and missing or wrongly typed settings keep their meaning", () => {
+    const { validateSettings, settingIssue, presentSettingIssue } = require("../../../src/core/settings.js");
+    const [unknown] = validateSettings({ "quality\n": 17 }, { partial: true }).issues;
+    assert.equal(presentSettingIssue(unknown, "quality", true).message, '"quality\\n" is not a recognized setting.');
     assert.equal(validateSettings({ custom: true }).issues[0].message, "Unknown setting: custom.");
-    const cases = [[null, "null"], [[], "an array"], [{}, "an object"], [false, "a boolean"]];
-    for (const [value, description] of cases) {
-        assert.equal(settingIssue("background", value, "keys").message, `\`background\` must be a JSON string, not ${description}.`);
+    const [missing] = validateSettings({}).issues;
+    assert.equal(presentSettingIssue(missing, "`mode`", true).message, "`mode` is missing.");
+    assert.equal(presentSettingIssue(missing, "--mode").message, "--mode must be one of: combined, separate.");
+    const [root] = validateSettings(null).issues;
+    assert.equal(presentSettingIssue(root, "--settings", true), root);
+    for (const [value, description] of [[null, "null"], [[], "an array"], [{}, "an object"], [false, "a boolean"]]) {
+        assert.equal(presentSettingIssue(settingIssue("background", value), "`background`", true).message,
+            `\`background\` must be a JSON string, not ${description}.`);
     }
 });

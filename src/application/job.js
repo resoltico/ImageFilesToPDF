@@ -12,8 +12,7 @@ const { stagedPdfPath } = require("../core/naming.js");
 const { inspectCaptures } = require("./source-inspection.js");
 const { beginPagePreparation } = require("./pages.js");
 const { removeOwned, requireReleasedResources } = require("./owned-cleanup.js");
-const { partPdfPath, importBatch, validatePdf, importSettings } = require("./staging.js");
-const { assemblePdf } = require("./assembly.js");
+const { validatePdf } = require("./staging.js");
 const { publishPdf } = require("./publish.js");
 
 /*
@@ -42,7 +41,6 @@ async function createJob(operations, settings, environment, plans) {
         destinationNames,
         // Authoritative artifact lifecycles, registered before PDF bytes exist.
         artifacts: new Map(),
-        parts: new Map(),
         cleanupIssues: [],
         progress,
         publication,
@@ -52,11 +50,7 @@ async function createJob(operations, settings, environment, plans) {
 
 function documentPorts(job) {
     return {
-        allocate(index) {
-            const artifact = registerArtifact(job.artifacts, stagedPdfPath(job.workspace, index));
-            job.parts.set(artifact.path, []);
-            return artifact;
-        },
+        allocate: (index) => registerArtifact(job.artifacts, stagedPdfPath(job.workspace, index)),
         beginning: (source, index, documentIndex) => job.progress.beginning(documentIndex + index + 1, source.originalName),
         capturing: () => job.progress.phase("progressCapturing"),
         parallelism: job.operations.preparationConcurrency,
@@ -74,26 +68,28 @@ function documentPorts(job) {
                 requireReleasedResources(job);
                 const { size } = job.publication.facts(page.path);
                 if (size <= 0) { throw new OperationError(message("pageSizeUnknown")); }
-                return { ...page, size, group: page.placement.relativeScale };
+                return page;
             } catch (error) {
                 removeOwned(job, page.path);
                 throw error;
             }
         },
-        fits: (staged, pages, placement) => job.conversion.pagesFit(
-            partPdfPath(staged, job.parts.get(staged).length), pages, importSettings(job, placement)),
-        import(staged, pages, placement) {
-            job.progress.phase("progressCreatingPdf");
-            return importBatch(job, staged, pages, placement);
-        },
-        assemble: (staged) => assemblePdf(job, staged),
+        write: (path, expected, produce) => job.operations.writePdf(path, job.geometry, expected, (writer) => produce({
+            append(page) {
+                job.progress.phase("progressCreatingPdf");
+                return writer.append(page);
+            }
+        })),
         beforeValidation: () => retainCandidate(job),
         validate(staged, expected) {
             requireReleasedResources(job);
             return validatePdf(job, staged, expected);
         },
         publish: (staged, destination, policy) => publishPdf(job, staged, destination, policy),
-        remove: (path) => removeOwned(job, path),
+        remove(path) {
+            removeOwned(job, path);
+            requireReleasedResources(job);
+        },
         prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.finished("progressPrepared"); } },
         completed: (record) => job.progress.finished(record.state === "saved" ? "progressSaved" : "progressFinished")
     };

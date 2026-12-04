@@ -23,12 +23,12 @@ function declared(run) {
     try { return run(); }
     catch (error) {
         assert.ok(error instanceof OperationError, `undeclared exception: ${error.name}: ${error.message}`);
-        assert.equal(error.issues[0].code, "damaged");
+        assert.equal(error.issues[0].code, "unexaminable");
         return null;
     }
 }
 
-test("any header text becomes metadata or the declared damage refusal", () => {
+test("any header text becomes metadata or the declared inspection refusal", () => {
     fc.assert(fc.property(HEADER, fc.string({ unit: "binary", maxLength: 16 }), (text, path) => {
         const read = declared(() => readMetadata(text, path));
         if (read) {

@@ -5,7 +5,7 @@ const { OperationError, errorMessage, commandOf, isUserCanceled } = require("./e
 const { selectionEvidence } = require("./selection-policy.js");
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
-    cleanup: "cleanup", outputExists: "output-exists", publication: "publication", publicationUncertain: "publication-uncertain", recovery: "recovery",
+    cleanup: "cleanup", writer: "writer", validation: "validation", workspace: "workspace", outputExists: "output-exists", publication: "publication", publicationUncertain: "publication-uncertain", recovery: "recovery",
     unconfirmedOutcome: "outcome-unconfirmed" });
 const RUN_OUTCOME = Object.freeze({ complete: "complete", incomplete: "incomplete", canceled: "canceled",
     invalidRequest: "invalid-request", setupFailed: "setup-failed" });
@@ -32,13 +32,26 @@ function issuesOf(error, stage) {
     catch { return [issueMessage(ISSUE.fault, stage, "failureDetailsUnreadable")]; }
 }
 
+function documentIssues(error, stage) {
+    const issues = issuesOf(error, stage);
+    if (stage === "writing") {
+        return issues.map((issue) => [ISSUE.fault, ISSUE.operation].includes(issue.code)
+            ? { ...issueMessage(ISSUE.writer, stage, "pdfWriterFailed"), diagnostic: { ...issue.diagnostic, message: issue.message } }
+            : issue);
+    }
+    if (stage === "validation") {
+        return issues.map((issue) => issue.code === ISSUE.operation ? { ...issue, code: ISSUE.validation } : issue);
+    }
+    return issues;
+}
+
 /** A failure's issues for their codes, messages and diagnostics, where the caller reports no stage. */
 function failureIssues(error) {
     return issuesOf(error, undefined);
 }
 
 function hasFatalIssue(issues) {
-    return issues.some((issue) => [ISSUE.fault, ISSUE.cleanup].includes(issue.code));
+    return issues.some((issue) => [ISSUE.fault, ISSUE.cleanup, ISSUE.writer, ISSUE.workspace].includes(issue.code));
 }
 
 /** Saved paths/source mappings are authoritative; rendered-page counts never imply publication. */
@@ -64,4 +77,4 @@ function failedRun(error, outcome = null) {
         [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []) };
 }
 
-module.exports = { failureIssues, hasFatalIssue, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun };
+module.exports = { documentIssues, failureIssues, hasFatalIssue, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun };

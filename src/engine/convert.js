@@ -1,13 +1,15 @@
 "use strict";
-const { message } = require("../core/messages.js");
+const { message, issueMessage } = require("../core/messages.js");
 const fs = require("node:fs");
+const { open } = require("node:fs/promises");
+const { pdfWriter } = require("./pdf-writer.js");
 const { availableParallelism } = require("node:os");
 const { platform } = require("node:process");
 const { performance } = require("node:perf_hooks");
 const { darwinHelper } = require("./platform/darwin.js");
 const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
-const { OperationError } = require("../core/errors.js");
+const { IssueError, OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { WINDOWS, resolvedSource, outputName, toolPath, resolvedPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
@@ -19,6 +21,36 @@ const { conversionOperations } = require("../backend/conversion.js");
 const { checkTools } = require("./tools.js");
 
 const MAX_PREPARATION_WORKERS = 4;
+const PRIVATE_FILE_MODE = 0o600;
+
+async function closePdf(handle, error) {
+    try { await handle?.close(); }
+    catch (cause) {
+        const issue = issueMessage(ISSUE.writer, "writing", "pdfCloseUnconfirmed");
+        const issues = [...(error ? issuesOf(error, "writing") : []), { ...issue, diagnostic: { message: cause.message } }];
+        throw new IssueError(issue.message, { cause, issues });
+    }
+    return { error };
+}
+
+async function writePdf(storage, { path, geometry, expected }, checkpoint, produce) {
+    const { error } = await storage.writePdf(path, async () => {
+        let handle = null;
+        try {
+            checkpoint();
+            handle = await open(path, "wx", PRIVATE_FILE_MODE);
+            const writer = pdfWriter(handle, geometry, expected, checkpoint);
+            await writer.start();
+            await produce(writer);
+            await writer.finish();
+        } catch (failure) {
+            // Throw only after close, so a failed write with known settlement can be discarded.
+            return await closePdf(handle, failure);
+        }
+        return await closePdf(handle);
+    });
+    if (error) { throw error; }
+}
 
 function configure(commands, verifiedPathText) {
     const windows = WINDOWS ? windowsNative(commands) : null;
@@ -42,10 +74,12 @@ function configure(commands, verifiedPathText) {
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,
+            writePdf: (path, geometry, expected, produce) => writePdf(storage, { path, geometry, expected }, commands.checkpoint, produce),
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
-            async run(argv, label, { readOnly = false } = {}) {
+            async run(argv, label, { readOnly = false, env } = {}) {
                 commands.checkpoint();
-                const result = await (readOnly ? commands.request(argv) : storage.command(argv, commands.request));
+                const request = (args) => commands.request(args, { env });
+                const result = await (readOnly ? request(argv) : storage.command(argv, request));
                 return commandOutput(result, argv, label, readOnly);
             },
             resolve: (value) => resolvedSource(value, verifiedPathText, files.tree.inspect),
@@ -59,7 +93,7 @@ function configure(commands, verifiedPathText) {
             },
             removeFile(file) {
                 try {
-                    if (!storage.canReleaseFiles()) { throw new OperationError(message("workspaceWriterMayBeActive")); }
+                    if (!storage.canReleaseFiles(file)) { throw new OperationError(message("workspaceWriterMayBeActive")); }
                     fs.rmSync(file, { force: true });
                     return { state: "removed" };
                 }

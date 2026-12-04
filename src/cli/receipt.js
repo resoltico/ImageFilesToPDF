@@ -2,6 +2,7 @@
 
 const { platform } = require("node:process");
 const { nativeWindowsPath } = require("./paths.js");
+const { pageSettings } = require("../core/conversion-request.js");
 const { VERSION } = require("../core/product.js");
 const { RESULT_VERSION, RESULT_CONTRACT } = require("./schemas.js");
 
@@ -10,10 +11,10 @@ const PATH_LISTS = new Set(["sources"]);
 const displayPath = platform === "win32" ? nativeWindowsPath : (path) => path;
 
 function resultEnvelope(operation, outcome) {
-    const { state, issues, diagnostics, rejected, duplicates = [], skipped = [], documents, elapsedMs, plan, settings } = outcome;
+    const { state, issues, diagnostics, rejected, duplicates = [], skipped = [], documents, elapsedMs, plan, settings, destination } = outcome;
     const payload = operation === "plan"
-        ? { plan: plan ?? null }
-        : { settings: settings ?? null, documents, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
+        ? { plan: plan ? { ...plan, settings: pageSettings(plan.settings) } : null }
+        : { settings: settings ? pageSettings(settings) : null, destination: destination ?? null, documents, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
     return { schemaVersion: RESULT_VERSION, contract: RESULT_CONTRACT, toolVersion: VERSION, operation, state, duplicates, skipped, rejected, ...payload, issues, diagnostics };
 }
 
