@@ -66,7 +66,7 @@ function jsonPath(value, field) {
 
 function checkInput(value) { return typeof value === "string" && value !== ""; }
 
-function invocation(operation, { inputs, settings = {}, order = "natural", recursive = false, allowPartial = false, destination }) {
+function invocation(operation, { inputs, settings, order = "natural", recursive = false, allowPartial = false, destination }) {
     if (!Array.isArray(inputs) || inputs.length === 0 || !inputs.every(checkInput)) {
         throw requestError("request-inputs", "inputs", "Provide at least one nonempty input path.");
     }
@@ -97,8 +97,8 @@ function readSettings(destination, fileSettings, argvSettings, machine = false) 
         ...file.issues.map((issue) => presentSettingIssue(issue, `\`${issue.field}\``, true)),
         ...argv.issues.map((issue) => presentSettingIssue(issue, FLAGS_BY_FIELD[issue.field]))
     ];
-    const requiredMode = DESTINATIONS[destination.kind]?.mode;
-    if (!machine && requiredMode && [fileSettings, argvSettings].some((layer) => layer && Object.hasOwn(layer, "mode"))) {
+    const requiredMode = DESTINATIONS[destination.kind].mode;
+    if (!machine && requiredMode && [fileSettings, argvSettings].some((layer) => Object.hasOwn(layer, "mode"))) {
         issues.push({ code: "destination-mode", stage: "request", field: "mode", params: {}, message: wording("destinationModeInferred") });
     }
     if (issues.length > 0) { throw invalidRequest(issues); }

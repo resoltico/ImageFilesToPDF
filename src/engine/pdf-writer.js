@@ -68,6 +68,7 @@ function pdfWriter(sink, geometry, expected, checkpoint) {
         const payloadStart = position;
         for await (const chunk of raster.chunks) { await write(chunk); }
         const size = position - payloadStart;
+        if (size === 0) { throw new Error("Prepared raster stream is empty."); }
         await write("\nendstream\nendobj\n");
         await object(length, String(size));
     }

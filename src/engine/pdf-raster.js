@@ -39,7 +39,7 @@ async function* pngData(handle, size, checkpoint) {
         if (next > size) { break; }
         if (tag === "IDAT") {
             yield* copy(handle, offset + 8, length, checkpoint);
-            foundData ||= length > 0;
+            foundData = true;
         } else if (tag === "IEND" && length === 0 && foundData && next === size) {
             return;
         } else if (/^[A-Z]/u.test(tag) || tag === "tRNS") {

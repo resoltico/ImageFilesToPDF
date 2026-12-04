@@ -64,7 +64,7 @@ async function inspectStalledWriter(run, mode) {
     else { fs.writeFileSync(run.release, "settle"); }
 }
 
-for (const mode of ["slow", "write", "close", "interrupt", "crash"]) {
+for (const mode of ["slow", "open", "write", "close", "write-close", "interrupt", "crash"]) {
     test(`packaged writer handles a ${mode} sink with explicit workspace ownership`,
         { skip: process.platform === "win32", timeout: 35000 }, async (context) => {
             const run = childRun(context, mode);
@@ -81,7 +81,7 @@ for (const mode of ["slow", "write", "close", "interrupt", "crash"]) {
             assert.equal(result.stderr, "");
             const receipt = JSON.parse(result.stdout);
             assert.equal(fs.existsSync(run.output), mode === "slow");
-            assert.equal(fs.readdirSync(run.root).length, mode === "close" ? 1 : 0);
+            assert.equal(fs.readdirSync(run.root).length, mode.endsWith("close") ? 1 : 0);
             if (mode === "slow") {
                 assert.equal(result.status, 0);
                 assert.equal(Number(execFileSync("qpdf", ["--show-npages", run.output])), 1);
@@ -90,6 +90,10 @@ for (const mode of ["slow", "write", "close", "interrupt", "crash"]) {
             } else {
                 assert.equal(receipt.documents[0].issues[0].code, "writer");
                 assert.match(receipt.documents[0].issues[0].diagnostic.message, /Synthetic /u);
+                if (mode === "write-close") {
+                    assert.deepEqual(receipt.documents[0].issues.filter(({ code }) => code === "writer").map(({ diagnostic }) => diagnostic.message),
+                        ["Synthetic destination device refused a write.", "Synthetic close acknowledgement was lost."]);
+                }
             }
         });
 }

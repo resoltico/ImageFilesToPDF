@@ -6,9 +6,13 @@ const { setTimeout: delay } = require("node:timers/promises");
 
 const { open } = promises;
 promises.open = async (file, flags, ...options) => {
-    const handle = await open(file, flags, ...options);
-    if (!/[/\\]staged-\d+\.pdf$/u.test(file) || flags !== "wx") { return handle; }
+    if (!/[/\\]staged-\d+\.pdf$/u.test(file) || flags !== "wx") { return open(file, flags, ...options); }
     const { IFTP_SINK_READY, IFTP_SINK_RELEASE, IFTP_SINK_FAULT } = process.env;
+    if (IFTP_SINK_FAULT === "open") {
+        fs.writeFileSync(IFTP_SINK_READY, "open");
+        throw Object.assign(new Error("Synthetic output device refused to open."), { code: "ENOSPC" });
+    }
+    const handle = await open(file, flags, ...options);
     const write = handle.write.bind(handle);
     const close = handle.close.bind(handle);
     let writes = 0;
@@ -20,7 +24,7 @@ promises.open = async (file, flags, ...options) => {
             if (IFTP_SINK_RELEASE) {
                 while (!fs.existsSync(IFTP_SINK_RELEASE)) { await delay(5); }
             }
-            if (IFTP_SINK_FAULT === "write") {
+            if (IFTP_SINK_FAULT === "write" || IFTP_SINK_FAULT === "write-close") {
                 const error = new Error("Synthetic destination device refused a write.");
                 error.code = "ENOSPC";
                 throw error;
@@ -31,7 +35,9 @@ promises.open = async (file, flags, ...options) => {
     };
     handle.close = async () => {
         await close();
-        if (IFTP_SINK_FAULT === "close") { throw new Error("Synthetic close acknowledgement was lost."); }
+        if (IFTP_SINK_FAULT === "close" || IFTP_SINK_FAULT === "write-close") {
+            throw new Error("Synthetic close acknowledgement was lost.");
+        }
     };
     return handle;
 };

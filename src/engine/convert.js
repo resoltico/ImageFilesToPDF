@@ -76,7 +76,7 @@ function configure(commands, verifiedPathText) {
             checkpoint: commands.checkpoint,
             writePdf: (path, geometry, expected, produce) => writePdf(storage, { path, geometry, expected }, commands.checkpoint, produce),
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
-            async run(argv, label, { readOnly = false, env } = {}) {
+            async run(argv, label, { readOnly = false, env }) {
                 commands.checkpoint();
                 const request = (args) => commands.request(args, { env });
                 const result = await (readOnly ? request(argv) : storage.command(argv, request));
