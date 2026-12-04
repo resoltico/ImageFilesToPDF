@@ -1,7 +1,7 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const { isUserCanceled, diagnosticText, commandOf } = require("../core/errors.js");
-const { failureIssues, ISSUE } = require("../core/outcomes.js");
+const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { unknownFormatCode } = require("../core/raster-signatures.js");
 const { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata,
     optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("./metadata.js");
@@ -9,9 +9,9 @@ const { buildHeaderArgv, buildFieldArgv, headerGroups } = require("./headers.js"
 
 function expectedHeaderFailure(caught) {
     const error = caught;
-    const [issue] = failureIssues(error);
-    if (isUserCanceled(error) || issue.code === ISSUE.fault) { throw error; }
-    return { error, issue };
+    const issues = failureIssues(error);
+    if (isUserCanceled(error) || hasFatalIssue(issues)) { throw error; }
+    return { error, issue: issues[0] };
 }
 
 function failedInspection(caught) {
@@ -20,15 +20,22 @@ function failedInspection(caught) {
         diagnostic: { ...issue.diagnostic, message: diagnosticText(error), command: commandOf(error) } };
 }
 
-async function pngFacts(sources, path, facts) {
-    if (facts.format !== "PNG") { return facts; }
-    try { return { ...facts, pages: await sources.pngCount(path) }; }
-    catch (error) { return { ...facts, ...failedInspection(error), problem: "damaged" }; }
+async function qualifiedFacts(sources, path, facts) {
+    if (facts.problem) { return facts; }
+    try {
+        const proof = facts.format === "PNG" ? await sources.pngPictures(path) : await sources.pictures(path, facts);
+        if (proof.kind === "malformed") { return { ...facts, problem: "damaged", diagnostic: { message: message("pictureStructureUnverified") } }; }
+        if (proof.kind === "ambiguous") { return { ...facts, problem: "unsupported-content" }; }
+        if (["multiple", "sequence"].includes(proof.kind)) { return { ...facts, problem: "multiple-images", pages: proof.count }; }
+        if (facts.format !== "PNG" && facts.pages !== undefined && facts.pages !== proof.count) { return { ...facts, problem: "unsupported-content" }; }
+        return { ...facts, pages: proof.count };
+    } catch (error) { return { ...facts, ...failedInspection(error), problem: "damaged" }; }
 }
 
 async function optionalField(app, tool, path, field) {
     try { return await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingOptionalMetadata"), { readOnly: true }); }
     catch (error) {
+        expectedHeaderFailure(error);
         if (fieldAbsent(diagnosticText(error), field)) { return undefined; }
         throw error;
     }
@@ -70,7 +77,7 @@ async function readOne(app, tools, sources, { path, prefix }) {
     try {
         const reportedPath = app.toolPath(path);
         const parsed = await parsedHeader(app, tools.vipsheader, reportedPath);
-        return pngFacts(sources, path, await confirmedOne(app, tools.vipsheader, reportedPath, parsed));
+        return qualifiedFacts(sources, path, await confirmedOne(app, tools.vipsheader, reportedPath, parsed));
     } catch (error) {
         const failure = failedInspection(error);
         if (failure.problem !== "not-an-image") { return failure; }
@@ -99,7 +106,7 @@ async function inspectBatch(app, tools, sources, entries) {
     const confirmed = await confirmBatch(app, tools.vipsheader, paths, parsed);
     const facts = [];
     for (const [index, image] of confirmed.entries()) {
-        facts.push(await pngFacts(sources, entries[index].source.path, image));
+        facts.push(await qualifiedFacts(sources, entries[index].source.path, image));
     }
     return facts;
 }

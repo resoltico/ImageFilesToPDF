@@ -14,7 +14,7 @@ const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirnam
 function fixture(context) {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-request-boundary-"));
     context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-    fs.writeFileSync(path.join(cwd, "source.png"), pngFixtures().single);
+    fs.writeFileSync(path.join(cwd, "source.png"), pngFixtures().still);
     const run = (args, input) => {
         const result = spawnSync(process.execPath, [artifact, ...args], { cwd, encoding: "utf8", input, timeout: 20000 });
         assert.ifError(result.error);
@@ -35,7 +35,7 @@ function machineRefusal(result, code, field) {
 
 test("machine plan refuses mistyped fields before opening a plan", (context) => {
     const { run } = fixture(context);
-    const base = { schemaVersion: 1, inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
+    const base = { schemaVersion: 2, inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
     const args = ["machine", "plan", "--request", "-"];
     const valid = run(args, JSON.stringify(base));
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -61,7 +61,33 @@ test("the CLI refuses nonlocal request and settings URLs in their respective tra
     const human = run(["plan", "--output", "planned.pdf", "--settings", url, "source.png"]);
     assert.equal(human.status, 2, human.stderr + human.stdout);
     assert.equal(human.stdout, "");
-    assert.equal(human.stderr, "The JSON file must use a local path or file URL.\n");
+    assert.equal(human.stderr, "The JSON file must use a local path or file URL with verifiable directory components.\n");
+});
+
+test("an unexpected request path observation error survives as a setup fault", { skip: process.platform === "win32" }, (context) => {
+    const { cwd } = fixture(context);
+    const folder = `${fs.realpathSync(cwd)}/folder`;
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(cwd, "request.json"), "{}");
+    const preload = path.join(cwd, "observation-fault.cjs");
+    fs.writeFileSync(preload, `
+        const fs = require("node:fs");
+        const { lstatSync } = fs;
+        fs.lstatSync = (value, ...args) => {
+            if (value === ${JSON.stringify(folder)}) { throw new TypeError("injected observation fault"); }
+            return lstatSync(value, ...args);
+        };
+    `);
+    const result = spawnSync(process.execPath, ["--require", preload, artifact, "machine", "plan", "--request",
+        `${folder}/../request.json`], { cwd, encoding: "utf8", timeout: 20000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 3, result.stderr + result.stdout);
+    assert.equal(result.stderr, "");
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.state, "setup-failed");
+    assert.equal(receipt.plan, null);
+    assert.equal(receipt.issues[0].code, "fault");
+    assert.match(receipt.issues[0].message, /injected observation fault/u);
 });
 
 test("human plans preserve settings from a local file URL and apply typed flags", (context) => {

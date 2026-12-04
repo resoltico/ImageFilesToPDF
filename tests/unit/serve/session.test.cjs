@@ -5,13 +5,17 @@ const { PassThrough } = require("node:stream");
 const { Buffer } = require("node:buffer");
 const { createInterface } = require("node:readline");
 const { setImmediate } = require("node:timers/promises");
-const { serve } = require("../../../src/serve/serve.js");
-const { engineEventReader } = require("../../../src/finder-wire/outcome.js");
 const { runOutcome, failedRun } = require("../../../src/core/outcomes.js");
 const { previewContext } = require("../ports/preview-context.cjs");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { validateSettings, DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { VERSION } = require("../../../src/core/product.js");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/serve/serve.js"),
+        require("../../../src/finder-wire/outcome.js"));
+});
 
 const refused = { path: "/fixture/vector.svg", name: "vector.svg", code: "unsupported-format", stage: "selection", reason: "Unsupported." };
 const start = { type: "start", inputItems: ["/fixture/photo.png"], toolPaths: { vips: "/chosen/vips" } };
@@ -25,11 +29,11 @@ const saved = { state: "saved", sources: start.inputItems, pages: 1, intended: "
 function connect(convertRun) {
     const errors = new PassThrough(), input = new PassThrough(), output = new PassThrough();
     const lines = createInterface({ input: output })[Symbol.asyncIterator]();
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     let diagnostic = "";
     errors.setEncoding("utf8");
     errors.on("data", (part) => { diagnostic += part; });
-    const done = serve({ input, output, errors, convertRun }).finally(() => { output.end(); errors.end(); });
+    const done = loaded.serve({ input, output, errors, convertRun }).finally(() => { output.end(); errors.end(); });
     return {
         send(event) { input.write(`${JSON.stringify(event)}\n`); },
         sendBytes: (value) => input.write(value),

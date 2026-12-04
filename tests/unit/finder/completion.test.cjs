@@ -2,16 +2,20 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { runOutcome } = require("../../../src/core/outcomes.js");
-const { summarizeRun } = require("../../../src/core/run-summary.js");
-const { showCompletion } = require("../../../src/finder/quick-action/completion.js");
-const { headline } = require("../../../src/core/run-report.js");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/core/run-summary.js"),
+        require("../../../src/finder/quick-action/completion.js"),
+        require("../../../src/core/run-report.js"));
+});
 
 const saved = { state: "saved", sources: ["/a/one.png"], pages: 1, output: "/a/one.pdf", issues: [] };
 const recovered = { state: "recovered", sources: ["/b/two.png"], pages: 1, recovery: "/Downloads/two.pdf", issues: [] };
 const failed = { state: "failed", sources: ["/c/three.png"], pages: 0, issues: [{ code: "damaged", message: "damaged", diagnostic: { command: "vips copy" } }] };
 
 function headlineOf(documents) {
-    return headline(summarizeRun(runOutcome(documents)));
+    return loaded.headline(loaded.summarizeRun(runOutcome(documents)));
 }
 
 test("a recovered PDF is never reported as nothing created", () => {
@@ -40,24 +44,24 @@ function scriptedApp(answers) {
 test("Show in Finder reveals every saved and recovered PDF", () => {
     const app = scriptedApp(["Show in Finder"]);
     const revealed = [];
-    showCompletion(app, runOutcome([saved, recovered]), (paths) => revealed.push(paths));
+    loaded.showCompletion(app, runOutcome([saved, recovered]), (paths) => revealed.push(paths));
     assert.deepEqual(revealed, [["/a/one.pdf", "/Downloads/two.pdf"]]);
     assert.ok(app.seen[0].options.buttons.includes("Show in Finder"), "fallback pagination retains the reveal action");
 });
 
 test("Show in Finder appears for saved PDFs alone and not when nothing exists", () => {
     const withSaved = scriptedApp(["OK"]);
-    showCompletion(withSaved, runOutcome([saved]), () => assert.fail("OK must not reveal"));
+    loaded.showCompletion(withSaved, runOutcome([saved]), () => assert.fail("OK must not reveal"));
     assert.deepEqual(withSaved.seen[0].options.buttons, ["Show in Finder", "OK"]);
     const none = scriptedApp(["OK"]);
-    showCompletion(none, runOutcome([{ ...failed, issues: [{ code: "damaged", message: "damaged" }] }]));
+    loaded.showCompletion(none, runOutcome([{ ...failed, issues: [{ code: "damaged", message: "damaged" }] }]));
     assert.deepEqual(none.seen[0].options.buttons, ["OK"]);
 });
 
 test("Details returns to the summary with Back until the summary is dismissed", () => {
     const app = scriptedApp(["Details", "Back", "Details", "Back", "Show in Finder"]);
     const revealed = [];
-    showCompletion(app, runOutcome([saved, failed]), (paths) => revealed.push(paths));
+    loaded.showCompletion(app, runOutcome([saved, failed]), (paths) => revealed.push(paths));
     assert.equal(app.seen.length, 5);
     assert.deepEqual(app.seen[0].options.buttons, ["Show in Finder", "Details", "OK"]);
     assert.deepEqual(app.seen[1].options.buttons, ["Back"]);
@@ -69,7 +73,7 @@ test("Details returns to the summary with Back until the summary is dismissed", 
 
 test("OK on the summary after Details ends the run without revealing", () => {
     const app = scriptedApp(["Details", "Back", "OK"]);
-    showCompletion(app, runOutcome([saved, failed]), () => assert.fail("OK must not reveal"));
+    loaded.showCompletion(app, runOutcome([saved, failed]), () => assert.fail("OK must not reveal"));
     assert.equal(app.seen.length, 3);
 });
 
@@ -78,7 +82,7 @@ test("unsupported-content loader evidence appears in completion Details", () => 
     const app = scriptedApp(["Details", "Back", "OK"]);
     const rejected = [{ path: "/a/misnamed.png", code: "unsupported-content", stage: "inspection",
         reason: "This file's content is not a supported still image; use JPEG, PNG, HEIC, TIFF, WebP or AVIF.", diagnostic: { loader: "gifload" } }];
-    showCompletion(app, runOutcome([], rejected));
+    loaded.showCompletion(app, runOutcome([], rejected));
     assert.match(app.seen[1].message, /loader: gifload/u);
     assert.doesNotMatch(app.seen[0].message, /gifload/u);
 });
@@ -87,7 +91,7 @@ test("a plain stop offers no empty technical Details", () => {
     const app = scriptedApp(["OK"]);
     const stopped = { state: "canceled", sources: ["/a.jpg"], pages: 0,
         issues: [{ code: "canceled", stage: "preparation", diagnostic: { command: "", stack: "private stack" } }] };
-    showCompletion(app, runOutcome([stopped]));
+    loaded.showCompletion(app, runOutcome([stopped]));
     assert.deepEqual(app.seen[0].options.buttons, ["OK"]);
     assert.match(app.seen[0].message, /^Stopped\. No PDF was created\./u);
 });
@@ -97,7 +101,7 @@ test("Details omits empty values and keeps meaningful zero and false values", ()
     const issue = { code: "damaged", stage: "preparation", message: "Damaged.", diagnostic: {
         command: "", empty: null, spacing: " \r\n", stack: "private stack", attempt: 0, retriable: false, nested: { empty: "", value: "useful" }
     } };
-    showCompletion(app, runOutcome([{ ...failed, issues: [issue] }]));
+    loaded.showCompletion(app, runOutcome([{ ...failed, issues: [issue] }]));
     const detail = app.seen[1].message;
     assert.match(detail, /attempt: 0/u); assert.match(detail, /retriable: false/u); assert.match(detail, /nested: value: useful/u);
     assert.doesNotMatch(detail, /command:|empty:|spacing:|private stack/u);
@@ -141,7 +145,7 @@ test("the technical details are headed as such in the native alert", () => {
     const bridge = createFakeObjC({ responses: [1001, 1000, 1000] });
     const host = { ObjC: globalThis.ObjC, $: globalThis.$ };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
-    try { showCompletion({}, runOutcome([failed]), () => undefined); }
+    try { loaded.showCompletion({}, runOutcome([failed]), () => undefined); }
     finally { Object.assign(globalThis, host); }
     assert.equal(bridge.state.alerts[1].informativeText, "Technical details (selectable and copyable)");
 });

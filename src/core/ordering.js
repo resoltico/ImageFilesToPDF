@@ -9,8 +9,19 @@ const LEFT_FIRST = -1;
 const RIGHT_FIRST = 1;
 
 // A name splits into runs of digits and runs of anything else.
-const PART = /\d+|\D+/gu;
-const DIGIT_RUN = /\d/u;
+const PART = /\p{Decimal_Number}+|\P{Decimal_Number}+/gu;
+const DECIMAL = /\p{Decimal_Number}/u;
+const DECIMAL_RADIX = 10;
+
+// Unicode assigns each decimal set ten consecutive code points, in value order.
+function decimalText(run) {
+    return Array.from(run, (digit) => {
+        const code = digit.codePointAt(0);
+        let before = code - 1;
+        while (DECIMAL.test(String.fromCodePoint(before))) { before -= 1; }
+        return String((code - before - 1) % DECIMAL_RADIX);
+    }).join("");
+}
 
 function naturalParts(value) {
     return String(value).toLowerCase().match(PART) ?? [];
@@ -41,19 +52,19 @@ function compareText(left, right) {
 const LEADING_ZEROS = /^0+(?=\d)/u;
 
 function compareNumeric(leftPart, rightPart) {
-    const left = leftPart.replace(LEADING_ZEROS, "");
-    const right = rightPart.replace(LEADING_ZEROS, "");
+    const left = decimalText(leftPart).replace(LEADING_ZEROS, "");
+    const right = decimalText(rightPart).replace(LEADING_ZEROS, "");
     return compareText(left.length, right.length) || compareText(left, right) ||
-        compareText(leftPart.length, rightPart.length);
+        compareText(Array.from(leftPart).length, Array.from(rightPart).length);
 }
 
 // A missing part is a name that ended first, and a shorter name sorts first.
 function comparePart(leftPart, rightPart) {
     if (leftPart === undefined) { return LEFT_FIRST; }
     if (rightPart === undefined) { return RIGHT_FIRST; }
-    return DIGIT_RUN.test(leftPart) && DIGIT_RUN.test(rightPart)
+    return DECIMAL.test(leftPart) && DECIMAL.test(rightPart)
         ? compareNumeric(leftPart, rightPart)
-        : compareText(leftPart, rightPart);
+        : compareText(DECIMAL.test(leftPart) ? decimalText(leftPart) : leftPart, DECIMAL.test(rightPart) ? decimalText(rightPart) : rightPart);
 }
 
 function naturalCompare(leftParts, rightParts) {

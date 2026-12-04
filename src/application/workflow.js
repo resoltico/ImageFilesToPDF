@@ -12,26 +12,23 @@ const { AUTOMATIC_DESTINATION, destinationIssues, resolvedDestination, invalidRe
 const { ISSUE, RUN_OUTCOME, runOutcome, noImagesIssue, issuesOf } = require("../core/outcomes.js");
 const { planDocuments, requirePlanParent } = require("./planner.js");
 
-async function prepare(options, advisory) {
+async function prepareSelection(options, capability) {
     options.progress.phase("progressCheckingTools");
-    const conversion = await options.conversion(advisory ? "inspection" : "conversion");
+    const conversion = await options.conversion(capability);
     const capabilities = await options.capabilities();
     const { tree, sources, publication, destinationNames } = capabilities;
-    if (!tree || !sources || !publication || typeof destinationNames?.groups !== "function" ||
-        ["facts", "readable", "capture", "verifyCaptured", "prefix", "pngCount"].some((method) => typeof sources[method] !== "function")) {
+    if (!tree || !sources || !publication || typeof destinationNames?.inspectParent !== "function" ||
+        ["facts", "readable", "capture", "verifyCaptured", "prefix", "pngPictures", "pictures"].some((method) => typeof sources[method] !== "function")) {
         throw new OperationError(message("filesystemCapabilitiesUnavailable"));
-    }
-    if (!advisory) {
-        const storage = capabilities.storage ?? await options.openStorage();
-        options.progress.diagnostics.push(...await options.reclaim(storage));
-        return { ...capabilities, conversion, storage };
     }
     return { ...capabilities, conversion };
 }
 
 async function select(invocation, { operations, progress }, { tree, sources, conversion }, run) {
     progress.phase("progressFindingImages");
-    const selected = await collectImageFiles(operations, invocation.inputItems.map(operations.resolve), tree,
+    const items = [];
+    for (const value of invocation.inputItems) { items.push(await operations.resolve(value)); }
+    const selected = await collectImageFiles(operations, items, tree,
         { order: invocation.order, recursive: invocation.recursive, evidence: run.selection });
     return inspectCandidates(conversion, selected, { sources, progress, order: invocation.order });
 }
@@ -51,17 +48,17 @@ function requestPlan(invocation, selection, ports, advisory) {
     return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
 }
 
-function normalizeIntent(request, operations) {
+async function normalizeIntent(request, operations) {
     const { settings, destination = AUTOMATIC_DESTINATION, timestamp } = request;
-    const target = resolvedDestination(destination, operations.resolvePath);
+    const target = await resolvedDestination(destination, operations.resolvePath);
     const issues = destinationIssues(settings, target, timestamp || undefined);
     if (issues.length > 0) { throw invalidRequest(issues); }
     return { ...request, destination: target };
 }
 
-function previewDraft({ settings, destination }, selection, options, ports) {
+async function previewDraft({ settings, destination }, selection, options, ports) {
     try {
-        const request = normalizeIntent({ settings, destination }, options.operations);
+        const request = await normalizeIntent({ settings, destination }, options.operations);
         const preview = options.interaction.preview ? requestPlan(request, selection, ports, true) : null;
         return { request, preview };
     } catch (error) {
@@ -74,7 +71,7 @@ function previewDraft({ settings, destination }, selection, options, ports) {
 async function confirmDraft(answer, selection, options, ports) {
     const { settings, issues } = validateSettings(answer.values ?? answer);
     if (!settings) { return { issues }; }
-    const draft = previewDraft({ settings, destination: answer.destination }, selection, options, ports);
+    const draft = await previewDraft({ settings, destination: answer.destination }, selection, options, ports);
     if (!draft.request) { return draft; }
     const { request, preview } = draft;
     if (preview) {
@@ -105,11 +102,14 @@ async function interactiveRequest(selection, options, ports, run) {
 
 async function executePlan(settings, environment, options, { run, planned }) {
     const { operations, duration, progress } = options;
+    run.stage = "setup";
+    const storage = environment.storage ?? await options.openStorage();
+    progress.diagnostics.push(...await options.reclaim(storage));
     Object.assign(run, { stage: "execution", settings });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });
     const started = duration();
-    const job = await createJob(operations, settings, { ...environment, progress }, planned.documents);
+    const job = await createJob(operations, settings, { ...environment, progress, storage }, planned.documents);
     Object.assign(run, { started });
     await runJob(job, run);
 }
@@ -117,9 +117,9 @@ async function executePlan(settings, environment, options, { run, planned }) {
 async function processRequest(invocation, options, run) {
     const { interaction, operations } = options;
     const interactive = interaction.kind === "interactive";
-    const unattended = interactive ? null : normalizeIntent(invocation, operations);
+    const unattended = interactive ? null : await normalizeIntent(invocation, operations);
     const advisory = invocation.operation === "plan";
-    const environment = await prepare(options, advisory);
+    const environment = await prepareSelection(options, advisory ? "inspection" : "conversion");
     run.stage = "selection";
     const selection = await select(invocation, options, environment, run);
     if (selection.images.length === 0) {

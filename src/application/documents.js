@@ -1,7 +1,7 @@
 "use strict";
 const { message, issueMessage, issueMessages } = require("../core/messages.js");
 const { IssueError, isUserCanceled } = require("../core/errors.js");
-const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
+const { ISSUE, issuesOf, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 
 const MAX_CAPTURE_BYTES = 67108864;
 const MAX_QUEUED_PAGES = 32;
@@ -65,7 +65,7 @@ function closePreparations(slots) {
 
 function requireUninterrupted(context, group, results) {
     const interrupted = results.findIndex((result) => result.status === "rejected" &&
-        (isUserCanceled(result.reason) || failureIssues(result.reason)[0].code === ISSUE.fault));
+        (isUserCanceled(result.reason) || hasFatalIssue(failureIssues(result.reason))));
     if (interrupted >= 0) {
         Object.assign(context, { stage: "preparation", source: group[interrupted][1].path });
         throw results[interrupted].reason;
@@ -147,7 +147,7 @@ async function validateDocument(ports, plan, context) {
 }
 
 function markFatal(record) {
-    if (record.issues.some((issue) => [ISSUE.fault, ISSUE.cleanup].includes(issue.code))) { record.fatal = true; }
+    if (hasFatalIssue(record.issues)) { record.fatal = true; }
 }
 
 async function finishDocument(ports, plan, context, queue) {
@@ -157,7 +157,7 @@ async function finishDocument(ports, plan, context, queue) {
     Object.assign(context, { artifact: candidate });
     await validateDocument(ports, plan, context);
     Object.assign(context, { stage: "publication" });
-    const saved = await ports.publish(context.artifact.path, plan.destination, plan.exactParent);
+    const saved = await ports.publish(context.artifact.path, plan.destination, { parent: plan.exactParent, exactFile: plan.exactFile });
     const output = saved.state === "saved" ? { output: saved.path } : {};
     Object.assign(context.record, { state: saved.state, ...output });
     context.record.issues.push(...saved.issues);

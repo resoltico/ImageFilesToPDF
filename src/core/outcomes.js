@@ -5,7 +5,7 @@ const { OperationError, errorMessage, commandOf, isUserCanceled } = require("./e
 const { selectionEvidence } = require("./selection-policy.js");
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
-    cleanup: "cleanup", outputExists: "output-exists", publication: "publication", recovery: "recovery",
+    cleanup: "cleanup", outputExists: "output-exists", publication: "publication", publicationUncertain: "publication-uncertain", recovery: "recovery",
     unconfirmedOutcome: "outcome-unconfirmed" });
 const RUN_OUTCOME = Object.freeze({ complete: "complete", incomplete: "incomplete", canceled: "canceled",
     invalidRequest: "invalid-request", setupFailed: "setup-failed" });
@@ -37,6 +37,10 @@ function failureIssues(error) {
     return issuesOf(error, undefined);
 }
 
+function hasFatalIssue(issues) {
+    return issues.some((issue) => [ISSUE.fault, ISSUE.cleanup].includes(issue.code));
+}
+
 /** Saved paths/source mappings are authoritative; rendered-page counts never imply publication. */
 function runOutcome(documents = [], rejected = [], issues = [], diagnostics = []) {
     const undone = documents.some((document) => document.state !== DOCUMENT_OUTCOME.saved);
@@ -60,4 +64,4 @@ function failedRun(error, outcome = null) {
         [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []) };
 }
 
-module.exports = { failureIssues, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun };
+module.exports = { failureIssues, hasFatalIssue, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun };

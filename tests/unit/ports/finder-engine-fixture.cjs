@@ -11,7 +11,8 @@ const BIN = "/opt/x/bin";
 const NODE = `${BIN}/node`;
 
 function engineLines(event) {
-    const packets = event.type === "outcome" ? [...outcomePackets(event)] : [event];
+    const { first, remaining } = event.type === "outcome" ? outcomePackets(event) : { first: event, remaining: [] };
+    const packets = [first, ...remaining];
     return packets.map((packet) => `${JSON.stringify(packet)}\n`).join("");
 }
 

@@ -186,3 +186,9 @@ test("natural full-path ties are ordered by ordinal spelling", () => {
     assert.deepEqual(sortImageRecords([{ path: "/case/a.png" }, { path: "/case/A.png" }]).map(({ path }) => path),
         ["/case/A.png", "/case/a.png"]);
 });
+
+test("decimal runs use numeric value across scripts and retain the original tie-break", () => {
+    const names = ["صف١٠", "صف٢", "صف२", "صف2", "صف٠٢", "صف𝟚", "صف١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩", "صف1234567890123456790"];
+    const expected = ["صف2", "صف٢", "صف२", "صف𝟚", "صف٠٢", "صف١٠", "صف١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦٧٨٩", "صف1234567890123456790"];
+    assert.deepEqual(sortImageRecords(names.map((path) => ({ path }))).map(({ path }) => path), expected);
+});

@@ -45,8 +45,8 @@ function verifySessionFaults(invoke, { probe, fixture, bundle, work }) {
     assert.equal(fs.existsSync(unexpected), false);
 
     const { engineReceipt } = invoke(probe, fixture);
-    const packets = [...outcomePackets({ type: "outcome", receipt: engineReceipt })]
-        .map((packet) => `${JSON.stringify(packet)}\n`);
+    const { first, remaining } = outcomePackets({ type: "outcome", receipt: engineReceipt });
+    const packets = [first, ...remaining].map((packet) => `${JSON.stringify(packet)}\n`);
     const outcome = packets.join("");
     for (const trailing of ["", "{incomplete\n"]) {
         const alternate = alternatePeer(hello(bundle.identity), engineReceipt, outcome + trailing);
@@ -67,7 +67,7 @@ function verifyExactPreview(invoke, probe, fixture) {
     assert.equal(previews.length, 1);
     const [{ plan, issues }] = previews;
     assert.deepEqual(issues, []);
-    assert.equal(plan.settings.imageMetadata, "preserve");
+    assert.equal(plan.settings.imageMetadata, "strip");
     assert.equal(plan.destination.kind, "file");
     assert.deepEqual(plan.documents[0].target, { kind: "exact-file", path: exactDestination, occupancy: "available" });
     assert.equal(engineReceipt.documents[0].output, exactDestination);

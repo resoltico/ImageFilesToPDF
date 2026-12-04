@@ -15,8 +15,10 @@ function requireOriginal(publication, { staged, expected, cause, candidate = nul
     // An original that could not be measured (expected null) is never confirmed.
     if (matchesArtifact(observed, expected)) { return; }
     const wording = message("publicationOriginalUnknown");
+    const previous = failureIssues(cause);
     throw new IssueError(wording, { cause: cause ?? failure, recovery: null, issues: [{ code: "fault", stage: "publication", params: {}, message: wording,
-        diagnostic: { path: staged, expected, observed, ...(candidate ? { candidate } : {}) } }] });
+        diagnostic: { path: staged, expected, observed, ...(candidate ? { candidate } : {}) } },
+    ...(previous.some((issue) => issue.code === ISSUE.cleanup) ? previous : [])] });
 }
 
 function unconfirmedClaim(publication, { staged, original, path, claimed, diagnostic = null }) {
@@ -26,7 +28,7 @@ function unconfirmedClaim(publication, { staged, original, path, claimed, diagno
         if (diagnostic !== null) { error.issues[0].diagnostic.detail = diagnostic; }
         return error;
     }
-    return new IssueError(wording, { recovery: staged, issues: [{ code: ISSUE.publication, stage: "publication", params: {}, message: wording,
+    return new IssueError(wording, { recovery: staged, issues: [{ code: ISSUE.publicationUncertain, stage: "publication", params: {}, message: wording,
         diagnostic: { path, claimed, detail: diagnostic } }] });
 }
 
@@ -39,11 +41,11 @@ function actualPublicationPath(publication, { staged, original, path, claimed })
         catch (failure) { originalFailure = failure; }
         const underlying = failureIssues(error);
         const primary = underlying.findIndex((issue) => issue.code !== ISSUE.cleanup);
-        const code = originalFailure ? ISSUE.fault : underlying[primary]?.code ?? ISSUE.publication;
+        const code = originalFailure ? ISSUE.fault : underlying[primary]?.code ?? ISSUE.publicationUncertain;
         const stack = underlying[primary]?.diagnostic?.stack;
         const wording = message(originalFailure ? "publicationNameAndOriginalUnverified" : "publicationNameUnverifiedAndOriginalKept");
         throw new IssueError(wording, { cause: originalFailure ?? error, recovery: originalFailure ? null : staged, stack: error?.stack,
-            issues: [{ code: code === ISSUE.operation ? ISSUE.publication : code, stage: "publication", params: {}, message: wording,
+            issues: [{ code: [ISSUE.operation, ISSUE.publication].includes(code) ? ISSUE.publicationUncertain : code, stage: "publication", params: {}, message: wording,
                 diagnostic: { ...(stack ? { stack } : {}), message: `${wording} ${errorMessage(error)}`, folder: dirname(path), claimedIdentity: claimed.identity, claimedSize: claimed.size,
                     ...(originalFailure ? originalFailure.issues[0].diagnostic : {}) } }, ...underlying.filter((unused, index) => index !== primary)] });
     }

@@ -37,7 +37,7 @@ test("every control has a form label as well as a dialog prompt", () => {
 });
 
 test("the numeric controls state their bounds beside the field, not in the name", () => {
-    assert.equal(RESOLUTION.hint, "72–1017 ppi");
+    assert.equal(RESOLUTION.hint, "72–1,017 ppi");
     assert.equal(QUALITY.hint, "1–100, JPEG re-encoding only");
 
     for (const control of [RESOLUTION, QUALITY]) {

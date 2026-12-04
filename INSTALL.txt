@@ -1,4 +1,4 @@
-IMAGE FILES TO PDF 6.0.0 - INSTALLATION
+IMAGE FILES TO PDF 7.0.0 - INSTALLATION
 
 Source, releases and build attestation:
 
@@ -73,8 +73,8 @@ which comes with Node.js:
 Update with "npm install -g image-files-to-pdf@latest" and remove with
 "npm uninstall -g image-files-to-pdf". On Windows use PowerShell 7.4 or later
 for UTF-8 stdout redirection. See HEADLESS.md in the repository for settings and
-platform prerequisites. Machine commands accept request schema v1 and emit
-result schema v3.
+platform prerequisites. Machine commands accept request schema v2 and emit
+result schema v3 with the image-files-to-pdf/result/3 contract identifier.
 
     image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
 
@@ -105,7 +105,7 @@ form. Use Beside Sources for automatic placement or Save to… to choose a
 PDF filename in combined mode or a folder in separate mode. Review the
 engine preview in the form, then click Create. Changes to the draft switch
 the action back to Preview. The preview and completion show repeated and
-skipped entries. Exact targets refuse occupied names. The originals stay
+skipped entries. An explicit filename refuses occupation. Generated names can receive numbers. The originals stay
 untouched. If saved settings cannot be read, choose Use Defaults or Cancel.
 Only confirmed page settings are remembered. Destination choices apply to
 one run.
@@ -115,9 +115,9 @@ for example photo.pdf, then photo 2.pdf if occupied. A combined PDF of two or
 more images uses the name Images YYYY-MM-DD at HH.MM.SS.pdf. HDR JPEG photos
 are converted as standard-range images without their gain maps.
 
-Finder preserves metadata in eligible JPEGs by default. Choose Strip image
-metadata to re-encode those JPEGs without source metadata. The CLI defaults
-to stripping.
+Finder and the CLI strip metadata by default. Choose Keep in Finder or pass
+--image-metadata preserve to keep eligible JPEGs byte for byte. Older Finder
+settings require Use Defaults or Cancel. Choose Keep again to opt in.
 
 If saving beside sources fails, the action can recover a verified PDF to
 Downloads. When that recovery is unavailable, or when an explicit destination

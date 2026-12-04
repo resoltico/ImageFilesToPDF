@@ -3,7 +3,8 @@
 const { normalizeSettings } = require("../../core/settings.js");
 
 const { PREFERENCES_DOMAIN: DOMAIN } = require("../../core/data-locations.js");
-const KEY = "lastSettings.v1";
+const KEY = "lastSettings.v2";
+const OLD_KEY = "lastSettings.v1";
 
 function encode(settings) {
     return JSON.stringify(settings);
@@ -20,10 +21,11 @@ function decodePreference(text) {
 
 function recallSettings(memory) {
     const text = memory.recall();
+    const old = text === undefined && memory.recall(OLD_KEY) !== undefined;
     if (memory.state === "unavailable" || memory.diagnostics?.some(({ code }) => code === "preferences-read")) {
         return { state: "unreadable" };
     }
-    return decodePreference(text);
+    return old ? { state: "refused" } : decodePreference(text);
 }
 
 function present(value) {

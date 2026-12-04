@@ -12,15 +12,15 @@ const path = require("node:path");
 const test = require("node:test");
 const { Buffer } = require("node:buffer");
 const { once } = require("node:events");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
 
 const CLI = path.resolve(__dirname, "../../../src/cli/entry.js");
 const PRELOAD = path.resolve(__dirname, "../faults/preload.cjs");
 
-function run(args, { fault, closeOutput = false, env = {} } = {}) {
-    const child = spawn(process.execPath, [...(fault ? ["--require", PRELOAD] : []), CLI, ...args], {
-        stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) }
+function run(args, { entry = CLI, fault, closeOutput = false, env = {}, cwd, timeout } = {}) {
+    const child = spawn(process.execPath, [...(fault ? ["--require", PRELOAD] : []), entry, ...args], {
+        cwd, timeout, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env, ...(fault ? { IFTP_TEST_FAULT: fault } : {}) }
     });
     let stdout = "";
     let stderr = "";
@@ -63,6 +63,60 @@ test("request validation refuses syntax, BOM, missing paths, and directories", a
     const { file, folder } = requestFile(context);
     assert.equal((await refusal(file, 1)).code, "request-unreadable");
     assert.equal((await refusal(folder, 1)).code, "request-not-regular");
+});
+
+test("a usable explicit tool reports unexpected observation faults separately from missing executables", {
+    skip: process.platform === "win32"
+}, async (context) => {
+    const { folder } = requestFile(context);
+    const source = path.join(folder, "input.png");
+    fs.writeFileSync(source, require("../../integration/lib/png-fixtures.cjs").pngFixtures().still);
+    const executable = execFileSync("sh", ["-c", "command -v vipsheader"], { encoding: "utf8" }).trim();
+    const entry = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
+    const options = { entry, env: { IMAGE_FILES_TO_PDF_VIPSHEADER: executable }, timeout: 30000 };
+    const request = path.join(folder, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "beside-sources" } }));
+    const args = ["machine", "plan", "--request", request];
+    const working = await run(args, options);
+    assert.equal(working.status, 0, working.stderr + working.stdout);
+    assert.equal(parseReceipt(working.stdout).plan.documents.length, 1);
+    const unavailable = await run(args, { ...options, env: { IMAGE_FILES_TO_PDF_VIPSHEADER: path.join(folder, "missing") } });
+    assert.equal(unavailable.status, 3, unavailable.stderr + unavailable.stdout);
+    assert.equal(parseReceipt(unavailable.stdout).issues[0].code, "override-invalid");
+    const failed = await run(args, { ...options, fault: "executable-stat-fails" });
+    assert.equal(failed.status, 3, failed.stderr + failed.stdout);
+    const receipt = parseReceipt(failed.stdout);
+    assert.equal(receipt.plan, null);
+    assert.deepEqual(receipt.issues.map(({ code, message: text }) => [code, text]), [["fault", "Injected: executable observation failed."]]);
+    assert.deepEqual(fs.readdirSync(folder).sort(), ["input.png", "request.json"]);
+});
+
+test("malformed request shapes and timestamps produce machine refusals before planning", async (context) => {
+    const { file, folder } = requestFile(context);
+    const entry = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
+    const base = { schemaVersion: 2, destination: { kind: "beside-sources" }, inputs: ["dummy.png"] };
+    const cases = [
+        [[], "request-object", "request"],
+        [0, "request-object", "request"],
+        [null, "request-object", "request"],
+        [{ ...base, inputs: undefined }, "request-inputs", "inputs"],
+        [{ ...base, inputs: "dummy.png" }, "request-inputs", "inputs"],
+        [{ ...base, destination: null }, "request-destination", "destination"],
+        [{ ...base, timestamp: "not-a-timestamp" }, "timestamp", "timestamp"]
+    ];
+    const state = path.join(folder, "state");
+    for (const [request, code, field] of cases) {
+        fs.writeFileSync(file, JSON.stringify(request));
+        const result = await run(["machine", "plan", "--request", file], { entry, timeout: 60000, cwd: folder,
+            env: { HOME: state, USERPROFILE: state, LOCALAPPDATA: state, XDG_STATE_HOME: state } });
+        assert.equal(result.status, 2, result.stderr + result.stdout);
+        assert.equal(result.stderr, "");
+        const receipt = parseReceipt(result.stdout);
+        assert.equal(receipt.state, "invalid-request");
+        assert.equal(receipt.plan, null);
+        assert.deepEqual(receipt.issues.map((issue) => [issue.code, issue.stage, issue.field]), [[code, "request", field]]);
+        assert.deepEqual(fs.readdirSync(folder), [path.basename(file)]);
+    }
 });
 
 test("a request file that cannot be read is called unreadable", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (context) => {
@@ -115,7 +169,7 @@ test("an oversized open stdin produces a complete refusal and exits without wait
     }
 });
 
-test("advisory and conversion exact requests refuse a detectably unwritable parent before creating a candidate", {
+test("a readable, unwritable explicit parent is advisory and conversion retains a verified private PDF", {
     skip: process.platform === "win32" || process.getuid?.() === 0
 }, async (context) => {
     const { folder, file } = requestFile(context);
@@ -123,44 +177,39 @@ test("advisory and conversion exact requests refuse a detectably unwritable pare
     const state = path.join(folder, "state");
     const source = path.join(folder, "input.png");
     fs.mkdirSync(output, { mode: 0o555 });
-    fs.writeFileSync(source, require("../../integration/lib/png-fixtures.cjs").pngFixtures().single);
+    fs.writeFileSync(source, require("../../integration/lib/png-fixtures.cjs").pngFixtures().still);
     assert.throws(() => fs.writeFileSync(path.join(output, "negative-control"), ""), { code: "EACCES" });
-    for (const mode of ["combined", "separate"]) {
-        const destination = mode === "combined" ? { kind: "file", path: path.join(output, "target.pdf") } : { kind: "directory", path: output };
-        fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, destination, inputs: [source], settings: { mode } }));
-        for (const verb of ["plan", "convert"]) {
-            const result = await run(["machine", verb, "--request", file], { env: { HOME: state, XDG_STATE_HOME: state } });
-            assert.equal(result.status, 1, result.stdout);
-            const receipt = JSON.parse(result.stdout);
-            const [issue] = receipt.issues;
-            assert.equal(issue.code, "destination-denied");
-            assert.equal(issue.stage, "planning");
-            assert.equal(path.resolve(issue.params.path), path.resolve(output));
-            if (verb === "convert") { assert.deepEqual(receipt.documents, []); }
-            assert.deepEqual(fs.readdirSync(output), []);
-            if (fs.existsSync(state)) {
-                assert.ok(!fs.readdirSync(state, { recursive: true }).some((entry) => path.basename(entry).startsWith("run-")));
-            }
-        }
+    const options = { env: { HOME: state, XDG_STATE_HOME: state } };
+    for (const kind of ["file", "directory"]) {
+        const destination = { kind, path: kind === "file" ? path.join(output, "target.pdf") : output };
+        fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, destination, inputs: [source] }));
+        const plan = await run(["machine", "plan", "--request", file], options);
+        assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+        assert.equal(JSON.parse(plan.stdout).plan.documents[0].target.occupancy, "available");
+        const conversion = await run(["machine", "convert", "--request", file], options);
+        assert.equal(conversion.status, 1, conversion.stdout + conversion.stderr);
+        const [document] = JSON.parse(conversion.stdout).documents;
+        assert.equal(document.state, "recovered");
+        assert.ok(fs.readFileSync(document.recovery).subarray(0, 5).equals(Buffer.from("%PDF-")));
+        assert.deepEqual(fs.readdirSync(output), []);
     }
 });
-
 
 test("a one-time reporting failure retains plan and selection evidence in a versioned receipt", async (context) => {
     const { folder, file } = requestFile(context);
     const input = path.join(folder, "input");
     fs.mkdirSync(input);
     const visible = path.join(input, "visible.png");
-    fs.writeFileSync(visible, require("../../integration/lib/png-fixtures.cjs").pngFixtures().single);
+    fs.writeFileSync(visible, require("../../integration/lib/png-fixtures.cjs").pngFixtures().still);
     fs.writeFileSync(path.join(input, ".hidden.png"), "This must never be opened.");
     const output = path.join(folder, "advisory.pdf");
-    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, inputs: [input, visible], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, inputs: [input, visible], destination: { kind: "file", path: output } }));
     const result = await run(["machine", "plan", "--request", file], { fault: "receipt-serialization-fails" });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(result.stderr, "");
     const receipt = parseReceipt(result.stdout);
     assert.equal(receipt.schemaVersion, 3);
-    assert.equal(receipt.toolVersion, "6.0.0");
+    assert.equal(receipt.toolVersion, "7.0.0");
     assert.equal(receipt.state, "incomplete");
     assert.equal(path.basename(receipt.plan.documents[0].sources[0]), "visible.png");
     assert.deepEqual(receipt.skipped.map(({ path: skipped, code }) => [path.basename(skipped), code]), [[".hidden.png", "hidden"]]);

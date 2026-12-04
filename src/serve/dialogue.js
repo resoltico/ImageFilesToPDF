@@ -20,6 +20,7 @@ function dialogue(commands, session) {
             resolve(answer);
         },
         stop() {
+            if (session.workClosed) { return; }
             session.accept({ type: "stop" });
             commands.requestStop();
             pending?.reject(new UserCanceled());

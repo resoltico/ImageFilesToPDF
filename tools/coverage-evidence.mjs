@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { nativeInventory } from "./native-inventory.mjs";
+import { validCoverageRun } from "./native-compiled-proof.mjs";
+import { assertNativeSuites } from "./native-suites.mjs";
 
 const PAIR_LENGTH = 2;
 
@@ -12,9 +15,13 @@ export function coverageSubject(commit, sources) {
     return { commit, digest };
 }
 
-function checkRanges(file, record, size) {
+function checkRanges(file, record, source) {
+    const size = source.length;
+    const { decisions } = nativeInventory(source);
     const offset = (value) => Number.isSafeInteger(value) && value >= 0 && value < size;
     const valid = Array.isArray(record?.ran) && Array.isArray(record.branches) && Array.isArray(record.functions) &&
+        Array.isArray(record.decisions) && record.decisions.every((pair) => Array.isArray(pair) && pair.length === PAIR_LENGTH &&
+            Number.isSafeInteger(pair[0]) && pair[0] >= 0 && pair[0] < decisions.length && typeof pair[1] === "boolean") &&
         record.ran.every((span) => Array.isArray(span) && span.length === PAIR_LENGTH &&
             offset(span[0]) && Number.isSafeInteger(span[1]) && span[1] > span[0] && span[1] <= size) &&
         record.branches.every(offset) &&
@@ -25,7 +32,7 @@ function checkRanges(file, record, size) {
 export function validateCoverage(records, { subject, scope, producers }) {
     if (scope.size === 0 || producers.size === 0) { throw new Error("Native coverage requires a nonempty scope and producer set."); }
     const seen = new Set();
-    const maps = records.map(({ producer, facts, subject: claimed, coverage }) => {
+    const maps = records.map(({ producer, facts, subject: claimed, run, suites, coverage }) => {
         if (!producers.has(producer) || seen.has(producer)) { throw new Error(`Unexpected or duplicate native coverage producer: ${producer}.`); }
         const expected = producers.get(producer);
         if (!Object.keys(expected).every((key) => facts?.[key] === expected[key])) {
@@ -34,6 +41,10 @@ export function validateCoverage(records, { subject, scope, producers }) {
         if (claimed?.commit !== subject.commit || claimed?.digest !== subject.digest) {
             throw new Error(`Native coverage source mismatch: ${producer}.`);
         }
+        if (!validCoverageRun(run, subject, producer)) {
+            throw new Error(`Native coverage run mismatch: ${producer}.`);
+        }
+        assertNativeSuites(expected.suite, suites);
         if (!coverage || typeof coverage !== "object" || Array.isArray(coverage) || Object.keys(coverage).length === 0) {
             throw new Error(`Empty or malformed native coverage: ${producer}.`);
         }
@@ -42,7 +53,7 @@ export function validateCoverage(records, { subject, scope, producers }) {
         for (const [file, record] of entries) {
             const source = scope.get(file);
             if (source === undefined) { throw new Error(`Out-of-scope native coverage: ${file}.`); }
-            checkRanges(file, record, source.length);
+            checkRanges(file, record, source);
         }
         if (!entries.some(([, record]) => record.ran.length > 0)) {
             throw new Error(`Native coverage producer ran no source: ${producer}.`);

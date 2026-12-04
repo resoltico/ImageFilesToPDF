@@ -223,13 +223,13 @@ function stoppedDocument(original) {
 }
 
 for (const original of ["present", "missing", "unreadable"]) {
-    test(`Stop with an unreadable destination reports only a verified original (${original})`, async () => {
+    test(`Stop before claim verifies only the private original (${original})`, async () => {
         const { executeDocuments } = require("../../../src/application/documents.js");
         const { sample, privatePath, observations } = stoppedDocument(original);
         const [record, next] = await executeDocuments(sample.ports, sample.plans);
-        assert.deepEqual(observations, [privatePath, privatePath, target, privatePath]);
+        assert.deepEqual(observations, [privatePath, privatePath, privatePath]);
         assert.ok(record.issues.some(({ code }) => code === "canceled"));
-        assert.match(JSON.stringify(record.issues), /EACCES.*Destination observation denied|Destination observation denied.*EACCES/u);
+        assert.ok(!observations.includes(target));
         assert.equal(next.state, "not-started");
         if (original === "present") {
             assert.equal(record.state, "recovered");
@@ -262,7 +262,7 @@ test("Stop at the saving checkpoint cannot claim a pre-existing hard link", asyn
     const { app, job } = fixture();
     const { facts } = app.publication;
     app.files.set(target, facts(staged));
-    job.storage.downloads = null;
+    job.storage.downloads = () => null;
     job.progress.phase = () => { throw new UserCanceled(); };
     app.publication.link = () => assert.fail("The checkpoint stopped before the claim.");
     app.publication.actualPath = () => assert.fail("The pre-existing link was never claimed.");
@@ -279,7 +279,7 @@ test("a new checkpoint after a collision cannot claim a matching pre-existing li
     const { facts } = app.publication;
     const next = "/out/result 2.pdf";
     app.files.set(next, facts(staged));
-    job.storage.downloads = null;
+    job.storage.downloads = () => null;
     let checkpoints = 0;
     job.progress.phase = () => {
         checkpoints += 1;
@@ -307,7 +307,7 @@ test("a missing destination observation after a native Stop still verifies the p
     app.publication.facts = (file) => file === target ? null : facts(file);
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
         assert.equal(error.recovery, staged);
-        assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["canceled", "publication"], ["recovery", "recovery"]]);
+        assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["canceled", "publication"]]);
         return true;
     });
 });
@@ -327,7 +327,7 @@ test("an absent private observation after Stop cannot be advertised as recovery"
         assert.equal(error.recovery, null);
         assert.match(error.message, /no trustworthy recovery path/u);
         assert.equal(error.issues[0].diagnostic.observed, null);
-        assert.equal(error.issues[0].diagnostic.detail.message, "Unknown error");
+        assert.equal(error.issues[0].diagnostic.detail, undefined);
         assert.ok(error.issues.some(({ code }) => code === "canceled"));
         return true;
     });
@@ -353,4 +353,42 @@ test("a new fault while handling Stop preserves Stop without inferring a recover
         [["fault", "publication"], ["canceled", "publication"], ["fault", "publication"]]);
     assert.equal(record.issues[0].message, "Staging cleanup failed unexpectedly.");
     assert.equal(record.issues[2].message, message("publicationOriginalUnknown"));
+});
+
+test("uncertain native claim details survive even when no private recovery can be verified", () => {
+    const { unconfirmedClaim } = require("../../../src/application/publication-name.js");
+    const watched = { identity: "original", size: 1024 };
+    const publication = { facts: () => ({ identity: "foreign", size: 1024 }) };
+    const detail = { code: "EIO", message: "Readback unavailable." };
+    const failure = unconfirmedClaim(publication, { staged, original: watched, path: target, claimed: watched, diagnostic: detail });
+    assert.equal(failure.recovery, null);
+    assert.deepEqual(failure.issues[0].diagnostic.detail, detail);
+});
+
+test("a null publication observation failure keeps the verified private original", () => {
+    const { observeClaim } = require("../../../src/application/publication-name.js");
+    const { app, job } = fixture();
+    const original = app.publication.facts(staged);
+    app.publication.facts = (file) => {
+        if (file === staged) { return original; }
+        // eslint-disable-next-line no-throw-literal -- A bridge may throw null.
+        throw null;
+    };
+    assert.throws(() => observeClaim({ job, paths: { staged, final: target }, facts: original, claimed: original }), (error) => {
+        assert.equal(error.recovery, staged);
+        assert.deepEqual(error.issues[0].diagnostic.detail, { message: "Unknown error", code: undefined });
+        return true;
+    });
+});
+
+test("a cleanup issue alongside cancellation is retained once", async () => {
+    const { app, job } = fixture({ faults: { copyBeside: new UserCanceled() } });
+    app.publication.link = () => ({ state: "cross-device" });
+    const cleanup = { code: "cleanup", stage: "cleanup", params: {}, message: "Could not remove staging." };
+    job.operations.closeStaging = () => [cleanup];
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => {
+        assert.equal(error.recovery, staged);
+        assert.deepEqual(error.issues.map(({ code }) => code), ["canceled", "cleanup"]);
+        return true;
+    });
 });

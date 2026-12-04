@@ -35,7 +35,7 @@ function cli(env, ...args) {
 
 function image(directory, name) {
     const file = path.join(directory, name);
-    fs.writeFileSync(file, pngFixtures().single);
+    fs.writeFileSync(file, pngFixtures().still);
     return file;
 }
 
@@ -51,7 +51,7 @@ test("human plan lists effective settings, directory targets, duplicates and ski
     const second = image(album, "photo10.png");
     const missing = path.join(root, "missing.png");
     const remote = "https://invalid.invalid/photo\u202e.png";
-    fs.writeFileSync(config, JSON.stringify({ mode: "separate", paperSize: "A4", orientation: "Landscape",
+    fs.writeFileSync(config, JSON.stringify({ paperSize: "A4", orientation: "Landscape",
         quality: 92, resolutionLimit: 144, imageMetadata: "strip", background: "#102030" }));
     const run = cli(env, "plan", "--output-dir", output, "--settings", config, "--paper-size", "Letter", "--quality", "17",
         album, first, remote, missing);
@@ -62,8 +62,8 @@ test("human plan lists effective settings, directory targets, duplicates and ski
         "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
         "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
-        `PDF name estimated in the selected directory: ${firstTarget}. Conversion checks filename equivalence.`, `  ${escaped}`,
-        `PDF name estimated in the selected directory: ${path.join(output, "photo10.pdf")}. Conversion checks filename equivalence.`, `  ${second}`,
+        `Estimated PDF in the selected folder: ${firstTarget}. Names may be numbered.`, `  ${escaped}`,
+        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}. Names may be numbered.`, `  ${second}`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
     ].join("\n"));
     assert.equal(run.stderr, [
@@ -106,7 +106,7 @@ test("human planning distinguishes a control from literal escape spelling while 
     assert.equal(occupied.status, 1);
     assert.equal(occupied.stderr, `The requested PDF destination is occupied: ${root}/result\\u{a}.pdf.\n`);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [control, literal, mixed],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [control, literal, mixed],
         order: "given", destination: { kind: "file", path: target } }));
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1);
@@ -115,14 +115,14 @@ test("human planning distinguishes a control from literal escape spelling while 
     assert.equal(receipt.issues[0].params.path, target);
 });
 
-test("observed directory occupation is advisory and late occupation still prevents an exact batch write", (context) => {
+test("observed directory occupation is advisory and conversion numbers the occupied name", (context) => {
     const { root, env } = area(context);
     const inputs = [image(root, "front.png"), image(root, "rear.png")];
     const output = path.join(root, "out");
     fs.mkdirSync(output);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs,
-        settings: { mode: "separate" }, destination: { kind: "directory", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs,
+        destination: { kind: "directory", path: output } }));
     assert.equal(cli(env, "machine", "plan", "--request", request).status, 0);
     const target = path.join(output, "front.pdf");
     fs.writeFileSync(target, "occupied fixture");
@@ -133,17 +133,17 @@ test("observed directory occupation is advisory and late occupation still preven
         { kind: "exact-directory", path: target, occupancy: "occupied" },
         { kind: "exact-directory", path: path.join(output, "rear.pdf"), occupancy: "available" }
     ]);
-    const human = cli(env, "plan", "--mode", "separate", "--output-dir", output, ...inputs);
+    const human = cli(env, "plan", "--output-dir", output, ...inputs);
     assert.equal(human.status, 0);
-    assert.match(human.stdout, /Conversion checks filename equivalence[.] This path is currently occupied[.]/u);
+    assert.match(human.stdout, /Names may be numbered[.] This path is currently occupied[.]/u);
     assert.equal(human.stderr, "");
     const converted = cli(env, "machine", "convert", "--request", request);
-    assert.equal(converted.status, 1);
+    assert.equal(converted.status, 0, converted.stdout + converted.stderr);
     const result = JSON.parse(converted.stdout);
-    assert.deepEqual(result.documents, []);
-    assert.deepEqual(result.issues.map(({ code }) => code), ["output-exists"]);
+    assert.deepEqual(result.documents.map(({ output: file }) => path.basename(file)), ["front 2.pdf", "rear.pdf"]);
+    assert.deepEqual(result.issues, []);
     assert.equal(fs.readFileSync(target, "utf8"), "occupied fixture");
-    assert.deepEqual(fs.readdirSync(output), ["front.pdf"]);
+    assert.deepEqual(fs.readdirSync(output).sort(), ["front 2.pdf", "front.pdf", "rear.pdf"]);
 });
 
 test("a human plan that cannot write to standard output exits with failure", { timeout: TIMEOUT }, async (context) => {
@@ -338,7 +338,7 @@ test("repeated empty folders account for every operand without claiming an admit
     assert.equal(human.stdout.split("Only the first selection was considered.").length, 3);
     assert.doesNotMatch(human.stdout, /\(using /u);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
     for (const operation of ["plan", "convert"]) {
         const machine = cli(env, "machine", operation, "--request", request);
         assert.equal(machine.status, 1);
@@ -348,4 +348,21 @@ test("repeated empty folders account for every operand without claiming an admit
         assert.ok(receipt.issues.some(({ code }) => code === "no-images"));
     }
     assert.ok(!fs.existsSync(output));
+});
+
+test("the reporting entry point renders the chosen locale without changing the machine receipt", async () => {
+    const { Buffer } = require("node:buffer");
+    const { Writable } = require("node:stream");
+    const { report } = require("../../../src/cli/transport.js");
+    const envelope = { state: "incomplete", documents: [], rejected: [], issues: [], diagnostics: [], elapsedMs: 123456 * 60000 };
+    const produce = async (machine, locale) => {
+        const chunks = [];
+        const output = new Writable({ write(chunk, encoding, done) { chunks.push(chunk); done(); } });
+        await report({ operation: "convert", machine, locale }, envelope, output, output);
+        return Buffer.concat(chunks).toString();
+    };
+    assert.match(await produce(false, "en-IN"), /1,23,456 minutes/u);
+    assert.match(await produce(false, "fr-FR"), /123,456 minutes/u);
+    assert.equal(await produce(true, "en-IN"), await produce(true, "fr-FR"));
+    assert.equal(JSON.parse(await produce(true, "en-IN")).elapsedMs, envelope.elapsedMs);
 });

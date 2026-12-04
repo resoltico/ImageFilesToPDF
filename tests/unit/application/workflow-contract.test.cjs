@@ -118,13 +118,12 @@ test("review acceptance is recorded and cancellation creates no writable job", a
     }
 });
 
-test("empty and all-rejected selections keep workspace diagnostics without requesting settings", async () => {
+test("empty and all-rejected selections neither request settings nor reclaim workspaces", async () => {
     for (const inputItems of [[], ["/notes.txt"]]) {
         const { app, caps } = fixture();
-        const diagnostic = { code: "workspace-retained", message: "Retained workspace." };
         const receipt = await run(app, { inputItems }, { interaction: { kind: "interactive", settings: () => assert.fail() },
-            capabilities: caps, reclaim: () => [diagnostic] });
-        assert.deepEqual(receipt.diagnostics, [diagnostic]);
+            capabilities: caps, reclaim: () => assert.fail("Storage is not used for an empty selection.") });
+        assert.deepEqual(receipt.diagnostics, []);
         assert.equal(receipt.rejected.length, inputItems.length);
         assert.equal(receipt.issues[0].code, "no-images");
     }
@@ -208,7 +207,7 @@ test("workflow reports unexpected refusals at the stage that failed", async () =
     }
 });
 
-test("a missing name-group capability refuses setup without a raw property fault", async () => {
+test("a missing destination observation capability refuses setup without a raw property fault", async () => {
     const { app, caps } = fixture();
     const result = await run(app, { settings, inputItems: ["/source.png"] }, {
         interaction: { kind: "unattended" }, capabilities: { ...caps, destinationNames: undefined }
@@ -244,8 +243,9 @@ test("an exact plan and conversion share settings, order and destination before 
     assert.equal(converted.documents[0].output, "/output/exact.pdf");
 });
 
-test("an advisory directory plan reports observed directory targets and conversion refuses any known occupied target before rendering", async () => {
+test("the directory plan reports occupancy and actual claims number generated PDFs", async () => {
     const { app, caps, operations } = exactFixture({ occupied: (file) => file === "/output/page10.pdf" });
+    app.files.set("/output/page10.pdf", { identity: "existing", size: 1 });
     const invocation = { settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
         destination: { kind: "directory", path: "/output/" } };
     const options = { capabilities: caps, operations, interaction: { kind: "unattended" } };
@@ -255,10 +255,9 @@ test("an advisory directory plan reports observed directory targets and conversi
         { kind: "exact-directory", path: "/output/page2.pdf", occupancy: "available" },
         { kind: "exact-directory", path: "/output/page10.pdf", occupancy: "occupied" }
     ]);
-    const refused = await run(app, invocation, options);
-    assert.equal(refused.issues[0].code, "output-exists");
-    assert.deepEqual(refused.documents, []);
-    assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+    const saved = await run(app, invocation, options);
+    assert.deepEqual(saved.documents.map(({ output }) => output), ["/output/page2.pdf", "/output/page10 2.pdf"]);
+    assert.equal(app.files.get("/output/page10.pdf").identity, "existing");
 });
 
 test("strict input failure keeps the ordered plan and gates conversion", async () => {

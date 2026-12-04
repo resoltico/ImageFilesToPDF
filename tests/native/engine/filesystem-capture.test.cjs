@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
+const { useFileHandle } = require("../../../src/engine/file-handles.js");
 const { message } = require("../../../src/core/messages.js");
 
 function fixture(context) {
@@ -14,6 +15,35 @@ function fixture(context) {
     fs.writeFileSync(input, "original");
     return { input, output, sources: localFilesystem(null, null).sources };
 }
+
+test("nested capture handles each close once and preserve all three failures in order", async (context) => {
+    const { input, output } = fixture(context);
+    const order = [];
+    async function opening(file, flags, name) {
+        const handle = await fs.promises.open(file, flags);
+        const { close } = handle;
+        context.mock.method(handle, "close", async () => {
+            await close.call(handle);
+            order.push(name);
+            throw Object.assign(new Error(`${name} close failed`), { code: "EIO" });
+        });
+        return handle;
+    }
+    const primary = new TypeError("Copy work fault.");
+    const reader = await opening(input, "r", "input");
+    const copying = useFileHandle(reader, input, "preparation", async () => {
+        const writer = await opening(output, "wx", "output");
+        return useFileHandle(writer, output, "preparation", () => { throw primary; });
+    });
+    await assert.rejects(copying, (error) => {
+        assert.equal(error.cause.cause, primary);
+        assert.deepEqual(error.issues.map(({ code, message: text }) => [code, text]), [
+            ["fault", primary.message], ["cleanup", "output close failed"], ["cleanup", "input close failed"]
+        ]);
+        return true;
+    });
+    assert.deepEqual(order, ["output", "input"]);
+});
 
 test("capture refuses a different stored file after the exclusive copy handle closes", async (context) => {
     const { input, output, sources } = fixture(context);
@@ -59,11 +89,72 @@ test("a missing capture reports the original source while an unexpected stat fau
     fs.unlinkSync(output);
     assert.throws(() => sources.verifyCaptured(captured), ({ issues }) => issues[0].source === input &&
         issues[0].diagnostic.message === message("privateCopyIdentityUnverified"));
-    const failure = new TypeError("Unexpected capture-stat failure.");
+    const failure = Object.assign(new TypeError("Unexpected capture-stat failure."), { code: "ERR_INVALID_ARG_TYPE" });
     const { lstatSync } = fs;
     context.mock.method(fs, "lstatSync", (file, ...rest) => {
         if (file === output) { throw failure; }
         return lstatSync(file, ...rest);
     });
     assert.throws(() => sources.verifyCaptured(captured), (error) => error === failure);
+});
+
+test("lookup treats a parent replaced by a file during the path check as missing", {
+    skip: process.platform === "win32"
+}, async (context) => {
+    const { input } = fixture(context);
+    const parent = `${path.dirname(input)}/parent`;
+    const moved = `${parent}.moved`;
+    const file = `${parent}/photo.png`;
+    fs.mkdirSync(parent);
+    fs.writeFileSync(file, "image bytes");
+    const { lstatSync } = fs;
+    let replaced = false;
+    context.mock.method(fs, "lstatSync", (target, ...args) => {
+        const stats = lstatSync(target, ...args);
+        if (target === parent && !replaced) {
+            replaced = true;
+            fs.renameSync(parent, moved);
+            fs.writeFileSync(parent, "new owner");
+        }
+        return stats;
+    });
+    const { tree } = localFilesystem(null, null);
+    assert.equal((await tree.inspect(file)).kind, "missing");
+    assert.equal(replaced, true);
+    assert.throws(() => lstatSync(file), { code: "ENOTDIR" });
+    assert.equal(fs.readFileSync(`${moved}/photo.png`, "utf8"), "image bytes");
+    assert.equal(fs.readFileSync(parent, "utf8"), "new owner");
+});
+
+test("an invalid enumeration value surfaces the decoder fault", async (context) => {
+    const { input } = fixture(context);
+    const directory = path.dirname(input);
+    const { tree } = localFilesystem(null, null);
+    const expected = await tree.inspect(directory);
+    const { readdirSync } = fs;
+    context.mock.method(fs, "readdirSync", (target, ...args) =>
+        target === directory && args[0]?.encoding === "buffer" ? [Symbol("invalid native entry")] : readdirSync(target, ...args));
+    await assert.rejects(() => tree.entries(directory, expected, true), { code: "ERR_INVALID_ARG_TYPE" });
+});
+
+test("hydration can update the version while a same-size replacement cannot stand in for the source", async (context) => {
+    const { input, sources } = fixture(context);
+    const before = await sources.facts(input);
+    const observer = (hydrateCloudFile) => localFilesystem({ local: () => Promise.resolve(true), hydrateCloudFile }, null).sources;
+    const updated = await observer((file) => {
+        fs.utimesSync(file, new Date("2020-01-01T00:00:00Z"), new Date("2020-01-01T00:00:00Z"));
+        return Promise.resolve(true);
+    }).facts(input);
+    assert.equal(updated.identity, before.identity);
+    assert.equal(updated.size, before.size);
+    assert.notEqual(updated.version, before.version);
+
+    const moved = `${input}.moved`;
+    await assert.rejects(() => observer((file) => {
+        fs.renameSync(file, moved);
+        fs.writeFileSync(file, "replaced");
+        return Promise.resolve(true);
+    }).facts(input), ({ issues }) => issues[0].message === message("sourceChanged"));
+    assert.equal(fs.readFileSync(moved, "utf8"), "original");
+    assert.equal(fs.readFileSync(input, "utf8"), "replaced");
 });

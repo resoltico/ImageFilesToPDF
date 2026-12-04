@@ -14,6 +14,7 @@ const test = require("node:test");
 const { spawnSync } = require("node:child_process");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 const { workspaceStore } = require("../../../src/engine/workspaces.js");
+const { locations } = require("../../../src/engine/workspace-locations.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { commandSession } = require("../../../src/engine/processes.js");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
@@ -58,8 +59,10 @@ function endedPid() { return spawnSync(process.execPath, ["-e", "0"]).pid; }
 function rootOf(workspace) { return path.dirname(workspace).replaceAll("\\", "/"); }
 
 test("a workspace is made private, owned, released, and its guard kept only when a command failed", async (context) => {
-    home(context);
+    const base = home(context);
     const workspaces = await store(context);
+    assert.equal(workspaces.removeWorkspace(base).issue.diagnostic.message, message("workspaceOwnershipUnknown"));
+    assert.equal(fs.statSync(base).isDirectory(), true);
     await assert.rejects(() => workspaces.command([], () => assert.fail("A writer has no owned workspace.")),
         isMessage("workspaceOwnershipUnknown"));
     const directory = await workspaces.create();
@@ -77,6 +80,40 @@ test("a workspace is made private, owned, released, and its guard kept only when
     assert.equal(workspaces.removeWorkspace(directory).state, "failed");
     fs.rmSync(`${directory}/retain`);
     assert.equal(workspaces.removeWorkspace(directory).state, "removed");
+});
+
+test("workspace storage rechecks a parent created at the same time and leaves a conflicting file alone", {
+    skip: !POSIX
+}, async (context) => {
+    const base = home(context);
+    const files = localFilesystem(null, null);
+    const { mkdirSync } = fs;
+    for (const kind of ["directory", "file"]) {
+        process.env.HOME = path.join(base, kind);
+        process.env.XDG_STATE_HOME = path.join(process.env.HOME, "state");
+        mkdirSync(process.env.HOME);
+        const { root } = locations(files, null);
+        const parent = path.dirname(root);
+        const race = context.mock.method(fs, "mkdirSync", (target, options) => {
+            if (path.resolve(target) === parent) {
+                if (kind === "directory") { mkdirSync(target, { mode: 0o700 }); }
+                else { fs.writeFileSync(parent, "concurrent owner", { flag: "wx" }); }
+            }
+            return mkdirSync(target, options);
+        });
+        try {
+            if (kind === "directory") {
+                const workspaces = await store(context, { files });
+                const made = await workspaces.create();
+                assert.equal(path.dirname(made), root);
+                assert.equal(workspaces.removeWorkspace(made).state, "removed");
+            } else {
+                await assert.rejects(store(context, { files }), (error) =>
+                    error.code === "ENOTDIR" || isMessage("workspaceParentUnverified")(error));
+                assert.equal(fs.readFileSync(parent, "utf8"), "concurrent owner");
+            }
+        } finally { race.mock.restore(); }
+    }
 });
 
 test("an uncertain writer protects the real workspace from subsequent reclamation", async (context) => {
@@ -97,6 +134,26 @@ test("an uncertain writer protects the real workspace from subsequent reclamatio
     assert.ok(fs.existsSync(guard));
 });
 
+test("the workspace keeps its guard while a second writer still owns it", async (context) => {
+    home(context);
+    const workspaces = await store(context);
+    const directory = await workspaces.create();
+    const guard = `${directory}/command-in-flight`;
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const active = workspaces.command([], () => first.promise);
+    const overlapping = workspaces.command([], () => second.promise);
+    assert.equal(fs.existsSync(guard), true);
+    first.resolve({ settlement: "settled" });
+    await active;
+    assert.equal(workspaces.canReleaseFiles(), false);
+    assert.equal(fs.existsSync(guard), true);
+    second.resolve({ settlement: "settled" });
+    await overlapping;
+    assert.equal(fs.existsSync(guard), false);
+    assert.equal(workspaces.removeWorkspace(directory).state, "removed");
+});
+
 test("writing a marker again with the same text is fine, and anything else is not", async (context) => {
     home(context);
     const workspaces = await store(context);
@@ -107,6 +164,24 @@ test("writing a marker again with the same text is fine, and anything else is no
     assert.throws(() => workspaces.write(`${directory}/missing/marker`, "one"), { code: "ENOENT" });
     assert.deepEqual(workspaces.entries(directory).sort(), ["marker", "owner.json"]);
     workspaces.remove(`${directory}/marker`);
+    assert.equal(workspaces.removeWorkspace(directory).state, "removed");
+});
+
+test("workspace markers in a second hard link or above the size bound cannot establish ownership", { skip: !POSIX }, async (context) => {
+    const base = home(context);
+    const workspaces = await store(context);
+    const directory = await workspaces.create();
+    const marker = `${directory}/marker`;
+    const alias = path.join(base, "second-link");
+    workspaces.write(marker, "trusted text");
+    fs.linkSync(marker, alias);
+    assert.throws(() => workspaces.write(marker, "trusted text"), { code: "EEXIST" });
+    assert.equal(fs.readFileSync(alias, "utf8"), "trusted text");
+    fs.unlinkSync(alias);
+    const oversized = "x".repeat(4097);
+    fs.writeFileSync(marker, oversized);
+    assert.throws(() => workspaces.write(marker, oversized), { code: "EEXIST" });
+    assert.equal(fs.readFileSync(marker, "utf8"), oversized);
     assert.equal(workspaces.removeWorkspace(directory).state, "removed");
 });
 

@@ -81,3 +81,24 @@ test("an invalid engine event seals the writer before its next queued event", as
     assert.deepEqual(frames, []);
     output.end();
 });
+
+test("the source writer sends its mandatory frame followed by a bounded continuation", async () => {
+    const { engineFrameReader } = require("../../../src/finder-wire/frames.js");
+    const { encodeMessage } = require("../../../src/finder-wire/protocol.js");
+    const large = { ...HELLO, identity: "x".repeat(FRAME_BYTES) };
+    const reader = engineFrameReader();
+    const seen = [];
+    const output = new Writable({
+        write(bytes, encoding, done) {
+            assert.ok(bytes.length <= FRAME_BYTES + 1);
+            seen.push(reader.accept(bytes.toString("utf8").slice(0, -1)));
+            done();
+        }
+    });
+    try {
+        assert.equal(await lineWriter(output)(large), true);
+        assert.ok(seen.length > 1);
+        assert.ok(seen.slice(0, -1).every((entry) => entry === null));
+        assert.equal(seen.at(-1), encodeMessage("engine", large).slice(0, -1));
+    } finally { output.end(); }
+});

@@ -33,7 +33,8 @@ function keyOracle(file, mutation) {
 function configuration(file) {
     return { incremental: false, ignoreStatic: false, testRunner: "tap", coverageAnalysis: "perTest",
         timeoutMS: 20000, timeoutFactor: 1.5, disableTypeChecks: true, disableBail: false,
-        allowEmpty: false, dryRunOnly: false,
+        allowEmpty: false, dryRunOnly: false, inPlace: false, symlinkNodeModules: false, cleanTempDir: "always",
+        ignorePatterns: [".stryker-tmp", "reports", ".DS_Store", "*.log"],
         checkers: [], ignorers: [], mutator: { plugins: null, excludedMutations: [] },
         tap: { nodeArgs: ["-r", "./tests/unit/fast-check-mutation.cjs", "--test-reporter=tap"],
             testFiles: ["tests/unit/**/*.test.cjs", "tools/tests/unit/**/*.test.cjs"], forceBail: true },
@@ -184,4 +185,34 @@ test("every shard must use the exact test files, bytes and resolvable local test
     assert.throws(() => verifyMutationReports(plan, substitutedTest), /test/iu);
     const wrongReference = changeFirst(records, (_report, file) => { file.mutants[0].killedBy = ["unknown"]; });
     assert.throws(() => verifyMutationReports(plan, wrongReference), /Unknown test reference/u);
+});
+
+test("dynamic timeouts require covering tests and report their distinct observed reasons", async () => {
+    const { verifyMutationReports, timeoutMetrics } = await import("../../mutation-report.mjs");
+    const { plan, records } = fixture();
+    const [first, second, third, fourth] = records;
+    const secondReport = JSON.parse(second.reportText);
+    const [, timeout] = secondReport.files[sourceFile("2")].mutants;
+    delete timeout.coveredBy;
+    assert.throws(() => verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]),
+        /dynamic mutation timeout has no covering test evidence/u);
+    timeout.coveredBy = ["1"];
+    timeout.statusReason = "Hit limit reached (100/100)";
+    const merged = verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]);
+    assert.deepEqual(timeoutMetrics(merged), { hitLimit: 1, wallOrUnclassified: 1 });
+});
+
+test("a failed mutation report remains available for retention without entering exception output", async () => {
+    const { inspect } = require("node:util");
+    const { assertMutationQuality } = await import("../../mutation-report.mjs");
+    const report = reportFor("1");
+    const [mutant] = report.files[sourceFile("1")].mutants;
+    mutant.status = "RuntimeError";
+    mutant.statusReason = "A large private report body";
+    assert.throws(() => assertMutationQuality(report), (error) => {
+        assert.match(error.message, /1 runtime errors/u);
+        assert.equal(error.report, report);
+        assert.doesNotMatch(inspect(error), /A large private report body|\breport:/u);
+        return true;
+    });
 });

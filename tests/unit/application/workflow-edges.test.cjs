@@ -28,15 +28,15 @@ test("a drive root already supplies its directory separator and a trailing slash
     const selection = (await collectImageFiles({ fileKind: () => "file" }, [{ path: "C:/" }, { path: "C:/readme/" }], tree));
     assert.deepEqual(selection.images.map((entry) => entry.folder), ["C:/"]);
     assert.equal(selection.rejected[0].code, "not-a-folder");
-    assert.equal((await selectedItems(tree, [{ path: "C:/" }], []))[0].kind, "directory");
+    assert.equal((await selectedItems(tree, [{ path: "C:/" }], { rejected: [] }))[0].kind, "directory");
 });
 
 test("natural selection prioritizes directories before paths, and given order retains explicit operands", async () => {
     const tree = treeOf({ "/z-folder": [] });
     const items = [{ path: "/c.png" }, { path: "/a.png" }, { path: "/z-folder" }];
     const paths = (roots) => roots.map(({ path }) => path);
-    assert.deepEqual(paths(await selectedItems(tree, items, [], "natural")), ["/z-folder", "/a.png", "/c.png"]);
-    assert.deepEqual(paths(await selectedItems(tree, items, [], "given")), ["/c.png", "/a.png", "/z-folder"]);
+    assert.deepEqual(paths(await selectedItems(tree, items, { rejected: [], order: "natural" })), ["/z-folder", "/a.png", "/c.png"]);
+    assert.deepEqual(paths(await selectedItems(tree, items, { rejected: [], order: "given" })), ["/c.png", "/a.png", "/z-folder"]);
 });
 
 test("one oversized page fails explicitly before import and releases the queue", async () => {
@@ -124,7 +124,7 @@ test("PNG count faults and damaged headers remain visible on the original source
     const progress = createProgress([]);
     const selection = { images: [source], rejected: [] };
     for (const error of [new OperationError("Cannot count"), new OperationError("Bad PNG", { issues: [{ code: "damaged", message: "Bad PNG", diagnostic: { detail: "test" } }] })]) {
-        const sources = { ...host.sources, pngCount() { throw error; } };
+        const sources = { ...host.sources, pngPictures() { throw error; } };
         const result = (await inspectCandidates(conversionOperations(host.operations, tools), selection, { sources, progress, order: "given" }));
         assert.equal(result.rejected[0].code, "damaged");
         assert.equal(result.rejected[0].path, source.path);
@@ -223,7 +223,7 @@ test("missing an individual native operation fails before reclamation or selecti
     const { tools } = makeJob(host);
     let reclaimed = false;
     const run = (ports) => execute(invocation, { interaction, progress, now: () => new Date(), close: () => undefined, capabilities: () => ports, operations: host.operations, conversion: () => conversionOperations(host.operations, tools), reclaim() { reclaimed = true; return []; } });
-    for (const field of ["facts", "readable", "capture", "prefix", "pngCount"]) {
+    for (const field of ["facts", "readable", "capture", "prefix", "pngPictures", "pictures"]) {
         const incomplete = { ...capabilities, sources: { ...sources, [field]: undefined } };
         assert.match((await run(incomplete)).issues[0].message, /Required filesystem\/source capabilities/u);
     }

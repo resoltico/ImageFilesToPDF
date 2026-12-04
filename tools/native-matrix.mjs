@@ -1,5 +1,5 @@
-import { fileURLToPath } from "node:url";
 import { assertNamedRunners } from "./runner-policy.mjs";
+import { isEntryPoint } from "./repository.mjs";
 
 const LINUX = [
     { name: "linux", runner: "ubuntu-24.04-arm", arch: "arm64" },
@@ -34,7 +34,7 @@ export function coverageProducers() {
     ]);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
     const [, , mode] = process.argv;
     if (!["coverage", "artifact"].includes(mode)) { throw new Error("Specify coverage or artifact for the native matrix."); }
     for (const [platform, matrix] of Object.entries(nativeMatrices(mode === "coverage"))) {

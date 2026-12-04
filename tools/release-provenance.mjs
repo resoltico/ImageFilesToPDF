@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { isEntryPoint } from "./repository.mjs";
 
 const output = { encoding: "utf8" };
 
@@ -25,7 +25,7 @@ export function verifyReleaseSource({ repo, ref, commit }, subjects, gh) {
     }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
     const { GITHUB_REPOSITORY: repo, GITHUB_REF: ref, GITHUB_SHA: commit } = process.env;
     if (!repo || !ref || !/^[\da-f]{40}$/u.test(commit ?? "")) { throw new Error("GitHub release source identity is required."); }
     const [, , ...subjects] = process.argv;

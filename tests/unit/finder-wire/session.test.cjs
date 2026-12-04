@@ -15,6 +15,7 @@ test("the conversation requires start, allows a retry before work, and settles o
         accept(session, type);
     }
     assert.throws(() => accept(session, "settings-invalid"), /out of order/u);
+    accept(session, "work-closed");
     accept(session, "outcome");
     assert.equal(session.eof(), true);
     assert.throws(() => accept(session, "outcome"), /out of order/u);
@@ -27,6 +28,7 @@ test("progress cannot replace a pending review, and Stop suppresses its late rep
     assert.equal(session.eof(), false);
     assert.equal(session.stopping, true);
     assert.throws(() => accept(session, "continue"), /out of order/u);
+    accept(session, "work-closed");
     accept(session, "outcome");
 });
 
@@ -42,22 +44,23 @@ test("each conversation state rejects messages from other phases", () => {
     const revised = [...preview, "revise"];
     const working = [...created, "settings-accepted", "progress"];
     const known = ["hello", "start", "review", "continue", "cancel", "settings-needed",
-        "settings", "settings-invalid", "preview", "create", "revise", "settings-revision", "settings-accepted", "progress", "stop", "outcome", "", "constructor"];
+        "settings", "settings-invalid", "preview", "create", "revise", "settings-revision", "settings-accepted", "progress", "stop", "work-closed", "outcome", "", "constructor"];
     for (const [prefix, allowed] of [
         [[], ["hello"]],
         [hello, ["start"]],
-        [start, ["review", "settings-needed", "progress", "stop", "outcome"]],
-        [review, ["continue", "cancel", "stop", "outcome"]],
-        [reviewed, ["settings-needed", "stop", "outcome"]],
-        [settings, ["settings", "stop", "outcome"]],
-        [submitted, ["settings-invalid", "preview", "stop", "outcome"]],
-        [preview, ["create", "revise", "stop", "outcome"]],
-        [revised, ["settings-revision", "stop", "outcome"]],
-        [created, ["settings-accepted", "stop", "outcome"]],
-        [[...submitted, "settings-invalid"], ["settings", "stop", "outcome"]],
-        [working, ["progress", "stop", "outcome"]],
-        [[...review, "cancel"], ["review", "settings-needed", "settings-invalid", "preview", "settings-revision", "settings-accepted", "progress", "stop", "outcome"]],
-        [[...start, "outcome"], []]
+        [start, ["review", "settings-needed", "progress", "stop", "work-closed"]],
+        [review, ["continue", "cancel", "stop", "work-closed"]],
+        [reviewed, ["settings-needed", "stop", "work-closed"]],
+        [settings, ["settings", "stop", "work-closed"]],
+        [submitted, ["settings-invalid", "preview", "stop", "work-closed"]],
+        [preview, ["create", "revise", "stop", "work-closed"]],
+        [revised, ["settings-revision", "stop", "work-closed"]],
+        [created, ["settings-accepted", "stop", "work-closed"]],
+        [[...submitted, "settings-invalid"], ["settings", "stop", "work-closed"]],
+        [working, ["progress", "stop", "work-closed"]],
+        [[...review, "cancel"], ["review", "settings-needed", "settings-invalid", "preview", "settings-revision", "settings-accepted", "progress", "stop", "work-closed"]],
+        [[...start, "work-closed"], ["stop", "outcome"]],
+        [[...start, "work-closed", "outcome"], []]
     ]) {
         for (const type of known) {
             const session = conversation();
@@ -79,6 +82,7 @@ test("only active conversations expose Stop, including review and correction", (
     }
     accept(session, "stop");
     assert.equal(session.canStop, false);
+    accept(session, "work-closed");
     accept(session, "outcome");
     assert.equal(session.canStop, false);
 });
@@ -89,6 +93,7 @@ test("delayed prompts and acceptance do not change a stopped conversation", () =
         accept(session, type);
     }
     assert.equal(session.stopping, true);
+    accept(session, "work-closed");
     accept(session, "outcome");
     assert.equal(session.eof(), true);
 });
@@ -121,6 +126,21 @@ test("stale Change Destination and repeated Stop cannot change the active decisi
     accept(session, "settings-revision");
     assert.equal(session.stopping, true);
     assert.equal(session.canStop, false);
+    accept(session, "work-closed");
     accept(session, "outcome");
+    assert.equal(session.eof(), true);
+});
+
+test("late Stop preserves the reporting state without reopening work", () => {
+    const session = conversation();
+    for (const type of ["hello", "start", "work-closed"]) { accept(session, type); }
+    assert.equal(session.workClosed, true);
+    assert.equal(session.canStop, false);
+    accept(session, "stop");
+    assert.equal(session.workClosed, true);
+    assert.equal(session.canStop, false);
+    assert.equal(session.eof(), true);
+    accept(session, "outcome");
+    assert.equal(session.workClosed, true);
     assert.equal(session.eof(), true);
 });

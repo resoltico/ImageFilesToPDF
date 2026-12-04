@@ -21,14 +21,20 @@ function fitsFrame(line) {
     return bytes <= FRAME_BYTES;
 }
 
-function* engineFrames(line) {
-    if (fitsFrame(line.slice(0, -1))) { yield line; return; }
+function chunkFrame(line, offset) {
+    return `${JSON.stringify({ chunk: line.slice(offset, offset + CHUNK_UNITS), more: offset + CHUNK_UNITS < line.length })}\n`;
+}
+
+function* continuedFrames(line) {
+    for (let offset = CHUNK_UNITS; offset < line.length; offset += CHUNK_UNITS) { yield chunkFrame(line, offset); }
+}
+
+function engineFrames(line) {
+    if (fitsFrame(line.slice(0, -1))) { return { first: line, remaining: [] }; }
     if (line.length > MESSAGE_UNITS) { throw frameError(); }
     // JSON can expand each sliced UTF-16 unit to six ASCII bytes, including
     // a surrogate pair split across frames. Joining restores the original text.
-    for (let offset = 0; offset < line.length; offset += CHUNK_UNITS) {
-        yield `${JSON.stringify({ chunk: line.slice(offset, offset + CHUNK_UNITS), more: offset + CHUNK_UNITS < line.length })}\n`;
-    }
+    return { first: chunkFrame(line, 0), remaining: continuedFrames(line) };
 }
 
 function chunkFrom(line) {

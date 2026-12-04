@@ -27,7 +27,15 @@ export default {
     // Every mutant must be killed. An equivalent mutant is removed by simplifying
     // the code that admits it, not tolerated by a threshold.
     thresholds: { high: 100, low: 100, break: 100 },
+    // Stryker walks the filesystem, independent of .gitignore. Replaying a
+    // report or copying an abandoned sandbox is never part of a new campaign.
+    ignorePatterns: [".stryker-tmp", "reports", ".DS_Store", "*.log"],
+    inPlace: false,
+    // Both runner modes stage under the checkout and resolve its pinned
+    // dependency tree normally instead of discovering and linking other trees.
+    symlinkNodeModules: false,
     tempDirName: ".stryker-tmp",
+    cleanTempDir: "always",
     timeoutMS: 20000,
     tap: {
         /*

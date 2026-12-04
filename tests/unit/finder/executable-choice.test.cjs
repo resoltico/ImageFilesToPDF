@@ -7,9 +7,12 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createFoundation, withFoundation } = require("../ports/fake-foundation.cjs");
-const { chooseExecutable, executableMemory } = require("../../../src/finder/quick-action/executable-choice.js");
 const { runOutcome } = require("../../../src/core/outcomes.js");
 const { setupToolProblem } = require("../../../src/core/setup.js");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded, require("../../../src/finder/quick-action/executable-choice.js"));
+});
 
 const receipt = () => runOutcome([], [], [setupToolProblem("tool-missing", "vips")]);
 
@@ -27,20 +30,20 @@ function hostCancel() {
 }
 
 test("a person who skips chooses nothing", () => {
-    assert.equal(chooseExecutable(app({ button: "skip", chosen: "/opt/x/vips" }), "vips", receipt()), undefined);
+    assert.equal(loaded.chooseExecutable(app({ button: "skip", chosen: "/opt/x/vips" }), "vips", receipt()), undefined);
 });
 
 test("a chosen absolute file is returned, and anything else is not", () => {
-    assert.equal(chooseExecutable(app({ button: "choose", chosen: "/opt/x/vips" }), "vips", receipt()), "/opt/x/vips");
-    assert.equal(chooseExecutable(app({ button: "choose", chosen: "relative/vips" }), "vips", receipt()), undefined);
-    assert.equal(chooseExecutable(app({ button: "choose", chosen: hostCancel() }), "vips", receipt()), undefined);
-    assert.throws(() => chooseExecutable(app({ button: "choose", chosen: new Error("chooser broke") }), "vips", receipt()), /chooser broke/u);
+    assert.equal(loaded.chooseExecutable(app({ button: "choose", chosen: "/opt/x/vips" }), "vips", receipt()), "/opt/x/vips");
+    assert.equal(loaded.chooseExecutable(app({ button: "choose", chosen: "relative/vips" }), "vips", receipt()), undefined);
+    assert.equal(loaded.chooseExecutable(app({ button: "choose", chosen: hostCancel() }), "vips", receipt()), undefined);
+    assert.throws(() => loaded.chooseExecutable(app({ button: "choose", chosen: new Error("chooser broke") }), "vips", receipt()), /chooser broke/u);
 });
 
 test("chosen executables are remembered per name and only known names are recalled", () => {
     const foundation = createFoundation({ defaults: { "test.domain": { "executable.node": "/opt/node", "executable.other": "/x", "executable.vips": "" } } });
     withFoundation(foundation, () => {
-        const memory = executableMemory("test.domain");
+        const memory = loaded.executableMemory("test.domain");
         assert.deepEqual(memory.recalled, { node: "/opt/node" });
         memory.remember("pdfcpu", "/opt/pdfcpu");
         assert.equal(foundation.state.defaults["test.domain"]["executable.pdfcpu"], "/opt/pdfcpu");
@@ -57,7 +60,7 @@ test("the setup report and the choice are shown natively, and the chooser shows 
     const host = { ObjC: globalThis.ObjC, $: globalThis.$ };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
     try {
-        const path = chooseExecutable({ chooseFile: (options) => { chosen.push(options); return "/opt/x/vips"; } }, "vips", receipt());
+        const path = loaded.chooseExecutable({ chooseFile: (options) => { chosen.push(options); return "/opt/x/vips"; } }, "vips", receipt());
         assert.equal(path, "/opt/x/vips");
     } finally { Object.assign(globalThis, host); }
     const [alert] = bridge.state.alerts;
@@ -72,7 +75,7 @@ test("without the native alert, the full report pages end with the choice", () =
     const { reportText } = require("../../../src/core/run-report.js");
     const seen = [];
     const paged = { displayDialog(text, options) { seen.push({ text, buttons: options.buttons }); return { buttonReturned: "Skip" }; } };
-    assert.equal(chooseExecutable(paged, "vips", receipt()), undefined);
+    assert.equal(loaded.chooseExecutable(paged, "vips", receipt()), undefined);
     const text = seen.map((page) => page.text).join("\n");
     assert.ok(text.startsWith(reportText(receipt()).slice(0, 40)));
     assert.ok(text.endsWith("\n\nChoose a location for vips."));

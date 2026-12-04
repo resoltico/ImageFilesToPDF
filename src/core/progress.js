@@ -10,11 +10,11 @@ const phases = new Set([
 
 function isPhase(phase) { return phases.has(phase); }
 
-function progressText({ phase, detail }, renderPath = displayPath) {
-    const wording = isPhase(phase) ? message(phase) : phase;
+function progressText({ phase, detail }, renderPath = displayPath, locale = undefined) {
+    const wording = isPhase(phase) ? message(phase, {}, renderPath, locale) : phase;
     if (!detail) { return { wording, detailText: "" }; }
     const detailText = Object.hasOwn(detail, "name")
-        ? message("progressImage", { ...detail, name: renderPath(detail.name) }) : message("progressCount", detail);
+        ? message("progressImage", { ...detail, name: renderPath(detail.name) }, renderPath, locale) : message("progressCount", detail, renderPath, locale);
     return { wording, detailText };
 }
 module.exports = { isPhase, progressText };

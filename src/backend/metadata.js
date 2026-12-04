@@ -52,7 +52,7 @@ function rawMetadata(fields) {
         ...(mapped ? {} : unmappedLoader(loader)),
         width: positiveIntegerFrom(fields.width), height: positiveIntegerFrom(fields.height),
         bands: positiveIntegerFrom(fields.bands), orientation,
-        pages: fields["n-pages"] === undefined ? 1 : positiveIntegerFrom(fields["n-pages"]),
+        pages: fields["n-pages"] === undefined ? undefined : positiveIntegerFrom(fields["n-pages"]),
         icc: Object.hasOwn(fields, "icc-profile-data"), interpretation: interpretationFrom(fields.interpretation) };
 }
 
@@ -98,7 +98,7 @@ function finishMetadata(raw) {
 
 function optionalValue(raw, field, value) {
     if (field === "orientation") { return { ...raw, orientation: value === undefined ? 1 : positiveIntegerFrom(value) }; }
-    if (field === "n-pages") { return { ...raw, pages: value === undefined ? 1 : positiveIntegerFrom(value) }; }
+    if (field === "n-pages") { return { ...raw, pages: value === undefined ? undefined : positiveIntegerFrom(value) }; }
     if (field === "icc-profile-data") { return { ...raw, icc: value !== undefined }; }
     throw new Error("Unknown optional image metadata field.");
 }

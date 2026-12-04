@@ -143,7 +143,7 @@ function guardWriters(currentWorkspace) {
 }
 
 async function workspaceStore(files, commands, windows) {
-    const { root, downloads } = await locations(files, windows);
+    const { root, downloads } = locations(files, windows);
     await createPrivateRoot(files, windows, root);
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;

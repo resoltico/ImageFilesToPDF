@@ -15,7 +15,7 @@ Source and releases: https://github.com/resoltico/ImageFilesToPDF
 | Input | Finder files and folders | Explicit paths or local file URLs |
 | Folder depth | Recursive | One level by default, with optional recursion |
 | Page order | Natural order by full path | Natural order by full path, or given order for explicit files |
-| Eligible JPEG metadata | Kept by default | Stripped by default |
+| Eligible JPEG metadata | Stripped by default | Stripped by default |
 | Destination | Native Save to… chooser or Beside Sources | Exact filename, existing output folder, or beside sources |
 | Review and reporting | Interactive preview and confirmation, with a completion summary | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
 
@@ -114,7 +114,7 @@ installing and removing the action.
 Confirmed settings and chosen executable locations are remembered for the next
 run in the preferences domain `com.resoltico.ImageFilesToPDF`, shared by every
 installed copy of the action. If saved settings are unreadable or invalid, the
-action offers **Use Defaults** or **Cancel**. It replaces the saved record only
+action offers **Use Defaults** or **Cancel**. This includes the previous preference format, which could save the old keep-metadata default automatically. Choose **Keep** in the new form to opt in again. The action saves the current record only
 after the engine accepts the settings submitted with **Create**. If the engine
 refuses a setting, the action reopens your submitted choices and shows the
 reason. Explicit destinations are per-run choices. Reset both preferences with the
@@ -129,7 +129,7 @@ defaults delete com.resoltico.ImageFilesToPDF
 | Field | Setting | Values | Default |
 | --- | --- | --- | --- |
 | `mode` | PDF files | `combined`: one PDF, one image per page; `separate`: one PDF per image | `combined` |
-| `imageMetadata` | Image metadata | `preserve` for eligible JPEGs, or `strip` | `preserve` |
+| `imageMetadata` | Image metadata | `preserve` for eligible JPEGs, or `strip` | `strip` |
 | `paperSize` | Paper size | `A4` (595.28 × 841.89 pt) or `Letter` (US Letter, 612 × 792 pt) | `A4` |
 | `orientation` | Orientation | `Portrait` or `Landscape` | `Portrait` |
 | `resolutionLimit` | Maximum resolution | 72–1017 ppi | 300 |
@@ -145,7 +145,7 @@ content. A typed background color may use either case and an optional `#`.
 ## Images and PDFs
 
 Supported formats are JPEG, PNG, HEIC/HEIF, TIFF, WebP and AVIF. Selection requires
-a supported filename extension; the decoded content decides the format and need
+a supported filename extension; animated containers are refused even when they contain one frame. The decoded content decides the format and need
 not match that extension, so a PNG named `photo.jpg` is accepted as PNG. The
 content must be one still image that the installed vips can decode. Animated and multi-image files, vectors, documents, camera RAW,
 empty files and damaged images are refused, with the reason. JPEG decoder
@@ -163,15 +163,13 @@ entries. Pages follow the full path in natural order, so `2` comes before
 `10`, whatever order the items were selected in.
 
 With **Beside Sources**, a PDF made from images found in a selected folder is saved in that folder; one
-made from an image selected directly is saved beside it. A combined PDF goes where
+made from an image selected directly is saved beside it. With overlapping selected folders,
+the outermost selected folder whose scan finds the image owns that output, including
+when the folders were selected through different spellings. A combined PDF goes where
 the first image's PDF would go. When exactly one image can be included, either
 mode names the PDF after it, as in `photo.pdf`, with no date-time suffix. A combined
 PDF of two or more images is named `Images YYYY-MM-DD at HH.MM.SS.pdf` in local
-time. Separate PDFs take their images' names. Images with the same name stem and different extensions add their extension when
-saved to the same folder, as in `photo-jpg.pdf` and `photo-png.pdf`. Two images named
-`inner.png` produce `inner.pdf` and `inner 2.pdf`. An existing name gets a
-number, as in `photo 2.pdf`; nothing is ever overwritten. Very long stems are
-shortened to leave room for collision numbers. **Save to…** protects occupied targets and keeps the requested destination. See [Names and saving](HEADLESS.md#names-and-saving).
+time. Separate PDFs take their images' names. Beside Sources and selected folders use numbered names when an exclusive claim finds an existing entry, as in `photo 2.pdf`. Long stems are shortened at grapheme boundaries to leave room for numbering. An explicit PDF file keeps its exact basename. See [Names and saving](HEADLESS.md#names-and-saving).
 
 A standard-range RGB JPEG without an embedded color profile, upright, and no
 larger than the maximum resolution allows is embedded unchanged with `preserve`. With `strip`, those JPEGs are re-encoded at the selected quality. Images requiring normalization are rotated upright,

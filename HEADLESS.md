@@ -64,7 +64,7 @@ between ordinary paths and before `--`. Help and version are text.
 
 ```sh
 image-files-to-pdf convert --output 'materials/converted/annex-photos.pdf' --order given -- materials/source/front.jpg materials/source/rear.jpg
-image-files-to-pdf plan 'Trip photos' --mode separate --output-dir converted --recursive
+image-files-to-pdf plan 'Trip photos' --output-dir converted --recursive
 image-files-to-pdf convert --beside-sources -- '-album'
 image-files-to-pdf --help
 ```
@@ -74,7 +74,7 @@ Every run needs one destination.
 | Option | Placement |
 | --- | --- |
 | `--output FILE.pdf` | Combined mode. Use a complete filename in an existing directory. |
-| `--output-dir DIRECTORY` | Separate mode. Set `--mode separate` and choose an existing directory. |
+| `--output-dir DIRECTORY` | Separate PDFs in an existing directory, with numbering when a name is occupied. |
 | `--beside-sources` | Automatic placement and numbered filenames when a name is occupied. |
 
 Relative paths, including paths inside a JSON request, resolve from the
@@ -103,6 +103,9 @@ Natural order sorts full paths with an ordinal tie-break. `--order given`
 requires explicit file operands and uses the first admitted occurrence of
 each identity. Repeated folders and admitted image identities, including hard
 links and folder overlap, can omit operands without failing the run.
+For overlapping folders, verified directory observations give a selected ancestor
+priority for images its scan finds. This applies when the ancestor and child use
+different spellings. Equivalent folder operands keep the spelling of the first operand.
 
 Directory scans and UTF-8 machine requests accept a genuine U+FFFD in a name.
 Use a percent-encoded file URL for such a name on the command line. A literal
@@ -133,14 +136,14 @@ equivalence when assigning the batch's final names. An `automatic` target is
 the initial beside-source path. Conversion can number the name or keep the
 PDF for recovery. Occupancy is `available`, `occupied` or `unknown` at the time
 of observation. Occupied automatic targets and estimated batch names are
-advisory. An occupied exact file or single exact-directory target is refused.
+advisory. An occupied explicit file is refused. Generated names are candidates and may repeat within a plan.
 
 ## Page settings
 
 Page settings use defaults, then values from `--settings FILE`, then explicit
 flags. The optional settings file is one UTF-8 JSON object without a BOM or
 duplicate keys. It accepts a subset of the fields below and rejects unknown
-fields and wrong types. Options are single-use.
+fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `mode` or `--mode` only with beside-source placement.
 
 | Field | Setting | Flag | Values | CLI default |
 | --- | --- | --- | --- | --- |
@@ -151,6 +154,8 @@ fields and wrong types. Options are single-use.
 | `resolutionLimit` | Maximum resolution | `--resolution-limit` | 72–1017 ppi | 300 |
 | `quality` | JPEG quality | `--quality` | 1–100, for JPEG re-encoding | 82 |
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
+
+Animated PNG, WebP and HEIF/AVIF sequences are refused, including one-frame animations.
 
 With `strip`, source EXIF, GPS, XMP, IPTC and comments are removed from PDF
 image payloads. Eligible JPEGs are re-encoded using the JPEG quality setting,
@@ -165,8 +170,7 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 ## Machine interface
 
 Use the dedicated JSON interface from scripts. These commands expose the
-installed schemas. Image Files to PDF 6.0.0 accepts request schema v1 and emits
-result schema v2. Validate each independently.
+installed schemas. The provisional 7.0.0 build accepts request schema v2 and emits result schema v3. Validate each independently. Remove `settings.mode` from explicit file and directory requests.
 
 ```sh
 image-files-to-pdf machine schema request
@@ -188,7 +192,7 @@ used as stdin is refused immediately. Stop can interrupt a pipe read.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "inputs": [
     "materials/source/front.jpg",
     "materials/source/rear.jpg"
@@ -206,7 +210,7 @@ Example requests cover [combined output](examples/combined.request.json),
 [automatic placement](examples/beside-sources.request.json).
 
 Other destinations use `{"kind":"directory","path":"materials/converted"}`
-with `"settings":{"mode":"separate"}`, or `{"kind":"beside-sources"}`.
+or `{"kind":"beside-sources"}`.
 Optional `settings`, `order`, `recursive`, `allowPartial` and `timestamp`
 follow the rules above. The request schema checks placement and timestamp
 compatibility with the effective PDF mode. For an exact file destination, the
@@ -220,8 +224,7 @@ refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences.
 
 Each handled machine operation writes one newline-terminated JSON result with
-`schemaVersion: 3` and `toolVersion`, the product version printed by
-`--version`. Both plan and convert have required top-level selection arrays.
+`schemaVersion: 3`, `contract: "image-files-to-pdf/result/3"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays.
 
 | Field | Contents |
 | --- | --- |
@@ -281,26 +284,16 @@ cannot identify who created it.
 
 ## Names and saving
 
-Explicit file destinations keep the supplied basename. Separate names use
-sanitized image stems and add the source extension where it distinguishes
-otherwise equivalent names. A number distinguishes remaining collisions
-within the batch. Conversion allocates those names in plan order using the
-destination filesystem's actual filename equivalence. Existing entries do
-not influence this allocation.
+An explicit file uses its exact basename. An occupied file, directory or link
+at that path produces `output-exists`. An explicit directory stays fixed while
+each PDF uses the sanitized image stem and retries with a number after a verified
+collision. Automatic placement uses the same numbering rule. The filesystem
+determines which names collide. Exclusive publication determines whether the
+verified parent permits saving. Confirmed paths use the observed stored spelling.
 
-On POSIX systems, an advisory access check can refuse an exact destination
-before rendering with `destination-denied`. It does not write a probe or
-reserve access. The Windows preflight verifies the parent directory's
-identity, and actual publication determines whether its ACL permits the
-operation.
-
-An existing file, directory or symlink at an exact target produces
-`output-exists`. A known conflict prevents the exact batch from rendering.
-A collision at the exclusive write affects only its document in separate
-mode. Exact destinations never retry with a different public name or use
-Downloads recovery. Where a PDF can be verified after an uncertain failure,
-it is kept in a private workspace. The confirmed actual path can reflect
-filesystem normalization.
+Downloads recovery applies to ordinary automatic placement failures. Explicit
+destinations and Stop before a claim can leave a verified PDF in private storage.
+A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
 
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the

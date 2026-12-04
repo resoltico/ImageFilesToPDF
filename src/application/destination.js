@@ -106,7 +106,7 @@ async function claimAvailable(context, destination, checkpoint, copyCheckpoint =
                 path: context.paths.final, claimed: context.claimed, diagnostic: outcome.diagnostic });
         }
         if (outcome.state !== "exists") { throw new OperationError(message("publicationClaimFailed", { state: outcome.state })); }
-        if (context.exactParent) {
+        if (context.exactFile) {
             const issue = issueMessage(ISSUE.outputExists, "publication", "outputExists", { path: destination });
             throw new OperationError(issue.message, { issues: [issue] });
         }

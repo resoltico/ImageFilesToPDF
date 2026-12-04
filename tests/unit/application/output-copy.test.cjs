@@ -74,7 +74,7 @@ test("a copy is checked against the size it should have", async () => {
     const outcome = await copyBeside(makeJob(host), { staged: "/a/p.pdf", expected: 1024 }, AREA);
 
     assert.equal(outcome.area, AREA, "and it is still this run's to clear away");
-    assert.match(outcome.error.message, /7 bytes where 1024 were expected/u);
+    assert.match(outcome.error.message, /7 bytes where 1,024 were expected/u);
 });
 
 test("a source that could not be measured is never copied successfully", async () => {
@@ -108,7 +108,7 @@ test("a truncated copy never wears the finished PDF's name", async () => {
     job.artifacts.set("/a/p.pdf",{path:"/a/p.pdf",state:"validated",verified:{...job.publication.facts("/a/p.pdf")}});
     await assert.rejects(
         () => publishPdf(job, "/a/p.pdf", "/a/out.pdf"),
-        /7 bytes where 1024 were expected/u
+        /7 bytes where 1,024 were expected/u
     );
     assert.ok(!host.files.has("/a/out.pdf"), "and nothing is at the output name");
     assert.deepEqual(

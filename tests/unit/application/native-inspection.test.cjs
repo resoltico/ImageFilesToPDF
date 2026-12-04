@@ -33,7 +33,8 @@ function fixture(paths, options = {}) {
         readable: () => true,
         verifyCaptured: () => undefined,
         prefix: options.prefix,
-        pngCount(path) { counts.push(path); return options.pngCount ? options.pngCount() : 1; }
+        pictures: () => ({ kind: "still", count: 1 }),
+        pngPictures(path) { counts.push(path); return options.pngPictures ? options.pngPictures() : { kind: "still", count: 1 }; }
     };
     const selection = { images: paths.map((path) => ({ path })), rejected: [] };
     const operations = {
@@ -103,7 +104,7 @@ test("header faults and content refusals retain their types, command and diagnos
     const bad = fixture([jpeg], { read() { throw cause; } });
     const result = await bad.inspect();
     assert.deepEqual(result.rejected[0], {
-        path: jpeg, name: "one.jpg", code: "damaged", stage: "inspection", reason: "This image is damaged or incomplete.",
+        path: jpeg, name: "one.jpg", code: "damaged", stage: "inspection", reason: "This image is damaged or incomplete.", messageId: "sourceDamaged", messageParams: {},
         diagnostic: { detail: "truncated data", message: "Decoder diagnostic", command: "native header output" }
     });
     await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(bad.operations, tools), sources: bad.sources }, { path: jpeg }, "/selected.jpg"),

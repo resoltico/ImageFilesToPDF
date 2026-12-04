@@ -28,12 +28,12 @@ function fields(value, { required = {}, optional = {} }) {
 
 const issue = (value) => fields(value, {
     required: { code: text, stage: text, params: record, message: text },
-    optional: { source: text, field: text, diagnostic: anything }
+    optional: { source: text, field: text, diagnostic: anything, messageId: text, messageParams: record }
 });
 const issues = (value) => Array.isArray(value) && value.every(issue);
 const refusal = (value) => fields(value, {
     required: { code: text, stage: text, path: text, name: text, reason: text },
-    optional: { diagnostic: anything }
+    optional: { diagnostic: anything, messageId: text, messageParams: record }
 });
 const refusals = (value) => Array.isArray(value) && value.every(refusal);
 

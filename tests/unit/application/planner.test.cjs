@@ -13,16 +13,15 @@ const images = [
 const settings = { ...DEFAULT_SETTINGS, mode: "separate" };
 const timestamp = "20261130_112233";
 
-test("an advisory exact directory plan accounts for within-batch collisions without touching the namespace", () => {
+test("an advisory exact directory plan reports shared candidate paths without allocating them", () => {
     const ports = { outputName: () => "photo.pdf", destinationNames: { inspectParent: () => "verified",
-        groups: () => assert.fail("plan compared names in the destination"), distinct: () => assert.fail("plan allocated names"),
         occupied: (path) => path === "/out/photo.pdf" } };
     const plan = planDocuments(settings, { images }, { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true }, ports);
-    assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo.pdf", "/out/photo 2.pdf"]);
+    assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo.pdf", "/out/photo.pdf"]);
     assert.deepEqual(plan.issues, []);
     assert.deepEqual(plan.targets, [
         { kind: "exact-directory", path: "/out/photo.pdf", occupancy: "occupied" },
-        { kind: "exact-directory", path: "/out/photo 2.pdf", occupancy: "available" }
+        { kind: "exact-directory", path: "/out/photo.pdf", occupancy: "occupied" }
     ]);
     const automatic = planDocuments(settings, { images }, { destination: { kind: "beside-sources" }, timestamp, advisory: true }, ports);
     assert.deepEqual(automatic.documents.map(({ destination }) => destination), ["/a/photo.pdf", "/b/photo.pdf"]);
@@ -48,13 +47,13 @@ test("an unavailable or replaced explicit parent aborts before the planner hands
     });
 });
 
-test("read-only estimates account for secondary collisions after extension disambiguation", () => {
+test("read-only estimates leave every image stem unchanged", () => {
     const { outputNameForSeparate } = require("../../../src/core/naming.js");
     const records = ["photo.jpg", "photo.png", "photo-jpg 2.png", "photo-jpg.png"].map((originalName) => ({ originalName, folder: "/source/" }));
     const plan = planDocuments(settings, { images: records },
         { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true },
         { outputName: outputNameForSeparate, destinationNames: { inspectParent: () => "verified", occupied: () => false } });
-    assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo-jpg.pdf", "/out/photo-png.pdf", "/out/photo-jpg 2.pdf", "/out/photo-jpg 3.pdf"]);
+    assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo.pdf", "/out/photo.pdf", "/out/photo-jpg 2.pdf", "/out/photo-jpg.pdf"]);
 });
 
 test("permission and read-only errors refuse explicit destinations before probing targets", () => {
@@ -68,7 +67,6 @@ test("permission and read-only errors refuse explicit destinations before probin
             const nativeError = Object.assign(new Error("Native refusal"), { code });
             const names = {
                 inspectParent(directory) { assert.equal(directory, "/out/"); throw nativeError; },
-                groups() { assert.fail("a denied directory has no name groups"); },
                 occupied() { assert.fail("a denied directory cannot be probed"); }
             };
             const intent = { destination, timestamp, advisory: true };
@@ -86,6 +84,29 @@ test("permission and read-only errors refuse explicit destinations before probin
     }
 });
 
+test("native path observation refusals remain planning issues", () => {
+    const destination = { kind: "file", path: "/out/result.pdf" };
+    for (const code of ["ENOTDIR", "ENAMETOOLONG", "ELOOP", "EIO"]) {
+        const cause = Object.assign(new Error("Native path lookup failed"), { code });
+        const destinationNames = { inspectParent() { throw cause; } };
+        assert.throws(() => planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames }),
+            (error) => error.cause === cause && error.issues[0].code === "destination-unavailable");
+    }
+});
+
+test("an occupied exact file reports the unchanged target without rechecking the parent for a preview", () => {
+    const output = "/out/result.pdf";
+    const destination = { kind: "file", path: output };
+    let inspections = 0;
+    const destinationNames = { inspectParent() { inspections += 1; return "parent"; }, occupied: (path) => path === output };
+    const plan = planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames });
+    assert.equal(inspections, 1);
+    assert.deepEqual(plan.targets, [{ kind: "exact-file", path: output, occupancy: "occupied" }]);
+    assert.deepEqual(plan.documents.map(({ exactParent, exactFile }) => [exactParent, exactFile]), [["parent", true]]);
+    assert.deepEqual(plan.issues.map(({ code, stage, params }) => [code, stage, params]),
+        [["output-exists", "publication", { path: output }]]);
+});
+
 test("an unexpected adapter failure is propagated instead of being called a destination refusal", () => {
     const destination = { kind: "file", path: "/out/exact.pdf" };
     const fault = new TypeError("Broken destination adapter");
@@ -98,26 +119,19 @@ test("an unexpected adapter failure is propagated instead of being called a dest
         (error) => error === null);
 });
 
-test("execution probes the destination namespace and publishes the assigned names with verified parent identity", () => {
+test("execution fixes the selected parent and leaves both generated names for publication", () => {
     const visits = [];
-    const names = {
-        inspectParent(directory) { visits.push(["parent", directory]); return "folder id"; },
-        groups(sources) { visits.push(["groups", sources.map(({ folder }) => folder)]); return [0, 0]; },
-        distinct(directory, id, targets) { visits.push(["distinct", directory, id, targets]); return ["/out/one.pdf", "/out/two.pdf"]; },
-        occupied(file) { visits.push(["occupied", file]); return file === "/out/two.pdf"; }
-    };
+    const names = { inspectParent(directory) { visits.push(directory); return "folder id"; },
+        occupied: () => assert.fail("Generated names are checked by the claim.") };
     const plan = planDocuments(settings, { images }, { destination: { kind: "directory", path: "/out" }, timestamp, advisory: false },
         { destinationNames: names, outputName: () => "photo.pdf" });
-    assert.deepEqual(visits, [["parent", "/out/"], ["groups", ["/out/", "/out/"]],
-        ["distinct", "/out/", "folder id", ["/out/photo.pdf", "/out/photo.pdf"]],
-        ["occupied", "/out/one.pdf"], ["occupied", "/out/two.pdf"], ["parent", "/out/"]]);
-    assert.deepEqual(plan.documents.map(({ destination, exactParent }) => [destination, exactParent]),
-        [["/out/one.pdf", "folder id"], ["/out/two.pdf", "folder id"]]);
-    assert.deepEqual(plan.issues.map(({ code, stage, params }) => [code, stage, params.path]),
-        [["output-exists", "publication", "/out/two.pdf"]]);
+    assert.deepEqual(visits, ["/out/", "/out/"]);
+    assert.deepEqual(plan.documents.map(({ destination, exactParent, exactFile }) => [destination, exactParent, exactFile]),
+        [["/out/photo.pdf", "folder id", false], ["/out/photo.pdf", "folder id", false]]);
+    assert.deepEqual(plan.issues, []);
 });
 
-test("advisory batches group names in the destination where the files will actually land", () => {
+test("advisory candidates use the selected placement", () => {
     const { outputNameForSeparate } = require("../../../src/core/naming.js");
     const records = [
         { originalName: "photo.jpg", path: "/a/photo.jpg", folder: "/a/" },
@@ -132,15 +146,15 @@ test("advisory batches group names in the destination where the files will actua
         destination: { kind: "beside-sources" }, timestamp, advisory: true
     }, ports);
     assert.deepEqual(automatic.documents.map(({ destination }) => destination),
-        ["/a/photo.pdf", "/b/photo.pdf", "/a/other-jpg.pdf", "/a/other-png.pdf"]);
+        ["/a/photo.pdf", "/b/photo.pdf", "/a/other.pdf", "/a/other.pdf"]);
     const exact = planDocuments(settings, { images: records }, {
         destination: { kind: "directory", path: "/out///" }, timestamp, advisory: true
     }, ports);
     assert.deepEqual(exact.documents.map(({ destination }) => destination),
-        ["/out/photo-jpg.pdf", "/out/photo-png.pdf", "/out/other-jpg.pdf", "/out/other-png.pdf"]);
+        ["/out/photo.pdf", "/out/photo.pdf", "/out/other.pdf", "/out/other.pdf"]);
 });
 
-test("case and Unicode-equivalent advisory candidates can resolve to different final names", () => {
+test("case and Unicode spellings remain unchanged at planning", () => {
     const records = ["Café.png", "CAFE\u0301.png"].map((originalName) => ({ originalName, folder: "/a/" }));
     const destination = { kind: "directory", path: "/out" };
     const outputName = ({ originalName }) => originalName.replace(/\.png$/u, ".pdf");
@@ -150,9 +164,9 @@ test("case and Unicode-equivalent advisory candidates can resolve to different f
     const plan = (advisory) => planDocuments(settings, { images: records }, { destination, timestamp, advisory }, { destinationNames, outputName });
     assert.deepEqual(plan(true).targets.filter(({ occupancy }) => occupancy === "occupied").map(({ path }) => path), ["/out/CAFE\u0301.pdf"]);
     assert.deepEqual(plan(false).issues, []);
-    assert.deepEqual(plan(false).documents.map((document) => document.destination), ["/out/Café.pdf", "/out/CAFE\u0301 2.pdf"]);
+    assert.deepEqual(plan(false).documents.map((document) => document.destination), ["/out/Café.pdf", "/out/CAFE\u0301.pdf"]);
     destinationNames.occupied = () => true;
-    assert.equal(plan(false).issues.length, 2, "execution checks occupation even after plan");
+    assert.deepEqual(plan(false).issues, [], "the exclusive claim checks generated names");
 });
 
 test("advisory observation errors are distinguished from occupation and unexpected failures", () => {
@@ -173,7 +187,7 @@ test("advisory observation errors are distinguished from occupation and unexpect
     assert.throws(plan, (error) => error === null);
 });
 
-test("a single separate name is definite and reports an occupied exact target before work", () => {
+test("a single generated name reports occupation as advice", () => {
     const visited = [];
     const plan = planDocuments(settings, { images: images.slice(0, 1) },
         { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true },
@@ -182,9 +196,8 @@ test("a single separate name is definite and reports an occupied exact target be
             occupied(file) { visited.push(file); return true; }
         } });
     assert.deepEqual(visited, ["/out/photo.pdf"]);
-    assert.deepEqual(plan.issues.map(({ code, stage, params }) => [code, stage, params]), [
-        ["output-exists", "publication", { path: "/out/photo.pdf" }]
-    ]);
+    assert.deepEqual(plan.issues, []);
+    assert.equal(plan.targets[0].occupancy, "occupied");
 });
 
 test("a destination inspection refusal stays a planning issue even without a native error code", () => {
@@ -204,7 +217,6 @@ test("automatic plans report known occupation without exact-target refusal or pa
     const probes = [];
     const destinationNames = {
         inspectParent: () => assert.fail("Automatic names do not verify an exact parent."),
-        groups: () => [0],
         occupied(path) { probes.push(path); return true; }
     };
     const ports = { outputName: () => "photo.pdf", destinationNames };

@@ -46,7 +46,7 @@ test("fallback confirmation states the actual settings and count", () => {
         "Create 1 PDF with 2 pages?",
         "Each image gets its own page, centered without cropping. " +
             "The original files ar\ne not changed.",
-        "A4, Portrait; 300 ppi; JPEG quality 82.",
+        "A4, Portrait, 300 ppi. JPEG quality 82.",
         "Page background: #FFFFFF.",
         "Save to: /a/"
     ].join("\n"));
@@ -79,6 +79,15 @@ test("each refusal names the item, its reason and the folder it is in", () => {
         "",
         "Continue with 1 image?"
     ].join("\n"));
+});
+
+test("fallback confirmation localizes the accepted resolution", () => {
+    const app = createFakeApp();
+    const settings = { ...SETTINGS, resolutionLimit: 1017 };
+    for (const [locale, resolution] of [["en-US", "1,017"], ["en-ZA", "1\u00a0017"], ["fr-FR", "1,017"]]) {
+        assert.equal(confirmSettings(app, settings, { ...CONTEXT, locale }), settings);
+        assert.ok(app.dialogs.at(-1).message.includes(`A4, Portrait, ${resolution} ppi. JPEG quality 82.`));
+    }
 });
 
 test("a refusal at the root is in the root folder", () => {

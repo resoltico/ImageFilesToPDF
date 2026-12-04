@@ -24,7 +24,7 @@ test("invalid inputs expose their state without dropping their correction guidan
     const { controls } = buildForm(createFakeObjC(), spec, WIDGETS);
 
     assert.equal(controls.resolutionLimit.accessibilityHelp,
-        "Invalid value. Correct this setting. 72–1017 ppi");
+        "Invalid value. Correct this setting. 72–1,017 ppi");
     assert.ok(!controls.quality.accessibilityHelp.includes("Invalid"));
 });
 

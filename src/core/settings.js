@@ -10,13 +10,13 @@ const SETTINGS_SCHEMA = Object.freeze({
     mode: { kind: "choice", name: "PDF files", default: PDF_MODE.combined, choices: [
         { value: PDF_MODE.combined, label: "One PDF — one image per page" }, { value: PDF_MODE.separate, label: "Separate PDFs — one page per image" }
     ] },
-    imageMetadata: { kind: "choice", name: "Image metadata", default: "preserve", choices: [
+    imageMetadata: { kind: "choice", name: "Image metadata", default: "strip", choices: [
         { value: "preserve", label: "Keep when the original JPEG can be used" }, { value: "strip", label: "Strip image metadata" }
     ] },
     paperSize: { kind: "choice", name: "Paper size", default: "A4", choices: Object.entries(PAGE_DEFINITIONS).map(([value, definition]) => ({ value, label: definition.label })) },
     orientation: { kind: "choice", name: "Orientation", default: "Portrait", choices: ["Portrait", "Landscape"].map((value) => ({ value, label: value })) },
-    resolutionLimit: { kind: "integer", name: "Maximum resolution", default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi", formHint: `${MINIMUM_RESOLUTION_LIMIT}–${MAXIMUM_RESOLUTION_LIMIT} ppi` },
-    quality: { kind: "integer", name: "JPEG quality", default: 82, minimum: MINIMUM_QUALITY, maximum: MAXIMUM_QUALITY, description: "JPEG re-encoding only", formHint: `${MINIMUM_QUALITY}–${MAXIMUM_QUALITY}, JPEG re-encoding only` },
+    resolutionLimit: { kind: "integer", name: "Maximum resolution", default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi" },
+    quality: { kind: "integer", name: "JPEG quality", default: 82, minimum: MINIMUM_QUALITY, maximum: MAXIMUM_QUALITY, description: "JPEG re-encoding only" },
     background: { kind: "color", name: "Page background", default: "#FFFFFF", formHint: message("settingsColorFormHint"), description: message("settingsColorValue"), choices: [
         { name: "White", value: "#FFFFFF" }, { name: "Black", value: "#000000" },
         { name: "Purple", value: "#8E79E0" }, { name: "Dark blue", value: "#204486" }
@@ -56,17 +56,18 @@ function settingIssue(field, value, naming) {
     return { ...issue, ...(naming === "keys" ? issueMessage(issue.code, "settings", "settingsType", { subject: `\`${field}\``, expectedType, description }) : {}), diagnostic: { expectedType, actualType } };
 }
 
-function validateSettings(input, naming) {
+function validateSettings(input, naming, partial = false) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         return { issues: [issueMessage("object", "settings", "settingsObject")] };
     }
     const issues = Object.keys(input).filter((key) => !SETTINGS_FIELDS.includes(key))
         .map((field) => ({ field, ...issueMessage("unknown", "settings", naming === "keys" ? "settingsUnknownKey" : "settingsUnknownField", naming === "keys" ? { key: JSON.stringify(field) } : { field }) }));
-    for (const field of SETTINGS_FIELDS) {
+    const fields = partial ? SETTINGS_FIELDS.filter((field) => Object.hasOwn(input, field)) : SETTINGS_FIELDS;
+    for (const field of fields) {
         const issue = settingIssue(field, input[field], naming);
         if (issue) { issues.push(issue); }
     }
-    return issues.length > 0 ? { issues } : { issues: [], settings: Object.fromEntries(SETTINGS_FIELDS.map((field) =>
+    return issues.length > 0 ? { issues } : { issues: [], settings: Object.fromEntries(fields.map((field) =>
         [field, SETTINGS_SCHEMA[field].kind === "color" ? normalizeColor(input[field]) : input[field]])) };
 }
 

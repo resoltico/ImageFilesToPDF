@@ -1,0 +1,16 @@
+name: Verify the native coverage matrix
+description: Check all producer records against this checkout and merge their coverage.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/qa-dependencies
+    - name: Download this run's native coverage records
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: native-coverage-*-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/native-coverage-downloads
+    - name: Verify the complete native coverage matrix
+      shell: bash
+      run: |
+        node tools/attempt-artifacts.mjs native-coverage "$RUNNER_TEMP/native-coverage-downloads" "$RUNNER_TEMP/native-coverage"
+        node tools/native-coverage.mjs gate "$RUNNER_TEMP/native-coverage"

@@ -49,7 +49,7 @@ test("fallback keeps submitted corrections and selection context after a native 
         const { app, offered, settings } = fallbackAfterRetry(throws);
 
         assert.deepEqual(settings, {
-            paperSize: "Letter", orientation: "Landscape", mode: "separate", imageMetadata: "preserve",
+            paperSize: "Letter", orientation: "Landscape", mode: "separate", imageMetadata: "strip",
             background: "#000000", resolutionLimit: 92, quality: 92
         });
         assert.match(offered[1].fullDetail, /2 images →/u);

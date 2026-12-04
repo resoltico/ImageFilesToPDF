@@ -13,9 +13,10 @@ const { parseReceipt } = require("./lib/receipt.cjs");
 const heifFixtures = require("./lib/heif-fixtures.cjs");
 const { damagedSamples } = require("./lib/damaged-samples.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
+const { COMPLETION_PREFIX, nativeCliCases, nativeCliInvocation } = require("./lib/native-cli-cases.cjs");
 
 const run = promisify(execFile);
-const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
+const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const windows = process.platform === "win32";
 const settings = { mode: "combined", paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, quality: 82, background: "#FFFFFF", timestamp: "20261029_012345" };
 const ROUNDS = 12;
@@ -122,14 +123,14 @@ async function verifyModes(folder, photo) {
     }
 }
 
-async function verifyFormats(folder, photo) {
+async function verifyFormats(folder, photo, hevcUnavailable) {
     const inputs = [photo];
     for (const extension of ["jpg", "tif", "webp"]) {
         const file = path.join(folder, `image.${extension}`);
         execFileSync("vips", ["copy", photo, file], { stdio: "pipe" });
         inputs.push(file);
     }
-    const fixtures = process.env.IFTP_HEVC_UNAVAILABLE ? { avif: heifFixtures.avif } : heifFixtures;
+    const fixtures = hevcUnavailable ? { avif: heifFixtures.avif } : heifFixtures;
     for (const [extension, bytes] of Object.entries(fixtures)) {
         const file = path.join(folder, `image.${extension}`);
         fs.writeFileSync(file, bytes);
@@ -173,9 +174,9 @@ async function verifyPngCounts(folder) {
     for (const [key, bytes] of Object.entries(fixtures)) { fs.writeFileSync(files[key], bytes); }
     const result = parseReceipt(await cli(settingsFile, Object.values(files), folder, { expected: 1 }));
     assert.equal(result.documents.length, 1);
-    assert.deepEqual(result.documents[0].sources, [files.single]);
+    assert.deepEqual(result.documents[0].sources, [files.still]);
     const codes = Object.fromEntries(result.rejected.map((item) => [path.basename(item.path, ".png"), item.code]));
-    assert.deepEqual(codes, { malformed: "damaged", multiple: "multiple-images", separateDefault: "multiple-images" });
+    assert.deepEqual(codes, { malformed: "damaged", oneFrame: "multiple-images", twoFrames: "multiple-images", separateDefault: "multiple-images" });
     verifyPdf(result.documents[0].output, 1);
     for (const [key, bytes] of Object.entries(fixtures)) { assert.deepEqual(fs.readFileSync(files[key]), bytes); }
 }
@@ -192,7 +193,7 @@ async function verifyNamespace(folder, photo) {
     const matches = fs.existsSync(path.join(scope, "NAME"));
     const separate = config(folder, "separate");
     const result = parseReceipt(await cli(separate, [jpeg, png], folder));
-    const expected = matches ? ["Photo-jpg.pdf", "photo-png.pdf"] : ["Photo.pdf", "photo.pdf"];
+    const expected = matches ? ["Photo.pdf", "photo 2.pdf"] : ["Photo.pdf", "photo.pdf"];
     assert.deepEqual(result.documents.map((document) => path.basename(document.output)).sort(), expected.sort());
 }
 
@@ -207,7 +208,7 @@ async function verifyExtensionCollisions(folder, photo) {
             fs.copyFileSync(photo, path.join(child, name));
         }
     }
-    const expected = [[same, ["inner.pdf", "inner 2.pdf"]], [mixed, ["a-png.pdf", "a-jpg.pdf", "a-png 2.pdf"]]];
+    const expected = [[same, ["inner.pdf", "inner 2.pdf"]], [mixed, ["a.pdf", "a 2.pdf", "a 3.pdf"]]];
     for (const [parent, names] of expected) {
         // Keep the conversions independent and check output paths in plan order.
         const reply = parseReceipt(await cli(separate, [parent], folder));
@@ -283,7 +284,7 @@ async function verifyTransport(folder, photo) {
 async function exactSecondVolume(folder, photo, target) {
     const output = path.join(target, "external exact.pdf");
     const request = path.join(folder, "exact-volume.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [photo], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [photo], destination: { kind: "file", path: output } }));
     const args = [artifact, "machine", "convert", "--request", request];
     const saved = parseReceipt((await run(process.execPath, args, { encoding: "utf8" })).stdout);
     assert.equal(saved.documents[0].output, output);
@@ -296,7 +297,7 @@ async function exactSecondVolume(folder, photo, target) {
     assert.deepEqual(fs.readdirSync(target).filter((name) => name.startsWith("external exact")), ["external exact.pdf"]);
 }
 
-async function verifySecondVolume(folder, photo, secondVolume) {
+async function verifySecondVolume(folder, photo, secondVolume, cardVolume) {
     const first = fs.statSync(folder).dev;
     const second = fs.statSync(secondVolume).dev;
     assert.notEqual(first, second, "the cross-volume probe must use a separate device");
@@ -307,20 +308,20 @@ async function verifySecondVolume(folder, photo, secondVolume) {
         fs.copyFileSync(photo, source);
         const base = inputName.replace(/\.png$/u, ".pdf");
         const intended = path.join(target.path, base);
-        if (process.env.IFTP_CARD_VOLUME) { fs.writeFileSync(intended, "occupied", { flag: "wx" }); }
+        if (cardVolume) { fs.writeFileSync(intended, "occupied", { flag: "wx" }); }
         // Sequentially exercise both modes against the same physical volume.
         const result = parseReceipt(await cli(config(folder, mode), [source], folder));
         assert.equal(result.documents[0].state, "saved");
         verifyPdf(result.documents[0].output, 1);
         assert.deepEqual(fs.readFileSync(source), fs.readFileSync(photo));
-        if (process.env.IFTP_CARD_VOLUME) {
+        if (cardVolume) {
             assert.equal(fs.readFileSync(intended, "utf8"), "occupied");
             assert.equal(result.documents[0].output, path.join(target.path, base.replace(/\.pdf$/u, " 2.pdf")));
         } else { assert.equal(result.documents[0].output, intended); }
     }
     await exactSecondVolume(folder, photo, target.path);
     assert.ok(!fs.readdirSync(target.path).some((name) => name.startsWith(".ImageFilesToPDF-")));
-    process.stdout.write(`Exclusive cross-volume publication passed in both modes (${process.env.IFTP_CARD_VOLUME ?? "normal volume"}).\n`);
+    process.stdout.write(`Exclusive cross-volume publication passed in both modes (${cardVolume ?? "normal volume"}).\n`);
 }
 
 async function verifyWindowsLongArguments(folder, photo) {
@@ -347,40 +348,43 @@ async function verifySelection(folder, photo) {
     if (process.platform === "darwin") { await verifyMacPackages(folder, photo); }
 }
 
-async function secondVolumeIfConfigured(folder, photo) {
-    if (process.env.IFTP_SECOND_VOLUME) { await verifySecondVolume(folder, photo, process.env.IFTP_SECOND_VOLUME); }
-    else { process.stdout.write("Second-volume check requires IFTP_SECOND_VOLUME.\n"); }
-}
-
-async function checkedRun(folder) {
+async function checkedRun(folder, options) {
+    const { caseSet, secondVolume, cardVolume, hevcUnavailable } = options;
+    const cases = nativeCliCases(options);
     const photo = path.join(folder, "fixture.png");
     execFileSync("vips", ["black", photo, "64", "48", "--bands", "3"], { stdio: "pipe" });
-    if (process.env.IFTP_LONG_WINDOWS_ONLY) { await verifyWindowsLongArguments(folder, photo); return; }
-    if (process.env.IFTP_CROSS_VOLUME_ONLY) {
-        assert.ok(process.env.IFTP_SECOND_VOLUME, "A distinct target device is required.");
-        await verifySecondVolume(folder, photo, process.env.IFTP_SECOND_VOLUME);
-        return;
-    }
-    await verifyExactMachine(artifact, folder, photo);
-    await verifySetup(folder, photo);
-    await verifyDamage(folder);
-    await verifyFormats(folder, photo);
-    if (process.env.IFTP_HEVC_UNAVAILABLE) { await verifyHevcRefusal(folder); }
-    await verifyPngCounts(folder);
-    await verifySelection(folder, photo);
-    await verifyModes(folder, photo);
-    await verifyTransport(folder, photo);
-    await secondVolumeIfConfigured(folder, photo);
+    const crossVolume = () => verifySecondVolume(folder, photo, secondVolume, cardVolume);
+    const checks = {
+        "exact-destination": () => verifyExactMachine(artifact, folder, photo),
+        setup: () => verifySetup(folder, photo),
+        damage: () => verifyDamage(folder),
+        formats: () => verifyFormats(folder, photo, hevcUnavailable),
+        "hevc-refusal": () => verifyHevcRefusal(folder),
+        "png-counts": () => verifyPngCounts(folder, photo),
+        selection: () => verifySelection(folder, photo),
+        "publication-races": () => verifyModes(folder, photo),
+        transport: () => verifyTransport(folder, photo),
+        "windows-arguments": () => verifyWindowsLongArguments(folder, photo),
+        "cross-volume": crossVolume, FAT32: crossVolume, exFAT: crossVolume
+    };
+    for (const name of cases) { await checks[name](); }
     assert.equal(fileURLToPath(pathToFileURL(photo)), photo);
-    process.stdout.write(`Native CLI on ${process.platform}/${process.arch} Node ${process.version}: still formats, ${ROUNDS} races per mode, Unicode, strict PDF checks, malformed request, unusable override and broken receipt.\n`);
+    if (caseSet === "full") {
+        if (!secondVolume) { process.stdout.write("Second-volume check requires --second-volume.\n"); }
+        process.stdout.write(`Native CLI on ${process.platform}/${process.arch} Node ${process.version}: still formats, ${ROUNDS} races per mode, Unicode, strict PDF checks, malformed request, unusable override and broken receipt.\n`);
+    }
+    return { caseSet, cases };
 }
 
 async function main() {
+    const options = nativeCliInvocation(process.argv.slice(2));
     const directory = fs.realpathSync(os.tmpdir());
     const folder = fs.mkdtempSync(path.join(directory, "iftp-native-"));
-    await checkedRun(folder).then(() => fs.rmSync(folder, { recursive: true, force: true }), (error) => {
+    const completed = await checkedRun(folder, options).catch((error) => {
         process.stderr.write(`Native CLI fixtures retained at ${folder}\n`);
         throw error;
     });
+    fs.rmSync(folder, { recursive: true, force: true });
+    process.stdout.write(`${COMPLETION_PREFIX}${JSON.stringify(completed)}\n`);
 }
 main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

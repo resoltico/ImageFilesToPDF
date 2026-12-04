@@ -1,0 +1,69 @@
+name: Install the pinned npm
+description: Install npm and optionally restore the lockfile with an empty job-local cache.
+inputs:
+  restore-lockfile:
+    description: Restore checkout dependencies after installing npm.
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Prepare npm on POSIX
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        RESTORE_LOCKFILE: ${{ inputs.restore-lockfile }}
+      run: |
+        case "$RESTORE_LOCKFILE" in
+          true|false) ;;
+          *) echo 'restore-lockfile must be true or false.' >&2; exit 2 ;;
+        esac
+        prefix=$(mktemp -d "$RUNNER_TEMP/iftp-npm.XXXXXX")
+        npm_config_cache="$prefix/cache"
+        mkdir "$npm_config_cache"
+        export npm_config_cache
+        cleanup() {
+          if [ "$?" -eq 0 ]; then
+            rm -rf -- "$npm_config_cache"
+          else
+            rm -rf -- "$prefix"
+          fi
+        }
+        trap cleanup EXIT
+        npm_pin=$(node --print 'require("./package.json").packageManager')
+        npm install --global --ignore-scripts --prefix "$prefix" "$npm_pin"
+        test "$("$prefix/bin/npm" --version)" = "${npm_pin#npm@}"
+        if [ "$RESTORE_LOCKFILE" = true ]; then
+          "$prefix/bin/npm" ci --ignore-scripts
+        fi
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+    - name: Prepare npm on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        RESTORE_LOCKFILE: ${{ inputs.restore-lockfile }}
+      run: |
+        if ($env:RESTORE_LOCKFILE -cnotin @('true', 'false')) { throw 'restore-lockfile must be true or false.' }
+        $prefix = Join-Path $env:RUNNER_TEMP "iftp-npm-$([guid]::NewGuid())"
+        $cache = Join-Path $prefix 'cache'
+        New-Item -ItemType Directory -Path $cache | Out-Null
+        $env:npm_config_cache = $cache
+        $ready = $false
+        try {
+          $pin = node --print "require('./package.json').packageManager"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the pinned npm.' }
+          npm install --global --ignore-scripts --prefix $prefix $pin
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the pinned npm.' }
+          $npm = Join-Path $prefix 'npm.cmd'
+          $version = & $npm --version
+          if ($LASTEXITCODE -ne 0 -or "npm@$version" -cne $pin) { throw 'Active npm differs from the repository pin.' }
+          if ($env:RESTORE_LOCKFILE -ceq 'true') {
+            & $npm ci --ignore-scripts
+            if ($LASTEXITCODE -ne 0) { throw 'Could not restore the lockfile.' }
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $prefix
+          $ready = $true
+        } finally {
+          $owned = if ($ready) { $cache } else { $prefix }
+          Remove-Item -LiteralPath $owned -Recurse -Force
+        }

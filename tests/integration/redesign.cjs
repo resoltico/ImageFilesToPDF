@@ -46,7 +46,7 @@ function verifyPdf(pdf, pages) {
 }
 
 function makeRequest(inputs, destination, options = {}) {
-    return { schemaVersion: 1, inputs, destination, ...options };
+    return { schemaVersion: 2, inputs, destination, ...options };
 }
 
 function jpeg(name, color) {
@@ -64,7 +64,7 @@ function pageColor(pdf, page, point = "150 210") {
 
 function transport() {
     assert.match(call(["--help"], 0).stdout, /--output FILE\.pdf/u);
-    assert.equal(call(["--version"], 0).stdout, "Image Files to PDF 6.0.0\n");
+    assert.equal(call(["--version"], 0).stdout, "Image Files to PDF 7.0.0\n");
     const requestSchema = JSON.parse(call(["machine", "schema", "request"], 0).stdout);
     const resultSchema = JSON.parse(call(["machine", "schema", "result"], 0).stdout);
     const acceptRequest = ajv.compile(requestSchema);
@@ -76,7 +76,8 @@ function transport() {
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
         assert.equal(value.schemaVersion, 3);
-        assert.equal(value.toolVersion, "6.0.0");
+        assert.equal(value.contract, "image-files-to-pdf/result/3");
+        assert.equal(value.toolVersion, "7.0.0");
         return value;
     }
     const machine = (verb, input, status) => result(call(["machine", verb, "--request", "-"], status, { input }));
@@ -178,7 +179,7 @@ async function strictTransport({ result, machine }, { inputs, exact, requestFile
         ['{"schemaVersion":1,"schema\\u0056ersion":1}', "duplicate-key"],
         [Buffer.from([0xff, 0xfe]), "request-encoding"],
         ["\uFEFF{}", "request-encoding"],
-        [JSON.stringify({ ...request, schemaVersion: 2 }), "request-version"],
+        [JSON.stringify({ ...request, schemaVersion: 1 }), "request-version"],
         [JSON.stringify({ ...request, surprise: false }), "request-field"],
         [JSON.stringify({ ...request, destination: { kind: "file" }, allowPartial: true }), "request-destination"],
         [" ".repeat(1048577), "request-too-large"]
@@ -274,21 +275,19 @@ async function ordering({ json, result }, { front, rear, exact }) {
 function naming({ json }, { front, converted }) {
     const names = path.join(workspace, "names");
     fs.mkdirSync(names);
-    const png = (name) => fs.writeFileSync(path.join(names, name), pngFixtures().single);
+    const png = (name) => fs.writeFileSync(path.join(names, name), pngFixtures().still);
     fs.copyFileSync(front, path.join(names, "photo.jpg"));
     png("photo.png");
     png("photo-jpg.png");
     png("photo-jpg 2.png");
-    const separate = makeRequest(["names"], { kind: "directory", path: "materials/converted" }, { settings: { mode: "separate" } });
+    const separate = makeRequest(["names"], { kind: "directory", path: "materials/converted" });
     const approximate = json("plan", separate, 0).plan;
     assert.ok(approximate.documents.every(({ target }) => target.kind === "exact-directory" && target.occupancy === "available"));
     fs.writeFileSync(approximate.documents[0].target.path, "keep");
-    assert.equal(json("convert", separate, 1).documents.length, 0);
-    assert.equal(fs.readFileSync(approximate.documents[0].target.path, "utf8"), "keep");
-    fs.unlinkSync(approximate.documents[0].target.path);
     const named = json("convert", separate, 0);
+    assert.equal(fs.readFileSync(approximate.documents[0].target.path, "utf8"), "keep");
     const filenames = named.documents.map(({ output }) => path.basename(output));
-    assert.deepEqual(filenames, ["photo-jpg 2.pdf", "photo-jpg.pdf", "photo-jpg 3.pdf", "photo-png.pdf"]);
+    assert.deepEqual(filenames, ["photo-jpg 2 2.pdf", "photo-jpg.pdf", "photo.pdf", "photo 2.pdf"]);
     assert.equal(fs.readdirSync(names).length, 4);
     assert.ok(!fs.readdirSync(converted).some((name) => name.startsWith(".ImageFilesToPDF")));
     process.stdout.write("Secondary collisions use deterministic filenames in the destination namespace.\n");

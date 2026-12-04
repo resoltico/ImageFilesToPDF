@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { inspectSelection } = require("../../../src/application/inspection.js");
-const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
+const { IssueError, OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const image = { loader: "pngload", format: "PNG", width: 600, height: 400, bands: 3, pages: 1, orientation: 1, icc: false, interpretation: "srgb" };
 
 function fixture(count = 2, overrides = {}) {
@@ -70,8 +70,9 @@ test("unavailable source facts are refusals with a separate diagnostic", async (
     assert.doesNotMatch(result.rejected[1].reason, /private/u);
 });
 
+const failedClose = new IssueError("Read failed", { issues: [{ code: "operation" }, { code: "cleanup" }] });
 for (const operation of ["fileFacts", "inspect"]) {
-    for (const error of [new UserCanceled(), new TypeError("adapter fault"), new OperationError("wrapped fault", { cause: new TypeError("bridge fault") })]) {
+    for (const error of [new UserCanceled(), new TypeError("adapter fault"), failedClose, new OperationError("wrapped fault", { cause: new TypeError("bridge fault") })]) {
         test(`${operation} does not relabel ${error.name} as a source refusal`, async () => {
             const sample = fixture(1, { [operation]() { throw error; } });
             await assert.rejects(() => inspectSelection(sample.ports, sample.selection), (caught) => caught === error);

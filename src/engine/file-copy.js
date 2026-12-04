@@ -30,4 +30,16 @@ async function copyHandle(input, output, size, checkpoint) {
     return { prefix, stats };
 }
 
-module.exports = { copyHandle };
+async function readFileBlock(input, { position, length }, checkpoint) {
+    const data = Buffer.alloc(length);
+    let offset = 0;
+    while (offset < length) {
+        checkpoint();
+        const { bytesRead } = await input.read(data, offset, length - offset, position + offset);
+        if (!bytesRead) { return data.subarray(0, offset); }
+        offset += bytesRead;
+    }
+    return data;
+}
+
+module.exports = { copyHandle, readFileBlock };

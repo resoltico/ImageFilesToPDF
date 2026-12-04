@@ -26,7 +26,7 @@ function application() {
     return app;
 }
 
-function progressObserver(open = openPanel) {
+function progressObserver(open = openPanel, locale = new Intl.NumberFormat().resolvedOptions().locale) {
     let panel = null;
     let available = true;
     const state = { total: null, last: null, stopped: false, diagnostics: [] };
@@ -44,7 +44,7 @@ function progressObserver(open = openPanel) {
         diagnostics: state.diagnostics,
         progress(event) {
             if (state.stopped) { return; }
-            const { wording, detailText } = progressText(event);
+            const { wording, detailText } = progressText(event, undefined, locale);
             const { done, total } = event;
             const prior = state.last;
             if (prior && prior.wording === wording && prior.detailText === detailText && prior.done === done && state.total === total) { return; }
@@ -100,17 +100,18 @@ function settledOutcome(ports, app, input, progress) {
         let lastContext = null;
         let previous = null;
         let remember = () => undefined;
-        const editor = ports.conversionForm?.(app);
+        const { locale } = new Intl.NumberFormat().resolvedOptions();
+        const editor = ports.conversionForm?.(app, undefined, locale);
         const hooks = {
             progress: progress.progress, stopped: progress.stopped,
-            review(context) { progress.pause(); return ports.review(app, context); },
+            review(context) { progress.pause(); return ports.review(app, { ...context, locale }); },
             acceptSettings(values) { remember(values); },
             destination: editor?.destination,
             preview: editor?.preview,
             settings(context, problems) {
                 progress.pause();
                 lastContext = context ?? lastContext;
-                const values = ports.settings(app, { ...lastContext, diagnostics: progress.diagnostics, destinationReview: Boolean(editor) }, {
+                const values = ports.settings(app, { ...lastContext, locale, diagnostics: progress.diagnostics, destinationReview: Boolean(editor) }, {
                     problems, previous, present: editor && ((bridge, spec) => editor.present(bridge, spec, problems)), onAccept: (save) => { remember = save; }
                 });
                 previous = values;

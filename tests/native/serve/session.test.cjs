@@ -246,7 +246,7 @@ test("paired engine previews exact destinations again after a mode change and wa
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(previews.length, 2);
-    assert.deepEqual(previews.map(({ settings }) => [settings.mode, settings.imageMetadata]), [["combined", "preserve"], ["separate", "strip"]]);
+    assert.deepEqual(previews.map(({ settings }) => [settings.mode, settings.imageMetadata]), [["combined", "strip"], ["separate", "strip"]]);
     assert.equal(path.normalize(previews[0].documents[0].target.path), file);
     assert.equal(path.normalize(previews[1].documents[0].target.path), path.join(output, "photo.pdf"));
     const [{ output: actual }] = result.received.at(-1).receipt.documents;

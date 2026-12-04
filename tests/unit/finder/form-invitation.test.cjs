@@ -24,11 +24,43 @@ test("validation does not replace the output preview", () => {
 test("number prompts give their range, and their unit only when they have one", () => {
     const { CONTROLS } = require("../../../src/finder/quick-action/settings-model.js");
     assert.match(CONTROLS.quality.prompt, /^JPEG quality \(\d+–\d+\):$/u);
-    assert.match(CONTROLS.resolutionLimit.prompt, /^Maximum resolution \(\d+–\d+ ppi\):$/u);
+    assert.match(CONTROLS.resolutionLimit.prompt, /^Maximum resolution \(72–1,017 ppi\):$/u);
     assert.deepEqual(CONTROLS.quality.choices, []);
 });
 
 test("a combined PDF with no known folder lists no save location", () => {
     assert.equal(invitation(previewContext(1), "combined"), "1 image → 1 PDF with 1 page, saved in the source folder");
     assert.equal(invitation(previewContext(1), "separate"), "1 image → 1 single-page PDF, saved in the source folder");
+});
+
+test("the Finder form formats the whole preview sentence in the passed locale", () => {
+    const context = previewContext(123456);
+    const render = (locale) => formSpec(defaultAnswers(), [], { ...context, locale }).fullDetail;
+    assert.equal(render("en-IN"), "1,23,456 images → 1 PDF with 1,23,456 pages, saved in the source folder");
+    assert.equal(render("fr-FR"), "123,456 images → 1 PDF with 123,456 pages, saved in the source folder");
+    assert.equal(context.count, 123456);
+});
+
+test("a Finder settings issue keeps its numeric parameters and renders in the dialog locale", () => {
+    const { settingIssue } = require("../../../src/core/settings.js");
+    const { encodeMessage, decodeMessage } = require("../../../src/finder-wire/protocol.js");
+    const issue = settingIssue("resolutionLimit", 1018);
+    const event = decodeMessage("engine", encodeMessage("engine", { type: "settings-invalid", issues: [issue] }));
+    const [noted] = event.issues;
+    const render = (locale) => formSpec(defaultAnswers(), [{ ...noted, key: "resolutionLimit" }], { ...previewContext(1), locale }).fullDetail;
+    assert.match(render("en-ZA"), /72 to 1\u00a0017\./u);
+    assert.match(render("fr-FR"), /72 to 1,017\./u);
+    assert.equal(noted.params.maximum, 1017);
+    assert.equal(noted.messageId, "settingsInteger");
+});
+
+test("Finder range hints are localized while editable settings contain ungrouped digits", () => {
+    const { readAnswers } = require("../../../src/finder/quick-action/settings-model.js");
+    const answers = { ...defaultAnswers(), resolutionLimit: "1017" };
+    for (const [locale, maximum] of [["en-US", "1,017"], ["en-ZA", "1\u00a0017"], ["fr-FR", "1,017"]]) {
+        const spec = formSpec(answers, [], { locale });
+        const field = spec.rows.find(({ key }) => key === "resolutionLimit");
+        assert.deepEqual([field.hint, field.value, field.maximum], [`72–${maximum} ppi`, "1017", 1017]);
+        assert.equal(readAnswers(answers).settings.resolutionLimit, 1017);
+    }
 });

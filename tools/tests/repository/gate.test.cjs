@@ -145,6 +145,85 @@ function populateGateFixture(folder) {
     symlinkSync(path.join(root, "node_modules"), path.join(folder, "node_modules"), "junction");
 }
 
+function nativeGateFixture(folder) {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const { execFileSync, spawnSync } = require("node:child_process");
+    populateGateFixture(folder);
+    const root = path.resolve(__dirname, "../../..");
+    const git = execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: root, encoding: "utf8" }).trim();
+    const env = { ...process.env, GIT_DIR: git, GIT_WORK_TREE: folder };
+    const run = (args, environment = env) => spawnSync(process.execPath, args, {
+        cwd: folder, env: environment, encoding: "utf8", timeout: 30000
+    });
+    const gate = (...args) => run(["tools/native-coverage.mjs", ...args]);
+    const raw = path.join(folder, "v8");
+    const record = path.join(folder, "diagnostic.json");
+    const prepare = (name) => {
+        const runner = path.join(folder, name);
+        const result = gate("source", runner);
+        assert.equal(result.status, 0, result.stderr);
+        return runner;
+    };
+    const runner = prepare("original.cjs");
+    const binding = fs.readFileSync(`${runner}.subject.json`, "utf8");
+    const sample = run(["--require", "./tools/native-coverage-hook.mjs", runner, "--version"],
+        { ...env, NODE_V8_COVERAGE: raw, IFTP_COVERAGE_RUN: binding });
+    assert.equal(sample.status, 0, sample.stderr);
+    return { runner, record, prepare, gate, diagnose: (selected) => gate("diagnose", raw, record, selected) };
+}
+
+function expectNativeGateRefusal(result, pattern, file) {
+    assert.equal(result.status, 1, file ?? result.stderr);
+    assert.match(result.stderr, pattern, file);
+}
+
+function checkChangedInput(folder, gate, relative) {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const input = path.join(folder, relative);
+    const original = fs.readFileSync(input);
+    fs.appendFileSync(input, "\n");
+    expectNativeGateRefusal(gate.diagnose(gate.runner), /inputs changed during the suite/u, relative);
+    fs.writeFileSync(input, original);
+}
+
+function checkVersionOnly(folder, gate) {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const diagnostic = JSON.parse(fs.readFileSync(gate.record, "utf8"));
+    const records = path.join(folder, "records");
+    const producer = "macos-coverage";
+    const destination = path.join(records, `native-coverage-${producer}`);
+    fs.mkdirSync(destination, { recursive: true });
+    const verification = { ...diagnostic, subject: diagnostic.run.subject, producer,
+        facts: { platform: "darwin", arch: "arm64", suite: "macos" }, run: { ...diagnostic.run, producer } };
+    fs.writeFileSync(path.join(destination, "coverage.json"), JSON.stringify(verification));
+    expectNativeGateRefusal(gate.gate("gate", records), /Missing or invalid native suite completion: macos/u);
+}
+
+test("native raw coverage is bound to the collected run and a version probe is diagnostic", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const { tmpdir } = require("node:os");
+    using fixture = fs.mkdtempDisposableSync(path.join(tmpdir(), "iftp-qualification-"));
+    const gate = nativeGateFixture(fixture.path);
+    expectNativeGateRefusal(gate.diagnose(gate.prepare("same-input.cjs")), /different qualification run/u);
+    for (const relative of ["tests/native/cli/cli.test.cjs", "tests/native/engine/line-helper.test.cjs",
+        "tests/native/engine/platform.test.cjs", "tests/native/engine/processes.test.cjs",
+        "tests/integration/lib/receipt.cjs", ".github/workflows/native-cli.yml", "src/cli/entry.js"]) {
+        checkChangedInput(fixture.path, gate, relative);
+    }
+    const input = path.join(fixture.path, "tests/native/cli/cli.test.cjs");
+    const original = fs.readFileSync(input);
+    fs.appendFileSync(input, "\n");
+    expectNativeGateRefusal(gate.diagnose(gate.prepare("changed-input.cjs")), /different qualification run/u);
+    fs.writeFileSync(input, original);
+    const measured = gate.diagnose(gate.runner);
+    assert.equal(measured.status, 0, measured.stderr);
+    checkVersionOnly(fixture.path, gate);
+});
+
 function requiredGate(cwd) {
     const { spawnSync } = require("node:child_process");
     return spawnSync(process.execPath, ["tools/lint.mjs"], {

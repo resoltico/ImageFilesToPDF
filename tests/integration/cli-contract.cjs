@@ -165,7 +165,7 @@ function placementAndNaming(pdf) {
     assert.match(qdf,/ rg .* re [Bf]/u,"vector page background");
     const separate=at("separate.json");fs.writeFileSync(separate,JSON.stringify({...settings,mode:"separate"}));
     const names=convert(0,["photo.jpg","photo.png"],separate).documents.map((document)=>path.basename(document.output)).sort();
-    assert.deepEqual(names,["photo-jpg.pdf","photo-png.pdf"]);
+    assert.deepEqual(names,["photo 3.pdf","photo 4.pdf"]);
     fs.mkdirSync(at("single separate"));fs.copyFileSync(at("photo.jpg"),at("single separate/photo.jpg"));
     assert.equal(path.basename(saved(convert(0,["single separate/photo.jpg"],separate))),"photo.pdf");
     assert.equal(path.basename(saved(convert(0,["single separate/photo.jpg"],separate))),"photo 2.pdf");

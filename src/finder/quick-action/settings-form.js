@@ -101,7 +101,7 @@ function collectSettings(
 
     if (outcome.settings) { return outcome.settings; }
     if (opening.problems?.length) {
-        const detail = issueMessages(opening.problems);
+        const detail = issueMessages(opening.problems, opening.context.locale);
         const response = showDetails(app, { title: APP_NAME, detail, buttons: ["Correct Settings", "Cancel"] }, null);
         if (response !== 0) { throw new UserCanceled(); }
     }

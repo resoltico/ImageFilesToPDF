@@ -22,7 +22,8 @@ function runtimeUnavailableIssue(found) {
     const id = found.length > 0 ? "runtimeUnavailableFound" : "runtimeUnavailable";
     const list = formatList(found.map(({ path, version }) =>
         version ? message("runtimePathVersion", { path, version }) : displayPath(path)));
-    return { ...issueMessage("runtime-unavailable", "setup", id, { ...params, list, guide: INSTALL_GUIDES.darwin }), params };
+    const messageParams = { ...params, list, guide: INSTALL_GUIDES.darwin };
+    return { ...issueMessage("runtime-unavailable", "setup", id, messageParams), params, messageParams };
 }
 
 module.exports = { supportsNode, runtimeUnavailableIssue };

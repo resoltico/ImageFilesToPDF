@@ -24,8 +24,7 @@ function posixDownloads(home) {
     return platform === "darwin" ? path.join(home, "Downloads") : linuxDownloads(home);
 }
 
-async function locations(files, windows) {
-    const home = os.homedir();
+async function downloadsDirectory(files, windows, home) {
     const configured = windows ? await windows.downloads() : posixDownloads(home);
     const absolute = windows ? isDriveAbsolute(configured ?? "") : typeof configured === "string" && path.posix.isAbsolute(configured);
     const directory = absolute ? standardize(configured) : null;
@@ -34,7 +33,12 @@ async function locations(files, windows) {
         try { if (files.checked(directory).kind === "directory") { downloads = `${directory}/`; } }
         catch (error) { if (error.code !== "ENOENT" && error.code !== "ENOTDIR") { throw error; } }
     }
-    return { root: workspaceRoot(home), downloads };
+    return downloads;
+}
+
+function locations(files, windows) {
+    const home = os.homedir();
+    return { root: workspaceRoot(home), downloads: () => downloadsDirectory(files, windows, home) };
 }
 
 module.exports = { locations };

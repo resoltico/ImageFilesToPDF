@@ -34,7 +34,7 @@ function cli(env, ...args) {
 
 function image(directory, name) {
     const file = path.join(directory, name);
-    fs.writeFileSync(file, pngFixtures().single);
+    fs.writeFileSync(file, pngFixtures().still);
     return file;
 }
 
@@ -45,7 +45,7 @@ test("the built CLI reports an automatic collision before it publishes under the
     const numbered = path.join(root, "page 2.pdf");
     fs.writeFileSync(held, "occupied");
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [source], destination: { kind: "beside-sources" } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "beside-sources" } }));
     const preview = cli(env, "machine", "plan", "--request", request);
     assert.equal(preview.status, 0, preview.stderr);
     assert.deepEqual(JSON.parse(preview.stdout).plan.documents[0].target, { kind: "automatic", path: held, occupancy: "occupied" });
@@ -65,7 +65,7 @@ test("valid replacement-character names round-trip through directory, file URL a
     const destination = path.join(root, "output-\uFFFD.pdf");
     const request = path.join(root, "request.json");
     for (const input of [album, pathToFileURL(source).href, source]) {
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [input], destination: { kind: "file", path: destination } }));
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [input], destination: { kind: "file", path: destination } }));
         const run = cli(env, "machine", "plan", "--request", request);
         assert.equal(run.status, 0, run.stdout + run.stderr);
         assert.deepEqual(JSON.parse(run.stdout).plan.documents[0], {
@@ -87,11 +87,11 @@ test("Linux refuses undecodable siblings visibly and partial conversion selects 
     fs.mkdirSync(album);
     const source = image(album, "photo-\uFFFD.png");
     const undecodable = Buffer.concat([Buffer.from(`${album}/photo-`), Buffer.from([255]), Buffer.from(".png")]);
-    fs.writeFileSync(undecodable, pngFixtures().single);
+    fs.writeFileSync(undecodable, pngFixtures().still);
     try {
         const destination = path.join(album, "output.pdf");
         const request = path.join(root, "request.json");
-        const value = { schemaVersion: 1, inputs: [album], destination: { kind: "file", path: destination } };
+        const value = { schemaVersion: 2, inputs: [album], destination: { kind: "file", path: destination } };
         fs.writeFileSync(request, JSON.stringify(value));
         const strict = cli(env, "machine", "convert", "--request", request);
         assert.equal(strict.status, 1, strict.stdout + strict.stderr);

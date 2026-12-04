@@ -5,8 +5,8 @@ const { headline, reportText } = require("../../core/run-report.js");
 const { displayPath } = require("../../core/display-path.js");
 
 // The dialog adds the version after the elapsed time; the command line has --version for that.
-function completionMessage(result, includeHeadline = true) {
-    return [reportText(result, includeHeadline), `${APP_NAME} ${VERSION}`].join("\n\n");
+function completionMessage(result, includeHeadline, locale) {
+    return [reportText(result, includeHeadline, displayPath, locale), `${APP_NAME} ${VERSION}`].join("\n\n");
 }
 
 function revealOutputs(paths) {
@@ -34,7 +34,7 @@ function technicalDetails(result) {
         .filter(hasDiagnostic).flatMap((entry) => diagnosticLines(entry)).join("\n");
 }
 
-function showCompletion(app, result, reveal = revealOutputs) {
+function showCompletion(app, result, reveal = revealOutputs, locale = new Intl.NumberFormat().resolvedOptions().locale) {
     const { showDetails } = require("./details-dialog.js");
     const summary = summarizeRun(result);
     const diagnostics = technicalDetails(result);
@@ -43,7 +43,7 @@ function showCompletion(app, result, reveal = revealOutputs) {
     // Details is a detour, not an ending: reading it must not take away Show
     // in Finder, so the summary returns until it is dismissed another way.
     for (;;) {
-        const response = showDetails(app, { title: APP_NAME, summary: headline(summary), detail: completionMessage(result, false), fallbackDetail: completionMessage(result), buttons });
+        const response = showDetails(app, { title: APP_NAME, summary: headline(summary, locale), detail: completionMessage(result, false, locale), fallbackDetail: completionMessage(result, true, locale), buttons });
         if (buttons[response] !== "Details") {
             if (buttons[response] === "Show in Finder") { reveal(paths); }
             return;

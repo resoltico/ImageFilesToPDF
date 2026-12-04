@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("../../../src/backend/metadata.js");
 const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\n";
-const expected = { loader: "jpegload", format: "JPEG", gainMap: false, width: 400, height: 200, bands: 3, orientation: 1, pages: 1, icc: false, interpretation: "srgb" };
+const expected = { loader: "jpegload", format: "JPEG", gainMap: false, width: 400, height: 200, bands: 3, orientation: 1, pages: undefined, icc: false, interpretation: "srgb" };
 
 function header(path, fields = base) {
     return `${path}: 400x200 uchar, 3 bands, srgb, jpegload\n${fields.split("\n").filter(Boolean).map((line) => `${path}: ${line}`).join("\n")}\n`;
@@ -69,7 +69,7 @@ test("direct optional-field responses override printable-dump claims and restore
     const raw = { ...expected, orientation: 6, pages: 99, icc: true };
     assert.equal(optionalValue(raw, "orientation", undefined).orientation, 1);
     assert.equal(optionalValue(raw, "orientation", "8\r").orientation, 8);
-    assert.equal(optionalValue(raw, "n-pages", undefined).pages, 1);
+    assert.equal(optionalValue(raw, "n-pages", undefined).pages, undefined);
     assert.equal(optionalValue(raw, "n-pages", "2").pages, 2);
     assert.equal(optionalValue(raw, "icc-profile-data", undefined).icc, false);
     assert.equal(optionalValue(raw, "icc-profile-data", "cHJvZmlsZQ==").icc, true);

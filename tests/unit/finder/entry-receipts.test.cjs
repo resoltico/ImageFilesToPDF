@@ -1,14 +1,18 @@
 "use strict";
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { runQuickAction } = require("../../../src/finder/quick-action/main.js");
 const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
-const { reportResult, reportNoImages } = require("../../../src/finder/quick-action/reporting.js");
 const { reviewSelection } = require("../../../src/finder/quick-action/settings-review.js");
 const { chooseSettings } = require("../../../src/finder/quick-action/settings-form.js");
 const { previewContext } = require("../ports/preview-context.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 const { createFakeObjC } = require("../ports/fake-objc.cjs");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/finder/quick-action/main.js"),
+        require("../../../src/finder/quick-action/reporting.js"));
+});
 
 function fixture({ executables } = {}) {
     const app = createFakeApp();
@@ -21,7 +25,7 @@ function fixture({ executables } = {}) {
         application: () => app,
         openProgress: () => ({ diagnostics: [], pause: () => undefined, close() { events.push("closed"); } }),
         collect: collectInvocation, review: reviewSelection, settings: chooseSettings,
-        result(host, outcome) { events.push("result"); return reportResult(host, outcome); },
+        result(host, outcome) { events.push("result"); return loaded.reportResult(host, outcome); },
         runEngine(items, hooks) {
             if (executables?.length === 0) { return receipt([], [{ code: "tool-missing", stage: "setup", message: "A required tool was unavailable.", diagnostic: { message: "Probe failed." } }]); }
             const files = items.filter((item) => item.endsWith(".png"));
@@ -33,7 +37,7 @@ function fixture({ executables } = {}) {
             return { ...receipt([{ state: "saved", sources: files, output: "/source.pdf", pages: 1, issues: [] }]), reviewed: rejected.length > 0 };
         }
     };
-    return { ...bridge, app, events, run: (input) => runQuickAction(input, ports) };
+    return { ...bridge, app, events, run: (input) => loaded.runQuickAction(input, ports) };
 }
 
 test("interactive Create produces no return value or stray text output",async ()=>{
@@ -99,7 +103,7 @@ test("no-image native dialogs show one headline and retain actionable details",(
     for(const files of [[],["/notes.txt"]]) {
         const context=fixture();
         const rejected=files.map((path)=>({path,reason:"unsupported"}));
-        assert.equal(reportNoImages(context.app, { rejected, diagnostics: [] }),undefined);
+        assert.equal(loaded.reportNoImages(context.app, { rejected, diagnostics: [] }),undefined);
         const [alert]=context.state.alerts;
         const headline=files.length>0 ? "Nothing to convert." : "No images selected.";
         assert.equal(alert.informativeText,headline);

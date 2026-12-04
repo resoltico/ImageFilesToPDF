@@ -34,8 +34,9 @@ function pngFixtures() {
     // Alter the stored metadata CRC while preserving the still image bytes.
     badCount[badCount.length - 1] += 1;
     return {
-        single: image(animation(1), control(0), staticData),
-        multiple: image(animation(2), control(0), staticData, control(1), frame(2)),
+        still: image(staticData),
+        oneFrame: image(animation(1), control(0), staticData),
+        twoFrames: image(animation(2), control(0), staticData, control(1), frame(2)),
         separateDefault: image(animation(1), staticData, control(0), frame(1)),
         malformed: image(badCount, staticData)
     };

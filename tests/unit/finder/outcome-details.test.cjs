@@ -4,10 +4,14 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const { runOutcome, issuesOf }=require("../../../src/core/outcomes.js");
 const { sourceIssues }=require("../../../src/core/source-policy.js");
-const { completionMessage }=inspectModule(require.resolve("../../../src/finder/quick-action/completion.js"), ["completionMessage"]);
 const { showDetails } = require("../../../src/finder/quick-action/details-dialog.js");
 const { displayPath } = require("../../../src/core/display-path.js");
 const { detailPages } = inspectModule(require.resolve("../../../src/finder/quick-action/details-dialog.js"), ["detailPages"]);
+
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded, inspectModule(require.resolve("../../../src/finder/quick-action/completion.js"), ["completionMessage"]));
+});
 const { createFakeObjC }=require("../ports/fake-objc.cjs");
 const { createFakeApp }=require("../ports/fake-app.cjs");
 
@@ -27,7 +31,7 @@ test("recovery and prepared pages cannot be mistaken for publication",()=>{
     const result={...runOutcome(documents,[{name:"link",reason:"refused"}],[{message:"setup"}]),elapsedMs: 3000, duplicates: [{ path: "/p/other.png", admitted: "/p/each.png", kind: "image" }],
         skipped: [{ path: "/p/notes.txt", code: "unsupported-format" }, { path: "/p/.hidden.png", code: "hidden" }]};
     result.diagnostics.push({code:"observer-fault",message:"optional progress"});
-    const message=completionMessage(result);
+    const message=loaded.completionMessage(result);
     assertOutcomeText(message);
     assert.match(message,/Not included from your selection:/u);
     assert.match(message,/^1 PDF saved; 1 PDF recovered; 1 PDF failed; 1 PDF not started; 1 refused input; 1 duplicate; 2 skips\.$/mu);
@@ -225,7 +229,7 @@ test("completion labels outputs, failures, recoveries and original refusals with
         { state: "recovered", sources: ["/kept.png"], recovery: "/Downloads/kept.pdf", issues: [] },
         { state: "not-started", sources: ["/unattempted.png"], issues: [] }
     ], [{ path: "/a/same.gif", reason: "unsupported" }, { path: "/b/same.gif", reason: "unsupported" }]);
-    const text = completionMessage(value);
+    const text = loaded.completionMessage(value);
     for (const expected of ["Finished with issues.", "Saved to:", "saved.pdf", "/bad.png: damaged", "/Downloads/kept.pdf", "Not started: 1", "/a/same.gif", "/b/same.gif"]) { assert.ok(text.includes(expected), expected); }
     assert.doesNotMatch(text, /private stack|unattempted|diagnostic/u);
 });

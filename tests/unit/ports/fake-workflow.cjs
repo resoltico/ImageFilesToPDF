@@ -38,8 +38,6 @@ function exactFixture(options = {}) {
         directoryIdentity: () => "directory",
         inspectParent: () => "directory",
         occupied: () => false,
-        groups: (sources) => sources.map((unused, index) => index),
-        distinct: (folder, id, targets) => targets,
         ...options
     };
     return { app, caps: { ...caps, destinationNames: names }, operations: { ...app.operations, resolvePath: (value) => value } };

@@ -48,6 +48,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
         }
     } finally {
         finishing = true;
+        protocol.accept({ type: "work-closed" });
         read.close();
         await incoming;
         try { commands.close(); }

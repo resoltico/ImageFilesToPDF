@@ -25,8 +25,8 @@ test("message paths are isolated before interpolation and structured values stay
     assert.deepEqual(issue.params, { path });
     assert.equal(issue.message, "The requested PDF destination is occupied: \u2068/in/دفتر-אב\\u{a}.pdf\u2069.");
     assert.equal(message("validationUnconfirmed", { path }), "Validation was not confirmed; the candidate PDF remains here:\n\u2068/in/دفتر-אב\\u{a}.pdf\u2069");
-    assert.equal(message("destinationComparisonUnavailableAtPath", { folder: "/tmp/a\n" }),
-        "Output names could not be compared in this destination: /tmp/a\\u{a}");
+    assert.equal(message("destinationUnavailable", { path: "/tmp/a\n" }),
+        "The destination directory could not be verified: /tmp/a\\u{a}.");
     assert.equal(message("destinationDirectoryUnverified", { directory: "/tmp/a\n" }),
         "The destination directory could not be verified: /tmp/a\\u{a}");
     assert.equal(message("selectionDuplicate", { path: "/other", admitted: "/tmp/a\n" }), "Duplicate /other (using /tmp/a\\u{a}).");

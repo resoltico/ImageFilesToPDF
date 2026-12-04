@@ -140,9 +140,25 @@ async function runScenario(fixture, mode, expected) {
     process.stdout.write(`${JSON.stringify({ mode, initialDisposition: expected, restored, hostExit: result.status, engineStatus: receipt.issues.at(-1).diagnostic.status, remainingChildren })}\n`);
 }
 
+function verifySourcePairing(identity) {
+    assert.match(identity, /^[\da-f]+$/u);
+    const entry = JSON.stringify(path.join(root, "src/serve/entry.js"));
+    for (const [definition, expected] of [["", "source"], [`globalThis.iftpWireIdentity = ${JSON.stringify(identity)};`, identity]]) {
+        const run = spawnSync(process.execPath, ["-e", `${definition}require(${entry});`, "--", "--serve"],
+            { input: "", encoding: "utf8", timeout: 15000 });
+        assert.ifError(run.error);
+        assert.equal(run.status, 1, run.stderr);
+        assert.match(run.stderr, /did not complete the session/u);
+        assert.deepEqual(JSON.parse(run.stdout), {
+            type: "hello", version: require("../../src/core/product.js").VERSION, runtime: process.versions.node, identity: expected
+        });
+    }
+}
+
 async function main() {
     const { embeddedEngineIn } = await import("../../tools/embedded-engine.mjs");
     const bundle = embeddedEngineIn(fs.readFileSync(process.env.IFTP_TEST_FINDER ?? path.join(root, "dist/Image-Files-to-PDF.jxa"), "utf8"), 2022);
+    verifySourcePairing(bundle.identity);
     using probe = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-finder-pipe-"));
     const fixture = makeFixture(probe.path);
     await buildHarness(fixture.entry, bundle);

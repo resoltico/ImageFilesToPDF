@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { crc32 } = require("node:zlib");
-const { countPng } = require("../../../src/core/png-count.js");
+const { inspectPng } = require("../../../src/core/png-count.js");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
 
 const signature = Buffer.from("89504e470d0a1a0a", "hex");
@@ -43,24 +43,27 @@ function reader(bytes) {
 
 function images(...chunks) {
     const bytes = Buffer.concat([signature, ...chunks]);
-    return countPng(reader(bytes), bytes.length);
+    return inspectPng(reader(bytes), bytes.length).count;
 }
 
 test("a static PNG and each valid APNG default-image arrangement count as images", () => {
-    const { single, multiple, separateDefault } = pngFixtures();
-    for (const [bytes, count] of [[single, 1], [multiple, 2], [separateDefault, 2]]) {
-        assert.equal(countPng(reader(bytes), bytes.length), count);
+    const { still: staticPng, oneFrame: animated, twoFrames, separateDefault } = pngFixtures();
+    assert.deepEqual(inspectPng(reader(staticPng), staticPng.length), { kind: "still", count: 1 });
+    for (const [bytes, count] of [[animated, 1], [twoFrames, 2], [separateDefault, 2]]) {
+        assert.deepEqual(inspectPng(reader(bytes), bytes.length), { kind: "sequence", count });
     }
+    const oneFrame = Buffer.concat([signature, head, declare(1), control(), still, end]);
+    assert.deepEqual(inspectPng(reader(oneFrame), oneFrame.length), { kind: "sequence", count: 1 });
     assert.equal(images(head, empty, still, ancillary, end), 1);
     assert.equal(images(head, declare(2), control(), empty, still, control({ sequence: 1, width: 1, height: 1, left: 2, top: 1, dispose: 2, blend: 1 }),
         frame(2, Buffer.alloc(0)), frame(3), end), 2);
 });
 
 test("truncated reads, signatures, chunk lengths and framing fail closed", () => {
-    for (const size of [-1, 3, 8.5, 8]) { assert.throws(() => countPng(reader(Buffer.alloc(0)), size), /image count could not be verified/u); }
-    assert.throws(() => countPng(reader(Buffer.alloc(8)), 8), /image count could not be verified/u);
+    for (const size of [-1, 3, 8.5, 8]) { assert.throws(() => inspectPng(reader(Buffer.alloc(0)), size), /structure could not be verified/u); }
+    assert.throws(() => inspectPng(reader(Buffer.alloc(8)), 8), /structure could not be verified/u);
     const { malformed } = pngFixtures();
-    assert.throws(() => countPng(reader(malformed), malformed.length), /image count could not be verified/u);
+    assert.throws(() => inspectPng(reader(malformed), malformed.length), /structure could not be verified/u);
     for (const parts of [
         [head, still], [head, still, end, ancillary], [still, end], [head, head, still, end],
         [head, chunk("bad!"), still, end], [head, words(0x80000000), Buffer.from("tEXt"), still, end],
@@ -68,7 +71,7 @@ test("truncated reads, signatures, chunk lengths and framing fail closed", () =>
         [chunk("IHDR", Buffer.concat([words(0, 2), dimensions.subarray(8)])), still, end],
         [chunk("IHDR", Buffer.concat([words(3, 0), dimensions.subarray(8)])), still, end],
         [head, empty, end], [head, still, ancillary, still, end]
-    ]) { assert.throws(() => images(...parts), /image count could not be verified/u); }
+    ]) { assert.throws(() => images(...parts), /structure could not be verified/u); }
 });
 
 test("invalid frame metadata or payload ordering never falls back to one image", () => {
@@ -79,9 +82,9 @@ test("invalid frame metadata or payload ordering never falls back to one image",
         [declare(1), frame(0), still], [declare(1), still, frame(0)], [declare(1), still, control(), chunk("fdAT", Buffer.from([1]))],
         [declare(1), still, control(), frame(2)], [declare(1), still, control(), frame(1, Buffer.alloc(0))],
         [declare(2), still, control(), control({ sequence: 1 }), frame(2)]
-    ]) { assert.throws(() => images(head, ...parts, end), /image count could not be verified/u); }
+    ]) { assert.throws(() => images(head, ...parts, end), /structure could not be verified/u); }
     for (const options of [{ width: 0 }, { height: 0 }, { left: 1 }, { top: 1 }, { dispose: 3 }, { blend: 2 }, { width: 2 }, { height: 1 }]) {
-        assert.throws(() => images(head, declare(1), control(options), still, end), /image count could not be verified/u);
+        assert.throws(() => images(head, declare(1), control(options), still, end), /structure could not be verified/u);
     }
 });
 
@@ -89,11 +92,11 @@ test("invalid frame metadata or payload ordering never falls back to one image",
 function checkedReads(bytes, fileSize = bytes.length) {
     const source = reader(bytes);
     const reads = [];
-    const count = () => countPng({ checksum: crc32, read(offset, size) {
+    const count = () => inspectPng({ checksum: crc32, read(offset, size) {
         reads.push([offset, size]);
         assert.ok(offset + size <= fileSize, "The parser attempted to read beyond the supplied file size.");
         return source.read(offset, size);
-    } }, fileSize);
+    } }, fileSize).count;
     return { count, reads };
 }
 
@@ -106,12 +109,12 @@ test("untrusted sizes and signature bytes are refused before chunk inspection", 
         [bad, bad.length, [[0, 8]]]
     ]) {
         const probe = checkedReads(bytes, size);
-        assert.throws(probe.count, /image count could not be verified/u);
+        assert.throws(probe.count, /structure could not be verified/u);
         assert.deepEqual(probe.reads, reads);
     }
-    assert.throws(() => countPng({
+    assert.throws(() => inspectPng({
         read: (position, size) => valid.subarray(position, position + size - Number(position === 0)), checksum: crc32
-    }, valid.length), /image count could not be verified/u);
+    }, valid.length), /structure could not be verified/u);
 });
 
 test("header and complete animation inputs cannot hide bad control sizes or checksums", () => {
@@ -124,28 +127,28 @@ test("header and complete animation inputs cannot hide bad control sizes or chec
         [head, declare(1), declare(1), control(), still, end],
         [head, declare(1), still, declare(1), control(), frame(1), end]
     ]) {
-        assert.throws(() => images(...chunks), /image count could not be verified/u);
+        assert.throws(() => images(...chunks), /structure could not be verified/u);
     }
 });
 
 test("a partial frame must fit its canvas even after the default image", () => {
     for (const options of [{ width: 0 }, { height: 0 }, { width: 2, left: 2 }, { height: 1, top: 2 }]) {
-        assert.throws(() => images(head, declare(1), still, control(options), frame(1), end), /image count could not be verified/u);
+        assert.throws(() => images(head, declare(1), still, control(options), frame(1), end), /structure could not be verified/u);
     }
     // An fdAT before any matching frame cannot contribute data to a later frame.
-    assert.throws(() => images(head, declare(1), still, frame(0), control({ sequence: 1 }), frame(2), end), /image count could not be verified/u);
-    assert.throws(() => images(head, declare(1), control(), frame(1), still, end), /image count could not be verified/u);
+    assert.throws(() => images(head, declare(1), still, frame(0), control({ sequence: 1 }), frame(2), end), /structure could not be verified/u);
+    assert.throws(() => images(head, declare(1), control(), frame(1), still, end), /structure could not be verified/u);
 });
 
 test("chunk headers and control bytes are refused before out-of-range I/O", () => {
     const prefix = Buffer.concat([signature, head, still]);
     const notAHeader = checkedReads(Buffer.concat([prefix, end]), prefix.length + 11);
-    assert.throws(notAHeader.count, /image count could not be verified/u);
+    assert.throws(notAHeader.count, /structure could not be verified/u);
     assert.ok(notAHeader.reads.every(([position]) => position < prefix.length));
     const extent = Buffer.concat([signature, head, declare(1), still]);
     const animationStart = signature.length + head.length;
     const incomplete = checkedReads(extent, animationStart + 19);
-    assert.throws(incomplete.count, /image count could not be verified/u);
+    assert.throws(incomplete.count, /structure could not be verified/u);
     assert.deepEqual(incomplete.reads.at(-1), [animationStart, 8]);
 });
 
@@ -162,20 +165,20 @@ test("the PNG maximum chunk size is inclusive and larger chunks fail before a se
         return { source, size: endStart + end.length };
     }
     const max = mock(0x7fffffff);
-    assert.equal(countPng(max.source, max.size), 1);
+    assert.deepEqual(inspectPng(max.source, max.size), { kind: "still", count: 1 });
     const tooLarge = mock(0x80000000);
-    assert.throws(() => countPng(tooLarge.source, tooLarge.size), /image count could not be verified/u);
+    assert.throws(() => inspectPng(tooLarge.source, tooLarge.size), /structure could not be verified/u);
 });
 
 test("the parser refuses excess frames and too-short frame data before reading their contents", () => {
     const base = Buffer.concat([signature, head, declare(1), control(), still]);
     const extra = checkedReads(Buffer.concat([base, control({ sequence: 1 }), end]));
-    assert.throws(extra.count, /image count could not be verified/u);
+    assert.throws(extra.count, /structure could not be verified/u);
     assert.deepEqual(extra.reads.at(-1), [base.length, 8]);
 
     const animation = Buffer.concat([signature, head, declare(1), still, control()]);
     const short = checkedReads(Buffer.concat([animation, chunk("fdAT", Buffer.alloc(3)), end]));
-    assert.throws(short.count, /image count could not be verified/u);
+    assert.throws(short.count, /structure could not be verified/u);
     assert.deepEqual(short.reads.at(-1), [animation.length, 8]);
 });
 
@@ -185,17 +188,17 @@ test("an excessive declared frame count is refused before the next chunk", () =>
     const max = declare(131072);
     const excess = checkedReads(Buffer.concat([prefix, above, still, end]));
     const boundary = checkedReads(Buffer.concat([prefix, max, still, end]));
-    assert.throws(excess.count, /image count could not be verified/u);
-    assert.throws(boundary.count, /image count could not be verified/u);
+    assert.throws(excess.count, /structure could not be verified/u);
+    assert.throws(boundary.count, /structure could not be verified/u);
     assert.deepEqual(excess.reads.at(-1), [prefix.length + 8, 12]);
     assert.deepEqual(boundary.reads.at(-1), [prefix.length + max.length + still.length + 8, 4]);
 });
 
 test("a later frame control needs the earlier frame's own data, not the default image's", () => {
     // The default image is not a frame here, so IDAT data cannot complete frame 0.
-    assert.throws(() => images(head, declare(2), still, control(), control({ sequence: 1 }), frame(2), end), /image count could not be verified/u);
+    assert.throws(() => images(head, declare(2), still, control(), control({ sequence: 1 }), frame(2), end), /structure could not be verified/u);
 });
 
 test("with a default frame, every later frame still needs its own data", () => {
-    assert.throws(() => images(head, declare(2), control(), still, control({ sequence: 1 }), end), /image count could not be verified/u);
+    assert.throws(() => images(head, declare(2), control(), still, control({ sequence: 1 }), end), /structure could not be verified/u);
 });

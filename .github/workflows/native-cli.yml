@@ -48,13 +48,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - run: npm install --global "$(node --print 'require("./package.json").packageManager')"
-      - run: npm ci --ignore-scripts
+          package-manager-cache: false
+      - uses: ./.github/actions/qa-dependencies
       - run: npm run check-dist
       - run: mkdir npm-package && node tools/npm-package.mjs npm-package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: npm-package
+          name: npm-package-attempt-${{ github.run_attempt }}
           path: npm-package/
           if-no-files-found: error
 
@@ -77,52 +77,41 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - run: npm install --global "$(node --print 'require("./package.json").packageManager')"
-      - run: npm ci --ignore-scripts
+          package-manager-cache: false
+      - uses: ./.github/actions/qa-dependencies
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest != ''
         with:
-          name: release-dist
+          name: release-dist-attempt-${{ github.run_attempt }}
           path: release
       - name: Verify the downloaded release candidate
         if: inputs.candidate-digest != ''
         env:
           CANDIDATE_DIGEST: ${{ inputs.candidate-digest }}
         run: node tools/release-candidate.mjs verify release "$CANDIDATE_DIGEST"
-      - run: docker build -t iftp-native - < tests/integration/linux-native.Dockerfile
-      - name: Run the source and record coverage
-        if: inputs.coverage
-        run: |
-          cli="$RUNNER_TEMP/Image-Files-to-PDF.cjs"
-          node tools/native-coverage.mjs source "$cli"
-          echo "IFTP_TEST_CLI=$cli" >> "$GITHUB_ENV"
-          mkdir -m 777 "$RUNNER_TEMP/v8"
-          echo "NODE_V8_COVERAGE=$RUNNER_TEMP/v8" >> "$GITHUB_ENV"
+      - run: docker build --no-cache -t iftp-native - < tests/integration/linux-native.Dockerfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !inputs.coverage && inputs.candidate-digest == '' }}
         with:
-          name: npm-package
+          name: npm-package-attempt-${{ github.run_attempt }}
           path: npm-package
       # Native runs use a read-only checkout and explicit CLI entry point.
       - name: Verify the selected CLI on Linux
+        if: ${{ !inputs.coverage }}
         run: |
-          coverage=()
-          if [ -n "${NODE_V8_COVERAGE:-}" ]; then
-            coverage=(-e NODE_V8_COVERAGE -v "$NODE_V8_COVERAGE:$NODE_V8_COVERAGE" -v "$IFTP_TEST_CLI:$IFTP_TEST_CLI:ro")
-          fi
-          docker run --rm -v "$PWD:$PWD:ro" -v /tmp -w "$PWD" -e IFTP_TEST_CLI "${coverage[@]}" iftp-native sh -ec '
+          docker run --rm -v "$PWD:$PWD:ro" -v /tmp -w "$PWD" -e IFTP_TEST_CLI iftp-native sh -ec '
             uname -m
             df -T /tmp /dev/shm
             node --version
             vips --version
             pdfcpu version
-            IFTP_SECOND_VOLUME=/dev/shm node tests/integration/native-cli.cjs
+            node tests/integration/native-cli.cjs --case-set full --second-volume /dev/shm
             node tests/integration/redesign.cjs
             python3 tests/integration/posix-process.py
             node --test "tests/native/**/*.test.cjs"
           '
-          docker run --rm --user node -v "$PWD:$PWD:ro" -w "$PWD" -e IFTP_TEST_CLI "${coverage[@]}" iftp-native \
-            python3 tests/integration/linux-recovery.py
+          docker run --rm --user node -v "$PWD:$PWD:ro" -w "$PWD" -e IFTP_TEST_CLI iftp-native \
+            sh -ec 'python3 tests/integration/linux-recovery.py && node --test tests/integration/foundations.cjs'
       - name: Install and run the npm package with the image's own npm
         if: ${{ !inputs.coverage }}
         env:
@@ -132,20 +121,20 @@ jobs:
             npm --version
             node tests/integration/npm-route.cjs "$1"/image-files-to-pdf-*.tgz
           ' sh "$PACKAGE_FOLDER"
-      - name: Keep the coverage record
+      - name: Qualify native coverage on Linux
         if: inputs.coverage
-        # The container's processes wrote their records as root.
         env:
           PRODUCER: ${{ matrix.name }}
         run: |
+          mkdir -p "$RUNNER_TEMP/native-coverage"
+          docker run --rm -v "$PWD:$PWD:ro" -v "$RUNNER_TEMP/native-coverage:/qualification" -w "$PWD" iftp-native \
+            node tools/native-coverage.mjs collect "$PRODUCER" /qualification/native-run
           git diff --exit-code HEAD -- dist/
-          sudo chown -R "$(id -u):$(id -g)" "$NODE_V8_COVERAGE"
-          node tools/native-coverage.mjs record "$NODE_V8_COVERAGE" coverage.json "$IFTP_TEST_CLI" "$PRODUCER"
       - if: inputs.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-coverage-${{ matrix.name }}
-          path: coverage.json
+          name: native-coverage-${{ matrix.name }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-coverage/native-run/coverage.json
           if-no-files-found: error
       - name: Verify the candidate after native tests
         if: inputs.candidate-digest != ''
@@ -175,12 +164,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - run: npm install --global (node --print "require('./package.json').packageManager")
-      - run: npm ci --ignore-scripts
+          package-manager-cache: false
+      - uses: ./.github/actions/qa-dependencies
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest != ''
         with:
-          name: release-dist
+          name: release-dist-attempt-${{ github.run_attempt }}
           path: release
       - name: Verify the downloaded release candidate
         if: inputs.candidate-digest != ''
@@ -188,15 +177,8 @@ jobs:
           CANDIDATE_DIGEST: ${{ inputs.candidate-digest }}
         run: node tools/release-candidate.mjs verify release $env:CANDIDATE_DIGEST
       - run: ./tests/integration/windows-tools.ps1
-      - name: Run the source and record coverage
-        if: inputs.coverage
-        run: |
-          $cli = Join-Path $env:RUNNER_TEMP 'Image-Files-to-PDF.cjs'
-          node tools/native-coverage.mjs source $cli
-          "IFTP_TEST_CLI=$cli" >> $env:GITHUB_ENV
-          $directory = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'v8')
-          "NODE_V8_COVERAGE=$($directory.FullName)" >> $env:GITHUB_ENV
       - name: Verify Windows, NTFS, tools and PowerShell transport
+        if: ${{ !inputs.coverage }}
         run: |
           Get-ComputerInfo -Property WindowsProductName,WindowsVersion,OsBuildNumber,OsArchitecture
           Get-Volume | Format-Table DriveLetter,FileSystem,DriveType
@@ -206,50 +188,46 @@ jobs:
           qpdf --version
           ./tests/integration/powershell.ps1
       - name: Verify the selected CLI on NTFS
-        if: matrix.check == 'artifact'
-        env:
-          IFTP_HEVC_UNAVAILABLE: "1"
-        run: node tests/integration/native-cli.cjs
+        if: ${{ !inputs.coverage && matrix.check == 'artifact' }}
+        run: node tests/integration/native-cli.cjs --case-set full --hevc-unavailable
       - name: Verify the engine adapters on Windows
-        if: matrix.check == 'artifact' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'artifact' && !cancelled() }}
         run: node --test "tests/native/**/*.test.cjs"
       - name: Verify dehydrated Cloud Files placeholders
-        if: matrix.check == 'artifact'
+        if: ${{ !inputs.coverage && matrix.check == 'artifact' }}
         timeout-minutes: 5
         run: ./tests/integration/windows-cloud-files.ps1
       - name: Verify the helper process budget, hidden entries, and long paths
-        if: matrix.check == 'artifact' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'artifact' && !cancelled() }}
         run: ./tests/integration/windows-engine.ps1
       - name: Verify recovery after a denied NTFS claim
-        if: matrix.check == 'artifact' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'artifact' && !cancelled() }}
         run: ./tests/integration/windows-recovery.ps1
       - name: Verify publication across two NTFS volumes
-        if: matrix.check == 'artifact' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'artifact' && !cancelled() }}
         run: ./tests/integration/windows-volume.ps1
       - name: Verify exclusive publication to FAT32
-        if: matrix.check == 'cards'
+        if: ${{ !inputs.coverage && matrix.check == 'cards' }}
         run: ./tests/integration/windows-volume.ps1 -FileSystem FAT32
       - name: Verify exclusive publication to exFAT
-        if: matrix.check == 'cards' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'cards' && !cancelled() }}
         run: ./tests/integration/windows-volume.ps1 -FileSystem exFAT
       - name: Verify PowerShell console Ctrl+C
-        if: matrix.check == 'console'
+        if: ${{ !inputs.coverage && matrix.check == 'console' }}
         run: ./tests/integration/windows-console.ps1
       - name: Verify Windows restart with a live decoder
-        if: matrix.check == 'console' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'console' && !cancelled() }}
         run: ./tests/integration/windows-console.ps1 -Scenario Crash
       - name: Verify Windows source replacement at capture
-        if: matrix.check == 'console' && !cancelled()
+        if: ${{ !inputs.coverage && matrix.check == 'console' && !cancelled() }}
         run: ./tests/integration/windows-console.ps1 -Scenario Change
       - name: Verify Windows argv batching
-        if: matrix.check == 'arguments'
-        env:
-          IFTP_LONG_WINDOWS_ONLY: "1"
-        run: node tests/integration/native-cli.cjs
+        if: ${{ !inputs.coverage && matrix.check == 'arguments' }}
+        run: node tests/integration/native-cli.cjs --case-set windows-arguments
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.check == 'npm' && inputs.candidate-digest == ''
         with:
-          name: npm-package
+          name: npm-package-attempt-${{ github.run_attempt }}
           path: npm-package
       - name: Install and run the npm package
         if: matrix.check == 'npm'
@@ -261,19 +239,20 @@ jobs:
           npm install --global --prefix $prefix (Get-Item "$env:PACKAGE_FOLDER/image-files-to-pdf-*.tgz").FullName
           if ($LASTEXITCODE -ne 0) { throw 'npm install failed.' }
           ./tests/integration/windows-console.ps1 -Scenario Shim -Command (Join-Path $prefix 'image-files-to-pdf.cmd')
-      - name: Keep the coverage record
+      - name: Qualify native coverage on Windows
         if: inputs.coverage
         env:
           PRODUCER: windows-${{ matrix.check }}
         run: |
+          node tools/native-coverage.mjs collect $env:PRODUCER (Join-Path $env:RUNNER_TEMP 'native-run')
+          if ($LASTEXITCODE -ne 0) { throw 'Native coverage collection failed.' }
           git diff --exit-code HEAD -- dist/
           if ($LASTEXITCODE -ne 0) { throw 'Coverage changed dist/.' }
-          node tools/native-coverage.mjs record $env:NODE_V8_COVERAGE coverage.json $env:IFTP_TEST_CLI $env:PRODUCER
       - if: inputs.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-coverage-windows-${{ matrix.check }}
-          path: coverage.json
+          name: native-coverage-windows-${{ matrix.check }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-run/coverage.json
           if-no-files-found: error
 
       - name: Verify the candidate after native tests
@@ -298,12 +277,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - run: npm install --global (node --print "require('./package.json').packageManager")
-      - run: npm ci --ignore-scripts
+          package-manager-cache: false
+      - uses: ./.github/actions/qa-dependencies
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest != ''
         with:
-          name: release-dist
+          name: release-dist-attempt-${{ github.run_attempt }}
           path: release
       - name: Verify the downloaded release candidate
         if: inputs.candidate-digest != ''
@@ -314,15 +293,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest == ''
         with:
-          name: npm-package
+          name: npm-package-attempt-${{ github.run_attempt }}
           path: npm-package
       - name: Install and run the npm package
         run: ./tests/integration/windows-npm.ps1 -Tarball (Get-Item "$env:PACKAGE_FOLDER/image-files-to-pdf-*.tgz").FullName
       - name: Verify the selected CLI on NTFS
         if: ${{ !cancelled() }}
-        env:
-          IFTP_HEVC_UNAVAILABLE: "1"
-        run: node tests/integration/native-cli.cjs
+        run: node tests/integration/native-cli.cjs --case-set full --hevc-unavailable
       - name: Verify PowerShell arguments and receipt encoding
         if: ${{ !cancelled() }}
         run: ./tests/integration/powershell.ps1

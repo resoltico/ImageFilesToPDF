@@ -99,7 +99,7 @@ test("a platform helper that fails to close turns a finished run into a reported
     assert.ok(receipt.issues.some((issue) => /did not close/u.test(issue.diagnostic?.message ?? issue.message)), JSON.stringify(receipt.issues));
 });
 
-test("a post-planning collision is settled without suffixing, recovery or abandoning later separate PDFs", async (context) => {
+test("a write-time collision numbers the generated PDF and preserves later separate work", async (context) => {
     const { folder, image } = workArea(context);
     const targetDirectory = path.join(folder, "output");
     const first = path.join(targetDirectory, "photo.pdf");
@@ -119,13 +119,13 @@ test("a post-planning collision is settled without suffixing, recovery or abando
         settings: { ...DEFAULT_SETTINGS, mode: "separate" }, destination: { kind: "directory", path: targetDirectory } });
     assert.ok(injected, "the competing entry appears during the native write");
     const [collision, saved] = receipt.documents;
-    assert.equal(collision.state, "failed");
-    assert.equal(collision.issues[0].code, "output-exists");
+    assert.equal(collision.state, "saved");
+    assert.equal(path.basename(collision.output), "photo 2.pdf");
     assert.equal(path.normalize(collision.intended), first);
     assert.equal(collision.recovery, undefined);
     assert.equal(saved.state, "saved");
     assert.equal(fs.readFileSync(first, "utf8"), "another writer");
-    assert.deepEqual(fs.readdirSync(targetDirectory).sort(), ["photo.pdf", "second.pdf"]);
+    assert.deepEqual(fs.readdirSync(targetDirectory).sort(), ["photo 2.pdf", "photo.pdf", "second.pdf"]);
     execFileSync("qpdf", ["--check", saved.output], { stdio: "pipe" });
 });
 

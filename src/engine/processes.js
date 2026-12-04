@@ -12,7 +12,6 @@ const DRAIN_LIMIT_MS = 1000;
 const OUTPUT_LIMIT = 8388608;
 const WINDOWS_UNITS = 32766;
 const POSIX_BYTES = 122880;
-const SIGNALS = platform === "win32" ? ["SIGINT"] : ["SIGINT", "SIGTERM"];
 const WINDOWS_ESCAPE_FACTOR = 2;
 const WINDOWS_ARGUMENT_PADDING = 3;
 
@@ -87,7 +86,8 @@ function runChild(argv, options) {
 function commandSession() {
     const stop = new AbortController();
     function requestStop() { stop.abort(); }
-    for (const signal of SIGNALS) { process.on(signal, requestStop); }
+    process.on("SIGINT", requestStop);
+    if (platform !== "win32") { process.on("SIGTERM", requestStop); }
     return {
         stopped: () => stop.signal.aborted,
         signal: stop.signal,
@@ -98,7 +98,10 @@ function commandSession() {
             return runChild(argv, options);
         },
         checkpoint() { if (stop.signal.aborted) { throw new UserCanceled(); } },
-        close() { for (const signal of SIGNALS) { process.off(signal, requestStop); } }
+        close() {
+            process.off("SIGINT", requestStop);
+            if (platform !== "win32") { process.off("SIGTERM", requestStop); }
+        }
     };
 }
 

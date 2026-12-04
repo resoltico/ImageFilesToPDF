@@ -1,5 +1,6 @@
 /* Build-only metadata and standalone artifact rendering. */
 import { createHash } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { renderBanner, readMetadata } from "./banner.mjs";
@@ -7,7 +8,7 @@ import { checkCompiledDependencies, MANIFEST } from "./dependency-rules.mjs";
 import { scopedBundle, nodeBundle } from "./scoped-bundle.mjs";
 import { root } from "./repository.mjs";
 import { parseScript } from "./javascript.mjs";
-import { artifactName, nodeArtifactName } from "./artifact-files.mjs";
+import { artifactName, manifestPath, nodeArtifactName } from "./artifact-files.mjs";
 import { guardedBundle } from "./node-boot.mjs";
 
 const HASH_PREFIX_LENGTH = 12;
@@ -79,4 +80,24 @@ export async function renderRelease() { return (await renderArtifacts())[artifac
 
 export function renderManifest(artifacts) {
     return Object.entries(artifacts).map(([name, source]) => `${digestOf(source)}  ${name}\n`).join("");
+}
+
+/** Reproduce committed artifacts and return the exact bytes that passed comparison. */
+export async function checkedArtifacts() {
+    const artifacts = await renderArtifacts();
+    const directory = path.dirname(manifestPath);
+    const expected = [...Object.keys(artifacts), path.basename(manifestPath)].sort();
+    const found = (await readdir(directory)).sort();
+    if (JSON.stringify(found) !== JSON.stringify(expected)) {
+        throw new Error(`Unexpected distribution files: ${found.join(", ")}`);
+    }
+    for (const [name, source] of Object.entries(artifacts)) {
+        if (!Buffer.from(source, "utf8").equals(await readFile(path.join(directory, name)))) {
+            throw new Error(`dist/${name} is stale. Run npm run build and commit the result.`);
+        }
+    }
+    if (!Buffer.from(renderManifest(artifacts), "utf8").equals(await readFile(manifestPath))) {
+        throw new Error("dist checksum manifest is stale");
+    }
+    return artifacts;
 }

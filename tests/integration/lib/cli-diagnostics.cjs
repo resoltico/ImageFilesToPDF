@@ -99,18 +99,20 @@ function launch(command, args, settings, result) {
         release: () => channel.destroy() };
 }
 
-function runChild(command, args, { cwd, env, input, timeout, grace = 5000 }) {
+function runChild(command, args, { cwd, env, input, timeout, grace = 5000, readiness }) {
     const result = { status: null, signal: null, expired: false, escalated: false, drainExpired: false };
     const { child, pid, terminate, release } = launch(command, args, { cwd, env }, result);
     const observed = observe(pid);
     return new Promise((resolve) => {
         let deadline = null;
+        let readinessPoll = null;
         let escalation = null;
         let drain = null;
         const stdout = [];
         const stderr = [];
         function settle() {
             clearTimeout(deadline);
+            clearInterval(readinessPoll);
             clearTimeout(escalation);
             clearTimeout(drain);
             release();
@@ -122,6 +124,7 @@ function runChild(command, args, { cwd, env, input, timeout, grace = 5000 }) {
         function stop(error) {
             result.error ??= error;
             if (escalation) { return; }
+            clearInterval(readinessPoll);
             kill("SIGTERM");
             escalation = setTimeout(() => {
                 if (child.exitCode === null && child.signalCode === null && child.pid) {
@@ -140,7 +143,18 @@ function runChild(command, args, { cwd, env, input, timeout, grace = 5000 }) {
         }
         capture(child.stdout, stdout, stop);
         capture(child.stderr, stderr, stop);
-        deadline = setTimeout(() => { result.expired = true; stop(); }, timeout);
+        const expire = () => { result.expired = true; stop(); };
+        if (readiness) {
+            deadline = setTimeout(() => stop(new Error("Child fixture did not become ready before its startup deadline.")), readiness.timeout);
+            readinessPoll = setInterval(() => {
+                if (!fs.existsSync(readiness.file)) { return; }
+                clearInterval(readinessPoll);
+                clearTimeout(deadline);
+                deadline = setTimeout(expire, timeout);
+            }, 25);
+        } else {
+            deadline = setTimeout(expire, timeout);
+        }
         child.on("error", (error) => { result.error ??= error; });
         child.stdin.on("error", (error) => {
             if (error.code !== "EPIPE" && !result.expired) { stop(error); }

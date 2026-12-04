@@ -52,28 +52,28 @@ function openDraft(bridge, spec, createModal = settingsModal) {
     };
 }
 
-function displayDraft(destination, review, issues) {
+function displayDraft(destination, review, issues, locale) {
     const path = destination.path ? displayPath(destination.path) : "Beside Sources";
-    return [`Destination: ${path}`, review, issues && issueMessages(issues)].filter(Boolean).join("\n\n");
+    return [`Destination: ${path}`, review, issues && issueMessages(issues, locale)].filter(Boolean).join("\n\n");
 }
 
 function matchesDraft(submitted, settings, destination, changedMode) {
     return !changedMode && sameDraft(submitted, { settings, destination });
 }
 
-function draftFeedback({ submitted, destination, note, problems, primary }) {
+function draftFeedback({ submitted, destination, note, problems, primary, locale }) {
     return (answers, changedMode, edited) => {
         const current = readAnswers(answers);
         const target = changedMode ? AUTOMATIC_DESTINATION : destination;
         if (submitted && (edited || !matchesDraft(submitted, current.settings, target, changedMode))) {
-            return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems), problems: current.problems };
+            return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems, locale), problems: current.problems };
         }
         const activeProblems = edited ? current.problems : (current.problems ?? problems);
-        return { label: primary, note: displayDraft(target, note, activeProblems), problems: activeProblems };
+        return { label: primary, note: displayDraft(target, note, activeProblems, locale), problems: activeProblems };
     };
 }
 
-function conversionForm(app, open = openDraft) {
+function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().resolvedOptions().locale) {
     let modal = null;
     let destination = AUTOMATIC_DESTINATION;
     let mode = null;
@@ -104,8 +104,8 @@ function conversionForm(app, open = openDraft) {
         let focusInvalid = true;
         for (;;) {
             const primary = ready ? "Create" : "Preview";
-            const feedback = draftFeedback({ submitted, destination, note, problems, primary });
-            const next = modal.show(displayDraft(destination, note, problems), primary, feedback, { problems, focusInvalid });
+            const feedback = draftFeedback({ submitted, destination, note, problems, primary, locale });
+            const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid });
             if (!next) { return null; }
 
             const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);
@@ -141,9 +141,9 @@ function conversionForm(app, open = openDraft) {
             return destination;
         },
         preview(plan, issues, selection, diagnostics) {
-            if (!modal) { return confirmPreview(app, plan, issues, { selection, diagnostics }); }
+            if (!modal) { return confirmPreview(app, plan, issues, { selection, diagnostics, locale }); }
             const submitted = { settings: plan.settings, destination };
-            const draft = edit({ review: previewText(plan, selection, diagnostics), issues, submitted });
+            const draft = edit({ review: previewText(plan, selection, diagnostics, locale), issues, submitted });
             if (!draft) { throw new UserCanceled(); }
             if (draft.create) { return true; }
             pending = draft;

@@ -7,7 +7,7 @@ const { execFileSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 
 const tool = (name, args) => execFileSync(name, args, { stdio: ["ignore", "pipe", "pipe"] });
-const makeRequest = (inputs, destination, options) => ({ schemaVersion: 1, inputs, destination, ...options });
+const makeRequest = (inputs, destination, options) => ({ schemaVersion: 2, inputs, destination, ...options });
 
 function verifyExplicitHidden({ json, verifyPdf, root, hiddenFile, hiddenFolder, inside, skipped }, { exact, front }) {
     const chosen = json("convert", makeRequest([root, hiddenFile, hiddenFolder], exact("explicit-hidden"),

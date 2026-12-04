@@ -60,7 +60,6 @@ function sources(folder,left,right) {
     records.forEach((record,index)=>fs.copyFileSync(path.join(work,index===0?"photo.jpg":"photo.png"),record.path));
     return records;
 }
-function groups(records) { return native.destinationNames.groups(records); }
 function assertSavedPdf(document,wanted) {
     assert.equal(document.state,"saved");assert.equal(document.pages,1);
     const raw = fs.readdirSync(path.dirname(document.output), { encoding: "buffer" });
@@ -84,10 +83,10 @@ function convert(records,wanted,protectedFile=null) {
     for(const document of receipt.documents) {
         const index=document.sources[0].endsWith(".jpg")?0:1;
         if(capability.supported) {
-            assertSavedPdf(document,wanted[index]);
+            assertSavedPdf(document, typeof wanted[index] === "string" ? wanted[index] : wanted[index][receipt.documents.indexOf(document)]);
         } else {
             recoveries.push(assertRecoveredPdf(document,records[index].path,capability,inventory));
-            assert.equal(fs.existsSync(path.join(records[index].folder,wanted[index])),false,"no partial output on the unsupported volume");
+            assert.equal(fs.existsSync(path.join(records[index].folder,Array.isArray(wanted[index]) ? wanted[index][receipt.documents.indexOf(document)] : wanted[index])),false,"no partial output on the unsupported volume");
         }
     }
     assert.deepEqual(records.map(record=>hash(record.path)),before,"source bytes unchanged");
@@ -101,18 +100,16 @@ function pair(index,left,right,options={}) {
     const oracle=path.join(root,`oracle-${index}`);fs.mkdirSync(oracle);
     const leftName=options.bareLeft??left,rightName=options.bareRight??right;
     const same=alias(oracle,`${leftName}.pdf`,`${rightName}.pdf`);
-    const actual=groups(records);
-    assert.equal(actual[0]===actual[1],same,`${label}: ${left}/${right} native equivalence`);
     let outputs=[],publication="namespace-only";
     if(label!=="exfat"&&options.production) {
-        const wanted=same?[`${leftName}-jpg.pdf`,`${rightName}-png.pdf`]:[`${leftName}.pdf`,`${rightName}.pdf`];
+        const wanted = [`${leftName}.pdf`, `${rightName}.pdf`];
         const occupied=path.join(folder,wanted[0]);fs.writeFileSync(occupied,"keep this existing entry",{flag:"wx"});
-        const numbered=[wanted[0].replace(/\.pdf$/u," 2.pdf"),wanted[1]];
+        const numbered = same ? [leftName, rightName].map((stem) => [`${stem} 2.pdf`, `${stem} 3.pdf`]) : [`${leftName} 2.pdf`, wanted[1]];
         outputs=convert(records,numbered,occupied);
         publication=capability.supported?"saved":"recovered";
     }
     // Diagnostic output records the independently observed namespace oracle.
-    console.log(JSON.stringify({volume:label,left,right,alias:same,groups:actual,publication,outputs}));
+    console.log(JSON.stringify({volume:label,left,right,alias:same,publication,outputs}));
 }
 
 function folderAliases() {
@@ -128,8 +125,8 @@ function folderAliases() {
         fs.copyFileSync(path.join(work,"photo.png"),path.join(lower,"photo.png"));
         records[1]={path:path.join(lower,"photo.png"),originalName:"photo.png",folder:`${lower}/`};
     }
-    const actual=groups(records);assert.equal(actual[0]===actual[1],same,"folder spellings use actual directory identity");
-    if(label!=="exfat") {convert(records,same?["photo-jpg.pdf","photo-png.pdf"]:["photo.pdf","photo.pdf"]);}
+
+    if(label!=="exfat") {convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);}
 }
 
 function normalizedFolders() {
@@ -139,15 +136,13 @@ function normalizedFolders() {
     const records=[{path:path.join(parent,"photo.jpg"),folder:`${parent}/`,originalName:"photo.jpg"},
         {path:path.join(other,"photo.png"),folder:`${other}/`,originalName:"photo.png"}];
     records.forEach((record,index)=>fs.copyFileSync(path.join(work,index===0?"photo.jpg":"photo.png"),record.path));
-    const actual=groups(records);assert.equal(actual[0]===actual[1],same,"normalization aliases use directory identity");
-    if(label!=="exfat") {convert(records,same?["photo-jpg.pdf","photo-png.pdf"]:["photo.pdf","photo.pdf"]);}
+    if(label!=="exfat") {convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);}
 }
 
 function hardLinks() {
     if(label==="fat32"||label==="exfat") {return;}
     const records=sources(path.join(root,"hard-links"),"i","\u0131");
     fs.linkSync(records[0].path,path.join(root,"hard-links/\u0131.jpg"));
-    const actual=groups(records);assert.notEqual(actual[0],actual[1],"different hard-link names are not name aliases");
     convert(records,["i.pdf","\u0131.pdf"]);
 }
 

@@ -29,24 +29,25 @@ function utf8Length(text) {
 }
 
 /*
- * As much of the text as fits in a byte budget, cut between characters.
+ * As much of the text as fits in a byte budget, cut between grapheme clusters.
  *
  * The filesystem measures a filename in bytes, and half a character is not a
  * character: cutting by UTF-16 units could leave one byte of a two-byte
  * letter behind and produce a name that is not text at all.
  */
 function truncateToBytes(text, budget) {
+    const graphemes = new Intl.Segmenter("en-US");
     let bytes = 0;
     let kept = "";
 
-    for (const character of String(text)) {
-        bytes += utf8Length(character);
+    for (const { segment } of graphemes.segment(String(text))) {
+        bytes += utf8Length(segment);
 
         if (bytes > budget) {
             return kept;
         }
 
-        kept += character;
+        kept += segment;
     }
 
     return kept;

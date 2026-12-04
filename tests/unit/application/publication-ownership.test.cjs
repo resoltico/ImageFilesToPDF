@@ -14,7 +14,7 @@ test("a claimed PDF with an unverifiable name preserves the validated original w
         job.publication.actualPath = () => { throw new OperationError("Canonical name unavailable."); };
         await assert.rejects(() => publishPdf(job, staged, target), (error) => {
             assert.equal(error.recovery, staged);
-            assert.equal(error.issues[0].code, "publication");
+            assert.equal(error.issues[0].code, "publication-uncertain");
             assert.match(error.issues[0].message, /finished copy was created.*stored filename.*validated original was retained/u);
             assert.equal(error.issues[0].diagnostic.folder, "/out/");
             assert.equal(Object.hasOwn(error.issues[0].diagnostic, "path"), false, "no guessed public output path");

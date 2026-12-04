@@ -10,6 +10,15 @@ const fs = require("node:fs");
 const { setImmediate } = require("node:timers");
 
 const FAULTS = {
+    "executable-stat-fails"() {
+        const { statSync } = fs;
+        fs.statSync = (file, ...args) => {
+            if (file === process.env.IMAGE_FILES_TO_PDF_VIPSHEADER) {
+                throw new TypeError("Injected: executable observation failed.");
+            }
+            return statSync(file, ...args);
+        };
+    },
     // A process that cannot install its signal handlers.
     "signal-handlers"() {
         const listen = process.on;

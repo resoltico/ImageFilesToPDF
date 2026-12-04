@@ -6,10 +6,10 @@ const { basename } = require("./paths.js");
 const { utf8Length } = require("./utf8.js");
 const { issueMessage, issueMessages } = require("./messages.js");
 const { OperationError } = require("./errors.js");
+const { PathRefusal, PATH_PROBLEM } = require("./path-refusal.js");
 
 const MAX_FILENAME_BYTES = 255;
 const PDF_SUFFIX = ".pdf";
-const CLI_DEFAULT_SETTINGS = Object.freeze({ ...DEFAULT_SETTINGS, imageMetadata: "strip" });
 const AUTOMATIC_DESTINATION = Object.freeze({ kind: "beside-sources" });
 
 const DESTINATION_MODES = Object.freeze({ file: PDF_MODE.combined, directory: PDF_MODE.separate });
@@ -42,19 +42,31 @@ function destinationIssues(settings, destination, timestamp) {
     return issues;
 }
 
-function resolvedDestination(destination, resolve) {
+async function resolvedDestination(destination, resolve) {
     if (destination.kind === "beside-sources") { return AUTOMATIC_DESTINATION; }
-    try { return { kind: destination.kind, path: resolve(destination.path) }; }
-    catch { throw invalidRequest([requestIssue("destination-path", "destination.path", "destinationNotLocal")]); }
+    try { return { kind: destination.kind, path: await resolve(destination.path) }; }
+    catch (error) {
+        if (!(error instanceof PathRefusal)) { throw error; }
+        const wording = {
+            [PATH_PROBLEM.syntax]: "destinationNotLocal",
+            [PATH_PROBLEM.missing]: "destinationComponentMissing",
+            [PATH_PROBLEM.unreadable]: "destinationComponentUnreadable",
+            [PATH_PROBLEM.link]: "destinationComponentUnverified",
+            [PATH_PROBLEM.unexaminable]: "destinationComponentUnverified"
+        };
+        throw invalidRequest([requestIssue("destination-path", "destination.path", wording[error.problem], { path: destination.path })]);
+    }
 }
 
-function cliSettings(overrides) {
-    if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
-        throw invalidRequest(validateSettings(overrides).issues);
+function resolveSettings(destination, ...layers) {
+    const requiredMode = DESTINATION_MODES[destination.kind];
+    const validated = layers.map((layer) => validateSettings(layer, "keys", true));
+    const issues = validated.flatMap((layer) => layer.issues);
+    if (requiredMode && validated.some((layer) => Object.hasOwn(layer.settings ?? {}, "mode"))) {
+        issues.push(requestIssue("destination-mode", "mode", "destinationModeInferred"));
     }
-    const validated = validateSettings({ ...CLI_DEFAULT_SETTINGS, ...overrides }, "keys");
-    if (!validated.settings) { throw invalidRequest(validated.issues); }
-    return validated.settings;
+    if (issues.length > 0) { throw invalidRequest(issues); }
+    return Object.assign({}, DEFAULT_SETTINGS, ...validated.map(({ settings }) => settings), requiredMode ? { mode: requiredMode } : {});
 }
 
 function requireTimestamp(timestamp) {
@@ -64,4 +76,4 @@ function requireTimestamp(timestamp) {
     }
 }
 
-module.exports = { AUTOMATIC_DESTINATION, DESTINATION_MODES, TIMESTAMP_DESTINATION, CLI_DEFAULT_SETTINGS, destinationIssues, resolvedDestination, cliSettings, requireTimestamp, invalidRequest };
+module.exports = { AUTOMATIC_DESTINATION, DESTINATION_MODES, TIMESTAMP_DESTINATION, destinationIssues, resolvedDestination, resolveSettings, requireTimestamp, invalidRequest };

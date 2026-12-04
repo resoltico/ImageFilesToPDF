@@ -1,7 +1,7 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const { SUPPORTED_FORMATS } = require("../core/formats.js");
-const { failureIssues, ISSUE } = require("../core/outcomes.js");
+const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { calculatePlacement, canPassThrough } = require("../core/geometry.js");
 const { verifiedCapture } = require("./source-inspection.js");
@@ -23,7 +23,7 @@ function requireAdmission(imageFile, captured) {
 }
 
 function preparationFailure(error, imageFile) {
-    if (isUserCanceled(error) || failureIssues(error)[0].code === ISSUE.fault) { throw error; }
+    if (isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
     throw damaged(error, imageFile.path);
 }
 

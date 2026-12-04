@@ -11,8 +11,11 @@ const { runChild, assertCompleted } = require("../../integration/lib/cli-diagnos
 
 const diagnostics = { context: "synthetic deadline control", cwd: process.cwd() };
 const posix = { skip: process.platform === "win32" };
+const STARTUP_TIMEOUT = 30000;
 
 test("a deadline retains a late receipt but still fails the harness", posix, async () => {
+    using folder = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-deadline-"));
+    const ready = path.join(folder.path, "ready");
     const child = await runChild(process.execPath, ["-e", `
         const hold = setInterval(() => {}, 1000);
         process.on("SIGTERM", () => {
@@ -21,7 +24,8 @@ test("a deadline retains a late receipt but still fails the harness", posix, asy
             process.exitCode = 1;
             clearInterval(hold);
         });
-    `], { timeout: 2500 });
+        require("node:fs").writeFileSync(process.argv[1], "");
+    `, ready], { timeout: 1000, readiness: { file: ready, timeout: STARTUP_TIMEOUT } });
     assert.deepEqual([child.expired, child.escalated, child.status, child.signal], [true, false, 1, null]);
     assert.equal(child.stdout, '{"state":"canceled"}\n');
     assert.equal(child.stderr, "settled after SIGTERM\n");
@@ -30,10 +34,13 @@ test("a deadline retains a late receipt but still fails the harness", posix, asy
 });
 
 test("a child that ignores the deadline signal is escalated and reaped", posix, async () => {
+    using folder = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-deadline-"));
+    const ready = path.join(folder.path, "ready");
     const child = await runChild(process.execPath, ["-e", `
         process.on("SIGTERM", () => process.stderr.write("ignoring SIGTERM\\n"));
         setInterval(() => {}, 1000);
-    `], { timeout: 2500, grace: 1000 });
+        require("node:fs").writeFileSync(process.argv[1], "");
+    `, ready], { timeout: 1000, grace: 1000, readiness: { file: ready, timeout: STARTUP_TIMEOUT } });
     assert.deepEqual([child.expired, child.escalated, child.drainExpired, child.status, child.signal],
         [true, true, false, null, "SIGKILL"]);
     assert.equal(child.stderr, "ignoring SIGTERM\n");
@@ -41,6 +48,16 @@ test("a child that ignores the deadline signal is escalated and reaped", posix, 
         assert.equal(child.containment.mode, "direct-child");
         assert.throws(() => assertCompleted(child, diagnostics), /Detached descendants are not contained/u);
     }
+});
+
+test("a missing readiness signal fails at the bounded startup deadline", posix, async () => {
+    using folder = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-deadline-"));
+    const ready = path.join(folder.path, "never-created");
+    const child = await runChild(process.execPath, ["-e", "setInterval(() => {}, 1000)"],
+        { timeout: 1000, readiness: { file: ready, timeout: 600 } });
+    assert.equal(child.expired, false);
+    assert.match(child.error.message, /did not become ready/u);
+    assert.throws(() => assertCompleted(child, diagnostics), /startup deadline/u);
 });
 
 function stalledHeader(folder) {
@@ -56,7 +73,7 @@ done
 exec "$IFTP_REAL_HEADER" "$@"
 `, { mode: 0o700 });
     const target = path.join(folder, "exact.pdf");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [source], destination: { kind: "file", path: target } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "file", path: target } }));
     return { marker, request, target, env: { ...process.env, HOME: folder, IMAGE_FILES_TO_PDF_VIPSHEADER: header,
         IFTP_TOOL_PID: marker, IFTP_REAL_HEADER: execFileSync("which", ["vipsheader"], { encoding: "utf8" }).trim() } };
 }
@@ -71,7 +88,8 @@ test("Linux escalation reaps a detached native tool before an expired bundled CL
     try {
         const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
         const result = await runChild(process.execPath, [artifact, "machine", "plan", "--request", request],
-            { env, cwd: folder.path, timeout: 6000, grace: 350 });
+            { env, cwd: folder.path, timeout: 1000, grace: 350, readiness: { file: marker, timeout: STARTUP_TIMEOUT } });
+        assert.ifError(result.error);
         const tool = Number(fs.readFileSync(marker, "ascii"));
         assert.ok(Number.isInteger(tool) && tool > 1);
         assert.deepEqual([result.expired, result.escalated, result.signal, result.drainExpired], [true, true, "SIGKILL", false]);

@@ -138,7 +138,7 @@ test("a source replaced between its facts and its opening, or not the one expect
         if (target === replaced) { fs.writeFileSync(replaced, "replaced before opening"); }
         return open(target, ...rest);
     });
-    await assert.rejects(files.sources.pngCount(replaced), (error) => error.issues?.[0]?.message === message("sourceChanged"));
+    await assert.rejects(files.sources.pngPictures(replaced), (error) => error.issues?.[0]?.message === message("sourceChanged"));
 });
 
 test("a copy retries short writes and refuses a zero write or mismatched size", async (context) => {

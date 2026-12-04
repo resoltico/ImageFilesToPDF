@@ -1,0 +1,39 @@
+"use strict";
+
+const { IssueError, isUserCanceled } = require("../core/errors.js");
+const { issuesOf, ISSUE } = require("../core/outcomes.js");
+const { nativePathProblem } = require("./paths.js");
+
+const WRITE_ERRORS = new Set(["EEXIST", "EROFS", "ENOSPC", "EDQUOT", "EFBIG"]);
+
+function isFileIOError(error) {
+    return !isUserCanceled(error) && Boolean(nativePathProblem(error) || WRITE_ERRORS.has(error?.code));
+}
+
+function workIssues(error, stage) {
+    const issues = issuesOf(error, stage);
+    if (!error?.issues && isFileIOError(error)) { issues[0].code = ISSUE.operation; }
+    return issues;
+}
+
+async function closeHandle(handle, file, stage, primary) {
+    try { await handle.close(); }
+    catch (error) {
+        const cleanup = issuesOf(error, "cleanup").map((issue) =>
+            ({ ...issue, code: ISSUE.cleanup, diagnostic: { ...issue.diagnostic, path: file } }));
+        const previous = primary ? workIssues(primary.error, stage) : [];
+        const issues = [...previous, ...cleanup];
+        const [issue] = issues;
+        throw new IssueError(issue.message, { cause: primary?.error, issues });
+    }
+}
+
+/** A file operation and its mandatory close can fail independently. */
+async function useFileHandle(handle, file, stage, use) {
+    let primary = null;
+    try { return await use(); }
+    catch (error) { primary = { error }; throw error; }
+    finally { await closeHandle(handle, file, stage, primary); }
+}
+
+module.exports = { isFileIOError, useFileHandle };

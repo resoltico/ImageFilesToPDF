@@ -38,15 +38,15 @@ const SKIP_CODES = Object.freeze(Object.keys(SKIP_REASONS));
 
 function selectionEvidence() { return { duplicates: [], skipped: [], rejected: [] }; }
 
-function describeOmissions({ duplicates = [], skipped = [] }, renderPath) {
+function describeOmissions({ duplicates = [], skipped = [] }, renderPath, locale) {
     return [
         ...duplicates.map(({ path, admitted, kind }) => message(
             kind === DUPLICATE_KIND.folder ? "selectionRepeatedFolder" : "selectionDuplicate",
-            { path, admitted }, renderPath
+            { path, admitted }, renderPath, locale
         )),
         ...skipped.map(({ path, code }) => message("selectionSkipped", {
             path, reason: message(SKIP_REASONS[code], { formats: supportedFormatList() })
-        }, renderPath))
+        }, renderPath, locale))
     ].join("\n");
 }
 
@@ -61,7 +61,9 @@ function selectionReason(kind, path, regular) {
 
 function selectionRefusal(path, code, name = basename(path)) {
     if (!Object.hasOwn(SELECTION_REASONS, code)) { throw new Error(`Unknown selection refusal code: ${code}`); }
-    return { path, name, reason: message(SELECTION_REASONS[code], { formats: supportedFormatList(), name }), code, stage: "selection" };
+    const messageId = SELECTION_REASONS[code];
+    const messageParams = { formats: supportedFormatList(), name };
+    return { path, name, reason: message(messageId, messageParams), code, stage: "selection", messageId, messageParams };
 }
 function selectionContext(selection) {
     return {

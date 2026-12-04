@@ -12,10 +12,10 @@ const { convert } = require("../engine/convert.js");
 
 const USER_ARGUMENTS = 2;
 
-async function result(command, commands) {
+async function result(command, commands, locale) {
     try {
         const request = await cliInvocation(command, commands.signal);
-        return await convert(request, commands, { sink: command.machine ? undefined : terminalProgress() });
+        return await convert(request, commands, { sink: command.machine ? undefined : terminalProgress(locale) });
     } catch (error) { return failedRun(error); }
 }
 
@@ -26,11 +26,12 @@ function openCommands() {
 
 async function main() {
     const command = parseArgs(argv.slice(USER_ARGUMENTS));
-    const text = { help: usage, version: () => `${APP_NAME} ${VERSION}\n`, schema: () => schemaText(command.schema) };
+    const { locale } = new Intl.NumberFormat().resolvedOptions();
+    const text = { help: () => usage(locale), version: () => `${APP_NAME} ${VERSION}\n`, schema: () => schemaText(command.schema) };
     if (Object.hasOwn(text, command.kind)) { return await write(stdout, text[command.kind]()) ? 0 : 1; }
-    const contract = { operation: command.operation ?? "convert", machine: command.machine };
+    const contract = { locale, operation: command.operation ?? "convert", machine: command.machine };
     const { commands, failure } = openCommands();
-    let outcome = failure ?? await result(command, commands);
+    let outcome = failure ?? await result(command, commands, locale);
     let teardownFailed = false;
     try { commands?.close(); }
     catch (error) {

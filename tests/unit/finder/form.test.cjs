@@ -69,7 +69,7 @@ test("the defaults are the ones the dialogs would have offered first", () => {
     assert.deepEqual(defaultAnswers(), {
         paperSize: "A4",
         orientation: "Portrait",
-        mode: "combined", imageMetadata: "preserve",
+        mode: "combined", imageMetadata: "strip",
         background: "#FFFFFF",
         resolutionLimit: "300",
         quality: "82"

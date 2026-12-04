@@ -32,9 +32,10 @@ test("any header text becomes metadata or the declared damage refusal", () => {
     fc.assert(fc.property(HEADER, fc.string({ unit: "binary", maxLength: 16 }), (text, path) => {
         const read = declared(() => readMetadata(text, path));
         if (read) {
-            for (const name of ["width", "height", "bands", "orientation", "pages"]) {
+            for (const name of ["width", "height", "bands", "orientation"]) {
                 assert.ok(Number.isSafeInteger(read.raw[name]) && read.raw[name] >= 0, name);
             }
+            assert.ok(read.raw.pages === undefined || (Number.isSafeInteger(read.raw.pages) && read.raw.pages >= 0));
         }
     }));
 });

@@ -56,10 +56,8 @@ test("an empty conversion stops before requesting a planning timestamp", async (
     assert.equal(result.elapsedMs, undefined);
 });
 
-test("the Finder preview does not inspect writable name equivalence before consent", async () => {
-    const { app, caps, operations } = exactFixture({
-        groups() { assert.fail("An advisory preview used the writable destination namespace."); }
-    });
+test("the Finder preview reports an estimate before consent", async () => {
+    const { app, caps, operations } = exactFixture();
     const destination = { kind: "directory", path: "/out" };
     const interaction = {
         kind: "interactive",
@@ -154,4 +152,21 @@ test("only the standalone advisory operation qualifies tools for inspection alon
     assert.equal(preview.plan.documents[0].target.path, "/source.pdf");
     assert.equal(saved.documents[0].output, "/source.pdf");
     assert.deepEqual(requested, ["inspection", "conversion"]);
+});
+
+test("a failure opening storage stays in setup and a replacement at execution planning is refused", async () => {
+    const request = { settings, inputItems: ["/page2.png"], destination: { kind: "file", path: "/out/result.pdf" } };
+    const first = exactFixture();
+    const setup = await execute(request, workflowOptions(first.app, {
+        interaction: unattended, capabilities: { ...first.caps, storage: undefined }, operations: first.operations,
+        openStorage() { throw new Error("Cannot open storage."); }
+    }));
+    assert.deepEqual(setup.issues.map(({ code, stage }) => [code, stage]), [["fault", "setup"]]);
+    let reads = 0;
+    const second = exactFixture({ inspectParent: () => String(reads += 1) });
+    const refusal = await execute(request, workflowOptions(second.app, {
+        interaction: unattended, capabilities: second.caps, operations: second.operations
+    }));
+    assert.deepEqual(refusal.issues.map(({ code, stage }) => [code, stage]), [["destination-changed", "planning"]]);
+    assert.deepEqual(refusal.documents, []);
 });

@@ -4,13 +4,10 @@ const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const { OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { outputName } = require("./paths.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
-const { distinctTargets } = require("../core/naming.js");
 const { basename, dirname } = require("../core/paths.js");
 const { copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
 
-const PRIVATE_FILE_MODE = 0o600;
 const CLAIM_ERRORS = {
     EEXIST: "exists", EXDEV: "cross-device", ENOTSUP: "unsupported", ENOSYS: "unsupported",
     EACCES: "denied", EPERM: "denied", EROFS: "denied", ENOENT: "denied", ENOTDIR: "denied", ENOSPC: "denied"
@@ -30,90 +27,7 @@ function cleanupIssue(error, path) {
     return { ...issue, code: ISSUE.cleanup, diagnostic: { path, message: error.message } };
 }
 
-function claimGroup(directory, name, counter, markers) {
-    const marker = `${directory}/${name}`;
-    try {
-        const fd = fs.openSync(marker, "wx", PRIVATE_FILE_MODE);
-        try {
-            fs.writeFileSync(fd, String(counter.next));
-            counter.next += 1;
-        } finally {
-            // FAT can assign the permanent inode when the first bytes are written.
-            try { markers.set(marker, identity(fs.fstatSync(fd, BIGINT))); }
-            finally { fs.closeSync(fd); }
-        }
-    } catch (error) { if (error.code !== "EEXIST") { throw error; } }
-    const group = fs.readFileSync(marker, "utf8");
-    if (!/^\d+$/u.test(group) || Number(group) >= counter.next) { throw new OperationError(message("destinationComparisonTokenUnverified")); }
-    return Number(group);
-}
-
-function removeNameProbe(directory, owned, markers) {
-    const observed = fs.lstatSync(directory, BIGINT);
-    if (!observed.isDirectory() || identity(observed) !== owned) { throw new OperationError(message("destinationComparisonDirectoryChanged")); }
-    // Removing the original name also removes macOS AppleDouble companions.
-    for (const [marker, id] of markers) {
-        const token = fs.lstatSync(marker, BIGINT);
-        if (!id || !token.isFile() || identity(token) !== id) {
-            throw new OperationError(message("destinationComparisonTokenUnverified"));
-        }
-        fs.unlinkSync(marker);
-    }
-    fs.rmdirSync(directory);
-}
-
-function compareNames(files, folder, id, use) {
-    const directory = fs.mkdtempSync(`${folder}.ImageFilesToPDF-names-`);
-    const owned = identity(fs.lstatSync(directory, BIGINT));
-    const markers = new Map();
-    const counter = { next: 0 };
-    let value = null;
-    let failure = null;
-    try {
-        if (!owned || id !== files.directoryIdentity(folder)) { throw new OperationError(message("destinationComparisonUnavailable")); }
-        value = use((name) => {
-            const { next } = counter;
-            return { group: claimGroup(directory, name, counter, markers), created: next !== counter.next };
-        });
-    } catch (error) { failure = error; }
-    try { removeNameProbe(directory, owned, markers); }
-    catch (error) {
-        const issues = failure ? issuesOf(failure, "planning") : [];
-        throw new OperationError(message("destinationComparisonDirectoryRemovalFailed"), { issues: [...issues, cleanupIssue(error, directory)] });
-    }
-    if (failure) { throw failure; }
-    return value;
-}
-
-function nameGroups(files, sources) {
-    const scopes = new Map();
-    const groups = new Array(sources.length);
-    for (const [index, source] of sources.entries()) {
-        const id = files.directoryIdentity(source.folder);
-        const scope = scopes.get(id) ?? [];
-        scope.push({ index, source });
-        scopes.set(id, scope);
-    }
-    const counter = { next: 0 };
-    for (const [id, scope] of scopes) {
-        if (scope.length === 1) {
-            groups[scope[0].index] = counter.next;
-            counter.next += 1;
-        } else {
-            const first = counter.next;
-            compareNames(files, scope[0].source.folder, id, (reserve) => {
-                for (const { source, index } of scope) {
-                    const { group, created } = reserve(outputName(source));
-                    groups[index] = first + group;
-                    if (created) { counter.next += 1; }
-                }
-            });
-        }
-    }
-    return groups;
-}
-
-const MAC_RENAME_ERRORS = { 1: "denied", 13: "denied", 18: "cross-device", 30: "denied", 45: "unsupported", 78: "unsupported" };
+const MAC_RENAME_ERRORS = { 1: "denied", 13: "denied", 17: "exists", 18: "cross-device", 30: "denied", 45: "unsupported", 66: "exists", 78: "unsupported" };
 
 function windowsLinkRefusal(from, to) {
     const target = fs.lstatSync(to, { throwIfNoEntry: false, bigint: true });
@@ -136,7 +50,10 @@ function linkClaim(files, windows, parents) {
             return { state: "created" };
         } catch (error) {
             let state = CLAIM_ERRORS[error.code] ?? "unknown";
-            if (state === "exists" && !fs.lstatSync(to, { throwIfNoEntry: false })) { state = "unknown"; }
+            if (state === "exists") {
+                try { if (!fs.lstatSync(to, { throwIfNoEntry: false })) { state = "unknown"; } }
+                catch { state = "unknown"; }
+            }
             if (windows && linking && error.code === "EISDIR") {
                 // libuv can report EISDIR for Windows ERROR_INVALID_FUNCTION on a hard link.
                 try {
@@ -152,13 +69,18 @@ function occupied(path) {
     return Boolean(fs.lstatSync(path, { throwIfNoEntry: false, bigint: true }));
 }
 
-const DIRECTORY_ACCESS = fs.constants.R_OK + fs.constants.W_OK + fs.constants.X_OK;
-
-function inspectParent(files, windows, folder) {
-    const id = files.directoryIdentity(folder);
-    // Node's access check does not evaluate Windows ACLs.
-    if (!windows) { fs.accessSync(folder, DIRECTORY_ACCESS); }
-    return id;
+function observeMacClaim({ from, to, original, directory }, reported, files, parents) {
+    if (files.directoryIdentity(dirname(to)) !== directory) { return { state: "unknown", diagnostic: reported }; }
+    const remaining = facts(from);
+    const target = facts(to);
+    if (!fs.lstatSync(from, { throwIfNoEntry: false }) && same(target, original)) {
+        parents.set(to, { directory });
+        return { state: "created" };
+    }
+    if (!same(remaining, original)) { return { state: "unknown", diagnostic: reported }; }
+    const state = reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] ?? "unknown" : "unknown";
+    if (state === "exists" && !fs.lstatSync(to, { throwIfNoEntry: false })) { return { state: "unknown", diagnostic: reported }; }
+    return { state, diagnostic: reported };
 }
 
 function macClaim(files, mac, parents) {
@@ -168,17 +90,8 @@ function macClaim(files, mac, parents) {
         const result = await Promise.resolve().then(() => mac.request({ type: "renameExclusive", from, to }))
             .then((reported) => ({ reported }), (error) => ({ error }));
         if (Object.hasOwn(result, "error")) { return { state: "unknown", diagnostic: { message: String(result.error) } }; }
-        const { reported } = result;
-        const remaining = facts(from);
-        const target = facts(to);
-        if (!fs.lstatSync(from, { throwIfNoEntry: false }) && same(target, original)) {
-            parents.set(to, { directory });
-            return { state: "created" };
-        }
-        if (!same(remaining, original)) { return { state: "unknown", diagnostic: reported }; }
-        if (fs.lstatSync(to, { throwIfNoEntry: false })) { return { state: "exists" }; }
-        const state = reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] ?? "unknown" : "unknown";
-        return { state, diagnostic: reported };
+        try { return observeMacClaim({ from, to, original, directory }, result.reported, files, parents); }
+        catch (error) { return { state: "unknown", diagnostic: { message: error.message } }; }
     };
 }
 
@@ -244,11 +157,8 @@ function destinationOperations(files, mac, windows) {
         operations: { stagingArea, openStaging, closeStaging,
             copyBeside: copyPrivate },
         destinationNames: {
-            groups: (sources) => nameGroups(files, sources),
-            distinct: (folder, id, targets) => targets.length <= 1 ? targets :
-                compareNames(files, folder, id, (reserve) => distinctTargets(targets, (target) => reserve(basename(target)).created)),
             directoryIdentity: files.directoryIdentity,
-            inspectParent: (folder) => inspectParent(files, windows, folder),
+            inspectParent: files.directoryIdentity,
             occupied
         }
     };

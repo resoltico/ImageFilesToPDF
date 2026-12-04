@@ -8,7 +8,7 @@ const Ajv = require("ajv/dist/2020");
 
 const SETTINGS = { mode: "combined", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
     resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
-const ENVELOPE = { schemaVersion: 3, toolVersion: "6.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const ENVELOPE = { schemaVersion: 3, contract: "image-files-to-pdf/result/3", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
 
 function documentCardinality(result) {
@@ -45,18 +45,18 @@ function installedSchemas(discover) {
     const file = { kind: "file", path: "annex.pdf" };
     for (const candidate of ["annex.PdF", "dir with spaces/写真.PDF", "C:\\out\\a.PDF", "dir\\.pdf",
         "file:///tmp/annex%2Epdf", "FILE://localhost/C:/A%20B.%50DF", "name%2E.pdf"]) {
-        assert.equal(request({ schemaVersion: 1, inputs: ["photo.png"], destination: { ...file, path: candidate } }), true, candidate);
+        assert.equal(request({ schemaVersion: 2, inputs: ["photo.png"], destination: { ...file, path: candidate } }), true, candidate);
     }
     for (const candidate of ["bad.txt", ".pdf", "/dir/.pdf", "annex.pdf/", "annex.pdf\\", "annex.pdf.bak", "annex.pdf\n"]) {
-        assert.equal(request({ schemaVersion: 1, inputs: ["photo.png"], destination: { ...file, path: candidate } }), false, candidate);
+        assert.equal(request({ schemaVersion: 2, inputs: ["photo.png"], destination: { ...file, path: candidate } }), false, candidate);
     }
     const directory = { kind: "directory", path: "converted" };
     const automatic = { kind: "beside-sources" };
-    const base = { schemaVersion: 1, inputs: ["photo.png"] };
+    const base = { schemaVersion: 2, inputs: ["photo.png"] };
     for (const [destination, settings, timestamp, accepted] of [
-        [file, {}, undefined, true], [directory, { mode: "separate" }, undefined, true],
+        [file, {}, undefined, true], [directory, { mode: "separate" }, undefined, false],
         [automatic, {}, "20261201_010203", true], [file, { mode: "separate" }, undefined, false],
-        [directory, {}, undefined, false], [directory, { mode: "combined" }, undefined, false],
+        [directory, {}, undefined, true], [directory, { mode: "combined" }, undefined, false],
         [directory, { mode: "separate" }, "20261201_010203", false],
         [automatic, { mode: "separate" }, "20261201_010203", false], [file, {}, "20261201_010203", false]
     ]) {
@@ -114,7 +114,7 @@ async function verifyColdRoots({ artifact, root, source, output }) {
         const target = path.join(output, `cold-${index}.pdf`);
         const request = path.join(root, `cold-${index}.json`);
         fs.mkdirSync(state);
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, inputs: [source], destination: { kind: "file", path: target } }));
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, inputs: [source], destination: { kind: "file", path: target } }));
         const machine = machineRunner(artifact, root, { ...process.env, LOCALAPPDATA: state });
         await raceTarget(machine, request, target);
         execFileSync("qpdf", ["--check", target], { stdio: "pipe" });
@@ -151,7 +151,7 @@ async function verifyExactMachine(artifact, root, source) {
     const machine = machineRunner(artifact, root, { ...process.env, HOME: state, XDG_STATE_HOME: state, LOCALAPPDATA: state });
     const target = path.join(output, "Exact annex.pdf");
     const request = path.join(root, "exact.json");
-    const value = { schemaVersion: 1, inputs: [source], destination: { kind: "file", path: target }, order: "given" };
+    const value = { schemaVersion: 2, inputs: [source], destination: { kind: "file", path: target }, order: "given" };
     fs.writeFileSync(request, JSON.stringify(value));
     await checkExactTarget(machine, { request, source, target, output });
     fs.writeFileSync(request, JSON.stringify({ ...value, settings: { mode: "separate" } }));

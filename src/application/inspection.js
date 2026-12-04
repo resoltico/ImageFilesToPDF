@@ -1,13 +1,13 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const { isUserCanceled } = require("../core/errors.js");
-const { failureIssues, ISSUE } = require("../core/outcomes.js");
+const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { sourceIssue, sourceFileIssue, sourceIssues, sourceRefusal } = require("../core/source-policy.js");
 const { admittedImages } = require("./admission.js");
 const ACCESS_CHECK_INTERVAL = 32;
 
 function expectedFailure(error) {
-    if (isUserCanceled(error) || failureIssues(error)[0].code === ISSUE.fault) { throw error; }
+    if (isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
 }
 
 async function fileCandidates(ports, images, rejected) {

@@ -15,9 +15,11 @@ test("core owns file-selection policy and its receipt codes",()=>{
     assert.equal(selectionReason("file","a.png",false),"not-a-file");
     assert.equal(selectionReason("file","a.gif",true),"unsupported-format");
     assert.deepEqual(selectionRefusal("/x/bad.gif","unsupported-format"),{path:"/x/bad.gif",name:"bad.gif",
-        reason:"This file is not a supported format; use JPEG, PNG, HEIC, TIFF, WebP or AVIF.",code:"unsupported-format",stage:"selection"});
+        reason:"This file is not a supported format; use JPEG, PNG, HEIC, TIFF, WebP or AVIF.",
+        messageId:"selectionUnsupportedFormat",messageParams:{formats:"JPEG, PNG, HEIC, TIFF, WebP or AVIF",name:"bad.gif"},code:"unsupported-format",stage:"selection"});
     assert.deepEqual(selectionRefusal("","remote-url","https://a/b.png"),{path:"",name:"https://a/b.png",
-        reason:"Remote URLs are not supported; download the file first.",code:"remote-url",stage:"selection"});
+        reason:"Remote URLs are not supported; download the file first.",
+        messageId:"selectionRemoteUrl",messageParams:{formats:"JPEG, PNG, HEIC, TIFF, WebP or AVIF",name:"https://a/b.png"},code:"remote-url",stage:"selection"});
     assert.throws(()=>selectionRefusal("/a","selection-refused"),/Unknown selection refusal code: selection-refused/u);
 });
 
@@ -33,9 +35,9 @@ for(const format of ["JPEG","PNG","TIFF","HEIF","WebP"]) {
 }
 
 test("source inspection issues retain their domain code, stage and explanation",()=>{
-    assert.deepEqual(sourceIssues({format:"SVG",pages:1}),[{code:"not-an-image",stage:"inspection",params:{},message:"This file is not a supported still raster image."}]);
-    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:0}),[{code:"damaged",stage:"inspection",params:{},message:"This image is damaged or incomplete."}]);
-    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:2}),[{code:"multiple-images",stage:"inspection",params:{pages:2},message:"This file contains 2 images; only single images are supported."}]);
+    assert.deepEqual(sourceIssues({format:"SVG",pages:1}),[{code:"not-an-image",stage:"inspection",params:{},message:"This file is not a supported still raster image.",messageId:"sourceNotImage"}]);
+    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:0}),[{code:"damaged",stage:"inspection",params:{},message:"This image is damaged or incomplete.",messageId:"sourceDamaged"}]);
+    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:2}),[{code:"multiple-images",stage:"inspection",params:{pages:2},message:"This file contains 2 images; only single images are supported.",messageId:"sourceMultipleImages"}]);
 });
 
 test("proven absent and inaccessible paths are classified before extensions", () => {

@@ -13,7 +13,7 @@ test("promptInteger accepts a value inside the range", () => {
 
     app.nextAnswer = " 300 ";
     assert.equal(promptInteger(app, RESOLUTION, "300"), 300);
-    assert.match(app.dialogs[0].message, /Maximum resolution \(72–1017 ppi\)/u);
+    assert.match(app.dialogs[0].message, /Maximum resolution \(72–1,017 ppi\)/u);
 });
 
 test("promptInteger re-asks until the answer is valid", () => {
