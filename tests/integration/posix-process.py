@@ -54,7 +54,7 @@ def wait_for_helper_exit(helper):
 
 def args(settings, source):
     request = settings.with_suffix(".request.json")
-    request.write_text(json.dumps(dict(schemaVersion=1, inputs=[str(source)],
+    request.write_text(json.dumps(dict(schemaVersion=2, inputs=[str(source)],
                                        destination={"kind": "beside-sources"}, settings=json.loads(settings.read_text()),
                                        recursive=True, allowPartial=True)), encoding="utf-8")
     return [str(NODE), str(ARTIFACT), "machine", "convert", "--request", str(request)]

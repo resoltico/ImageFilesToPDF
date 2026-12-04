@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { imageInspection } = require("../../../src/backend/image-inspection.js");
 const { inspectModule } = require("../ports/inspect-module.cjs");
-const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
+const { IssueError, OperationError, UserCanceled } = require("../../../src/core/errors.js");
 
 const { scalarFacts, parsedHeader, optionalField } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"),
     ["scalarFacts", "parsedHeader", "optionalField"]);
@@ -25,13 +25,23 @@ test("an absent optional field is not a present one", async () => {
         return Promise.reject(absentField(field));
     } };
     const facts = await scalarFacts(app, "/v/vipsheader", "/w/input-0");
-    assert.deepEqual([facts.icc, facts.orientation, facts.pages], [false, 1, 1]);
+    assert.deepEqual([facts.icc, facts.orientation, facts.pages], [false, 1, undefined]);
 });
 
 test("failure to read an optional field keeps its cause unless absence was confirmed", async () => {
     const failure = new OperationError("vipsheader failed", { diagnostic: { message: "Failed to read the input header" } });
     const app = { run: () => Promise.reject(failure) };
     await assert.rejects(() => optionalField(app, "/v/vipsheader", "/w/input-0", "orientation"), (error) => error === failure);
+});
+
+test("an absent-field diagnostic does not hide a software fault, Stop or failed cleanup", async () => {
+    const text = 'vipsheader: vips_image_get: field "orientation" not found';
+    const stop = new UserCanceled({ diagnostic: { message: text } });
+    const close = new IssueError(text, { issues: [{ code: "operation", message: text }, { code: "cleanup", message: "Close failed." }] });
+    for (const failure of [stop, new TypeError(text), close]) {
+        const app = { run: () => Promise.reject(failure) };
+        await assert.rejects(() => optionalField(app, "/v/vipsheader", "/w/input-0", "orientation"), (error) => error === failure);
+    }
 });
 
 test("a header failure that is the run's, not the image's, is not swallowed", async () => {
@@ -60,10 +70,50 @@ test("private batch metadata and field confirmation run as read-only probes", as
         }
     };
     const decoder = imageInspection(app, { vipsheader: "/v/vipsheader" });
-    const facts = await decoder.inspectBatch({}, paths.map((path) => ({ source: { path } })));
+    const facts = await decoder.inspectBatch({ pictures: () => ({ kind: "still", count: 1 }) }, paths.map((path) => ({ source: { path } })));
     assert.deepEqual(facts.map(({ orientation }) => orientation), [6, 3]);
     assert.deepEqual(runs, [
         [["/v/vipsheader", "-a", ...paths], { readOnly: true }],
         [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: true }]
     ]);
+});
+
+test("the inspection adapter refuses malformed, ambiguous or disagreeing container observations", async () => {
+    const { qualifiedFacts } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["qualifiedFacts"]);
+    const header = { format: "JPEG", pages: 2 };
+    for (const [proof, code] of [[{ kind: "malformed" }, "damaged"], [{ kind: "ambiguous" }, "unsupported-content"],
+        [{ kind: "still", count: 1 }, "unsupported-content"], [{ kind: "multiple", count: 2 }, "multiple-images"]]) {
+        const observed = await qualifiedFacts({ pictures: () => proof }, "/photo.jpg", header);
+        assert.equal(observed.problem, code);
+    }
+});
+
+test("the admission adapter treats sequence evidence as authoritative for both PNG and WebP", async () => {
+    const { qualifiedFacts } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["qualifiedFacts"]);
+    const probe = () => ({ kind: "sequence", count: 1 });
+    for (const format of ["PNG", "WebP"]) {
+        const observed = await qualifiedFacts({ pictures: probe, pngPictures: probe }, "/photo", { format, pages: 1 });
+        assert.deepEqual(observed, { format, pages: 1, problem: "multiple-images" });
+    }
+});
+
+test("qualified inspection preserves the evidence and does no more work after a refusal", async () => {
+    const { qualifiedFacts } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["qualifiedFacts"]);
+    const refusal = { format: "JPEG", problem: "not-an-image" };
+    const unexpected = () => assert.fail("A refused file was probed again.");
+    assert.equal(await qualifiedFacts({ pictures: unexpected }, "/photo.jpg", refusal), refusal);
+    const outcome = (kind) => qualifiedFacts({ pictures: () => ({ kind, count: 1 }) }, "/photo.jpg", { format: "JPEG" });
+    assert.deepEqual(await outcome("malformed"), { format: "JPEG", problem: "damaged",
+        diagnostic: { message: "The image container structure could not be verified." } });
+    assert.deepEqual(await outcome("ambiguous"), { format: "JPEG", problem: "unsupported-content" });
+    assert.deepEqual(await outcome("still"), { format: "JPEG", pages: 1 });
+});
+
+test("PNG structure takes precedence over the header's picture count", async () => {
+    const path = "/image.png";
+    const dump = [`${path}: 30x20 uchar, 3 bands, srgb, pngload`,
+        "width: 30", "height: 20", "bands: 3", "vips-loader: pngload", "interpretation: srgb", "n-pages: 2", ""].join("\n");
+    const decoder = imageInspection({ toolPath: (value) => value, run: ([, flag]) => flag === "-a" ? dump : "2" }, { vipsheader: "/v/vipsheader" });
+    const [image] = await decoder.inspectBatch({ pngPictures: () => ({ kind: "still", count: 1 }) }, [{ source: { path } }]);
+    assert.deepEqual([image.format, image.pages, image.problem], ["PNG", 1, undefined]);
 });

@@ -62,12 +62,9 @@ function header({ state, settings, elapsedMs, reviewed }) {
     return { state, settings, ...(elapsedMs === undefined ? {} : { elapsedMs }), ...(reviewed === undefined ? {} : { reviewed }) };
 }
 
-/** Send confirmed paths before source tails and diagnostic details. */
-function* outcomePackets(event) {
-    const { receipt } = validateMessage("engine", event);
+function* outcomeDetails(receipt) {
     const { documents } = receipt;
     const budget = diagnosticBudget();
-    yield { type: "outcome-start", count: documents.length, ...header(receipt) };
     for (const original of documents) {
         const document = { ...original, sources: [original.sources[0]], issues: [] };
         if (original.diagnostics) { document.diagnostics = []; }
@@ -83,6 +80,13 @@ function* outcomePackets(event) {
     }
     for (const field of REPORT_FIELDS) { yield* entries(receipt[field], field, budget); }
     yield { type: "outcome-end", diagnosticsOmitted: budget.omitted };
+}
+
+/** Send the header and confirmed paths before source tails and diagnostic details. */
+function outcomePackets(event) {
+    const { receipt } = validateMessage("engine", event);
+    const first = { type: "outcome-start", count: receipt.documents.length, ...header(receipt) };
+    return { first, remaining: outcomeDetails(receipt) };
 }
 
 const wrongOrder = () => frameError("engineMessageOrder");

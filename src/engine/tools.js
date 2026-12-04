@@ -6,8 +6,14 @@ const { Buffer } = require("node:buffer");
 const { env, platform } = require("node:process");
 const { checkRequiredTools } = require("../backend/tool-check.js");
 const { VIPSHEADER_PROBE_IMAGE } = require("../backend/preflight.js");
-const { WINDOWS, localPath, standardize, toolPath } = require("./paths.js");
+const { WINDOWS, localPath, nativePathProblem, standardize, toolPath } = require("./paths.js");
+const { PathRefusal } = require("../core/path-refusal.js");
+const { isUserCanceled } = require("../core/errors.js");
 const { SYSTEM_PATHS, SYSTEM_FRAGMENTS, searchDirectories } = require("../core/executable-search.js");
+
+function throwUnlessUnavailable(error) {
+    if (isUserCanceled(error) || (!(error instanceof PathRefusal) && !nativePathProblem(error))) { throw error; }
+}
 
 function executableFile(value) {
     try {
@@ -16,7 +22,7 @@ function executableFile(value) {
         if (!fs.statSync(file).isFile()) { return null; }
         if (!WINDOWS) { fs.accessSync(file, fs.constants.X_OK); }
         return file;
-    } catch { return null; }
+    } catch (error) { throwUnlessUnavailable(error); return null; }
 }
 
 function inheritedSearch() {
@@ -27,12 +33,11 @@ function inheritedSearch() {
 function finderSearch() {
     function read(file) {
         try { return fs.lstatSync(file).isFile() ? fs.readFileSync(file, "utf8") : null; }
-        catch { return null; }
+        catch (error) { throwUnlessUnavailable(error); return null; }
     }
     let names = [];
-    try { names = fs.readdirSync(SYSTEM_FRAGMENTS); } catch {
-        // The fragment directory is optional.
-    }
+    try { names = fs.readdirSync(SYSTEM_FRAGMENTS); }
+    catch (error) { throwUnlessUnavailable(error); }
     const fragments = Object.fromEntries(names.map((name) => [name, read(path.join(SYSTEM_FRAGMENTS, name))]));
     return searchDirectories({ systemPaths: { defaults: read(SYSTEM_PATHS), fragments } });
 }

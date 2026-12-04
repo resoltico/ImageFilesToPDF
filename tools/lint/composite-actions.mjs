@@ -4,7 +4,7 @@ import path from "node:path";
 import { parse, stringify } from "yaml";
 import { root } from "../repository.mjs";
 import { walk } from "./discovery.mjs";
-import { assertActionPins, hasActionlint } from "./workflow-rules.mjs";
+import { assertActionPins, assertCleanDependencyRestores, hasActionlint } from "./workflow-rules.mjs";
 
 const metadata = new Set(["action.yml", "action.yaml"]);
 
@@ -40,6 +40,7 @@ export async function checkCompositeActions({ base = root, available = hasAction
         const steps = compositeSteps(file, action);
         if (steps) {
             assertActionPins(file, steps.flatMap((step) => typeof step.uses === "string" ? [step.uses] : []));
+            assertCleanDependencyRestores(file, steps);
             if (available) { lintCompositeSteps(base, file, action, steps); }
             count += 1;
         }

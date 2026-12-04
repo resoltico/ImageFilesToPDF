@@ -1,6 +1,6 @@
 {
   "name": "image-files-to-pdf",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "private": true,
   "description": "Image conversion to PDF through a Node CLI and macOS Finder Quick Action",
   "license": "AGPL-3.0-only",
@@ -18,7 +18,7 @@
     "build": "node tools/build.mjs",
     "lint": "node tools/lint.mjs",
     "lint:js": "eslint . --max-warnings 0",
-    "test": "node --require ./tests/unit/fast-check-seed.cjs --test \"tests/unit/**/*.test.cjs\" \"tools/tests/**/*.test.cjs\"",
+    "test": "node tools/unit-gate.mjs test",
     "test:coverage": "node tools/unit-gate.mjs coverage",
     "check-dist": "node tools/check-dist.mjs",
     "quality": "npm run quality:source && npm run test:mutation",
@@ -28,7 +28,7 @@
     "test:mutation": "node tools/unit-gate.mjs mutation",
     "test:fuzz": "node tools/unit-gate.mjs fuzz",
     "test:native": "node --test \"tests/native/**/*.test.cjs\"",
-    "test:unit": "node --require ./tests/unit/fast-check-seed.cjs --test \"tests/unit/**/*.test.cjs\" \"tools/tests/unit/**/*.test.cjs\""
+    "test:unit": "node tools/unit-gate.mjs unit"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

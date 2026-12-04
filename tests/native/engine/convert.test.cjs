@@ -84,6 +84,37 @@ test("cleaning up what cannot be removed, or while a tool may still write, is re
     }
 });
 
+test("conversion retains the capture when its writer cannot settle", async (context) => {
+    const { folder, image } = workArea(context);
+    const home = path.join(folder, "home");
+    fs.mkdirSync(home);
+    const previous = Object.fromEntries(["HOME", "XDG_STATE_HOME", "LOCALAPPDATA"].map((key) => [key, process.env[key]]));
+    Object.assign(process.env, { HOME: home, XDG_STATE_HOME: home, LOCALAPPDATA: home });
+    context.after(() => {
+        for (const [key, value] of Object.entries(previous)) {
+            if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; }
+        }
+    });
+    const { unlinkSync } = fs;
+    context.mock.method(fs, "unlinkSync", (file) => {
+        if (path.basename(file) === "command-in-flight") {
+            throw Object.assign(new Error("Cannot settle the native writer marker."), { code: "EIO" });
+        }
+        return unlinkSync(file);
+    });
+    const receipt = await converted(image, { settings: { ...DEFAULT_SETTINGS, mode: "separate" } });
+    assert.equal(receipt.documents[0].state, "failed");
+    assert.equal(receipt.documents[0].issues[0].message, "Cannot settle the native writer marker.");
+    assert.equal(fs.existsSync(path.join(folder, "photo.pdf")), false);
+    const protectedCapture = receipt.diagnostics.find(({ diagnostic }) =>
+        diagnostic?.message === message("workspaceWriterMayBeActive") && /[/\\]input-0$/u.test(diagnostic.path));
+    assert.ok(protectedCapture, JSON.stringify(receipt));
+    assert.equal(protectedCapture.code, "cleanup");
+    const capture = protectedCapture.diagnostic.path;
+    assert.ok(fs.existsSync(path.join(path.dirname(capture), "command-in-flight")));
+    assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(image));
+});
+
 test("a platform helper that fails to close turns a finished run into a reported fault", { skip: process.platform !== "darwin" }, async (context) => {
     const { image } = workArea(context);
     const darwin = require("../../../src/engine/platform/darwin.js");
@@ -99,7 +130,7 @@ test("a platform helper that fails to close turns a finished run into a reported
     assert.ok(receipt.issues.some((issue) => /did not close/u.test(issue.diagnostic?.message ?? issue.message)), JSON.stringify(receipt.issues));
 });
 
-test("a post-planning collision is settled without suffixing, recovery or abandoning later separate PDFs", async (context) => {
+test("a write-time collision numbers the generated PDF and preserves later separate work", async (context) => {
     const { folder, image } = workArea(context);
     const targetDirectory = path.join(folder, "output");
     const first = path.join(targetDirectory, "photo.pdf");
@@ -119,13 +150,13 @@ test("a post-planning collision is settled without suffixing, recovery or abando
         settings: { ...DEFAULT_SETTINGS, mode: "separate" }, destination: { kind: "directory", path: targetDirectory } });
     assert.ok(injected, "the competing entry appears during the native write");
     const [collision, saved] = receipt.documents;
-    assert.equal(collision.state, "failed");
-    assert.equal(collision.issues[0].code, "output-exists");
+    assert.equal(collision.state, "saved");
+    assert.equal(path.basename(collision.output), "photo 2.pdf");
     assert.equal(path.normalize(collision.intended), first);
     assert.equal(collision.recovery, undefined);
     assert.equal(saved.state, "saved");
     assert.equal(fs.readFileSync(first, "utf8"), "another writer");
-    assert.deepEqual(fs.readdirSync(targetDirectory).sort(), ["photo.pdf", "second.pdf"]);
+    assert.deepEqual(fs.readdirSync(targetDirectory).sort(), ["photo 2.pdf", "photo.pdf", "second.pdf"]);
     execFileSync("qpdf", ["--check", saved.output], { stdio: "pipe" });
 });
 

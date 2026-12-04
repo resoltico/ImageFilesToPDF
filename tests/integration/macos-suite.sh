@@ -26,10 +26,11 @@ for suite in macos background selection publication volumes cards damaged form c
 done
 node "$ROOT/tests/integration/finder-engine.cjs"
 node "$ROOT/tests/integration/finder-pipe.cjs"
-node "$ROOT/tests/integration/native-cli.cjs"
+node "$ROOT/tests/integration/native-cli.cjs" --case-set full
 node "$ROOT/tests/integration/redesign.cjs"
+node --test --test-reporter=spec "$ROOT/tests/integration/foundations.cjs"
 python3 "$ROOT/tests/integration/posix-process.py"
-node --test "$ROOT/tests/native/**/*.test.cjs"
+node --test --test-reporter=spec "$ROOT/tests/native/**/*.test.cjs"
 # Source coverage runs the native suites, while the npm route installs a tarball.
 if [ -z "${NODE_V8_COVERAGE:-}" ]; then
     tarball=${IFTP_TEST_TARBALL:-}

@@ -5,7 +5,7 @@ const {selectionContext}=require("../../../src/core/selection-policy.js");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-    selectionSummary, outputSummary,
+    selectionSummary,
     outputAlternatives, destinationSummary
 } = require("../../../src/core/output-description.js");
 
@@ -34,11 +34,6 @@ test("selection wording distinguishes direct choices, folder discoveries and unk
 });
 
 test("page and file cardinalities are separate, including one image", () => {
-    assert.equal(outputSummary("combined", previewContext(1)), "1 PDF with 1 page");
-    assert.equal(outputSummary("combined", previewContext(12)), "1 PDF with 12 pages");
-    assert.equal(outputSummary("separate", previewContext(1)), "1 single-page PDF");
-    assert.equal(outputSummary("separate", previewContext(12)), "12 single-page PDFs");
-    assert.equal(outputSummary("separate", previewContext(0)), "0 single-page PDFs");
     assert.equal(outputAlternatives(previewContext(0)),
         "Save one PDF with a page for each image, or a single-page PDF per image.");
     assert.equal(outputAlternatives(previewContext(1)),
@@ -82,8 +77,7 @@ test("both previews predict work from the admitted source order despite equivale
     });
     const combined = documentPlan({ mode: "combined" }, images, "20261130_000000");
     assert.equal(combined[0].destination, "/Ordered/Images 2026-11-30 at 00.00.00.pdf");
-    const separate = documentPlan({ mode: "separate" }, images, "20261130_000000", { nameGroups: [0, 0, 1] });
+    const separate = documentPlan({ mode: "separate" }, images, "20261130_000000", {});
     assert.deepEqual(separate.map(({ destination }) => destination),
-        ["/Ordered/lake-png.pdf", "/Ordered/Lake-jpg.pdf", "/Selected/route.pdf"]);
-    assert.equal(outputSummary("combined", previewContext(0)), "0 PDFs with 0 pages");
+        ["/Ordered/lake.pdf", "/Ordered/Lake.pdf", "/Selected/route.pdf"]);
 });

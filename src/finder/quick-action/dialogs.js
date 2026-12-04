@@ -70,9 +70,9 @@ function dialogSetting(app, field, answers, context) {
     const control = CONTROLS[field];
     const { kind } = SETTINGS_SCHEMA[field];
     if (kind === "color") { return chooseColor(app, answers[field]); }
-    if (kind === "integer") { return promptInteger(app, control, answers[field]); }
+    if (kind === "integer") { return promptInteger(app, control, answers[field], context.locale); }
     const prompt = field === "mode"
-        ? { ...control, prompt: [selectionSummary(context), outputAlternatives(context), control.prompt].join("\n") } : control;
+        ? { ...control, prompt: [selectionSummary(context, context.locale), outputAlternatives(context, context.locale), control.prompt].join("\n") } : control;
     return chooseRequired(app, prompt, answers[field]);
 }
 

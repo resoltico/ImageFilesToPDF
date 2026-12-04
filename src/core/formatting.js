@@ -1,28 +1,20 @@
 "use strict";
 
+const { DEFAULT_LOCALE, message, renderingLocale } = require("./messages.js");
 const MILLISECONDS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
-const listFormatter = new Intl.ListFormat("en-US");
 
-/*
- * "1 PDF" / "2 PDFs", rather than the "(s)" that stands in for it.
- */
-function plural(count, singular, pluralForm) {
-    return `${count} ${count === 1 ? singular : pluralForm ?? `${singular}s`}`;
+function formatDuration(milliseconds, locale = DEFAULT_LOCALE) {
+    const total = Math.max(0, Math.round(Number(milliseconds) / MILLISECONDS_PER_SECOND));
+    const minutes = Math.floor(total / SECONDS_PER_MINUTE);
+    const count = total % SECONDS_PER_MINUTE;
+    if (minutes === 0) { return message("countSeconds", { count }, undefined, locale); }
+    const form = new Intl.PluralRules(renderingLocale(locale)).select(minutes);
+    return message(form === "one" ? "durationMinutesOne" : "durationMinutesOther", { minutes, count }, undefined, locale);
 }
 
-function formatDuration(milliseconds) {
-    const totalSeconds = Math.max(0, Math.round(Number(milliseconds) / MILLISECONDS_PER_SECOND));
-    const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE);
-    const seconds = totalSeconds % SECONDS_PER_MINUTE;
-
-    if (minutes <= 0) {
-        return plural(seconds, "second");
-    }
-
-    return `${plural(minutes, "minute")}, ${plural(seconds, "second")}`;
+function formatList(values, locale = DEFAULT_LOCALE) {
+    return new Intl.ListFormat(renderingLocale(locale)).format(values);
 }
 
-function formatList(values) { return listFormatter.format(values); }
-
-module.exports = { plural, formatDuration, formatList };
+module.exports = { formatDuration, formatList };

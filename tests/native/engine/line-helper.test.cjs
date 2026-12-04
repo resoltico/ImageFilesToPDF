@@ -14,16 +14,48 @@ const test = require("node:test");
 const { setImmediate } = require("node:timers");
 const { helperSession } = require("../../../src/engine/line-helper.js");
 const { NATIVE_FRAME_BYTES } = require("../../../src/engine/platform/helper-codec.js");
-const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
+const modulePath = require.resolve("../../../src/engine/line-helper.js");
 
 const helper = (script) => helperSession(process.execPath, ["-e", script], { detached: false });
 const ECHO = "require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => process.stdout.write(line + '\\n'));";
+
+function freshHelper(context) {
+    // Load through the normal source hook after installing a transport or clock seam.
+    const previous = require.cache[modulePath];
+    delete require.cache[modulePath];
+    context.after(() => { require.cache[modulePath] = previous; });
+    return require("../../../src/engine/line-helper.js").helperSession;
+}
 
 test("requests are answered in turn, and the session closes cleanly", async () => {
     const session = helper(ECHO);
     const [first, second] = await Promise.all([session.request({ index: 1 }), session.request({ index: 2 })]);
     assert.deepEqual([first, second], [{ index: 1 }, { index: 2 }]);
     await session.close();
+});
+
+test("a helper queue refuses excess requests and accepts no requests during shutdown", async () => {
+    const session = helper(ECHO);
+    try {
+        const indices = Array.from({ length: 32 }, (unused, index) => index);
+        const pending = Promise.all(indices.map((index) => session.request(index)));
+        await assert.rejects(session.request(32), /cannot accept another request/u);
+        assert.deepEqual(await pending, indices);
+    } finally {
+        const closing = session.close();
+        await assert.rejects(session.request(null), /cannot accept another request/u);
+        await closing;
+    }
+});
+
+test("individually valid requests cannot exceed the combined helper queue byte budget", async () => {
+    const session = helper("require('node:readline').createInterface({ input: process.stdin }).on('line', () => process.stdout.write('true\\n'));");
+    try {
+        const pending = session.request("a".repeat(NATIVE_FRAME_BYTES - 2));
+        await assert.rejects(session.request(null), /cannot accept another request/u);
+        assert.equal(await pending, true);
+        assert.equal(await session.request(null), true);
+    } finally { await session.close(); }
 });
 
 test("a helper that ends without answering is reported by what it said, or by its silence", async () => {
@@ -77,7 +109,7 @@ for (const [code, synchronous] of [["EPIPE", false], ["EOF", false], ["EOF", tru
             const { child, writes } = closedInputChild(code, synchronous);
             context.mock.method(childProcess, "spawn", () => child);
             context.after(() => { if (child.signalCode === null) { child.kill("SIGKILL"); } });
-            const { helperSession: start } = inspectModule(require.resolve("../../../src/engine/line-helper.js"), ["helperSession"]);
+            const start = freshHelper(context);
             const session = start(process.execPath, [], { detached: false });
             const pending = Promise.allSettled([session.request({ active: true }), session.request({ queued: true })]);
             await Promise.resolve();
@@ -96,7 +128,7 @@ for (const [code, synchronous] of [["EPIPE", false], ["EOF", false], ["EOF", tru
 test("a substantive write error keeps its native diagnosis for active and queued requests", async (context) => {
     const { child, writes } = closedInputChild("EIO");
     context.mock.method(childProcess, "spawn", () => child);
-    const { helperSession: start } = inspectModule(require.resolve("../../../src/engine/line-helper.js"), ["helperSession"]);
+    const start = freshHelper(context);
     const session = start(process.execPath, [], { detached: false });
     const [active, queued] = await Promise.allSettled([session.request({ active: true }), session.request({ queued: true })]);
     assert.equal(active.reason.code, "EIO");
@@ -109,7 +141,7 @@ test("a substantive write error keeps its native diagnosis for active and queued
 test("a last in-flight reply may settle its request but an unsolicited reply cannot settle the unsent queue", async (context) => {
     const { child, writes } = closedInputChild("EPIPE");
     context.mock.method(childProcess, "spawn", () => child);
-    const { helperSession: start } = inspectModule(require.resolve("../../../src/engine/line-helper.js"), ["helperSession"]);
+    const start = freshHelper(context);
     const session = start(process.execPath, [], { detached: false });
     const first = session.request({ active: true });
     const next = session.request({ queued: true });
@@ -146,10 +178,8 @@ test("a helper that cannot start fails its request", async () => {
 test("a request past its deadline stops the helper", async (context) => {
     context.mock.timers.enable({ apis: ["setTimeout"] });
     // The module reads the clock when it loads, so it is loaded again under the stand-in.
-    const file = require.resolve("../../../src/engine/line-helper.js");
-    delete require.cache[file];
-    const fresh = require("../../../src/engine/line-helper.js");
-    const session = fresh.helperSession(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { detached: false });
+    const start = freshHelper(context);
+    const session = start(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { detached: false });
     const pending = session.request({});
     await new Promise((resolve) => { setImmediate(resolve); });
     context.mock.timers.tick(900000);
@@ -192,9 +222,7 @@ test("shutdown terminates a native helper that stays alive after its input ends"
     const { spawn } = childProcess;
     let child = null;
     context.mock.method(childProcess, "spawn", (...args) => { child = spawn(...args); return child; });
-    const file = require.resolve("../../../src/engine/line-helper.js");
-    delete require.cache[file];
-    const { helperSession: start } = require("../../../src/engine/line-helper.js");
+    const start = freshHelper(context);
     const listeners = process.listenerCount("exit");
     const session = start(process.execPath, ["-e", String.raw`
         process.stdin.once("data", () => process.stdout.write("true\n"));

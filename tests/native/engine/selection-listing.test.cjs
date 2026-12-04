@@ -8,6 +8,7 @@ const test = require("node:test");
 const { execFileSync } = require("node:child_process");
 const { collectImageFiles } = require("../../../src/application/admission.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { darwinHelper } = require("../../../src/engine/platform/darwin.js");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
@@ -30,8 +31,8 @@ function fixture(context) {
     const explicit = `${scratch}/direct.png`;
     fs.mkdirSync(nested, { recursive: true });
     fs.mkdirSync(fresh);
-    const { single } = pngFixtures();
-    for (const file of [`${nested}/page.png`, `${fresh}/page.png`, explicit]) { fs.writeFileSync(file, single); }
+    const { still } = pngFixtures();
+    for (const file of [`${nested}/page.png`, `${fresh}/page.png`, explicit]) { fs.writeFileSync(file, still); }
     return { scratch, root, nested, fresh, explicit };
 }
 
@@ -42,6 +43,39 @@ function replaceWith(area, directory) {
     fs.renameSync(directory, `${area.scratch}/away`);
     fs.renameSync(area.fresh, directory);
 }
+
+test("selection distinguishes a denied ancestor, cancellation and unexpected observation faults", {
+    skip: host === "win32" || process.getuid?.() === 0
+}, async (context) => {
+    const area = fixture(context);
+    const { tree } = localFilesystem(null, null);
+    const expected = await tree.inspect(area.nested);
+    assert.deepEqual((await tree.entries(area.nested, expected, true)).names, ["page.png"]);
+    fs.chmodSync(area.root, 0o600);
+    try {
+        await assert.rejects(fs.promises.lstat(area.nested), { code: "EACCES" });
+        assert.equal((await tree.inspect(area.nested)).kind, "unreadable");
+        assert.deepEqual(await tree.entries(area.nested, expected, true), { kind: "unreadable", path: area.nested });
+    } finally { fs.chmodSync(area.root, 0o700); }
+
+    const { lstatSync, readdirSync } = fs;
+    for (const error of [new TypeError("selection observation failed"), new UserCanceled()]) {
+        const observer = context.mock.method(fs, "lstatSync", (target, ...args) => {
+            if (target === area.nested) { throw error; }
+            return lstatSync(target, ...args);
+        });
+        try {
+            await assert.rejects(tree.inspect(area.nested), (fault) => fault === error);
+            await assert.rejects(tree.entries(area.nested, expected, true), (fault) => fault === error);
+        } finally { observer.mock.restore(); }
+    }
+    const unreadableListing = new TypeError("listing observation failed");
+    context.mock.method(fs, "readdirSync", (target, ...args) => {
+        if (target === area.nested) { throw unreadableListing; }
+        return readdirSync(target, ...args);
+    });
+    await assert.rejects(tree.entries(area.nested, expected, true), (fault) => fault === unreadableListing);
+});
 
 test("a replacement at the selected root cannot supply the listing", async (context) => {
     const area = fixture(context);
@@ -161,7 +195,6 @@ test("listing consumption rechecks the parent after examining a child", async (c
 });
 
 test("a listing distinguishes Stop from a parent that can no longer be inspected", async (context) => {
-    const { UserCanceled } = require("../../../src/core/errors.js");
     const area = fixture(context);
     let stopped = false;
     const helper = { request({ paths }) {
@@ -249,14 +282,25 @@ test("an inconsistent stat is refused even if the native recheck sees the earlie
 });
 
 test("a native name-read failure refuses the folder and preserves Stop separately", async (context) => {
-    const { UserCanceled } = require("../../../src/core/errors.js");
     const area = fixture(context);
-    const windows = { local: () => true, entries() { throw new Error("Cannot read native names."); } };
+    const windows = { local: () => true, entries() { throw Object.assign(new Error("Cannot read native names."), { code: "EIO" }); } };
     const { tree } = localFilesystem(windows, null);
     const expected = await tree.inspect(area.nested);
     assert.deepEqual(await tree.entries(area.nested, expected, true), { kind: "unreadable", path: area.nested });
+    windows.entries = () => { throw new OperationError("The native helper could not list the folder."); };
+    assert.deepEqual(await tree.entries(area.nested, expected, true), { kind: "unreadable", path: area.nested });
     windows.entries = () => { throw new UserCanceled(); };
     await assert.rejects(() => tree.entries(area.nested, expected, true), UserCanceled);
+});
+
+test("a refused hidden-status observation prevents folder enumeration", async (context) => {
+    const area = fixture(context);
+    const windows = { local: () => true,
+        hidden() { throw new OperationError("The native helper could not observe the folder."); },
+        entries() { assert.fail("A refused folder cannot be enumerated."); } };
+    const { tree } = localFilesystem(windows, null);
+    const expected = await tree.inspect(area.nested);
+    assert.deepEqual(await tree.entries(area.nested, expected, false), { kind: "unreadable", path: area.nested });
 });
 
 test("an oversized Windows listing refuses its own branch and keeps later sibling images", async (context) => {

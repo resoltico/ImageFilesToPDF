@@ -93,7 +93,7 @@ test("a setup refusal does not overwrite an already requested stop", () => {
 test("an unreadable issue collection retains the failure stage in a catalog diagnostic", () => {
     const error = { get issues() { throw new Error("Host bridge failed to read the issue."); } };
     assert.deepEqual(issuesOf(error, "cleanup"), [{
-        code: "fault", stage: "cleanup", params: {}, message: "The failure details could not be read."
+        code: "fault", stage: "cleanup", params: {}, message: "The failure details could not be read.", messageId: "failureDetailsUnreadable"
     }]);
 });
 

@@ -32,7 +32,7 @@ test("the publish manifest is derived, public and carries only the command", asy
         repository: { type: "git", url: "git+https://github.com/someone/Project.git" },
         bugs: { url: "https://github.com/someone/Project/issues" },
         bin: { "project-cli": "Image-Files-to-PDF.cjs" },
-        files: ["Image-Files-to-PDF.cjs"],
+        files: ["Image-Files-to-PDF.cjs", "docs"],
         engines: { node: ">=26.8.1" }
     });
 });

@@ -15,7 +15,8 @@ export const mutatorOptions = Object.freeze({ plugins: null, excludedMutations: 
 const expectedOptions = Object.freeze({
     incremental: false, ignoreStatic: false, testRunner: "tap", coverageAnalysis: "perTest",
     timeoutMS: config.timeoutMS, timeoutFactor: 1.5, disableTypeChecks: true, disableBail: false,
-    allowEmpty: false, dryRunOnly: false, checkers: [], ignorers: [], mutator: mutatorOptions,
+    allowEmpty: false, dryRunOnly: false, inPlace: false, symlinkNodeModules: false, cleanTempDir: config.cleanTempDir,
+    ignorePatterns: config.ignorePatterns, checkers: [], ignorers: [], mutator: mutatorOptions,
     tap: { ...config.tap, forceBail: true }, thresholds
 });
 const terminal = new Set(["Killed", "Timeout", "Survived", "NoCoverage", "CompileError", "RuntimeError"]);
@@ -53,6 +54,10 @@ function checkReferences(mutant, ids) {
     if (mutant.status === "Killed") {
         assert.ok(Array.isArray(mutant.killedBy) && mutant.killedBy.length > 0, "A killed mutant has no test evidence.");
     }
+    if (mutant.status === "Timeout" && mutant.static !== true) {
+        assert.ok(Array.isArray(mutant.coveredBy) && mutant.coveredBy.length > 0,
+            "A dynamic mutation timeout has no covering test evidence.");
+    }
     for (const field of ["coveredBy", "killedBy"]) {
         const references = mutant[field];
         if (references !== undefined) {
@@ -61,13 +66,8 @@ function checkReferences(mutant, ids) {
     }
 }
 
-export function verifyShardReport(plan, record) {
-    const { evidence, reportText } = record;
-    const assignment = plan.shards.get(evidence.shard);
-    assert.ok(assignment?.size, "Unexpected or empty mutation shard.");
-    assert.deepEqual(evidence.subject, plan.subject, "The mutation evidence subject changed.");
-    assert.equal(evidence.reportDigest, digest(reportText), "The mutation report digest does not match.");
-    const report = JSON.parse(reportText);
+export function verifyMutationReport(assignment, testSources, report) {
+    assert.ok(assignment.size > 0, "The mutation report assignment is empty.");
     assert.equal(report.schemaVersion, "1.0", "Unknown mutation report format.");
     assert.equal(report.framework.name, "StrykerJS", "Unexpected mutation framework.");
     assert.equal(report.framework.version, strykerVersion, "Unexpected mutation framework version.");
@@ -78,8 +78,9 @@ export function verifyShardReport(plan, record) {
     const files = [...assignment.keys()].sort();
     assert.deepEqual(report.config.mutate.toSorted(), files, "The mutation shard selection changed.");
     const reportedFiles = files.filter((file) => assignment.get(file).mutants.length > 0);
+    assert.ok(reportedFiles.length > 0, "The mutation report contains no mutants.");
     assert.deepEqual(Object.keys(report.files).sort(), reportedFiles, "The mutation report files changed.");
-    const ids = testIds(report, plan.testSources);
+    const ids = testIds(report, testSources);
     const mutantIds = new Set();
     for (const file of reportedFiles) {
         const expected = assignment.get(file);
@@ -94,6 +95,15 @@ export function verifyShardReport(plan, record) {
         assert.deepEqual(observed.toSorted(), expected.mutants.toSorted(), `The mutation inventory changed: ${file}`);
     }
     return report;
+}
+
+export function verifyShardReport(plan, record) {
+    const { evidence, reportText } = record;
+    const assignment = plan.shards.get(evidence.shard);
+    assert.ok(assignment?.size, "Unexpected or empty mutation shard.");
+    assert.deepEqual(evidence.subject, plan.subject, "The mutation evidence subject changed.");
+    assert.equal(evidence.reportDigest, digest(reportText), "The mutation report digest does not match.");
+    return verifyMutationReport(assignment, plan.testSources, JSON.parse(reportText));
 }
 
 function testDefinitions(tests) {
@@ -131,12 +141,20 @@ export function mutationMetrics(report) {
     return calculateMetrics(report.files).metrics;
 }
 
+export function timeoutMetrics(report) {
+    const timeouts = Object.values(report.files).flatMap(({ mutants }) => mutants.filter(({ status }) => status === "Timeout"));
+    const hitLimit = timeouts.filter(({ statusReason }) => /^Hit limit reached \(\d+\/\d+\)$/u.test(statusReason ?? "")).length;
+    return { hitLimit, wallOrUnclassified: timeouts.length - hitLimit };
+}
+
 export function assertMutationQuality(report) {
     const metrics = mutationMetrics(report);
     if (metrics.mutationScore !== thresholds.break || metrics.totalInvalid > 0) {
+        const { hitLimit, wallOrUnclassified } = timeoutMetrics(report);
         const summary = [`score ${metrics.mutationScore}%`, `${metrics.survived} survived`, `${metrics.noCoverage} uncovered`,
-            `${metrics.runtimeErrors} runtime errors`, `${metrics.compileErrors} compile errors`].join(", ");
-        throw Object.assign(new Error(`Mutation gate failed (${summary}).`), { report });
+            `${metrics.runtimeErrors} runtime errors`, `${metrics.compileErrors} compile errors`,
+            `${hitLimit} hit-limit timeouts`, `${wallOrUnclassified} wall or unclassified timeouts`].join(", ");
+        throw Object.defineProperty(new Error(`Mutation gate failed (${summary}).`), "report", { value: report });
     }
     return metrics;
 }

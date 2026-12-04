@@ -2,11 +2,16 @@
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { encodeMessage, decodeMessage, requireHello } = require("../../../src/finder-wire/protocol.js");
-const { validateMessage } = inspectModule(require.resolve("../../../src/finder-wire/protocol.js"), ["validateMessage"]);
 
 const settings = { mode: "combined" };
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/finder-wire/protocol.js"),
+        inspectModule(require.resolve("../../../src/finder-wire/protocol.js"), ["validateMessage"]));
+});
 const evidence = { duplicates: [], skipped: [] };
 const context = { ...evidence, count: 1, selectedFolders: 0, previews: { combined: { pages: 1, documents: 1, folders: ["/photos"] }, separate: { pages: 1, documents: 1, folders: ["/photos"] } }, rejected: [] };
 const issue = { code: "tool-missing", stage: "setup", params: {}, message: "A required tool is missing.", diagnostic: { stack: "private", detail: true } };
@@ -27,14 +32,14 @@ const engine = [
 test("each declared message is accepted only from its sender", () => {
     for (const [side, opposite, messages] of [["client", "engine", client], ["engine", "client", engine]]) {
         for (const value of messages) {
-            assert.equal(validateMessage(side, value), value);
-            assert.throws(() => validateMessage(opposite, value), /message type is invalid/u);
-            assert.throws(() => validateMessage(side, { ...value, extra: 7 }), /message fields are invalid/u);
+            assert.equal(loaded.validateMessage(side, value), value);
+            assert.throws(() => loaded.validateMessage(opposite, value), /message type is invalid/u);
+            assert.throws(() => loaded.validateMessage(side, { ...value, extra: 7 }), /message fields are invalid/u);
         }
     }
-    assert.throws(() => validateMessage("unknown", { type: "stop" }), /message type is invalid/u);
+    assert.throws(() => loaded.validateMessage("unknown", { type: "stop" }), /message type is invalid/u);
     for (const value of [null, [], 12, {}, { type: ["stop"] }, { type: "constructor" }]) {
-        assert.throws(() => validateMessage("client", value), /message type is invalid/u);
+        assert.throws(() => loaded.validateMessage("client", value), /message type is invalid/u);
     }
 });
 
@@ -44,7 +49,7 @@ test("required and optional wire values are separately validated", () => {
         { type: "start", inputItems: [], toolPaths: { node: "/bin/node" } },
         { type: "start", inputItems: [], toolPaths: { vipsheader: 2 } },
         { type: "settings", values: null }, { type: "settings", values: [] }, { type: "settings", values: 6 }]) {
-        assert.throws(() => validateMessage("client", value), /message fields are invalid/u);
+        assert.throws(() => loaded.validateMessage("client", value), /message fields are invalid/u);
     }
     for (const value of [
         { type: "hello", version: "4" }, { type: "hello", version: 4, runtime: "26.13.1", identity: "paired" },
@@ -55,29 +60,29 @@ test("required and optional wire values are separately validated", () => {
         { type: "outcome", receipt: [] }, { type: "outcome", receipt: { ...receipt, state: "unknown" } },
         { type: "outcome", receipt: { ...receipt, elapsed: 16 } }
     ]) {
-        assert.throws(() => validateMessage("engine", value), /message fields are invalid/u);
+        assert.throws(() => loaded.validateMessage("engine", value), /message fields are invalid/u);
     }
 });
 
 
 test("UTF-8 JSON lines preserve input text and omit receipt stack fields at every depth", () => {
     const selection = { type: "start", inputItems: ["A é.png", "a\nb.png", "🧪.png"], toolPaths: {} };
-    const encoded = encodeMessage("client", selection);
+    const encoded = loaded.encodeMessage("client", selection);
     assert.ok(encoded.endsWith("\n"));
     assert.equal(encoded.split("\n").length, 2);
-    assert.deepEqual(decodeMessage("client", encoded), selection);
+    assert.deepEqual(loaded.decodeMessage("client", encoded), selection);
     const event = { type: "outcome", receipt };
-    const decoded = decodeMessage("engine", encodeMessage("engine", event));
+    const decoded = loaded.decodeMessage("engine", loaded.encodeMessage("engine", event));
     assert.deepEqual(decoded.receipt.issues[0].diagnostic, { detail: true });
     assert.equal(event.receipt.issues[0].diagnostic.stack, "private");
-    assert.throws(() => decodeMessage("client", "{"), /^Error: The engine message is not valid JSON\.$/u);
+    assert.throws(() => loaded.decodeMessage("client", "{"), /^Error: The engine message is not valid JSON\.$/u);
 });
 
 test("the client refuses a mismatched engine version or runtime before starting", () => {
     const hello = { type: "hello", version: "4.0.0", runtime: "26.13.1", identity: "paired" };
-    assert.doesNotThrow(() => requireHello(hello, "4.0.0", "paired"));
+    assert.doesNotThrow(() => loaded.requireHello(hello, "4.0.0", "paired"));
     for (const mismatch of [null, { type: "phase" }, { ...hello, version: "3.0.0" }, { ...hello, runtime: "26.0.0" }, { ...hello, identity: "another" }]) {
-        assert.throws(() => requireHello(mismatch, "4.0.0", "paired"), /expected version/u);
+        assert.throws(() => loaded.requireHello(mismatch, "4.0.0", "paired"), /expected version/u);
     }
 });
 
@@ -87,42 +92,42 @@ test("outcomes and review contexts reject malformed nested records", () => {
     const failed = { state: "failed", sources: ["/photo.png"], intended: "/photo.pdf", pages: 0, issues: [issue] };
     const refused = { path: "/notes.pdf", code: "unsupported-format", stage: "selection", name: "notes.pdf", reason: "Unsupported.", diagnostic: {} };
     const asOutcome = (documents) => ({ type: "outcome", receipt: { ...receipt, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [refused] } });
-    assert.doesNotThrow(() => validateMessage("engine", asOutcome([saved, recovered, failed])));
-    assert.doesNotThrow(() => validateMessage("engine", { type: "review", context: { ...context, rejected: [refused] } }));
+    assert.doesNotThrow(() => loaded.validateMessage("engine", asOutcome([saved, recovered, failed])));
+    assert.doesNotThrow(() => loaded.validateMessage("engine", { type: "review", context: { ...context, rejected: [refused] } }));
     for (const record of [
         { ...saved, output: undefined }, { ...saved, recovery: "/elsewhere.pdf" }, { ...saved, fatal: "yes" },
         { ...saved, sources: [false] }, { ...saved, sources: [] }, { ...saved, intended: "" },
         { ...saved, pages: 0 }, { ...recovered, pages: 0 }, { ...recovered, recovery: "" }, { ...saved, output: "" }, { ...saved, pages: -1 }, { ...saved, state: "validated" },
         { ...failed, issues: [{ ...issue, params: null }] }, { ...recovered, state: "failed" },
         ...[null, true]
-    ]) { assert.throws(() => validateMessage("engine", asOutcome([record])), /message fields are invalid/u); }
-    assert.throws(() => validateMessage("engine", { type: "review", context: { ...context, rejected: [{ ...refused, reason: false }] } }), /message fields are invalid/u);
-    assert.throws(() => validateMessage("engine", { type: "settings-invalid", issues: [{}] }), /message fields are invalid/u);
+    ]) { assert.throws(() => loaded.validateMessage("engine", asOutcome([record])), /message fields are invalid/u); }
+    assert.throws(() => loaded.validateMessage("engine", { type: "review", context: { ...context, rejected: [{ ...refused, reason: false }] } }), /message fields are invalid/u);
+    assert.throws(() => loaded.validateMessage("engine", { type: "settings-invalid", issues: [{}] }), /message fields are invalid/u);
 });
 
 test("a line that is not JSON is refused in the catalog's words", () => {
     // Found by the fuzz gate: JSON.parse's own SyntaxError used to escape.
     const { message } = require("../../../src/core/messages.js");
     for (const line of ["{\"type\":", "", "not json"]) {
-        assert.throws(() => decodeMessage("engine", line), (error) => error.message === message("engineMessageNotJson"));
+        assert.throws(() => loaded.decodeMessage("engine", line), (error) => error.message === message("engineMessageNotJson"));
     }
 });
 
 test("every list entry, every document state and the output rule are checked", () => {
-    assert.throws(() => decodeMessage("client", JSON.stringify({ type: "start", inputItems: ["/a.png", 5], toolPaths: {} })), /fields are invalid/u);
+    assert.throws(() => loaded.decodeMessage("client", JSON.stringify({ type: "start", inputItems: ["/a.png", 5], toolPaths: {} })), /fields are invalid/u);
     const outcome = (documents) => JSON.stringify({ type: "outcome", receipt: { ...evidence, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [], issues: [], diagnostics: [] } });
     const document = (state, extra = {}) => ({ state, sources: ["/a.png"], intended: "/a.pdf", pages: 1, issues: [], ...extra });
-    for (const state of ["failed", "canceled", "not-started"]) { assert.equal(decodeMessage("engine", outcome([document(state)])).type, "outcome"); }
-    assert.equal(decodeMessage("engine", outcome([document("saved", { output: "/a.pdf" })])).type, "outcome");
-    assert.throws(() => decodeMessage("engine", outcome([document("saved")])), /fields are invalid/u);
-    assert.throws(() => decodeMessage("engine", outcome([document("failed", { output: "/a.pdf" })])), /fields are invalid/u);
+    for (const state of ["failed", "canceled", "not-started"]) { assert.equal(loaded.decodeMessage("engine", outcome([document(state)])).type, "outcome"); }
+    assert.equal(loaded.decodeMessage("engine", outcome([document("saved", { output: "/a.pdf" })])).type, "outcome");
+    assert.throws(() => loaded.decodeMessage("engine", outcome([document("saved")])), /fields are invalid/u);
+    assert.throws(() => loaded.decodeMessage("engine", outcome([document("failed", { output: "/a.pdf" })])), /fields are invalid/u);
 });
 
 test("a selection preview carries complete paths and counts for both modes", () => {
     for (const previews of [null, {}, { combined: context.previews.combined },
         { ...context.previews, separate: { ...context.previews.separate, documents: -1 } },
         { ...context.previews, combined: { ...context.previews.combined, folders: [true] } }]) {
-        assert.throws(() => validateMessage("engine", { type: "review", context: { ...context, previews } }),
+        assert.throws(() => loaded.validateMessage("engine", { type: "review", context: { ...context, previews } }),
             /message fields are invalid/u);
     }
 });
@@ -130,41 +135,41 @@ test("a selection preview carries complete paths and counts for both modes", () 
 test("progress distinguishes image detail, operation counts and malformed mixtures", () => {
     const event = { type: "progress", phase: "progressCheckingImages", done: 1, total: 3, images: 3 };
     for (const detail of [{ done: 1, total: 3 }, { index: 1, total: 3, name: "photo.png" }]) {
-        assert.deepEqual(decodeMessage("engine", encodeMessage("engine", { ...event, detail })), { ...event, detail });
+        assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", { ...event, detail })), { ...event, detail });
     }
     for (const detail of [{}, { done: 1 }, { done: 1, total: 3, name: "extra" },
         { index: 1, total: -1, name: "bad" }, { index: 1, total: 3, name: 99 }]) {
-        assert.throws(() => validateMessage("engine", { ...event, detail }), /message fields are invalid/u);
+        assert.throws(() => loaded.validateMessage("engine", { ...event, detail }), /message fields are invalid/u);
     }
 });
 
 test("acceptance is an engine-only frame with complete valid settings", () => {
     const accepted = { type: "settings-accepted", values: DEFAULT_SETTINGS };
-    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", accepted)), accepted);
-    assert.throws(() => validateMessage("client", accepted), /message type is invalid/u);
-    assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, quality: 101 } }),
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", accepted)), accepted);
+    assert.throws(() => loaded.validateMessage("client", accepted), /message type is invalid/u);
+    assert.throws(() => loaded.validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, quality: 101 } }),
         /message fields are invalid/u);
-    assert.throws(() => validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, background: "ffffff" } }),
+    assert.throws(() => loaded.validateMessage("engine", { ...accepted, values: { ...DEFAULT_SETTINGS, background: "ffffff" } }),
         /message fields are invalid/u);
 });
 
 test("Finder preview validates exact destination drafts and ordered engine intent", () => {
     const submission = { type: "settings", values: DEFAULT_SETTINGS, destination: { kind: "file", path: "/out/annex.pdf" } };
-    assert.deepEqual(decodeMessage("client", encodeMessage("client", submission)), submission);
+    assert.deepEqual(loaded.decodeMessage("client", loaded.encodeMessage("client", submission)), submission);
     for (const destination of [{ kind: "remote", path: "/out" }, { kind: "file" }, { kind: "beside-sources", path: "/out" }]) {
-        assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields/u);
+        assert.throws(() => loaded.encodeMessage("client", { ...submission, destination }), /fields/u);
     }
     const plan = { settings: DEFAULT_SETTINGS, destination: submission.destination,
         documents: [{ sources: ["/in/b.png", "/in/a.png"], target: { kind: "exact-file", path: "/out/annex.pdf", occupancy: "available" } }] };
     const preview = { type: "preview", previewId: 1, plan, issues: [] };
-    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", preview)), preview);
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", preview)), preview);
     const warning = { ...preview, diagnostics: [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/annex.pdf" }, message: "Occupied." }] };
-    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", warning)), warning);
-    assert.throws(() => encodeMessage("engine", { ...preview, diagnostics: [{}] }), /fields/u);
-    assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", warning)), warning);
+    assert.throws(() => loaded.encodeMessage("engine", { ...preview, diagnostics: [{}] }), /fields/u);
+    assert.throws(() => loaded.encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
     const [entry] = plan.documents;
     for (const change of [{ kind: "automatic" }, { path: "/out/misleading.pdf" }, { occupancy: "observed" }]) {
-        assert.throws(() => encodeMessage("engine", { ...preview, plan: { ...plan,
+        assert.throws(() => loaded.encodeMessage("engine", { ...preview, plan: { ...plan,
             documents: [{ ...entry, target: { ...entry.target, ...change } }] } }), /fields/u);
     }
 });
@@ -172,17 +177,17 @@ test("Finder preview validates exact destination drafts and ordered engine inten
 test("the paired protocol accepts both placement choices and refuses a single bad entry in a valid preview", () => {
     const submission = { type: "settings", values: DEFAULT_SETTINGS };
     for (const destination of [{ kind: "beside-sources" }, { kind: "directory", path: "/out" }]) {
-        assert.deepEqual(decodeMessage("client", encodeMessage("client", { ...submission, destination })).destination, destination);
+        assert.deepEqual(loaded.decodeMessage("client", loaded.encodeMessage("client", { ...submission, destination })).destination, destination);
     }
     for (const destination of [null, {}, { kind: "", path: "/out" }, { kind: "directory", path: 4 }]) {
-        assert.throws(() => encodeMessage("client", { ...submission, destination }), /fields are invalid/u);
+        assert.throws(() => loaded.encodeMessage("client", { ...submission, destination }), /fields are invalid/u);
     }
     const entry = { sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf", occupancy: "occupied" } };
     const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" },
         documents: [entry] };
     for (const changes of [{ duplicates: null }, { skipped: [] },
         { documents: [entry, { ...entry, sources: [false] }] }]) {
-        assert.throws(() => encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan: { ...plan, ...changes } }), /fields are invalid/u);
+        assert.throws(() => loaded.encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan: { ...plan, ...changes } }), /fields are invalid/u);
     }
 });
 
@@ -194,38 +199,38 @@ test("selection evidence is closed and confirmed receipts require canonical sett
     const recovered = { state: "recovered", sources: ["/in/a.png"], intended: "/out/a.pdf", recovery: "/work/a.pdf", pages: 1, issues: [] };
     const reviewed = { type: "review", context: { ...context, ...selection } };
     const outcome = { type: "outcome", receipt: { ...receipt, ...selection, state: "incomplete", documents: [saved, recovered], settings: DEFAULT_SETTINGS, issues: [] } };
-    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", reviewed)).context.skipped, [skip]);
-    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", outcome)).receipt, outcome.receipt);
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", reviewed)).context.skipped, [skip]);
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", outcome)).receipt, outcome.receipt);
     for (const patch of [
         { duplicates: [duplicate, { path: "/in/unknown.png" }] }, { duplicates: false },
         { duplicates: [{ ...duplicate, kind: "other" }] }, { duplicates: [{ path: duplicate.path, admitted: duplicate.admitted }] },
         { skipped: [skip, { ...skip, code: "unclassified" }] }, { skipped: false },
         { skipped: [{ ...skip, unexpected: true }] }, { settings: null }, { settings: { ...DEFAULT_SETTINGS, background: "ffffff" } }
     ]) {
-        assert.throws(() => encodeMessage("engine", { ...outcome, receipt: { ...outcome.receipt, ...patch } }), /fields are invalid/u);
+        assert.throws(() => loaded.encodeMessage("engine", { ...outcome, receipt: { ...outcome.receipt, ...patch } }), /fields are invalid/u);
     }
     const failed = { state: "failed", sources: ["/in/a.png"], intended: "/out/a.pdf", pages: 0, issues: [] };
-    assert.equal(decodeMessage("engine", encodeMessage("engine", {
+    assert.equal(loaded.decodeMessage("engine", loaded.encodeMessage("engine", {
         ...outcome, receipt: { ...receipt, state: "incomplete", documents: [failed] }
     })).receipt.settings, null);
     for (const [documents, state] of [[[saved], "incomplete"], [[recovered], "incomplete"], [[], "complete"], [[failed], "complete"], [[{ ...saved, issues: [issue] }], "complete"]]) {
-        assert.throws(() => encodeMessage("engine", { ...outcome, receipt: { ...receipt, documents, state } }), /fields are invalid/u);
+        assert.throws(() => loaded.encodeMessage("engine", { ...outcome, receipt: { ...receipt, documents, state } }), /fields are invalid/u);
     }
 });
 
 test("a complete outcome is supported by clean saved records and effective settings", () => {
     const saved = { state: "saved", sources: ["/a.png"], intended: "/a.pdf", output: "/a.pdf", pages: 1, issues: [] };
     const complete = { ...receipt, state: "complete", documents: [saved], issues: [], settings: DEFAULT_SETTINGS };
-    assert.deepEqual(decodeMessage("engine", encodeMessage("engine", { type: "outcome", receipt: complete })).receipt, complete);
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", { type: "outcome", receipt: complete })).receipt, complete);
     for (const changes of [{ issues: [issue] }, { documents: [] }, { documents: [{ ...saved, intended: undefined }] }]) {
-        assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, ...changes } }), /fields are invalid/u);
+        assert.throws(() => loaded.encodeMessage("engine", { type: "outcome", receipt: { ...complete, ...changes } }), /fields are invalid/u);
     }
-    assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, settings: null } }), /fields are invalid/u);
+    assert.throws(() => loaded.encodeMessage("engine", { type: "outcome", receipt: { ...complete, settings: null } }), /fields are invalid/u);
     for (const output of ["photo.pdf", "folder/photo.pdf", "file:///photo.pdf", "\0/photo.pdf", false]) {
-        assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, documents: [{ ...saved, output }] } }),
+        assert.throws(() => loaded.encodeMessage("engine", { type: "outcome", receipt: { ...complete, documents: [{ ...saved, output }] } }),
             /fields are invalid/u);
     }
-    assert.throws(() => encodeMessage("engine", { type: "outcome", receipt: { ...complete, documents: [{ ...saved, sources: ["/a.png", ""] }] } }),
+    assert.throws(() => loaded.encodeMessage("engine", { type: "outcome", receipt: { ...complete, documents: [{ ...saved, sources: ["/a.png", ""] }] } }),
         /fields are invalid/u);
 });
 
@@ -233,10 +238,10 @@ test("a single malformed preview target or receipt detail refuses the whole pack
     const good = { sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf", occupancy: "available" } };
     const bad = { ...good, target: { ...good.target, kind: "exact-directory" } };
     const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources" }, documents: [good, bad] };
-    assert.throws(() => encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan }), /fields are invalid/u);
+    assert.throws(() => loaded.encodeMessage("engine", { type: "preview", previewId: 1, issues: [], plan }), /fields are invalid/u);
     for (const entry of [null, { field: "sources", value: null, index: 0 },
         { field: "constructor", value: {} }, { field: "diagnostics", value: {}, index: -1 }]) {
-        assert.throws(() => encodeMessage("engine", { type: "outcome-entry", entry }), /fields are invalid/u);
+        assert.throws(() => loaded.encodeMessage("engine", { type: "outcome-entry", entry }), /fields are invalid/u);
     }
-    assert.throws(() => encodeMessage("engine", { type: "settings-invalid", issues: [] }), /fields are invalid/u);
+    assert.throws(() => loaded.encodeMessage("engine", { type: "settings-invalid", issues: [] }), /fields are invalid/u);
 });

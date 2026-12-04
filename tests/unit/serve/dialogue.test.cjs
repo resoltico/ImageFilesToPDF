@@ -91,3 +91,12 @@ test("Finder preview requires a separate Create reply and supports editing", asy
     assert.equal(await session.preview(plan, []), false);
     assert.equal(await session.preview(plan, [], diagnostics), true);
 });
+
+test("a Stop after work closed does not stop receipt delivery", () => {
+    const state = started();
+    state.accept({ type: "work-closed" });
+    const commands = { requestStop() { assert.fail("reporting must continue"); } };
+    dialogue(commands, state).stop();
+    assert.equal(state.workClosed, true);
+    assert.doesNotThrow(() => state.accept({ type: "outcome" }));
+});

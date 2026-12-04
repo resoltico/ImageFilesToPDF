@@ -1,7 +1,7 @@
 "use strict";
 const { message } = require("../core/messages.js");
 
-const ACTIVE = { stop: "stopping", outcome: "terminal" };
+const ACTIVE = { stop: "stopping", "work-closed": "reporting" };
 const NEXT = {
     opening: { hello: "ready" },
     ready: { start: "running" },
@@ -17,6 +17,7 @@ const NEXT = {
     stopping: { ...ACTIVE, review: "stopping", "settings-needed": "stopping",
         "settings-invalid": "stopping", "settings-revision": "stopping", "settings-accepted": "stopping",
         preview: "stopping", progress: "stopping" },
+    reporting: { stop: "reporting", outcome: "terminal" },
     terminal: {}
 };
 
@@ -25,9 +26,10 @@ function conversation() {
     let preview = { id: 0 };
     return {
         get stopping() { return state === "stopping"; },
-        get canStop() { return state !== "stopping" && Object.hasOwn(NEXT[state], "stop"); },
+        get canStop() { return state !== "stopping" && state !== "reporting" && Object.hasOwn(NEXT[state], "stop"); },
+        get workClosed() { return state === "reporting" || state === "terminal"; },
         eof() {
-            if (state === "terminal") { return true; }
+            if (this.workClosed) { return true; }
             state = "stopping";
             return false;
         },

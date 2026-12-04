@@ -7,7 +7,6 @@ test("the documented settings order and kinds are canonical", () => {
     assert.deepEqual(SETTINGS_FIELDS, ["mode", "imageMetadata", "paperSize", "orientation", "resolutionLimit", "quality", "background"]);
     assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "choice", "integer", "integer", "color"]);
     assert.deepEqual(PDF_MODE, { combined: "combined", separate: "separate" });
-    assert.equal(SETTINGS_SCHEMA.quality.formHint, "1–100, JPEG re-encoding only");
     assert.equal(SETTINGS_SCHEMA.quality.description, "JPEG re-encoding only");
 });
 
@@ -15,7 +14,7 @@ test("setting issues preserve GUI wording and carry authoritative missing/type f
     const { settingIssue } = require("../../../src/core/settings.js");
     assert.deepEqual(settingIssue("quality", undefined).diagnostic, { missing: true });
     const wrong = settingIssue("resolutionLimit", "300");
-    assert.equal(wrong.message, "Maximum resolution must be a whole number from 72 to 1017.");
+    assert.equal(wrong.message, "Maximum resolution must be a whole number from 72 to 1,017.");
     assert.deepEqual(wrong.diagnostic, { expectedType: "number", actualType: "string" });
     assert.deepEqual(settingIssue("mode", null).diagnostic, { expectedType: "string", actualType: "null" });
     assert.deepEqual(settingIssue("mode", []).diagnostic, { expectedType: "string", actualType: "array" });
@@ -46,7 +45,7 @@ test("well-typed invalid values name the offending CLI key and its permitted val
     assert.equal(result.settings, undefined);
     assert.deepEqual(result.issues.map(({ field, message }) => [field, message]), [
         ["mode", "`mode` must be one of: combined, separate."],
-        ["resolutionLimit", "`resolutionLimit` must be a whole number from 72 to 1017."],
+        ["resolutionLimit", "`resolutionLimit` must be a whole number from 72 to 1,017."],
         ["quality", "`quality` must be a whole number from 1 to 100."],
         ["background", "`background` must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported."]
     ]);

@@ -4,7 +4,7 @@
 FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libvips-tools=8.16.1-1+deb13u2 libheif-plugin-x265 libheif-plugin-libde265 libheif-plugin-aomenc libheif-plugin-dav1d \
-    qpdf poppler-utils python3 xz-utils && rm -rf /var/lib/apt/lists/*
+    qpdf poppler-utils python3 xz-utils git && rm -rf /var/lib/apt/lists/*
 
 FROM base AS pdfcpu-arm64
 ADD --checksum=sha256:8625744a60b5f008183822e194a376ea920a3df67f283f8f1afb1677a36d0101 \

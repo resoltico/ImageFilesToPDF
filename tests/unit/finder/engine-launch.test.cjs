@@ -2,11 +2,15 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Buffer } = require("node:buffer");
-const { engineSession } = require("../../../src/finder/quick-action/engine-client.js");
 const { startChild } = require("../../../src/finder/quick-action/engine-child.js");
 const { MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
 const { createFoundation, withFoundation } = require("../ports/fake-foundation.cjs");
-const { hooks, session, scriptedChild } = require("../ports/finder-engine-fixture.cjs");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/finder/quick-action/engine-client.js"),
+        require("../ports/finder-engine-fixture.cjs"));
+});
 
 const NODE = "/opt/x/bin/node";
 const ROOT = "/temp";
@@ -21,7 +25,7 @@ function invoke(launch, makeVersion) {
             ? makeVersion ?? { stdout: [Buffer.from(`v${MINIMUM_NODE_VERSION}\n`)] }
             : launch
     });
-    const run = () => withFoundation(foundation, () => engineSession(BUNDLE, ["/in/a.png"], hooks(),
+    const run = () => withFoundation(foundation, () => loaded.engineSession(BUNDLE, ["/in/a.png"], loaded.hooks(),
         { chosen: { node: NODE }, directories: [], launch: startChild }));
     return { foundation, run };
 }
@@ -89,7 +93,7 @@ test("verification refusal keeps its original error and reports any additional c
             verify() { throw fault; },
             close() { closed = true; if (failCleanup) { throw cleanupFault; } }
         });
-        const { run, launched } = session(scriptedChild(), hooks(), { session: { materialize } });
+        const { run, launched } = loaded.session(loaded.scriptedChild(), loaded.hooks(), { session: { materialize } });
         assert.throws(run, (error) => {
             if (!failCleanup) { return error === fault; }
             assert.equal(error.cause, fault);

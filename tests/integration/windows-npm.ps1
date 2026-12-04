@@ -43,7 +43,7 @@ try {
     $photo = Join-Path $work 'photo.png'
     & vips black $photo 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the fixture.' }
-    foreach ($expected in ([ordered]@{ request = 1; result = 3 }).GetEnumerator()) {
+    foreach ($expected in ([ordered]@{ request = 2; result = 3 }).GetEnumerator()) {
         $schema = (& $cmd machine schema $expected.Key) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $schema.title -ne "Image Files to PDF $($expected.Key) v$($expected.Value)") {
             throw "Missing installed $($expected.Key) schema v$($expected.Value)."

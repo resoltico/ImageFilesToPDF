@@ -99,6 +99,17 @@ test("a client that leaves before starting signals a lost connection", async () 
     assert.match(result.stderr, /did not complete/u);
 });
 
+test("a client that leaves while the engine is waiting for settings cannot publish", async (context) => {
+    const { folder, image } = workArea(context);
+    const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }],
+        (event) => event.type === "settings-needed" ? null : []);
+    assert.equal(result.status, 0, result.stderr);
+    const outcome = result.received.at(-1);
+    assert.equal(outcome.type, "outcome");
+    assert.ok(outcome.receipt.issues.some(({ code, stage }) => code === "protocol" && stage === "transport"));
+    assert.deepEqual(fs.readdirSync(folder), ["photo.png"]);
+});
+
 test("Stop during the run ends it with what was done", async (context) => {
     const { image } = workArea(context);
     const result = await session(["--serve"], [{ type: "start", inputItems: [image], toolPaths: toolPaths() }], (event) => {
@@ -246,7 +257,7 @@ test("paired engine previews exact destinations again after a mode change and wa
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(previews.length, 2);
-    assert.deepEqual(previews.map(({ settings }) => [settings.mode, settings.imageMetadata]), [["combined", "preserve"], ["separate", "strip"]]);
+    assert.deepEqual(previews.map(({ settings }) => [settings.mode, settings.imageMetadata]), [["combined", "strip"], ["separate", "strip"]]);
     assert.equal(path.normalize(previews[0].documents[0].target.path), file);
     assert.equal(path.normalize(previews[1].documents[0].target.path), path.join(output, "photo.pdf"));
     const [{ output: actual }] = result.received.at(-1).receipt.documents;

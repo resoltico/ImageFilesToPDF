@@ -15,7 +15,7 @@ test("GUI and canonical JSON share values and issue codes", () => {
     assert.equal(gui.problems.length,4);
 });
 
-for (const resolutionLimit of ["", " ", "abc", "300abc", "abc300", "1e3", "300.5", "-5", "0x10"]) {
+for (const resolutionLimit of ["", " ", "abc", "300abc", "abc300", "1e3", "300.5", "-5", "0x10", "1,017", "1\u00a0017"]) {
     test(`GUI numeric lexical refusal ${JSON.stringify(resolutionLimit)}`, () => {
         assert.equal(readAnswers({...defaultAnswers(),resolutionLimit}).problems[0].code,"integer");
         assert.throws(()=>readNumber(resolutionLimit,CONTROLS.resolutionLimit),/Maximum resolution/u);

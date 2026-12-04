@@ -2,18 +2,29 @@
 
 ## [Unreleased]
 
-- Read result schema v3. Plan documents report `target` with kind, path and observed occupancy in place of `intended` and `provisionalNames`. Requests still use v1. [Command line](HEADLESS.md)
+- Switch to request v2 and result v3 with the required `contract` field. Plan targets report kind, path and observed occupancy. [Command line](HEADLESS.md)
+- Remove mode from explicit file and directory requests. Use it only beside sources. Every supplied settings layer must be valid before applying precedence.
+- Finder defaults to stripping JPEG metadata. Choose Use Defaults for older settings or Cancel to keep them. Choose Keep again to preserve eligible JPEGs.
+- Generated names in selected folders and beside sources number on verified collision. An occupied explicit file is refused. Long stems keep whole graphemes.
+- Parent traversals require real, verified directories. Folder aliases are counted once by identity, and natural order compares decimal digits from all scripts.
+- Overlapping folder selections save beside the outermost selected folder that finds the image, including when operands use different directory spellings.
+- JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
+- Downloads is checked only after ordinary automatic save failure. Stop before a claim keeps a verified private PDF, and late Stop preserves a complete Finder receipt.
+- The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
+- Human reports and range hints format numbers in the selected English locale. Enter numeric settings without grouping separators.
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.
 - Directory scans and UTF-8 machine requests accept genuine U+FFFD names. Use an encoded file URL for these arguments. Scans report unrepresentable names as input refusals.
 - Finder marks field errors while editing, requires consent for the current engine preview, and distinguishes Stop from a failure that prevents later work.
 - Conversion batches metadata checks on verified private captures, imports eligible JPEGs directly and validates a sole PDF part without merging it.
 - Large copies check Stop between bounded reads and writes. Conversion measures elapsed time using a monotonic clock.
-- Natural ordering uses lighter tokens and retains them only for the current comparison.
+- Source faults and failed file closes report separately and stop later work. Confirmed saves and verified recovery paths remain in the receipt.
 - Bounded engine and helper messages preserve verified receipts through shutdown faults. Uncertain native writers keep the workspace guard.
 - Finder verifies a private engine file per invocation and removes it after confirmed shutdown.
 - Finder streams final paths before report details. A broken connection preserves received paths and reports uncertainty about the rest.
 - Windows refuses an oversized directory listing as a single branch and continues checking other selections.
 - Pull requests and tags share a four-job mutation gate that verifies complete results at 100%. Native release checks bind to the candidate bytes, and coverage records identify their producers.
+- Hosted QA uses clean dependency restores and checks artifacts from the same workflow attempt. Rerun the whole workflow to retry a required check.
+- Local QA rejects filtered or incomplete runs. Mutation reports identify their inputs and distinguish hit-limit timeouts from other timeouts.
 
 ## [6.0.0] - 2026-12-02
 

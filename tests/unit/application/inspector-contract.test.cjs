@@ -35,7 +35,7 @@ test("unknown loaders and damaged metadata produce domain messages with the user
 
 test("PNG ImageIO frame count overrides vips and rejects animation", async () => {
     const host = createConversionFixture(); const job = makeJob(host);
-    job.sources.pngCount = (path) => { assert.equal(path, "/owned"); return 2; };
+    job.sources.pngPictures = (path) => { assert.equal(path, "/owned"); return { kind: "multiple", count: 2 }; };
     await assert.rejects(() => inspectCaptured(job, { path: "/owned" }, "/user.png"), (error) => error.issues[0].code === "multiple-images");
 });
 

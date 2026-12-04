@@ -1,18 +1,16 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { packPackage } from "./npm-package.mjs";
 import { artifactName, nodeArtifactName } from "./artifact-files.mjs";
-import { root } from "./repository.mjs";
+import { isEntryPoint, root } from "./repository.mjs";
 
 const CHECKSUMS = "SHA256SUMS";
-const DOCS = ["INSTALL.txt", "LICENSE"];
+export const CANDIDATE_DOCS = Object.freeze(["INSTALL.txt", "LICENSE"]);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function subjects() {
     const { name, version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-    return [artifactName, nodeArtifactName, `${name}-${version}.tgz`, ...DOCS];
+    return [artifactName, nodeArtifactName, `${name}-${version}.tgz`, ...CANDIDATE_DOCS];
 }
 
 async function checksums(folder, files) {
@@ -20,15 +18,8 @@ async function checksums(folder, files) {
         `${sha256(await readFile(path.join(folder, file)))}  ${file}\n`))).join("");
 }
 
-export async function prepareCandidate(folder) {
-    await mkdir(folder);
-    const files = await subjects();
-    await Promise.all([
-        ...[artifactName, nodeArtifactName].map((file) => copyFile(path.join(root, "dist", file), path.join(folder, file))),
-        ...DOCS.map((file) => copyFile(path.join(root, file), path.join(folder, file))),
-        packPackage(folder)
-    ]);
-    const manifest = await checksums(folder, files);
+export async function sealCandidate(folder) {
+    const manifest = await checksums(folder, await subjects());
     await writeFile(path.join(folder, CHECKSUMS), manifest, { flag: "wx" });
     return sha256(manifest);
 }
@@ -46,10 +37,10 @@ export async function verifyCandidate(folder, expected) {
     }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
     const [, , command, directory, expected] = process.argv;
-    const folder = path.resolve(directory);
-    if (command === "prepare") { process.stdout.write(`${await prepareCandidate(folder)}\n`); }
-    else if (command === "verify") { await verifyCandidate(folder, expected); }
-    else { throw new Error("Specify prepare or verify for the release candidate."); }
+    if (command !== "verify" || !directory || !expected) {
+        throw new Error("Usage: node tools/release-candidate.mjs verify <directory> <digest>");
+    }
+    await verifyCandidate(path.resolve(directory), expected);
 }

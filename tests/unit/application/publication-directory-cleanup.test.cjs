@@ -25,8 +25,8 @@ function assertRetainedClaim({ app, job }, { location, lookups }) {
     assert.equal(app.events.filter(([event]) => event === "copyBeside").length, location === "staged-downloads" ? 1 : 0);
 }
 for (const [label, makeCause, code] of [
-    ["close only", () => null, "publication"],
-    ["read operation", () => new OperationError("Read refused."), "publication"],
+    ["close only", () => null, "publication-uncertain"],
+    ["read operation", () => new OperationError("Read refused."), "publication-uncertain"],
     ["read fault", () => new TypeError("Read bridge fault."), "fault"],
     ["read canceled", () => new UserCanceled(), "canceled"]
 ]) {
@@ -81,7 +81,7 @@ test("every underlying cleanup issue survives even when it precedes the read iss
     job.publication.actualPath = (path) => reader.read(path);
     const sample = documentFixture(2, { mode: "separate", ports: { publish: async () => (await publishPdf(job, staged, target)) } });
     const records = (await executeDocuments(sample.ports, sample.plans));
-    assert.equal(records[0].issues[0].code, "publication");assert.equal(records[0].fatal, true);assert.equal(records[1].state, "not-started");
+    assert.equal(records[0].issues[0].code, "publication-uncertain");assert.equal(records[0].fatal, true);assert.equal(records[1].state, "not-started");
     const cleanup = records[0].issues.filter((issue) => issue.code === "cleanup" && issue.stage === "cleanup");
     assert.equal(cleanup.length, 2);assert.equal(cleanup[0], prior);assert.match(cleanup[1].message, /name readback resource could not be closed/u);
 });

@@ -29,3 +29,14 @@ test("the publication failure names where the PDF went", () => {
     assert.ok(text.endsWith(message("publicationWhereabouts", { path: "/Users/u/Downloads/photo.pdf" })), text);
     assert.match(text, /\/Users\/u\/Downloads\/photo\.pdf/u);
 });
+
+test("supported English is still required when locale negotiation finds no match", (context) => {
+    const { renderingLocale } = require("../../../src/core/messages.js");
+    context.mock.method(Intl.NumberFormat, "supportedLocalesOf", () => []);
+    assert.equal(renderingLocale("en-ZA"), "en-US");
+});
+
+test("a folder message uses the selected path renderer", () => {
+    assert.match(message("publicationWhereabouts", { path: "/private/result.pdf" }, (path) => `display:${path}`), /display:\/private/u);
+    assert.match(message("destinationUnavailable", { path: "/out" }, (path) => `display:${path}`), /display:\/out/u);
+});

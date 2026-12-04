@@ -12,9 +12,12 @@ const test = require("node:test");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const { createFoundation, withFoundation } = require("../ports/fake-foundation.cjs");
 const { UserCanceled, OperationError } = require("../../../src/core/errors.js");
-
 const MAIN = require.resolve("../../../src/finder/quick-action/main.js");
-const { runQuickAction, rawItem, finder, progressObserver } = inspectModule(MAIN, ["runQuickAction", "rawItem", "finder", "progressObserver"]);
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded, inspectModule(MAIN, ["runQuickAction", "rawItem", "finder", "progressObserver"]));
+});
+
 
 const completeRun = () => ({ state: "complete", documents: [], rejected: [], issues: [], diagnostics: [] });
 const missingNode = () => ({ state: "setup-failed", documents: [], rejected: [],
@@ -38,23 +41,23 @@ function ports(overrides = {}) {
 }
 
 test("a Finder item is its URL when it has one, and its text otherwise", () => {
-    assert.equal(rawItem("/a.png"), "/a.png");
-    assert.equal(rawItem({ url: () => "/b.png" }), "/b.png");
-    assert.equal(rawItem({ url: "not callable", toString: () => "item" }), "item");
-    assert.equal(rawItem(null), "null");
-    assert.equal(rawItem({ url() { throw new Error("gone"); }, toString: () => "unreachable item" }), "unreachable item");
+    assert.equal(loaded.rawItem("/a.png"), "/a.png");
+    assert.equal(loaded.rawItem({ url: () => "/b.png" }), "/b.png");
+    assert.equal(loaded.rawItem({ url: "not callable", toString: () => "item" }), "item");
+    assert.equal(loaded.rawItem(null), "null");
+    assert.equal(loaded.rawItem({ url() { throw new Error("gone"); }, toString: () => "unreachable item" }), "unreachable item");
 });
 
 test("the production ports are the application, and the engine with the embedded bundle", () => {
     const saved = globalThis.Application;
     globalThis.Application = { currentApplication: () => ({}) };
-    try { assert.deepEqual(finder.application(), { includeStandardAdditions: true }); }
+    try { assert.deepEqual(loaded.finder.application(), { includeStandardAdditions: true }); }
     finally { globalThis.Application = saved; }
     // No Node in a bare Foundation: the engine is not reached, and that is said.
-    assert.throws(() => withFoundation(createFoundation(), () => finder.runEngine(["/a.png"], {}, {})),
+    assert.throws(() => withFoundation(createFoundation(), () => loaded.finder.runEngine(["/a.png"], {}, {})),
         (error) => error instanceof OperationError && error.issues.length === 1 && error.issues[0].code === "runtime-unavailable");
     // A chosen Node is passed on, and named when it does not qualify.
-    assert.throws(() => withFoundation(createFoundation(), () => finder.runEngine(["/a.png"], {}, { node: "/chosen/node" })),
+    assert.throws(() => withFoundation(createFoundation(), () => loaded.finder.runEngine(["/a.png"], {}, { node: "/chosen/node" })),
         (error) => error.issues.length === 2);
 });
 
@@ -62,20 +65,20 @@ test("the production ports are used when none are given", () => {
     const saved = globalThis.Application;
     const unavailable = new Error("no application");
     globalThis.Application = { currentApplication() { throw unavailable; } };
-    try { assert.throws(() => runQuickAction(["/a.png"]), (error) => error === unavailable); }
+    try { assert.throws(() => loaded.runQuickAction(["/a.png"]), (error) => error === unavailable); }
     finally { globalThis.Application = saved; }
 });
 
 test("a canceled or empty-handed run says nothing; a run with documents is reported", () => {
     const quiet = ports({ runEngine: () => ({ ...completeRun(), state: "canceled" }) });
-    assert.equal(runQuickAction(["/a.png"], quiet), undefined);
+    assert.equal(loaded.runQuickAction(["/a.png"], quiet), undefined);
     assert.deepEqual(quiet.events, ["close"]);
     const kept = ports({ runEngine: () => ({ ...completeRun(), state: "canceled", documents: [{}] }) });
-    runQuickAction(["/a.png"], kept);
+    loaded.runQuickAction(["/a.png"], kept);
     assert.deepEqual(kept.events, ["close", ["result", "canceled"]]);
     for (const overrides of [{ runEngine() { throw new UserCanceled(); } }, { collect() { throw new UserCanceled(); } }]) {
         const canceled = ports(overrides);
-        assert.equal(runQuickAction(["/a.png"], canceled), undefined);
+        assert.equal(loaded.runQuickAction(["/a.png"], canceled), undefined);
         assert.deepEqual(canceled.events, ["close"]);
     }
 });
@@ -83,10 +86,10 @@ test("a canceled or empty-handed run says nothing; a run with documents is repor
 test("a failure is reported as a failed run, carrying what the engine had done", () => {
     const outcome = completeRun();
     const failing = ports({ runEngine() { throw new OperationError("engine failed", { outcome }); } });
-    runQuickAction(["/a.png"], failing);
+    loaded.runQuickAction(["/a.png"], failing);
     assert.deepEqual(failing.events, ["close", ["result", "incomplete"]]);
     const collecting = ports({ collect() { throw new Error("no selection"); } });
-    runQuickAction([], collecting);
+    loaded.runQuickAction([], collecting);
     assert.deepEqual(collecting.events.at(-1), ["result", "setup-failed"]);
     // JavaScript for Automation can throw values that are not errors.
     for (const overrides of [
@@ -96,7 +99,7 @@ test("a failure is reported as a failed run, carrying what the engine had done",
         { collect() { throw null; } }
     ]) {
         const odd = ports({ ...overrides, executableMemory: () => ({ recalled: {}, diagnostics: ["memory"], remember: () => undefined }) });
-        runQuickAction(["/a.png"], odd);
+        loaded.runQuickAction(["/a.png"], odd);
         assert.equal(odd.reports[0].issues.length, 1);
         // A run that threw is still a receipt of the run, carrying what was remembered.
         assert.equal(odd.reports[0].diagnostics.includes("memory"), Object.hasOwn(overrides, "runEngine"));
@@ -105,10 +108,10 @@ test("a failure is reported as a failed run, carrying what the engine had done",
 
 test("what the panel and the remembered tools recorded goes into the report", () => {
     const plain = ports();
-    runQuickAction(["/a.png"], plain);
+    loaded.runQuickAction(["/a.png"], plain);
     assert.deepEqual(plain.reports[0].diagnostics, ["panel"]);
     const remembering = ports({ executableMemory: () => ({ recalled: {}, diagnostics: ["memory"], remember: () => undefined }) });
-    runQuickAction(["/a.png"], remembering);
+    loaded.runQuickAction(["/a.png"], remembering);
     assert.deepEqual(remembering.reports[0].diagnostics, ["memory", "panel"]);
 });
 
@@ -122,20 +125,20 @@ test("a run that throws for want of a tool still offers the choice", () => {
             return completeRun();
         }
     });
-    runQuickAction(["/a.png"], choosing);
+    loaded.runQuickAction(["/a.png"], choosing);
     assert.deepEqual(runs, [undefined, "/chosen/node"]);
 });
 
 test("no images is its own report, and a canceled result report stays silent", () => {
     const none = ports({ runEngine: () => ({ ...completeRun(), issues: [{ code: "no-images" }], rejected: ["r"] }) });
-    assert.equal(runQuickAction([], none), "no images");
+    assert.equal(loaded.runQuickAction([], none), "no images");
     assert.deepEqual(none.events.at(-1), ["noImages", { state: "complete", documents: [], rejected: ["r"], issues: [{ code: "no-images" }], diagnostics: ["panel"] }]);
-    assert.equal(runQuickAction([], ports({ result() { throw new UserCanceled(); } })), undefined);
+    assert.equal(loaded.runQuickAction([], ports({ result() { throw new UserCanceled(); } })), undefined);
 });
 
 test("settings asked again without a context keep the last one", () => {
     const asked = [];
-    runQuickAction(["/a.png"], ports({
+    loaded.runQuickAction(["/a.png"], ports({
         settings: (app, context, { problems }) => { asked.push([context.count, problems]); return {}; },
         runEngine(items, hooks) {
             hooks.settings(previewContext(2));
@@ -149,7 +152,7 @@ test("settings asked again without a context keep the last one", () => {
 
 test("the panel is paused before each question", () => {
     const asking = ports({ runEngine(items, hooks) { hooks.review({}); hooks.settings({}); return completeRun(); } });
-    runQuickAction(["/a.png"], asking);
+    loaded.runQuickAction(["/a.png"], asking);
     assert.deepEqual(asking.events.slice(0, 4), ["pause", "review", "pause", "settings"]);
 });
 
@@ -161,7 +164,7 @@ test("a missing tool is chosen and remembered until the run no longer needs it",
         chooseExecutable: () => "/n/node",
         runEngine(items, hooks, chosen) { runs.push({ ...chosen }); return runs.length === 1 ? missingNode() : completeRun(); }
     });
-    runQuickAction(["/a.png"], choosing);
+    loaded.runQuickAction(["/a.png"], choosing);
     assert.deepEqual(runs, [{ vips: "/v" }, { vips: "/v", node: "/n/node" }]);
     assert.deepEqual(remembered, [["node", "/n/node"]]);
     assert.ok(choosing.events.includes("pause"));
@@ -174,22 +177,22 @@ test("declining to choose ends the run quietly, and without memory nothing is re
         assert.equal(attempts, 1, "The engine retried after the tool chooser was canceled.");
         return missingNode();
     } });
-    assert.equal(runQuickAction(["/a.png"], declined), undefined);
+    assert.equal(loaded.runQuickAction(["/a.png"], declined), undefined);
     assert.equal(attempts, 1);
     assert.deepEqual(declined.events, ["pause", "close"]);
     const runs = [];
     const forgetful = ports({ chooseExecutable: () => "/n/node", runEngine(items, hooks, chosen) { runs.push(chosen.node); return runs.length === 1 ? missingNode() : completeRun(); } });
-    runQuickAction(["/a.png"], forgetful);
+    loaded.runQuickAction(["/a.png"], forgetful);
     assert.deepEqual(runs, [undefined, "/n/node"]);
     // Without a chooser a missing tool is simply reported.
     const reported = ports({ runEngine: missingNode });
-    runQuickAction(["/a.png"], reported);
+    loaded.runQuickAction(["/a.png"], reported);
     assert.deepEqual(reported.events.at(-1), ["result", "setup-failed"]);
 });
 
 test("the progress panel's own failures are recorded once, and Stop from it is honoured", () => {
     let closed = 0;
-    const faulty = progressObserver(() => ({
+    const faulty = loaded.progressObserver(() => ({
         start() { throw new Error("start failed"); },
         pause() { throw new Error("unreachable"); },
         close() { closed += 1; throw new Error("close failed"); }
@@ -199,18 +202,18 @@ test("the progress panel's own failures are recorded once, and Stop from it is h
     faulty.close();
     assert.equal(closed, 1);
     assert.deepEqual(faulty.diagnostics.map(({ message }) => message), ["Error: start failed", "Error: close failed"]);
-    const stopping = progressObserver(() => ({ pause() { throw new UserCanceled(); } }));
+    const stopping = loaded.progressObserver(() => ({ pause() { throw new UserCanceled(); } }));
     stopping.pause();
     assert.equal(stopping.stopped(), true);
     const paused = [];
-    progressObserver(() => ({ pause: () => paused.push(true) })).pause();
+    loaded.progressObserver(() => ({ pause: () => paused.push(true) })).pause();
     assert.deepEqual(paused, [true]);
 });
 
 test("nothing is drawn before the first progress, nor once Stop is asked", () => {
     const reports = [];
     let stopping = false;
-    const observer = progressObserver(() => ({
+    const observer = loaded.progressObserver(() => ({
         start: () => undefined,
         report: (...fields) => reports.push(fields),
         poll() { if (stopping) { throw new UserCanceled(); } }
@@ -247,14 +250,14 @@ test("the Finder saves only an explicit acceptance and retains the previous subm
             return first;
         }
     });
-    runQuickAction(["/input.png"], fixture);
+    loaded.runQuickAction(["/input.png"], fixture);
     assert.deepEqual(persisted, [final]);
 });
 
 test("a canceled run with an independent transport issue reports the failure", () => {
     const issue = { code: "protocol", stage: "transport", message: "The connection was lost." };
     const fixture = ports({ runEngine: () => ({ ...completeRun(), state: "canceled", issues: [issue] }) });
-    runQuickAction(["/input.png"], fixture);
+    loaded.runQuickAction(["/input.png"], fixture);
     assert.deepEqual(fixture.events, ["close", ["result", "canceled"]]);
 });
 
@@ -264,7 +267,7 @@ test("an acceptance has no preference effect when a settings view supplies no sa
         hooks.acceptSettings({ quality: 80 });
         return completeRun();
     } });
-    runQuickAction(["/input.png"], fixture);
+    loaded.runQuickAction(["/input.png"], fixture);
     assert.deepEqual(fixture.events.at(-1), ["result", "complete"]);
 });
 
@@ -295,6 +298,6 @@ test("the controller wires one form to settings, exact destination and the engin
             return completeRun();
         }
     });
-    runQuickAction(["/a.png"], entry);
+    loaded.runQuickAction(["/a.png"], entry);
     assert.deepEqual(entry.events, ["pause", "close", ["result", "complete"]]);
 });

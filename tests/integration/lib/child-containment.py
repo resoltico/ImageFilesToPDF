@@ -55,9 +55,9 @@ def reap():
         time.sleep(0.01)
 
 
-def relay(child):
+def relay(child, stopping):
     messages = b""
-    while child.poll() is None:
+    while child.poll() is None and not stopping():
         readable, _, _ = select.select([3], [], [], 0.02)
         if not readable:
             continue
@@ -85,10 +85,20 @@ def main(argv):
     with open("/proc/thread-self/children", encoding="ascii"):
         pass
 
+    requested = False
+
+    def interrupt(_signal, _frame):
+        nonlocal requested
+        requested = True
+
+    # A terminating suite signals the whole process group. Stay alive long
+    # enough to reap the separately detached tools this supervisor owns.
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
     child = subprocess.Popen(argv)
     try:
         report(pid=child.pid)
-        relay(child)
+        relay(child, lambda: requested)
     finally:
         if child.poll() is None:
             send(child.pid, signal.SIGKILL)

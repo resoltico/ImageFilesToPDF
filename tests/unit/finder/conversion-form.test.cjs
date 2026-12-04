@@ -252,7 +252,7 @@ test("the detected mode can invalidate approval even when the native change noti
     port.present({}, {});
     assert.equal(displays[0].note, "Destination: Beside Sources");
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nEligible JPEGs will keep their image metadata.\n\nExact PDF destination: /case/annex.pdf.\n/input/photo.png");
+    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nExact PDF destination: /case/annex.pdf.\n/input/photo.png");
     assert.deepEqual(port.present({}, {}).destination, automatic);
 });
 

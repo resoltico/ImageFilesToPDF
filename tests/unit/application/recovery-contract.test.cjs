@@ -20,7 +20,7 @@ function recoveryPort(options = {}) {
     const artifact = { path: staged, state: "validated" };
     const job = {
         workspace: "/private", artifacts: new Map([[staged, artifact]]),
-        storage: { downloads: "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
+        storage: { downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
         publication: {
             facts(file) { return files.get(file) ?? { identity: "", size: -1 }; },
             link(from, to) {
@@ -32,7 +32,7 @@ function recoveryPort(options = {}) {
             },
             actualPath(file, expected) { assert.deepEqual(expected, original); return file; }
         },
-        operations: {
+        operations: { checkpoint: () => undefined,
             removeFile(file) { events.push(["remove file", file]); files.delete(file); return { state: "removed" }; }
         }
     };
@@ -103,7 +103,7 @@ test("a lost stored-name acknowledgement preserves secondary cleanup issues and 
         assert.equal(error.cause, refusal);
         assert.equal(error.issues.length, 2);
         assert.equal(error.issues[0].stage, "publication");
-        assert.equal(error.issues[0].code, "publication");
+        assert.equal(error.issues[0].code, "publication-uncertain");
         assert.equal(error.issues[0].diagnostic.folder, "/output/");
         assert.equal(error.issues[1], cleanup);
         return true;
@@ -132,7 +132,7 @@ test("a failed recovery marker release leaves the verified Downloads PDF and rep
 
 test("without Downloads, recovery reports the verified private PDF without a Downloads failure", async () => {
     const { job, paths, artifact, files, events } = recoveryPort();
-    job.storage.downloads = null;
+    job.storage.downloads = () => null;
     job.publication.link = () => { throw new Error("No recovery folder was available."); };
     const error = await keep(job, paths, { reasons: ["Destination denied."] });
     assert.equal(artifact.state, "validated");
@@ -171,7 +171,7 @@ test("a real Downloads hard link remains authoritative if closing the claim remo
     const events = [];
     const { job, artifact } = recoveryPort();
     job.artifacts = new Map([[privatePath, { ...artifact, path: privatePath }]]);
-    job.storage.downloads = `${output}/`;
+    job.storage.downloads = () => `${output}/`;
     job.publication = {
         facts,
         link(from, to) {
@@ -213,7 +213,7 @@ test("cross-volume recovery preserves a confirmed Downloads path and includes st
     };
     Object.assign(job.operations, {
         stagingArea: () => area, openStaging: () => undefined,
-        checkpoint() { assert.fail("Recovery would consult an already latched Stop."); },
+        checkpoint: () => undefined,
         copyBeside(from, to, checkpoint) {
             checkpoint();
             assert.equal(from, staged);

@@ -9,7 +9,7 @@ const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
 const { OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { WINDOWS, resolvedSource, outputName, toolPath, localPath } = require("./paths.js");
+const { WINDOWS, resolvedSource, outputName, toolPath, resolvedPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
 const { windowsNative } = require("./platform/win32.js");
 const { destinationOperations } = require("./publication.js");
@@ -48,8 +48,8 @@ function configure(commands, verifiedPathText) {
                 const result = await (readOnly ? commands.request(argv) : storage.command(argv, commands.request));
                 return commandOutput(result, argv, label, readOnly);
             },
-            resolve: (value) => resolvedSource(value, verifiedPathText),
-            resolvePath: (value) => localPath(value, verifiedPathText),
+            resolve: (value) => resolvedSource(value, verifiedPathText, files.tree.inspect),
+            resolvePath: (value) => resolvedPath(value, verifiedPathText, files.tree.inspect),
             outputName,
             fileKind: async (file) => (await files.tree.inspect(file)).kind,
             verifyFile(file, label) {

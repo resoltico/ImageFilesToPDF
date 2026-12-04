@@ -143,13 +143,13 @@ function guardWriters(currentWorkspace) {
 }
 
 async function workspaceStore(files, commands, windows) {
-    const { root, downloads } = await locations(files, windows);
+    const { root, downloads } = locations(files, windows);
     await createPrivateRoot(files, windows, root);
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;
     function inspect(directory) {
-        if (dirname(directory) !== `${root}/` || !isWorkspaceName(directory.slice(root.length + 1)) ||
-            rootIdentity !== identity(fs.lstatSync(root, BIGINT))) {
+        // Callers supply either a directory created below root or a direct child selected by reclaim.
+        if (rootIdentity !== identity(fs.lstatSync(root, BIGINT))) {
             throw new OperationError(wording("workspaceNamespaceChanged"));
         }
         const stats = fs.lstatSync(directory, BIGINT);

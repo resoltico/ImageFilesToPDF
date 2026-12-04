@@ -135,3 +135,61 @@ test("missing mandatory tree fails setup for every selection", async () => {
     const { collectImageFiles: nativeCollect } = require("../../../src/application/admission.js");
     await assert.rejects(() => nativeCollect(createFakeApp(), ["/photos", "/photos/photo.png"], null), /Required filesystem/u);
 });
+
+test("folder identity applies only to directories with a measured identity in automatic order", async () => {
+    const { selectedItems } = require("../../../src/application/selection.js");
+    const facts = {
+        "/replaced.png": { kind: "file", identity: "shared" },
+        "/a": { kind: "directory", identity: "shared" },
+        "/b": { kind: "directory", identity: "shared" },
+        "/c": { kind: "directory", identity: "shared" },
+        "/unknown1": { kind: "directory" },
+        "/unknown2": { kind: "directory" }
+    };
+    const tree = { standardize: (path) => path, inspect: (path) => facts[path] };
+    const items = Object.keys(facts).map((path) => ({ path }));
+    const rejected = [];
+    const duplicates = [];
+    const natural = await selectedItems(tree, items, { rejected, duplicates, order: "natural" });
+    assert.deepEqual(natural.map(({ path }) => path), ["/a", "/unknown1", "/unknown2", "/replaced.png"]);
+    assert.deepEqual(duplicates, [
+        { path: "/b", admitted: "/a", kind: "folder" },
+        { path: "/c", admitted: "/a", kind: "folder" }
+    ]);
+    const given = await selectedItems(tree, items, { rejected, duplicates: [], order: "given" });
+    assert.deepEqual(given.map(({ path }) => path), Object.keys(facts));
+});
+
+test("preclassified refusals and explicitly named containers keep their selection meaning", async () => {
+    const { selectedItems } = require("../../../src/application/selection.js");
+    const refusal = { code: "unreadable" };
+    const rejected = [];
+    const tree = { standardize: (path) => path, inspect: (path) => ({ kind: path === "/bundle/" ? "package" : "file" }) };
+    const roots = await selectedItems(tree, [{ refusal }, { path: "/bundle/" }, { path: "/photo.png/" }],
+        { rejected, duplicates: [], order: "given" });
+    assert.deepEqual(roots.map(({ path }) => path), ["/bundle/"]);
+    assert.equal(rejected[0], refusal);
+    assert.equal(rejected[1].code, "not-a-folder");
+});
+
+test("selection orders verified ancestors before children even when aliases sort the other way", async () => {
+    const { selectedItems } = require("../../../src/application/selection.js");
+    const facts = {
+        "/lower": { kind: "directory", identity: "outer", version: "v1" },
+        "/UPPER/Inner": { kind: "directory", identity: "inner", version: "v2",
+            ancestors: [{ identity: "unselected", version: "v0" }, { identity: "outer", version: "v1" }] }
+    };
+    const seen = [];
+    const tree = { standardize: (path) => path, inspect(path, withAncestors) { seen.push(withAncestors); return facts[path]; } };
+    const order = async (paths, mode = "natural") => {
+        const roots = await selectedItems(tree, paths.map((path) => ({ path })), { rejected: [], duplicates: [], order: mode });
+        return roots.map((root) => root.path);
+    };
+    const inputs = ["/UPPER/Inner", "/lower"];
+    assert.deepEqual(await order(inputs), [...inputs].reverse());
+    assert.deepEqual(await order([...inputs].reverse()), [...inputs].reverse());
+    assert.deepEqual(await order(inputs, "given"), inputs);
+    assert.deepEqual(seen, [true, true, true, true, false, false]);
+    facts["/lower"].version = "replacement";
+    assert.deepEqual(await order(inputs), inputs);
+});

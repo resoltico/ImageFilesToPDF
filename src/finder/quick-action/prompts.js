@@ -3,7 +3,7 @@
 const { hostError } = require("../cancellation.js");
 const { UserCanceled, errorMessage } = require("../../core/errors.js");
 const { APP_NAME } = require("../../core/product.js");
-const { labelsOf, valueOfLabel, labelOfValue } = require("./settings-model.js");
+const { controlFor, labelsOf, valueOfLabel, labelOfValue } = require("./settings-model.js");
 const { readNumber } = require("./settings-model.js");
 
 /*
@@ -63,8 +63,8 @@ function askUntil(app, question, read) {
     }
 }
 
-function promptInteger(app, control, opening) {
-    return askUntil(app, { ...control, defaultAnswer: opening }, readNumber);
+function promptInteger(app, control, opening, locale) {
+    return askUntil(app, { ...controlFor(control.field, locale), defaultAnswer: opening, locale }, readNumber);
 }
 
 module.exports = { chooseRequired, askUntil, promptInteger };

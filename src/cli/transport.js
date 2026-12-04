@@ -4,9 +4,9 @@ const { Buffer } = require("node:buffer");
 const { stdout, stderr } = require("node:process");
 const { failedRun, RUN_OUTCOME } = require("../core/outcomes.js");
 const { errorMessage } = require("../core/errors.js");
-const { message } = require("../core/messages.js");
+const { message, renderDiagnostic, renderingLocale } = require("../core/messages.js");
 const { progressText } = require("../core/progress.js");
-const { formatDuration, plural } = require("../core/formatting.js");
+const { formatDuration } = require("../core/formatting.js");
 const { describeOmissions } = require("../core/selection-policy.js");
 const { targetLine } = require("../core/plan-diagnostics.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
@@ -25,58 +25,61 @@ function write(stream, text) {
 
 function humanPath(path) { return displayPath(nativePath(path)); }
 
-function effectiveSettings(settings) {
+function effectiveSettings(settings, locale) {
+    const number = new Intl.NumberFormat(renderingLocale(locale));
     return Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
-        const value = [settings[field], unit].filter(Boolean).join(" ");
+        const displayed = kind === "integer" ? number.format(settings[field]) : settings[field];
+        const value = [displayed, unit].filter(Boolean).join(" ");
         const hint = kind === "integer" && description ? ` (${description})` : "";
         return `  ${name} — ${safe(value)}${hint}`;
     });
 }
 
-function humanResult(operation, result) {
+function humanResult(operation, result, locale) {
     const { plan, documents, elapsedMs } = result;
-    const omissions = describeOmissions(result, humanPath);
+    const omissions = describeOmissions(result, humanPath, locale);
     if (operation === "plan") {
         if (!plan) { return omissions; }
         const ordered = plan.documents.flatMap(({ target, sources }) => [
-            targetLine(target, humanPath), ...sources.map((source) => `  ${humanPath(source)}`)
+            targetLine(target, humanPath, locale), ...sources.map((source) => `  ${humanPath(source)}`)
         ]);
-        return [`Plan includes ${plural(plan.documents.length, "PDF")}.`, "Effective page settings", ...effectiveSettings(plan.settings),
+        return [message("planIncludes", { count: plan.documents.length }, humanPath, locale), "Effective page settings", ...effectiveSettings(plan.settings, locale),
             ...ordered, omissions].filter(Boolean).join("\n");
     }
     let heading = "noPdfCreated";
     if (documents.some((document) => document.output)) { heading = "reportSaved"; }
     else if (documents.some((document) => document.recovery)) { heading = "reportRecoveries"; }
-    return [message(heading),
+    return [message(heading, {}, humanPath, locale),
         ...documents.flatMap(({ output, recovery }) => [output && humanPath(output), recovery && `Recovery ${humanPath(recovery)}`].filter(Boolean)),
-        omissions, ...(elapsedMs === undefined ? [] : [message("reportElapsed", { time: formatDuration(elapsedMs) })])].filter(Boolean).join("\n");
+        omissions, ...(elapsedMs === undefined ? [] : [message("reportElapsed", { time: formatDuration(elapsedMs, locale) }, humanPath, locale)])].filter(Boolean).join("\n");
 }
 
-function humanIssues(result) {
+function humanIssues(result, locale) {
     const issues = [...result.issues, ...result.documents.flatMap((document) => document.issues)];
     return [...issues.map((issue) => {
-        const wording = typeof issue.params?.path === "string" ? issue.message : safe(issue.message);
+        const text = renderDiagnostic(issue, humanPath, locale);
+        const wording = typeof issue.params?.path === "string" ? text : safe(text);
         return issue.source ? `${humanPath(issue.source)} — ${wording}` : wording;
     }),
-        ...result.rejected.map(({ path, name, reason }) => `${humanPath(path || name)} — ${safe(reason)}`),
-        ...result.diagnostics.filter(({ stage }) => stage === "workspace").map(({ message: wording, diagnostic }) =>
-            `${safe(wording)} ${humanPath(diagnostic.path)}`)].join("\n");
+        ...result.rejected.map((entry) => `${humanPath(entry.path || entry.name)} — ${safe(renderDiagnostic(entry, humanPath, locale))}`),
+        ...result.diagnostics.filter(({ stage }) => stage === "workspace").map((entry) =>
+            `${safe(renderDiagnostic(entry, humanPath, locale))} ${humanPath(entry.diagnostic.path)}`)].join("\n");
 }
 
 function machineReport(operation, result) {
-    try { return { text: resultText(operation, result), status: exitCode(result) }; }
-    catch (error) { return { text: resultText(operation, failedRun(error, result)), status: 1 }; }
+    try { return { text: resultText(operation, result, nativePath), status: exitCode(result) }; }
+    catch (error) { return { text: resultText(operation, failedRun(error, result), nativePath), status: 1 }; }
 }
 
-async function report({ operation, machine }, result, output = stdout, errors = stderr) {
+async function report({ operation, machine, locale }, result, output = stdout, errors = stderr) {
     if (machine) {
         const { text, status } = machineReport(operation, result);
         if (await write(output, text)) { return status; }
         await write(errors, "Standard output could not be completed.\n");
         return 1;
     }
-    const text = result.state === RUN_OUTCOME.invalidRequest ? "" : humanResult(operation, result);
-    const diagnostics = humanIssues(result);
+    const text = result.state === RUN_OUTCOME.invalidRequest ? "" : humanResult(operation, result, locale);
+    const diagnostics = humanIssues(result, locale);
     const sent = !text || await write(output, `${text}\n`);
     const reported = !diagnostics || await write(errors, `${diagnostics}\n`);
     return sent && reported ? exitCode(result) : 1;
@@ -86,18 +89,18 @@ function reportUnexpectedFailure(error) {
     return write(stderr, `${message("commandFailedUnexpectedly", { detail: safe(errorMessage(error)) })}\n`);
 }
 
-function terminalProgress(stream = stderr) {
-    if (!stream.isTTY) { return undefined; }
+function terminalProgress(locale) {
+    if (!stderr.isTTY) { return undefined; }
     let prior = "";
     let failed = false;
-    stream.on("error", () => { failed = true; });
+    stderr.on("error", () => { failed = true; });
     return {
         start: () => undefined, pause: () => undefined, close: () => undefined,
         report(event) {
-            const { wording, detailText } = progressText(event, humanPath);
+            const { wording, detailText } = progressText(event, humanPath, locale);
             if (failed || wording === prior) { return; }
             prior = wording;
-            stream.write(`${[safe(wording), detailText].filter(Boolean).join(" · ")}\n`);
+            stderr.write(`${[safe(wording), detailText].filter(Boolean).join(" · ")}\n`);
         }
     };
 }

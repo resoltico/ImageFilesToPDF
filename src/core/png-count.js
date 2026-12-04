@@ -13,7 +13,7 @@ const FRAME_FIELDS = { width: 4, height: 8, xOffset: 12, yOffset: 16, dispose: 2
 const LAST_DISPOSE_OP = 2;
 
 function requirePng(ok) {
-    if (!ok) { throw new OperationError(message("pngCountUnverified")); }
+    if (!ok) { throw new OperationError(message("pngStructureUnverified")); }
 }
 
 function readAt(reader, size, position) {
@@ -103,7 +103,7 @@ function observeChunk(reader, offset, chunk, state) {
 }
 
 // Counts images using PNG §4.9 and §11.3.6. Native decoding checks pixel data.
-function countPng(reader, fileSize) {
+function inspectPng(reader, fileSize) {
     requirePng(Number.isSafeInteger(fileSize) && fileSize >= PNG_SIGNATURE.length &&
         readAt(reader, PNG_SIGNATURE.length, 0).every((byte, index) => byte === PNG_SIGNATURE[index]));
     const state = { idat: false, endedIdat: false, imageData: false, declared: 0, frames: 0, sequence: 0, defaultFrame: false };
@@ -113,11 +113,12 @@ function countPng(reader, fileSize) {
         if (chunk.type === "IEND") {
             controlData(reader, offset, chunk, CONTROL_SIZE.IEND);
             requirePng(chunk.end === fileSize && state.imageData && state.frames === state.declared && completedFrame(state));
-            return state.frames + Number(!state.defaultFrame);
+            const count = state.frames + Number(!state.defaultFrame);
+            return { kind: state.declared > 0 ? "sequence" : "still", count };
         }
         observeChunk(reader, offset, chunk, state);
         offset = chunk.end;
     }
-    throw new OperationError(message("pngCountChunkLimit"));
+    throw new OperationError(message("pngStructureChunkLimit"));
 }
-module.exports = { countPng };
+module.exports = { inspectPng };

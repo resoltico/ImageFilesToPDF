@@ -1,32 +1,37 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const fs = require("node:fs");
-const path = require("node:path");
-const { platform } = require("node:process");
 const { Buffer } = require("node:buffer");
 const { TextDecoder } = require("node:util");
-const { OperationError, isUserCanceled } = require("../core/errors.js");
+const { OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
+const { failureIssues, ISSUE } = require("../core/outcomes.js");
 const { captureIssue, changedSourceIssue } = require("../core/source-policy.js");
 const { ordinaryWindowsPath } = require("./path-syntax.js");
-const { WINDOWS, standardize } = require("./paths.js");
-const { countPng } = require("../core/png-count.js");
+const { WINDOWS, standardize, MAC_SYSTEM_ALIASES, nativePathProblem } = require("./paths.js");
+const { pictureFacts } = require("../backend/picture-facts.js");
+const { inspectPng } = require("../core/png-count.js");
 const { SIGNATURE_BYTES } = require("../core/raster-signatures.js");
 const { crc32 } = require("node:zlib");
-const { copyHandle } = require("./file-copy.js");
+const { copyHandle, readFileBlock } = require("./file-copy.js");
+const { isFileIOError, useFileHandle } = require("./file-handles.js");
 
-const BIGINT = { bigint: true };
+const { BIGINT, checkedPath, entryVersion, identity, sameFile } = require("./path-observation.js");
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const MAC_SYSTEM_ALIASES = new Map([["/tmp", "/private/tmp"], ["/var", "/private/var"]]);
 const PRIVATE_FILE_MODE = 0o600;
-const NO_INODE = 0n;
 const UNKNOWN_FILE = Object.freeze({ identity: "", size: -1 });
 
-function identity(stats) {
-    return stats?.ino > NO_INODE ? `${stats.dev}:${stats.ino}` : "";
+function observationProblem(error) {
+    return isUserCanceled(error) ? undefined : nativePathProblem(error);
 }
 
-function entryVersion(stats) {
-    return [stats.mtimeNs, stats.ctimeNs, stats.birthtimeNs, stats.size].join(":");
+function sourceObservationFailure(error) {
+    if (!observationProblem(error)) { throw error; }
+    throw new OperationError(message("sourceAttributesUnavailable"), { cause: error, diagnostic: { message: error.message } });
+}
+
+function expectedCaptureFailure(error) {
+    if (isUserCanceled(error)) { return false; }
+    return isFileIOError(error) || (error instanceof OperationError && failureIssues(error)[0].code === ISSUE.operation);
 }
 
 function fileFacts(stats) {
@@ -34,29 +39,11 @@ function fileFacts(stats) {
     if (!id) { throw new OperationError(message("sourceIdentityUnverified")); }
     return { identity: id, size: String(stats.size), version: entryVersion(stats) };
 }
-
-function sameFile(left, right) { return left.identity === right.identity && left.version === right.version; }
-
-function pathPrefixes(file) {
-    const { root } = path.parse(file);
-    let prefix = root.replace(/\\/gu, "/");
-    return [prefix, ...file.slice(root.length).split("/").filter(Boolean).map((part) => {
-        prefix = `${prefix.endsWith("/") ? prefix : `${prefix}/`}${part}`;
-        return prefix;
-    })];
-}
-function kindOf(stats) {
-    if (stats.isSymbolicLink()) { return "link"; }
-    if (stats.isDirectory()) { return "directory"; }
-    return stats.isFile() ? "file" : "other";
-}
-
 function validMacFacts(record) {
     return typeof record?.package === "boolean" && typeof record.alias === "boolean" && typeof record.hidden === "boolean";
 }
 
 async function macAttributes(mac, { prefixes, leaf, kind }) {
-    // checkedPath already verifies the two macOS system symlinks by their exact targets.
     const paths = [...prefixes.filter((part) => !MAC_SYSTEM_ALIASES.has(part)), leaf];
     const records = await mac.request({ type: "packages", paths });
     if (!Array.isArray(records) || records.length !== paths.length || !records.every(validMacFacts)) { return { kind: "unexaminable" }; }
@@ -65,53 +52,35 @@ async function macAttributes(mac, { prefixes, leaf, kind }) {
     return { kind: records.some((record) => record.package) ? "package" : kind, hidden };
 }
 
-function checkedPath(file) {
-    const prefixes = pathPrefixes(standardize(file));
-    const leaf = prefixes.pop();
-    for (const part of prefixes) {
-        const stats = fs.lstatSync(part, BIGINT);
-        if (!stats.isDirectory()) {
-            const macAlias = platform === "darwin" && MAC_SYSTEM_ALIASES.get(part);
-            if (!macAlias || !stats.isSymbolicLink() || fs.realpathSync.native(part) !== macAlias) {
-                return { kind: stats.isSymbolicLink() ? "link" : "unexaminable" };
-            }
-        }
-    }
-    const stats = fs.lstatSync(leaf, BIGINT);
-    return { stats, kind: kindOf(stats), prefixes, leaf, identity: identity(stats), version: entryVersion(stats) };
-}
-
 function changedSource(file) {
     const issue = changedSourceIssue(file);
     return new OperationError(message("fileIssue", { path: file, reason: issue.message }), { issues: [issue] });
 }
-
-async function copyExclusive(input, destination, size, checkpoint) {
+async function copyExclusive(input, destination, size, { stage, checkpoint }) {
     const output = await fs.promises.open(destination, "wx", PRIVATE_FILE_MODE);
-    try {
+    return useFileHandle(output, destination, stage, async () => {
         const { prefix, stats } = await copyHandle(input, output, Number(size), checkpoint);
         return { prefix, output: { identity: fileFacts(stats).identity, size: Number(stats.size) } };
-    } finally { await output.close(); }
+    });
 }
-
-async function withVerifiedFile(file, facts, use) {
+async function withVerifiedFile(file, facts, stage, use) {
     const before = await facts(file);
-    // POSIX flags reject a leaf symlink and prevent a raced FIFO from blocking.
     // eslint-disable-next-line no-bitwise -- These are independent native open flags.
     const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
     const input = await fs.promises.open(file, flags);
-    try {
+    return useFileHandle(input, file, stage, async () => {
         const opened = fileFacts(await input.stat(BIGINT));
         if (!sameFile(before, opened) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
         const result = await use(input, opened);
         if (!sameFile(opened, fileFacts(await input.stat(BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
         return result;
-    } finally { await input.close(); }
+    });
 }
 function privateFacts(file) { return fileFacts(fs.lstatSync(file, BIGINT)); }
 
 async function copyPrivate(file, destination, checkpoint) {
-    const result = await withVerifiedFile(file, privateFacts, (input, opened) => copyExclusive(input, destination, opened.size, checkpoint));
+    const result = await withVerifiedFile(file, privateFacts, "publication", (input, opened) =>
+        copyExclusive(input, destination, opened.size, { stage: "publication", checkpoint }));
     return result.output;
 }
 
@@ -125,27 +94,36 @@ function confirmCopy(destination, expected) {
 
 function storedNames(directory) {
     return fs.readdirSync(directory, { encoding: "buffer" }).map((bytes) => {
-        try {
-            const name = DECODER.decode(bytes);
-            if (!WINDOWS || (ordinaryWindowsPath(name) && !/[/\\]/u.test(name))) { return { name }; }
-        } catch {
-            // Report the observed bytes without turning them into a filesystem path.
+        let name = null;
+        try { name = DECODER.decode(bytes); }
+        catch (error) {
+            if (error?.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") { throw error; }
         }
+        if (name !== null && (!WINDOWS || (ordinaryWindowsPath(name) && !/[/\\]/u.test(name)))) { return { name }; }
+        // Report the observed bytes without turning them into a filesystem path.
         return { bytes: `0x${bytes.toString("hex")}` };
     });
 }
 
 function readable(file) {
     try { fs.accessSync(file, fs.constants.R_OK); return true; }
-    catch { return false; }
+    catch (error) {
+        if (!observationProblem(error)) { throw error; }
+        return false;
+    }
 }
 
-function readPng(fd, size) {
-    return countPng({
+function readBytes(fd, position, length, checkpoint) {
+    checkpoint();
+    const data = Buffer.alloc(length);
+    return data.subarray(0, fs.readSync(fd, data, 0, length, position));
+}
+
+function readPng(fd, size, checkpoint) {
+    return inspectPng({
         checksum: crc32,
         read(position, length) {
-            const data = Buffer.alloc(length);
-            return data.subarray(0, fs.readSync(fd, data, 0, length, position));
+            return readBytes(fd, position, length, checkpoint);
         }
     }, size);
 }
@@ -159,7 +137,6 @@ function readPrefix(fd, size) {
     }
     return bytes;
 }
-
 function listedMacAttributes(record, kind) {
     if (!validMacFacts(record)) { return { kind: "unexaminable" }; }
     const attributes = { kind, hidden: record.hidden };
@@ -175,10 +152,7 @@ function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
         try {
             const found = await checkedSource(file);
             return fileFacts(found.kind === "file" ? found.stats : null);
-        } catch (error) {
-            if (error instanceof OperationError || isUserCanceled(error)) { throw error; }
-            throw new OperationError(message("sourceAttributesUnavailable"), { cause: error });
-        }
+        } catch (error) { return sourceObservationFailure(error); }
     }
 
     async function admissionFacts(file, selected) {
@@ -192,49 +166,54 @@ function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
 
     async function capture(file, destination, expected) {
         try {
-            const copy = await withVerifiedFile(file, facts, async (input, opened) => {
+            const copy = await withVerifiedFile(file, facts, "preparation", async (input, opened) => {
                 if (!sameFile(expected, opened)) { throw changedSource(file); }
-                const result = await copyExclusive(input, destination, opened.size, checkpoint);
+                const result = await copyExclusive(input, destination, opened.size, { stage: "preparation", checkpoint });
                 return { ...result, identity: opened.identity, version: opened.version };
             });
             const { identity: id, version, prefix: signature, output } = copy;
             return { path: destination, identity: id, version, prefix: signature, owned: confirmCopy(destination, output), original: file };
         } catch (error) {
-            if (error.issues || isUserCanceled(error)) { throw error; }
-            const issue = captureIssue(file, { message: error.message });
+            if (error?.issues || !expectedCaptureFailure(error)) { throw error; }
+            const issue = captureIssue(file, { message: diagnosticText(error) });
             throw new OperationError(message("fileIssue", { path: file, reason: issue.message }), { cause: error, issues: [issue] });
         }
     }
 
-    async function prefix(file, expected) {
-        try {
-            return await withVerifiedFile(file, facts, (input, opened) => {
-                if (!sameFile(expected, opened)) { throw changedSource(file); }
-                return readPrefix(input.fd, opened.size);
-            });
-        } catch (error) {
-            if (error instanceof OperationError || isUserCanceled(error)) { throw error; }
-            throw new OperationError(message("sourceAttributesUnavailable"), { cause: error });
-        }
+    async function inspectVerified(file, inspect) {
+        try { return await withVerifiedFile(file, facts, "inspection", inspect); }
+        catch (error) { return sourceObservationFailure(error); }
+    }
+
+    function prefix(file, expected) {
+        return inspectVerified(file, (input, opened) => {
+            if (!sameFile(expected, opened)) { throw changedSource(file); }
+            return readPrefix(input.fd, opened.size);
+        });
     }
 
     function verifyCaptured({ path: file, owned, original }) {
         try {
             if (sameFile(owned, privateFacts(file))) { return; }
         } catch (error) {
-            if (!(error instanceof OperationError) && typeof error?.code !== "string") { throw error; }
+            if (!expectedCaptureFailure(error)) { throw error; }
         }
         const issue = captureIssue(original, { message: message("privateCopyIdentityUnverified") });
         throw new OperationError(message("fileIssue", { path: original, reason: issue.message }), { issues: [issue] });
     }
 
     return { facts: admissionFacts, capture, verifyCaptured, readable, prefix,
-        pngCount: (file) => withVerifiedFile(file, facts, (input, opened) => readPng(input.fd, Number(opened.size))) };
+        pictures: (file, metadata) => inspectVerified(file, (input, opened) =>
+            pictureFacts({
+                read: (position, length) => readBytes(input.fd, position, length, checkpoint),
+                scan: (position, length) => readFileBlock(input, { position, length }, checkpoint)
+            }, Number(opened.size), metadata)),
+        pngPictures: (file) => inspectVerified(file, (input, opened) => readPng(input.fd, Number(opened.size), checkpoint)) };
 }
 function pathFailure(error) {
-    if (isUserCanceled(error)) { throw error; }
-    const kind = { ENOENT: "missing", ENOTDIR: "missing", EACCES: "unreadable", EPERM: "unreadable" }[error.code];
-    return { kind: kind ?? "unexaminable" };
+    const problem = observationProblem(error);
+    if (!problem) { throw error; }
+    return { kind: error.code === "ENOTDIR" ? "missing" : problem };
 }
 
 function observe(file) {
@@ -311,31 +290,31 @@ function directoryListing({ children, unrepresentable }, branch, validate) {
     };
 }
 
-function activeFolders(directory, expected, explicit) {
-    const branch = [{ ...expected, path: directory, explicit }];
+function activeAncestors(expected) {
+    const ancestors = [];
     let { parent } = expected;
     while (parent) {
-        branch.push({ ...parent, explicit: !parent.parent });
+        ancestors.push({ ...parent, explicit: !parent.parent });
         ({ parent } = parent);
     }
-    return branch.reverse();
+    return ancestors.reverse();
 }
 
 function localFilesystem(windows, mac, checkpoint = () => undefined) {
     const checked = (file) => checkedPath(file);
-    async function checkedSource(file) {
+    async function checkedSource(file, withAncestors) {
         if (windows && !await windows.local(file)) { return { kind: "unexaminable" }; }
-        const found = checked(file);
+        const found = checkedPath(file, withAncestors);
         if (mac && ["file", "directory"].includes(found.kind)) {
             return { ...found, ...await macAttributes(mac, found) };
         }
         return found;
     }
 
-    async function inspect(file) {
+    async function inspect(file, withAncestors) {
         try {
-            const { kind, identity: id, version } = await checkedSource(file);
-            return { kind, identity: id, version };
+            const { kind, identity: id, version, ancestors } = await checkedSource(file, withAncestors);
+            return { kind, identity: id, version, ...(withAncestors && kind === "directory" ? { ancestors } : {}) };
         } catch (error) { return pathFailure(error); }
     }
 
@@ -350,19 +329,25 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
         return matchesDirectory(found, expected) ? null : "changed";
     }
 
+    async function validateFolder(folder) {
+        try {
+            const kind = await folderProblem(folder.path, folder, folder.explicit);
+            return kind ? { kind, path: folder.path } : null;
+        } catch (error) {
+            if (isUserCanceled(error) || (!(error instanceof OperationError) && !nativePathProblem(error))) { throw error; }
+            return { kind: "unreadable", path: folder.path };
+        }
+    }
+
     async function entries(directory, expected, explicit) {
-        const branch = activeFolders(directory, expected, explicit);
+        const ancestors = activeAncestors(expected);
+        const selected = { ...expected, path: directory, explicit };
         async function validate() {
-            for (const folder of branch) {
-                try {
-                    const kind = await folderProblem(folder.path, folder, folder.explicit);
-                    if (kind) { return { kind, path: folder.path }; }
-                } catch (error) {
-                    if (isUserCanceled(error)) { throw error; }
-                    return { kind: "unreadable", path: folder.path };
-                }
+            for (const folder of ancestors) {
+                const problem = await validateFolder(folder);
+                if (problem) { return problem; }
             }
-            return null;
+            return validateFolder(selected);
         }
         try {
             const problem = await validate();
@@ -371,13 +356,12 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
             if (!matchesDirectory(checked(directory), expected)) { return { kind: "changed", path: directory }; }
             if (!children) { return { kind: "unreadable", path: directory }; }
             if (children.kind === "too-large") { return { ...children, path: directory }; }
-            return directoryListing(children, branch, validate);
+            return directoryListing(children, [...ancestors, selected], validate);
         } catch (error) {
-            if (isUserCanceled(error)) { throw error; }
+            if (isUserCanceled(error) || (!(error instanceof OperationError) && !nativePathProblem(error))) { throw error; }
             return { kind: "unreadable", path: directory };
         }
     }
-
     function directoryIdentity(directory) {
         const found = checked(directory);
         if (found.kind !== "directory" || !found.identity) { throw new OperationError(message("destinationDirectoryUnverified", { directory })); }
@@ -390,11 +374,9 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
         sources: sourceOperations(checkedSource, windows?.hydrateCloudFile, checkpoint)
     };
 }
-
 function pdfFacts(file) {
     const stats = fs.lstatSync(file, BIGINT);
     const size = Number(stats.size);
-    // A hard link changes ctime without changing PDF contents.
     return stats.isFile() && Number.isSafeInteger(size) ? { identity: identity(stats), size, version: String(stats.mtimeNs) } : UNKNOWN_FILE;
 }
 module.exports = { localFilesystem, copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };

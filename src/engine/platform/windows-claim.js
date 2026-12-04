@@ -51,8 +51,11 @@ function windowsClaim(windows, directoryIdentity, facts, remember) {
             }
             return { state: "unknown", diagnostic: reported };
         }
-        try { return await attempt().catch((error) => ({ state: "unknown", diagnostic: { message: error.message } })); }
-        finally { if (!handedOff) { fs.closeSync(fd); } }
+        const result = await attempt().catch((error) => ({ state: "unknown", diagnostic: { message: error.message } }));
+        if (handedOff) { return result; }
+        try { fs.closeSync(fd); }
+        catch (error) { return { state: "unknown", diagnostic: { previous: result, message: error.message } }; }
+        return result;
     };
 }
 

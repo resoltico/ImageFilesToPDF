@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const test = require("node:test");
-const { copyHandle } = require("../../../src/engine/file-copy.js");
+const { copyHandle, readFileBlock } = require("../../../src/engine/file-copy.js");
 
 const BLOCK = 1048576;
 const checkpoint = () => undefined;
@@ -70,4 +70,17 @@ test("partial writes never read beyond a short input block", async () => {
     assert.deepEqual(requested, [[0, 5], [2, 3], [4, 1], [0, 5], [2, 3], [4, 1], [0, 5], [2, 3], [4, 1], [0, 3], [2, 1]]);
     assert.deepEqual(result.prefix, Buffer.from("0123456789ab"));
     assert.deepEqual(copied, data);
+});
+
+test("bounded reads finish a block after short reads and expose early EOF", async () => {
+    const { input, reads } = handles(Buffer.from("abcdef"), { readLimit: 2 });
+    assert.equal((await readFileBlock(input, { position: 1, length: 5 }, checkpoint)).toString(), "bcdef");
+    assert.deepEqual(reads, [[1, 5], [3, 3], [5, 1]]);
+    assert.equal((await readFileBlock(input, { position: 4, length: 5 }, checkpoint)).toString(), "ef");
+});
+
+test("block scanning checks Stop before using the reader", async () => {
+    const stop = new Error("stop");
+    const input = { read: () => assert.fail("a canceled scan must not read") };
+    await assert.rejects(() => readFileBlock(input, { position: 0, length: 8 }, () => { throw stop; }), (error) => error === stop);
 });

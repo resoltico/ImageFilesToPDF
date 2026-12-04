@@ -162,20 +162,19 @@ test("capture and ordered encoding each have a Stop checkpoint and truthful prog
     ]);
 });
 
-test("the initial setup reports prior workspace observations before showing a selection", async () => {
+test("an empty selection does not reclaim workspaces", async () => {
     const { execute } = require("../../../src/application/workflow.js");
     const { treeOf } = require("../ports/fake-tree.cjs");
     const { conversionOperations } = require("../ports/fake-job.cjs");
     const host = createConversionFixture(), progress = createProgress([]);
-    const observation = { code: "workspace-reclaimed", stage: "workspace", message: "A stale workspace was reclaimed." };
     const options = {
         operations: host.operations, progress, conversion: () => conversionOperations(host.operations, tools), close: () => undefined,
         capabilities: () => ({ tree: treeOf({}), sources: host.sources, publication: host.publication, storage: host.storage, destinationNames: host.destinationNames }),
-        reclaim: () => [observation], now: () => new Date(),
+        reclaim: () => assert.fail("An empty selection should leave storage alone."), now: () => new Date(),
         interaction: { kind: "unattended" }
     };
     (await execute({ inputItems: [] }, options));
-    assert.deepEqual(progress.diagnostics, [observation]);
+    assert.deepEqual(progress.diagnostics, []);
 });
 
 test("a failed owned-page release stops before another native write and is included in diagnostics", async () => {

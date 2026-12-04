@@ -106,8 +106,8 @@ done
 # ---------------------------------------------------------------------------
 
 write_config "$WORK/combined.json" A4 Portrait "combined" "#FFFFFF" 20260912_010101
-if run_headless "$WORK/combined.json" "$WORK/whole.jpg" "$WORK/cut.jpg"; then
-    fail "a combined run published a PDF from a truncated image"
+if run_headless "$WORK/combined.json" "$WORK/whole.jpg" "$WORK/entropy.jpg"; then
+    fail "a combined run published a PDF from an image with damaged pixels"
 fi
 
 test ! -e "$WORK/Images 2026-09-12 at 01.01.01.pdf" ||
@@ -115,7 +115,14 @@ test ! -e "$WORK/Images 2026-09-12 at 01.01.01.pdf" ||
 
 grep -q "image is damaged" "$WORK/receipt" ||
     fail "the failure does not say what was wrong with the file"
-grep -q "premature end" "$WORK/receipt" || fail "the decoding diagnostic was lost"
+node - "$WORK/receipt" <<'NODE'
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const result = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const issue = result.documents[0]?.issues[0];
+assert.equal(issue?.stage, "preparation", JSON.stringify(result));
+assert.ok(issue.diagnostic.command, "Retain the command that refused damaged pixels.");
+NODE
 
 # ---------------------------------------------------------------------------
 # Separate: the damaged image is reported, and its valid sibling still converts
@@ -133,8 +140,8 @@ test ! -e "$WORK/cut.pdf" ||
 node - "$WORK/receipt" "$WORK/cut.jpg" <<'NODE'
 const fs = require("node:fs");
 const receipt = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const failed = receipt.documents.find((document) => document.sources.includes(process.argv[3]));
-if (!failed || failed.state !== "failed" || failed.issues[0]?.code !== "damaged") {
+const refused = receipt.rejected.find((entry) => entry.path === process.argv[3]);
+if (!refused || refused.stage !== "inspection" || refused.code !== "damaged") {
     throw new Error("the receipt does not map the damaged source to its failure");
 }
 NODE

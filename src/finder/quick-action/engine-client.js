@@ -58,13 +58,15 @@ function findNode(directories, chosen, launch) {
 
 function wire(child, pulse) {
     let buffered = "";
+    let stopSent = false;
+    let earlierInputFailure = false;
     const reader = engineEventReader();
     function nextLine() {
         let newline = buffered.indexOf("\n");
         while (newline === -1 && !child.closed()) {
             if (!fitsFrame(buffered)) { throw frameError(); }
             // Consume complete frames already available before sending Stop.
-            if (!reader.ending) { pulse(); }
+            pulse();
             buffered += child.tick();
             newline = buffered.indexOf("\n");
         }
@@ -79,14 +81,19 @@ function wire(child, pulse) {
     }
     return {
         partialOutcome: reader.partial,
+        inputFailed: () => earlierInputFailure || (child.inputBroken() && !stopSent),
         send(event) {
             const line = encodeMessage("client", event);
             if (!fitsFrame(line.slice(0, -1))) { throw frameError(); }
+            earlierInputFailure ||= child.inputBroken();
+            stopSent ||= event.type === "stop";
             child.send(line);
         },
         receive() {
             for (let line = nextLine(); line !== null; line = nextLine()) {
+                const reporting = reader.ending;
                 const event = reader.accept(line);
+                if (!reporting && reader.ending) { return { type: "work-closed" }; }
                 if (event !== null) { return event; }
             }
             return null;
@@ -114,6 +121,7 @@ function reply(hooks, event, context) {
 function routeEvent(event, hooks, { session, messages, observed }) {
     try { session.accept(event); }
     catch (cause) { throw new OperationError(message("engineMessageOrder"), { cause }); }
+    if (event.type === "work-closed") { return; }
     observed.context = event.context ?? observed.context;
     if (event.type === "settings-accepted") { observed.createAccepted = observed.createRequested === true; }
     if (event.type === "progress") { hooks.progress(event); return; }
@@ -150,13 +158,12 @@ function closeSession(child, settled, engineFile) {
     }
 }
 
-function finishOutcome(child, messages, session, event) {
-    session.accept(event);
+function finishOutcome(child, messages, event) {
     try {
         child.finishInput();
-        const extra = messages.receive();
-        if (extra) { session.accept(extra); }
-        if (child.inputBroken() || child.result().status !== 0) { throw new Error(message("engineSessionFailed")); }
+        // The outcome reader already closed the work phase. No further engine event belongs to this receipt.
+        if (messages.receive()) { throw frameError("engineMessageOrder"); }
+        if (messages.inputFailed() || child.result().status !== 0) { throw new Error(message("engineSessionFailed")); }
     } catch (error) {
         throw sessionFailure(child, error, event.receipt);
     }
@@ -207,7 +214,7 @@ function complete(child, messages, request, { hooks, session, identity, engineFi
         }
         if (!event) { throw sessionFailure(child, undefined, interruptedOutcome(messages.partialOutcome(), observed)); }
         requireConfirmedReceipt(child, event.receipt, observed);
-        return finishOutcome(child, messages, session, event);
+        return finishOutcome(child, messages, event);
     } catch (error) {
         if (error?.outcome) { throw error; }
         const outcome = interruptedOutcome(messages.partialOutcome(), observed);
@@ -240,7 +247,11 @@ function engineSession(bundle, items, hooks, { directories = finderDirectories()
     const messages = wire(child, () => {
         if (session.canStop && hooks.stopped()) {
             session.accept({ type: "stop" });
-            messages.send({ type: "stop" });
+            try {
+                messages.send({ type: "stop" });
+                if (child.inputBroken()) { child.finishInput(); }
+            }
+            catch { child.finishInput(); }
         }
     });
     const settled = settle(() => complete(child, messages, request, { hooks, session, identity: bundle.identity, engineFile }));

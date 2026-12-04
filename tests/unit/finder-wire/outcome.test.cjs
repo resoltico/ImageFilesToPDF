@@ -3,8 +3,11 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
-const { engineEventReader, outcomePackets } = require("../../../src/finder-wire/outcome.js");
 const { engineFrames, FRAME_BYTES } = require("../../../src/finder-wire/frames.js");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded, require("../../../src/finder-wire/outcome.js"));
+});
 
 const start = { type: "outcome-start", state: "incomplete", count: 1, settings: DEFAULT_SETTINGS };
 const card = { type: "outcome-document", sources: 2, document: {
@@ -18,17 +21,17 @@ test("an early end, foreign document index or excess source cannot acknowledge m
     const source = packet({ field: "sources", index: 0, value: "/b.png" });
     for (const events of [[card], [start, end], [start, card, end], [start, card, card],
         [start, card, packet({ ...source.entry, index: 1 })], [start, card, source, source]]) {
-        const reader = engineEventReader();
+        const reader = loaded.engineEventReader();
         assert.throws(() => events.forEach((value) => inject(reader, value)), /order/u);
     }
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     for (const event of [start, card, source]) { assert.equal(inject(reader, event), null); }
     assert.deepEqual(inject(reader, end).receipt.documents[0].sources, ["/a.png", "/b.png"]);
     assert.equal(reader.incomplete, false);
 });
 
 test("receiver budgets untrusted diagnostics independently and preserves valid compact details", () => {
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     for (const event of [{ ...start, count: 0 }, packet({ field: "diagnostics", value: { text: "x".repeat(262145) } }),
         packet({ field: "diagnostics", value: Array.from({ length: 33 }).reduce((nested) => ({ nested }), {}) }),
         packet({ field: "diagnostics", value: { code: "compact", message: "Short.", stack: "private" } })]) {
@@ -39,9 +42,10 @@ test("receiver budgets untrusted diagnostics independently and preserves valid c
 });
 
 test("split control events reassemble and malformed receipt details are refused", () => {
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     const hello = { type: "hello", version: "6.0.0", runtime: "26.13.1", identity: "🧪".repeat(FRAME_BYTES / 2) };
-    const frames = [...engineFrames(`${JSON.stringify(hello)}\n`)];
+    const { first, remaining } = engineFrames(`${JSON.stringify(hello)}\n`);
+    const frames = [first, ...remaining];
     assert.ok(frames.length > 1);
     for (const frame of frames.slice(0, -1)) { assert.equal(reader.accept(frame.slice(0, -1)), null); }
     assert.deepEqual(reader.accept(frames.at(-1).slice(0, -1)), hello);
@@ -56,7 +60,7 @@ test("document headers cannot publish a card with details or without effective s
     const issue = { code: "sample", stage: "cleanup", params: {}, message: "Sample." };
     for (const [opening, change] of [[start, { sources: ["/a.png", "/b.png"] }], [start, { issues: [issue] }],
         [start, { diagnostics: [{ code: "detail" }] }], [{ ...start, settings: null }, {}]]) {
-        const reader = engineEventReader();
+        const reader = loaded.engineEventReader();
         inject(reader, opening);
         assert.throws(() => inject(reader, { ...card, document: { ...card.document, ...change } }), /order/u);
         assert.deepEqual(reader.partial().documents, []);
@@ -64,7 +68,7 @@ test("document headers cannot publish a card with details or without effective s
 });
 
 test("interrupted streams retain confirmed cards only and refuse detail before all cards", () => {
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     inject(reader, { ...start, count: 3 });
     inject(reader, { ...card, sources: 1, document: { state: "failed", pages: 0, intended: "/before.pdf", sources: ["/before.png"], issues: [] } });
     inject(reader, card);
@@ -77,7 +81,7 @@ test("the diagnostic budget admits exact size and depth limits and marks omissio
     const diagnostic = (value) => packet({ field: "diagnostics", value });
     const depth = (levels) => Array.from({ length: levels - 1 }).reduce((nested) => ({ nested }), {});
     for (const [included, refused] of [[{ text: "x".repeat(262139) }, { code: "over" }], [depth(32), depth(33)]]) {
-        const reader = engineEventReader();
+        const reader = loaded.engineEventReader();
         inject(reader, { ...start, count: 0 });
         inject(reader, diagnostic(included));
         inject(reader, diagnostic(refused));
@@ -95,17 +99,18 @@ test("the terminal stream restores document details without overwriting confirme
         diagnostics: [diagnostic, diagnostic, diagnostic] };
     const receipt = { state: "incomplete", settings: DEFAULT_SETTINGS, elapsedMs: 43, reviewed: true, documents: [document],
         duplicates: [], skipped: [], rejected: [], issues: [issue], diagnostics: [diagnostic] };
-    const packets = [...outcomePackets({ type: "outcome", receipt })];
+    const { first, remaining } = loaded.outcomePackets({ type: "outcome", receipt });
+    const packets = [first, ...remaining];
     assert.deepEqual(packets.slice(0, 2), [{ ...start, elapsedMs: 43, reviewed: true },
         { ...card, document: { ...card.document, diagnostics: [] } }]);
     assert.deepEqual(packets.at(-1), end);
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     for (const value of packets.slice(0, -1)) { inject(reader, value); }
     assert.deepEqual(inject(reader, end).receipt, receipt);
 });
 
 test("a document detail cannot declare a new collection or restart a finished run", () => {
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     inject(reader, start);
     inject(reader, card);
     const diagnostic = packet({ field: "diagnostics", index: 0, value: {} });
@@ -121,11 +126,12 @@ test("oversized technical details are omitted on the wire and in an independentl
     const document = { ...card.document, diagnostics: [], issues: [issue], sources: ["/a.png", "/b.png"] };
     const receipt = { state: "incomplete", settings: DEFAULT_SETTINGS, documents: [document],
         duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
-    const packets = [...outcomePackets({ type: "outcome", receipt })];
+    const { first, remaining } = loaded.outcomePackets({ type: "outcome", receipt });
+    const packets = [first, ...remaining];
     const issueEntry = packets.find((value) => value.entry?.field === "issues");
     assert.equal(Object.hasOwn(issueEntry.entry.value, "diagnostic"), false);
     assert.equal(packets.at(-1).diagnosticsOmitted, true);
-    const reader = engineEventReader();
+    const reader = loaded.engineEventReader();
     for (const value of packets.slice(0, -1)) { inject(reader, value); }
     inject(reader, packet({ field: "diagnostics", index: 0, value: diagnostic }));
     const restored = inject(reader, end).receipt;

@@ -72,7 +72,7 @@ file in temporary storage.
 Finder and the engine exchange bounded UTF-8 JSON lines. Each frame has a
 1 MiB byte limit. Individual events can span ordered chunks up to 32 Mi UTF-16
 code units. Final reports stream document outcomes before their remaining
-details. The report budgets technical diagnostics separately and marks omissions.
+details. An outcome-start frame signifies that executable work has closed. The report budgets technical diagnostics separately and marks omissions.
 If the connection closes during reporting, Finder preserves every confirmed
 path received and marks the result incomplete.
 
@@ -94,8 +94,7 @@ Retention and release follow the artifact rules in `src/core/artifacts.js`.
 Published and recovered paths become authoritative after exclusive claim
 and verification of identity, size and stored basename.
 
-Name equivalence probes use the actual destination namespace and directory
-identity. Source capture verifies the handle and the named path before and
+Only an exclusive claim in the actual destination namespace allocates a name. Source capture verifies the handle and the named path before and
 after copying. Inspection and rendering work from the same private bytes.
 See [SECURITY.md](SECURITY.md) for the file-safety boundary.
 
@@ -103,11 +102,12 @@ See [SECURITY.md](SECURITY.md) for the file-safety boundary.
 
 Image Files to PDF and its sibling [Stamp Images](https://github.com/resoltico/StampImages)
 are Finder Quick Actions on the same stack, used by the same people, so they share
-one set of interface conventions and one document layout. Mirror a change here in
-the sibling repository.
+one set of interface conventions and one document layout. When coordinating a vocabulary change, review both applications. Sibling repository changes require their own authorization.
 
-- US English everywhere: UI text, receipt tokens and messages, documents, comments
-  and identifiers. Preference domains and keys do not change.
+- Use US English as the source language. Human output uses the selected English
+  locale for numeric formatting and falls back to en-US. Machine values are
+  locale invariant. Preference domains identify the application. Incompatible
+  records use separate keys.
 - Selected files are *images*; outputs are *PDFs* (*stamped copies* in the sibling).
   Buttons are `Create`, `Cancel`, `Continue`, `Stop`, `OK`, `Show in Finder`,
   `Details` and `Back`. If saved settings cannot be used, offer `Use Defaults`
@@ -115,7 +115,8 @@ the sibling repository.
 - The conversion form keeps **Save to…**, **Beside Sources** and the engine
   preview alongside the page controls. **Create** requires the current
   settings and destination to match an accepted preview. Range hints use an
-  en dash and a unit (`72–1017 ppi`).
+  en dash and a unit (`72–1,017 ppi` in en-US). Editable numeric values use
+  ungrouped digits.
 - Selection review: `<N items> in your selection cannot be included.`, then
   `Not included:` with `<name>: <reason sentence>` and `in <folder>`, ending
   `Continue with <N images>?`.
@@ -125,7 +126,7 @@ the sibling repository.
   non-zero counts, `Saved to:`, failed-only `Could not convert:`, `Saved elsewhere:`
   with one-line causes, `Other issues:`, `Not started`,
   `Not included from your selection:`, `Elapsed:` and, in the dialog only, the
-  version. `Show in Finder` reveals every saved or recovered PDF; `Details` shows
+  version. Presentation takes an explicit rendering locale and defaults to en-US for invalid or unsupported locales. `Show in Finder` reveals every saved or recovered PDF; `Details` shows
   `key: value` lines and `Back` returns to the summary.
 - Command line uses separate human and machine transports. Human results go
   to stdout and diagnostics to stderr, with escaped control characters.
@@ -147,9 +148,10 @@ production sources and applicable build rules must remain discoverable by their
 gates. Coverage and mutation are both 100% for the unit scope in the
 [pure module declaration](tools/pure-modules.mjs): the pure modules and the
 Finder action, which is tested through the fakes in `tests/unit/ports`. The
-engine, command line and serve adapters are held to 100% line, branch and
-function coverage by the native coverage gate (`tools/native-coverage.mjs`).
-Their tests in `tests/native/` (`npm run test:native`) run the real processes
+engine, command line and serve adapters require line and function coverage,
+both outcomes of instrumented decisions, and coverage of V8-observed branch
+ranges across the declared producers. [QA.md](QA.md#automated-gates) describes
+the scope and the controls for missing evidence. Their tests in `tests/native/` (`npm run test:native`) run the real processes
 and filesystem on each platform; a mock may inject only a fault the platform
 cannot produce on cue, such as a race or a device error, and the macOS and
 Windows helpers may be stand-ins where a test is about what they answer. Keep
@@ -217,7 +219,8 @@ tag from the exact merged `main` commit to start the
 [release workflow](.github/workflows/release.yml). The shared source gate
 verifies output with a clean rebuild. Release jobs qualify one prepared
 candidate across macOS and the native CLI matrix, verify its digest at each
-handoff, and attest those bytes. Publication verifies the signer workflow,
+handoff, and require complete merged native coverage from the same tag run
+against the matching bundles. Publication attests those bytes and verifies the signer workflow,
 source tag and commit, and checks that the tag still refers to that commit.
 
 When `NPM_TRUSTED_PUBLISHING` is `enabled`, the workflow stages that same tarball

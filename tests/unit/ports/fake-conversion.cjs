@@ -91,7 +91,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
 
 function workspaceStorage(files, put) {
     return {
-        downloads: "/Downloads/",
+        downloads: () => "/Downloads/",
         entries(directory) {
             const prefix = `${directory}/`;
             return [...new Set([...files.keys()].filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length).split("/")[0]))];
@@ -99,15 +99,6 @@ function workspaceStorage(files, put) {
         write: (path, value) => put(path, { value }),
         remove: (path) => files.delete(path)
     };
-}
-
-function nameGroups(images) {
-    const keys = new Map();
-    return images.map((source) => {
-        const path = source.folder + outputNameForSeparate(source);
-        if (!keys.has(path)) { keys.set(path, keys.size); }
-        return keys.get(path);
-    });
 }
 
 function createConversionFixture(options = {}) {
@@ -186,9 +177,9 @@ function createConversionFixture(options = {}) {
         readable: (path) => files.has(path),
         capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: [] }; },
         verifyCaptured: () => undefined,
-        prefix: () => [], pngCount: () => fixture.pages ?? 1
+        prefix: () => [], pictures: () => ({ kind: "still", count: 1 }), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
     };
-    return Object.assign(fixture, { operations, storage, publication, sources, destinationNames: { groups: nameGroups, occupied } });
+    return Object.assign(fixture, { operations, storage, publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupied } });
 }
 
 module.exports = { createConversionFixture };

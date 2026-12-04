@@ -126,9 +126,10 @@ test("one missing automatic tool gives one hint for precisely that package", asy
     const { result } = fixture({ locate: (name) => ({ file: name === "pdfcpu" ? null : `/tools/${name}` }) });
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
         assert.deepEqual(issues, [
-            { code: "tool-missing", stage: "setup", params: { name: "pdfcpu" }, message: "pdfcpu could not be found." },
+            { code: "tool-missing", stage: "setup", params: { name: "pdfcpu" }, message: "pdfcpu could not be found.", messageId: "toolMissing" },
             { code: "install-hint", stage: "setup", params: { platform: "darwin", packages: ["pdfcpu"] },
-                message: "Install pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#macos)." }
+                message: "Install pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#macos).", messageId: "toolInstall",
+                messageParams: { packages: "pdfcpu", guide: "https://github.com/resoltico/ImageFilesToPDF#macos" } }
         ]);
         return true;
     });
@@ -173,10 +174,17 @@ test("setup starts all probes before observing Stop or reporting diagnostics", a
 });
 
 test("advisory planning qualifies only its image header capability", async () => {
-    const { result, checked, argv } = fixture({ locate: (name) => ({ file: name === "vipsheader" ? "/tools/vipsheader" : null }) });
-    assert.deepEqual(await checkRequiredTools(result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    const { result, checked } = fixture({ locate: (name) => ({ file: name === "vipsheader" ? "/tools/vipsheader" : null }) });
+    const { run } = result;
+    const calls = [];
+    result.run = (argv) => {
+        calls.push(argv);
+        return argv[1] === "--version" ? { status: 0, stdout: "vips-8.18.8" } : run(argv);
+    };
+    const inspection = { ...result, withSample: () => assert.fail("Advisory planning must not create a sample.") };
+    assert.deepEqual(await checkRequiredTools(inspection, "inspection"), { vipsheader: "/tools/vipsheader" });
     assert.deepEqual(checked, ["vipsheader"]);
-    assert.equal(argv.length, 1);
+    assert.deepEqual(calls, [["/tools/vipsheader", "--version"]]);
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
         issues[0].params.name === "vips" && issues[1].params.name === "pdfcpu");
 });
@@ -217,4 +225,20 @@ test("an unexpected probe fault escapes setup only after the remaining probes se
     assert.equal(completed, false);
     remaining.resolve({ status: 0, stdout: "version: v0.16.4" });
     assert.equal(await pending, commandFault);
+});
+
+test("advisory header inspection requires a version banner and a successful command independently", async () => {
+    const valid = "vips-12.18.25";
+    const successful = fixture({ run: () => ({ status: 0, stdout: valid }) });
+    assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    for (const response of [
+        { status: 1, stdout: valid },
+        { status: 0, stdout: valid, error: "spawn failed" },
+        { status: 0, stdout: `unexpected ${valid}` },
+        { status: 0, stdout: "vips-8.18.x" }
+    ]) {
+        const { result } = fixture({ run: () => response });
+        await assert.rejects(() => checkRequiredTools(result, "inspection"), ({ issues }) =>
+            issues[0].code === "tool-unusable" && issues[0].params.name === "vipsheader");
+    }
 });

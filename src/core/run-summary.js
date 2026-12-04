@@ -28,6 +28,11 @@ function recoveryCause(issues) {
         ?? issues.find((issue) => issue.stage === "publication") ?? issues[0];
 }
 
+function summaryProblem(issue, source) {
+    const { message, messageId, params, messageParams } = issue;
+    return { source, message, ...(messageId === undefined ? {} : { messageId, params }), ...(messageParams === undefined ? {} : { messageParams }) };
+}
+
 /** Presentation-independent facts; machine run state and GUI consent semantics remain distinct. */
 function summarizeRun(outcome) {
     const counts = { saved: 0, recovered: 0, failed: 0, canceled: 0, "not-started": 0 };
@@ -46,10 +51,10 @@ function summarizeRun(outcome) {
         if (document.state === "recovered") { recoveries.push({ location: document.recovery, sources: document.sources, ...(cause ? { cause } : {}) }); }
         const into = document.state === "failed" ? failures : problems;
         into.push(...document.issues.filter((issue) => issue.code !== "canceled" && issue !== cause)
-            .map((issue) => ({ source: issue.source ?? document.sources[0], message: issue.message })));
+            .map((issue) => summaryProblem(issue, issue.source ?? document.sources[0])));
     }
     problems.push(...outcome.issues.filter((issue) => issue.code !== "canceled" && issue.code !== "no-images")
-        .map((issue) => ({ source: issue.source ?? "", message: issue.message })));
+        .map((issue) => summaryProblem(issue, issue.source ?? "")));
     return { kind: summaryKind(outcome, counts), counts,
         saved: Array.from(folders, ([folder, outputs]) => ({ folder, outputs })), failures, recoveries, problems,
         notStarted: counts["not-started"], refusals: outcome.rejected };

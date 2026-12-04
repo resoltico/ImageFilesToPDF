@@ -300,6 +300,18 @@ test("a capture close failure prevents publication and preserves the primary pre
     }
 });
 
+test("mandatory cleanup after an ordinary capture refusal prevents inspection and later work", async () => {
+    const issues = [{ code: "operation", message: "Input read failed." }, { code: "cleanup", message: "Input close failed." }];
+    const sample = fixture(2, { mode: "separate", ports: {
+        capture: () => ({ ready: Promise.reject(new IssueError("Input read failed.", { issues })), close() { return undefined; } }),
+        inspect() { assert.fail("Capture cleanup has failed."); }
+    } });
+    const [first, second] = await executeDocuments(sample.ports, sample.plans);
+    assert.deepEqual(first.issues.map(({ code, message }) => [code, message]), issues.map(({ code, message }) => [code, message]));
+    assert.equal(first.fatal, true);
+    assert.equal(second.state, "not-started");
+});
+
 test("unstarted capture slots cannot prevent later acquired sources from being released", async () => {
     const closed = [];
     const sample = fixture(2, { parallelism: 2, ports: {
@@ -345,4 +357,16 @@ test("a settled exact collision has no saved path and still allows later separat
     assert.equal(refused.output, undefined);
     assert.equal(refused.recovery, undefined);
     assert.equal(accepted.output, "/out/1.pdf.actual");
+});
+
+test("publication receives the parent's identity and exact file claim policy", async () => {
+    const sample = fixture();
+    const [plan] = sample.plans;
+    Object.assign(plan, { exactParent: "parent identity", exactFile: true });
+    const { publish } = sample.ports;
+    sample.ports.publish = (file, path, options) => {
+        assert.deepEqual(options, { parent: "parent identity", exactFile: true });
+        return publish(file, path);
+    };
+    assert.equal((await executeDocuments(sample.ports, sample.plans))[0].state, "saved");
 });

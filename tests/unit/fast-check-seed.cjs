@@ -10,8 +10,9 @@
  * counterexample a run finds becomes an explicit case before the fix, so the
  * input that broke the code is tested on every run after it.
  *
- * IFTP_FC_RUNS sets the case count: fast-check's default for ordinary runs,
- * and more for `npm run test:fuzz`. Mutation campaigns use their own fixed
+ * IFTP_FC_RUNS sets the ordinary case count. The fuzz gate supplies 2,000
+ * and forbids per-assertion runner options so its seed and case budget apply
+ * to every property. Mutation campaigns use their own fixed
  * settings (tests/unit/fast-check-mutation.cjs).
  */
 
@@ -37,5 +38,15 @@ if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(numRuns) || numRuns < 1
     throw new Error("IFTP_FC_SEED and IFTP_FC_RUNS must be integers, and the run count positive.");
 }
 fc.configureGlobal({ seed, numRuns });
+
+if (process.env.IFTP_FC_FUZZ === "1") {
+    const assertProperty = fc.assert;
+    fc.assert = (property, options) => {
+        if (options !== undefined) {
+            throw new Error("Fuzz properties use the gate's seed and case count. Run a direct test to replay with other options.");
+        }
+        return assertProperty(property, { seed, numRuns });
+    };
+}
 
 module.exports = { commitSeed };

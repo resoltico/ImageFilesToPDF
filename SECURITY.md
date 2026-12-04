@@ -28,14 +28,15 @@ able to race ancestor replacement, same-account attackers, and filesystems
 without trustworthy identities and version facts are outside the trust boundary.
 Convert stable sources in directories you trust.
 
-Separate-mode naming uses actual namespace lookups and native directory identity.
-Temporary comparison directories contain name tokens and are used only during conversion. Exact separate-mode comparisons run in the explicit destination. Plans do not create case-tree probes or reclaim workspaces. An abrupt process end can
-leave a comparison or staging directory on the destination volume.
+The engine checks components in their supplied order before processing parent
+traversals. It preserves native spelling for filesystem access. Advisory plans
+read the selection and destination observations without creating workspaces or
+reserving names. A private staging directory can remain after abrupt termination.
 
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
-Automatic placement retries only an observed existing entry. An occupied exact target reports `output-exists` and keeps the existing entry. The requested
+Generated names retry only an observed existing entry. An occupied explicit filename reports `output-exists` and keeps the existing entry. The requested
 destination must be readable and searchable so the tool can confirm the stored
 basename, size and identity in the claimed parent directory. Ordinary saves and
 Downloads recovery use the same confirmation, and a native claim handle stays
@@ -45,8 +46,7 @@ Unicode-equivalent lookup, an undecodable sibling makes the observation
 inconclusive. Cleanup issues are reported with confirmed paths. A possibly
 successful but unconfirmed claim leaves the public entry and private original in
 place. If even the original cannot be verified, the result reports uncertainty
-without supplying a recovery path. For automatic placement an unavailable exclusive route tries Downloads under the same rules. Verified exact-mode recovery stays private. Stop and
-receipt transport failures preserve validated or confirmed files.
+without supplying a recovery path. For automatic placement an unavailable exclusive route tries Downloads under the same rules. Verified recovery for explicit destinations stays private. Stop before a claim retains a validated private PDF. The engine closes executable work before sending its receipt and reports confirmed paths through reporting faults.
 
 Workspace metadata records process identity and retention before use. The
 engine's durable workspace root is private to the current user, using POSIX
@@ -61,13 +61,13 @@ the recorded owner instance has ended.
 
 ## Embedded image metadata
 
-The CLI defaults to `strip`, which re-encodes eligible JPEGs at the selected
+Finder and the CLI default to `strip`, which re-encodes eligible JPEGs at the selected
 quality without copying source EXIF, GPS, XMP, IPTC or comments. With
-`preserve`, the Finder default, an upright standard-range RGB JPEG without
+`preserve`, an upright standard-range RGB JPEG without
 an embedded color profile and within the resolution limit is embedded byte
 for byte, including its metadata. Images requiring normalization are
 re-encoded without source metadata. Ultra HDR JPEGs are normalized to
-their SDR base image; the gain map is excluded from pass-through and from the PDF.
+their SDR base image. Qualifying container data and decoder metadata on the captured bytes rules out multiple primary images before rendering or pass-through.
 
 Finder preferences under `com.resoltico.ImageFilesToPDF` hold page settings and
 the executable locations chosen by the user. Explicit destinations stay in the current run. Invalid or unreadable settings

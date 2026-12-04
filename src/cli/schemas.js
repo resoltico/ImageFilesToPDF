@@ -1,13 +1,14 @@
 "use strict";
 
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
-const { CLI_DEFAULT_SETTINGS, DESTINATION_MODES, TIMESTAMP_DESTINATION } = require("../core/conversion-request.js");
+const { DESTINATION_MODES, TIMESTAMP_DESTINATION } = require("../core/conversion-request.js");
 const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT } = require("../core/outcomes.js");
 const { TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
 
-const REQUEST_VERSION = 1;
+const REQUEST_VERSION = 2;
 const RESULT_VERSION = 3;
+const RESULT_CONTRACT = "image-files-to-pdf/result/3";
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const text = { type: "string" };
 const path = { ...text, minLength: 1 };
@@ -40,18 +41,11 @@ const has = (...fields) => ({ type: "object", required: fields });
 const kindIs = (kind) => properties({ kind: value(kind) });
 const when = (condition, constraints) => ({ if: condition, then: constraints });
 
-function requireMode(mode) {
-    const matches = properties({ mode: value(mode) });
-    return mode === CLI_DEFAULT_SETTINGS.mode
-        ? properties({ settings: matches })
-        : { ...properties({ settings: { ...matches, required: ["mode"] } }), required: ["settings"] };
-}
-
-const placementRules = Object.entries(DESTINATION_MODES).map(([kind, mode]) => when(
-    properties({ destination: kindIs(kind) }), requireMode(mode)));
-placementRules.push(when(has("timestamp"), {
-    allOf: [properties({ destination: kindIs(TIMESTAMP_DESTINATION.kind) }), requireMode(TIMESTAMP_DESTINATION.mode)]
-}));
+const placementRules = Object.keys(DESTINATION_MODES).map((kind) => when(
+    properties({ destination: kindIs(kind) }), properties({ settings: { not: has("mode") } })));
+placementRules.push(when(has("timestamp"), properties({
+    destination: kindIs(TIMESTAMP_DESTINATION.kind), settings: properties({ mode: value(TIMESTAMP_DESTINATION.mode) })
+})));
 
 const request = {
     $schema: DIALECT, title: `Image Files to PDF request v${REQUEST_VERSION}`,
@@ -100,7 +94,7 @@ const plan = {
 };
 
 const envelope = {
-    schemaVersion: value(RESULT_VERSION), toolVersion: { ...text, minLength: 1 }, state: { enum: Object.values(RUN_OUTCOME) },
+    schemaVersion: value(RESULT_VERSION), contract: value(RESULT_CONTRACT), toolVersion: { ...text, minLength: 1 }, state: { enum: Object.values(RUN_OUTCOME) },
     duplicates: array(record({ path, admitted: path, kind: { enum: Object.values(DUPLICATE_KIND) } })), skipped: array(record({ path, code: { enum: SKIP_CODES } })),
     rejected: array(ref("refusal")), issues: array(ref("issue")), diagnostics
 };
@@ -131,4 +125,4 @@ function schemaText(name) {
     return `${JSON.stringify(name === "request" ? request : result)}\n`;
 }
 
-module.exports = { REQUEST_VERSION, RESULT_VERSION, schemaText };
+module.exports = { REQUEST_VERSION, RESULT_VERSION, RESULT_CONTRACT, schemaText };

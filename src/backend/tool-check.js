@@ -17,16 +17,18 @@ function probeAccepted(name, result, sample) {
     return sample.outputExists();
 }
 
-function checkedTool(ports, name, found) {
+function checkedTool(ports, name, found, capability) {
     if (!found.file) { return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override); }
     const inspect = async (sample) => {
-        const result = await ports.run(probeArgv(name, found.file, sample));
+        const advisory = capability === "inspection";
+        const result = await ports.run(advisory ? [found.file, "--version"] : probeArgv(name, found.file, sample));
         if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
-        if (probeAccepted(name, result, sample)) { return null; }
+        // The banner identifies the installation. Patch suffixes need not be numeric.
+        if (advisory ? result.status === 0 && !result.error && /^vips-\d+\.\d+\.\d/u.test(result.stdout) : probeAccepted(name, result, sample)) { return null; }
         const issue = setupToolProblem("tool-unusable", name, found.override);
         return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, message: result.error || result.stderr || result.stdout } };
     };
-    return name === "pdfcpu" ? inspect(null) : ports.withSample(inspect);
+    return name === "pdfcpu" || capability === "inspection" ? inspect(null) : ports.withSample(inspect);
 }
 
 async function checkRequiredTools(ports, capability) {
@@ -34,7 +36,7 @@ async function checkRequiredTools(ports, capability) {
     const names = capability === "inspection" ? ["vipsheader"] : TOOL_NAMES;
     const probes = await Promise.allSettled(names.map(async (name) => {
         const found = await ports.locate(name);
-        const issue = await checkedTool(ports, name, found);
+        const issue = await checkedTool(ports, name, found, capability);
         return { name, file: found.file, issue };
     }));
     ports.checkpoint();

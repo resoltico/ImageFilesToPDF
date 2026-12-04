@@ -34,7 +34,7 @@ test("a rejected answer is explained where it is corrected", () => {
 
     assert.equal(
         again.message,
-        `Maximum resolution must be a whole number from 72 to 1017.\n\n${RESOLUTION.prompt}`,
+        `Maximum resolution must be a whole number from 72 to 1,017.\n\n${RESOLUTION.prompt}`,
         "the reason, and then the question again"
     );
     assert.equal(again.options.defaultAnswer, "3O0", "holding what was typed");
@@ -69,4 +69,14 @@ test("the sentence a person reads is the same in either front end", () => {
         app.dialogs[1].message.split("\n")[0],
         problems.find((problem) => problem.key === "resolutionLimit").message
     );
+});
+
+test("the Finder fallback prompt keeps the locale when it reports a rejected value", () => {
+    const app = createFakeApp();
+    app.nextAnswer = ["1018", "600"];
+    assert.equal(promptInteger(app, RESOLUTION, "300", "en-ZA"), 600);
+    const [opening, retry] = app.dialogs;
+    assert.equal(opening.message, "Maximum resolution (72–1\u00a0017 ppi):");
+    assert.equal(opening.options.defaultAnswer, "300");
+    assert.match(retry.message, /72 to 1\u00a0017\./u);
 });

@@ -40,19 +40,19 @@ async function downloadsRecovery(job, paths) {
     try {
         requireOriginal(job.publication, { staged: paths.staged, expected: paths.original, cause: null });
         const facts = paths.original;
-        const target = recoveryDestination(job.storage.downloads, paths.intended, paths.staged);
+        const target = recoveryDestination(await job.storage.downloads(), paths.intended, paths.staged);
         // Only a "recovered" result is read; a retained one carries its path and issues.
         if (target.kind === "workspace") { return { path: target.path, issues: [] }; }
         const destination = target.path;
         context = { job, paths: { staged: paths.staged, final: destination, original: paths.original }, facts, from: paths.staged, claimed: facts, area: null, diagnostic: null };
-        await claimAvailable(context, destination, () => undefined);
+        await claimAvailable(context, destination, job.operations.checkpoint);
     } catch (error) {
         if (error && Object.hasOwn(error, "recovery")) { throw error; }
         requireOriginal(job.publication, { staged: paths.staged, expected: paths.original, cause: error, candidate: context?.area ? { folder: context.area.directory } : null });
         const cleanup = context?.area ? job.operations.closeStaging(context.area) : [];
-        const [issue] = failureIssues(error);
+        const [issue, ...additional] = failureIssues(error);
         return { path: paths.staged, issues: [{ code: issue.code === ISSUE.operation ? ISSUE.recovery : issue.code, stage: "recovery", params: {},
-            message: message("downloadsRecoveryFailed"), diagnostic: { message: diagnosticText(error), path: context?.paths.final, detail: context?.diagnostic } }, ...cleanup] };
+            message: message("downloadsRecoveryFailed"), diagnostic: { message: diagnosticText(error), path: context?.paths.final, detail: context?.diagnostic } }, ...additional, ...cleanup] };
     }
     return recoveredDownloads(context);
 }

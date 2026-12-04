@@ -2,21 +2,26 @@
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { reportText, describeNoImages } = require("../../../src/core/run-report.js");
-const { describeRejections } = inspectModule(require.resolve("../../../src/core/run-report.js"), ["describeRejections"]);
 const { runOutcome, failedRun } = require("../../../src/core/outcomes.js");
 const { OperationError } = require("../../../src/core/errors.js");
+
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/core/run-report.js"),
+        inspectModule(require.resolve("../../../src/core/run-report.js"), ["describeRejections"]));
+});
 const saved = { state: "saved", sources: ["/photos/a.jpg"], pages: 1, issues: [], output: "/photos/a.pdf" };
 const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, issues: [], recovery: "/Downloads/b.pdf" };
 
 test("saved, recovered and failed report sections are literal shared text", () => {
-    assert.equal(reportText({ ...runOutcome([saved]), elapsedMs: 1000 }),
+    assert.equal(loaded.reportText({ ...runOutcome([saved]), elapsedMs: 1000 }),
         "Created 1 PDF.\n\n1 PDF saved.\n\nSaved to:\n/photos/\na.pdf\n\nElapsed: 1 second");
-    assert.equal(reportText(runOutcome([recovered])),
+    assert.equal(loaded.reportText(runOutcome([recovered])),
         "Finished with issues.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
-    assert.equal(reportText(runOutcome([recovered, { ...recovered, recovery: "/Downloads/c.pdf" }])),
+    assert.equal(loaded.reportText(runOutcome([recovered, { ...recovered, recovery: "/Downloads/c.pdf" }])),
         "Finished with issues.\n2 PDFs could not be saved where they were meant to go and were kept elsewhere; the location is below.\n\n2 PDFs recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.\n\n/Downloads/c.pdf\nThe requested destination was not used.");
-    assert.equal(reportText(runOutcome([{ state: "failed", sources: ["/bad.jpg"], pages: 0, issues: [{ code: "damaged", message: "This image is damaged or incomplete." }] }])),
+    assert.equal(loaded.reportText(runOutcome([{ state: "failed", sources: ["/bad.jpg"], pages: 0, issues: [{ code: "damaged", message: "This image is damaged or incomplete." }] }])),
         "Finished with issues.\nNo PDF was created.\n\n1 PDF failed.\n\nCould not convert:\n/bad.jpg: This image is damaged or incomplete.");
 });
 
@@ -24,17 +29,17 @@ test("counts, folders and stop wording retain exact layout", () => {
     const result = runOutcome([saved, { ...saved, output: "/photos/c.pdf" }, { ...saved, output: "/other/d.pdf" },
         { state: "not-started", sources: ["/unstarted.jpg"], pages: 0, issues: [] },
         { state: "canceled", sources: ["/stopped.jpg"], pages: 0, issues: [] }]);
-    assert.equal(reportText(result),
+    assert.equal(loaded.reportText(result),
         "Stopped. 2 PDFs not created.\nCreated 3 PDFs.\n\n3 PDFs saved; 1 PDF canceled; 1 PDF not started.\n\nSaved to:\n/photos/\na.pdf\nc.pdf\n\n/other/\nd.pdf\n\nNot started: 1");
-    assert.equal(reportText(runOutcome([saved]), false), "1 PDF saved.\n\nSaved to:\n/photos/\na.pdf");
+    assert.equal(loaded.reportText(runOutcome([saved]), false), "1 PDF saved.\n\nSaved to:\n/photos/\na.pdf");
 });
 
 test("no-image and refusal wording covers both selection shapes", () => {
-    assert.equal(describeNoImages([]), "No images selected.\n\nSelect image files or folders in Finder, then run the action again.\n\nSupported: JPEG, PNG, HEIC, TIFF, WebP or AVIF.");
+    assert.equal(loaded.describeNoImages([]), "No images selected.\n\nSelect image files or folders in Finder, then run the action again.\n\nSupported: JPEG, PNG, HEIC, TIFF, WebP or AVIF.");
     const rejected = [{ name: "bad.gif", path: "", reason: "Unsupported." }];
-    assert.equal(describeNoImages(rejected), "Nothing to convert.\n\nNot included from your selection:\nbad.gif: Unsupported.");
-    assert.equal(describeNoImages(rejected, false), "Not included from your selection:\nbad.gif: Unsupported.");
-    assert.equal(describeRejections(rejected, "Refused:"), "Refused:\nbad.gif: Unsupported.");
+    assert.equal(loaded.describeNoImages(rejected), "Nothing to convert.\n\nNot included from your selection:\nbad.gif: Unsupported.");
+    assert.equal(loaded.describeNoImages(rejected, false), "Not included from your selection:\nbad.gif: Unsupported.");
+    assert.equal(loaded.describeRejections(rejected, "Refused:"), "Refused:\nbad.gif: Unsupported.");
 });
 
 test("core classifies pre-work request and settings errors as invalid", () => {
@@ -42,8 +47,8 @@ test("core classifies pre-work request and settings errors as invalid", () => {
         const issues = [{ code: "invalid", stage, message: "Correct the setting." }];
         const result = failedRun(new OperationError("Correct the setting.", { issues }));
         assert.equal(result.state, "invalid-request");
-        assert.equal(reportText(result), "The request is invalid.\n\nCorrect the setting.");
-        assert.equal(reportText(result, false), "Correct the setting.");
+        assert.equal(loaded.reportText(result), "The request is invalid.\n\nCorrect the setting.");
+        assert.equal(loaded.reportText(result, false), "Correct the setting.");
         assert.equal(runOutcome([saved], [], issues).state, "incomplete");
     }
     assert.equal(runOutcome([], [], [{ code: "operation", stage: "setup", message: "Missing tool." }]).state, "setup-failed");
@@ -52,16 +57,16 @@ test("core classifies pre-work request and settings errors as invalid", () => {
 test("expected setup refusal has its own literal headline and no conversion heading", () => {
     const result = failedRun(new OperationError("vipsheader could not read the built-in PNG image."));
     assert.equal(result.state, "setup-failed");
-    assert.equal(reportText(result), "Setup failed.\n\nvipsheader could not read the built-in PNG image.");
-    assert.equal(reportText(result, false), "vipsheader could not read the built-in PNG image.");
+    assert.equal(loaded.reportText(result), "Setup failed.\n\nvipsheader could not read the built-in PNG image.");
+    assert.equal(loaded.reportText(result, false), "vipsheader could not read the built-in PNG image.");
 });
 
 test("a stop with no output has one headline and no duplicate not-created sentence", () => {
     const stopped = { state: "canceled", sources: ["/stop.jpg"], pages: 0, issues: [] };
     const result = runOutcome([stopped, { ...stopped, state: "not-started" }]);
-    assert.equal(reportText(result), "Stopped. No PDF was created.\n\n1 PDF canceled; 1 PDF not started.\n\nNot started: 1");
+    assert.equal(loaded.reportText(result), "Stopped. No PDF was created.\n\n1 PDF canceled; 1 PDF not started.\n\nNot started: 1");
     const kept = runOutcome([recovered], [], [{ code: "canceled", stage: "publication" }]);
-    assert.equal(reportText(kept), "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
+    assert.equal(loaded.reportText(kept), "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
 });
 
 test("recovered paths have one plain cause and failed-only headings preserve other issues", () => {
@@ -69,16 +74,16 @@ test("recovered paths have one plain cause and failed-only headings preserve oth
     const cleanup = { code: "cleanup", stage: "cleanup", message: "Temporary work was retained." };
     const kept = { ...recovered, recovery: "/Downloads/a  b.pdf", issues: [primary, cleanup] };
     const fault = { code: "fault", stage: "execution", message: "Run cleanup failed." };
-    const text = reportText(runOutcome([kept, { ...saved, issues: [cleanup] }], [], [fault]));
+    const text = loaded.reportText(runOutcome([kept, { ...saved, issues: [cleanup] }], [], [fault]));
     assert.ok(text.includes("Saved elsewhere:\n/Downloads/a  b.pdf\nPermission denied.\\u{a}Read only."));
     assert.doesNotMatch(text, /Could not convert:/u);
     assert.match(text, /Other issues:/u);
     assert.match(text, /Temporary work was retained/u); assert.match(text, /Run cleanup failed/u);
     const reasons = { ...recovered, issues: [{ code: "publication", stage: "publication", message: "Generic.", diagnostic: [" ", "Cross-device\nrename is unavailable."] }] };
-    assert.match(reportText(runOutcome([reasons])), /Cross-device\\u\{a\}rename is unavailable\./u);
+    assert.match(loaded.reportText(runOutcome([reasons])), /Cross-device\\u\{a\}rename is unavailable\./u);
     const stopped = { ...recovered, issues: [{ code: "canceled", stage: "publication", message: "Stopped before saving." }, cleanup] };
-    assert.match(reportText(runOutcome([stopped])), /Saved elsewhere:[\s\S]*Stopped before saving\./u);
-    assert.match(reportText(runOutcome([stopped])), /Other issues:[\s\S]*Temporary work was retained/u);
+    assert.match(loaded.reportText(runOutcome([stopped])), /Saved elsewhere:[\s\S]*Stopped before saving\./u);
+    assert.match(loaded.reportText(runOutcome([stopped])), /Other issues:[\s\S]*Temporary work was retained/u);
 });
 
 test("recovery prefers the actual publication failure and keeps every other issue", () => {
@@ -90,11 +95,11 @@ test("recovery prefers the actual publication failure and keeps every other issu
     const result = runOutcome([{ ...recovered, issues: [cleanup, canceled, publication, trailing] }], [], [{ code: "fault", stage: "cleanup", message: "Run-level problem." }]);
     assert.equal(summarizeRun(result).recoveries[0].cause, publication);
     assert.deepEqual(summarizeRun(result).failures, []);
-    assert.equal(reportText({ ...result, elapsedMs: 2000 }),
+    assert.equal(loaded.reportText({ ...result, elapsedMs: 2000 }),
         "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nPermission denied.\\u{a}Cannot create output.\n\nOther issues:\n/cleanup/owned.v: Earlier cleanup failed.\n/photos/b.jpg: Later cleanup failed.\nRun-level problem.\n\nElapsed: 2 seconds");
     const stopped = runOutcome([{ ...recovered, issues: [cleanup, canceled, trailing] }]);
     assert.equal(summarizeRun(stopped).recoveries[0].cause, canceled);
-    assert.ok(reportText(stopped).includes("Saved elsewhere:\n/Downloads/b.pdf\nStopped before publication."));
+    assert.ok(loaded.reportText(stopped).includes("Saved elsewhere:\n/Downloads/b.pdf\nStopped before publication."));
 });
 
 
@@ -102,11 +107,11 @@ test("only meaningful diagnostics for actual retained, reclaimed or unreadable w
     const path = "/tmp/run-A12345";
     for (const code of ["workspace-retained", "workspace-reclaimed", "workspace-unreadable"]) {
         const note = { code, stage: "workspace", message: "Workspace note.", diagnostic: { path } };
-        assert.equal(reportText({ ...runOutcome([saved], [], [], [note]), elapsedMs: 1000 }),
+        assert.equal(loaded.reportText({ ...runOutcome([saved], [], [], [note]), elapsedMs: 1000 }),
             `Created 1 PDF.\n\n1 PDF saved.\n\nSaved to:\n/photos/\na.pdf\n\nTemporary work:\nWorkspace note.\n${path}\n\nElapsed: 1 second`);
         for (const invalid of [{ ...note, stage: "execution" }, { ...note, code: "observer-fault" }, { ...note, message: " " }, { ...note, message: null },
             { ...note, diagnostic: { path: "/tmp" } }, { ...note, diagnostic: { path: null } }, { ...note, diagnostic: null }]) {
-            assert.doesNotMatch(reportText(runOutcome([saved], [], [], [invalid])), /Temporary work:/u);
+            assert.doesNotMatch(loaded.reportText(runOutcome([saved], [], [], [invalid])), /Temporary work:/u);
         }
     }
 });
@@ -119,13 +124,13 @@ test("multiple failed documents and workspace notes retain separate copyable pat
         { code: "workspace-retained", stage: "workspace", message: "Retained work.", diagnostic: { path: "/tmp/run-A12345" } },
         { code: "workspace-reclaimed", stage: "workspace", message: "Reclaimed work.", diagnostic: { path: "/tmp/run-B12345" } }
     ];
-    assert.equal(reportText(runOutcome(failed, [], [], diagnostics)),
+    assert.equal(loaded.reportText(runOutcome(failed, [], [], diagnostics)),
         "Finished with issues.\nNo PDF was created.\n\n2 PDFs failed.\n\nCould not convert:\n/first.jpg: This image is damaged.\n/second.png: This image is damaged.\n\nTemporary work:\nRetained work.\n/tmp/run-A12345\n\nReclaimed work.\n/tmp/run-B12345");
 });
 
 test("a run with nothing to count reports no counts line", () => {
     const { issueMessage } = require("../../../src/core/messages.js");
-    const text = reportText(runOutcome([], [], [issueMessage("no-images", "selection", "noImagesAdmitted")]), true, (path) => path);
+    const text = loaded.reportText(runOutcome([], [], [issueMessage("no-images", "selection", "noImagesAdmitted")]), true, (path) => path);
     assert.equal(text, "Nothing to convert.");
 });
 
@@ -133,9 +138,17 @@ test("completion formats saved and refused basenames without altering structured
     const output = "/photos/one\n.pdf";
     const rejected = [{ name: "bad\\u{a}.gif", path: "", reason: "Unsupported." }];
     const result = runOutcome([{ ...saved, output }], rejected);
-    const detail = reportText(result, false);
+    const detail = loaded.reportText(result, false);
     assert.match(detail, /\/photos\/\none\\u\{a\}\.pdf/u);
     assert.match(detail, /bad\\\\u\{a\}\.gif: Unsupported/u);
     assert.equal(result.documents[0].output, output);
     assert.deepEqual(result.rejected, rejected);
+});
+
+test("human setup reporting uses the catalog parameters while preserving machine data", () => {
+    const { setupFailure, setupToolProblem } = require("../../../src/core/setup.js");
+    const error = setupFailure([setupToolProblem("tool-missing", "vips"), setupToolProblem("tool-missing", "pdfcpu")], "darwin");
+    const text = loaded.reportText({ ...runOutcome([], [], error.issues), duplicates: [], skipped: [] }, true, undefined, "en-ZA");
+    assert.match(text, /Install libvips and pdfcpu\./u);
+    assert.deepEqual(error.issues.at(-1).params, { platform: "darwin", packages: ["libvips", "pdfcpu"] });
 });

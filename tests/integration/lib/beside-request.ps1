@@ -1,6 +1,6 @@
 function Write-BesideRequest([string]$File, [string[]]$Inputs, [string]$Mode = 'combined') {
     $request = @{
-        schemaVersion = 1
+        schemaVersion = 2
         inputs = $Inputs
         destination = @{ kind = 'beside-sources' }
         recursive = $true

@@ -1,6 +1,4 @@
 "use strict";
-const { message } = require("./messages.js");
-const { OperationError } = require("./errors.js");
 const { utf8Length, truncateToBytes } = require("./utf8.js");
 const { fileStem, sanitizeFilename } = require("./paths.js");
 const { readTimestamp } = require("./timestamps.js");
@@ -21,20 +19,14 @@ function outputNameForCombined(timestamp) {
         `${text.slice(hourStart, hourEnd)}.${text.slice(hourEnd, minuteEnd)}.${text.slice(minuteEnd)}.pdf`;
 }
 
-function boundedStem(stem, suffix) {
-    const budget = FILENAME_BUDGET_BYTES - utf8Length(suffix) - COLLISION_RESERVE_BYTES;
+function boundedStem(stem) {
+    const budget = FILENAME_BUDGET_BYTES - utf8Length(EXTENSION) - COLLISION_RESERVE_BYTES;
     // Sanitizing a stem that was already sanitized and kept whole changes nothing.
     return sanitizeFilename(truncateToBytes(stem, Math.max(budget, 0)));
 }
 
-function sourceExtension(name) {
-    return name.slice(name.lastIndexOf(".") + 1).toLowerCase();
-}
-
-function outputNameForSeparate(record, distinguish = false) {
-    const extension = sourceExtension(record.originalName);
-    const suffix = `${distinguish ? `-${extension}` : ""}${EXTENSION}`;
-    return `${boundedStem(sanitizeFilename(fileStem(record.originalName)), suffix)}${suffix}`;
+function outputNameForSeparate(record) {
+    return `${boundedStem(sanitizeFilename(fileStem(record.originalName)))}${EXTENSION}`;
 }
 
 function stemOf(path) {
@@ -47,20 +39,5 @@ function collisionPath(initialPath, attempt) {
     return attempt === 1 ? initialPath : `${stemOf(initialPath)} ${attempt}${initialPath.slice(-EXTENSION.length)}`;
 }
 
-/** Allocate final names within a batch using the destination's equivalence. */
-function distinctTargets(targets, reserve) {
-    const attempts = new Map();
-    return targets.map((target) => {
-        for (let attempt = attempts.get(target) ?? 1; attempt < MAXIMUM_SUFFIX; attempt += 1) {
-            const candidate = collisionPath(target, attempt);
-            if (reserve(candidate)) {
-                attempts.set(target, attempt + 1);
-                return candidate;
-            }
-        }
-        throw new OperationError(message("uniqueOutputUnavailable"));
-    });
-}
-
 function stagedPdfPath(workspace, token) { return `${workspace}/staged-${sanitizeFilename(String(token))}.pdf`; }
-module.exports = { collisionPath, distinctTargets, MAXIMUM_SUFFIX, outputNameForCombined, outputNameForSeparate, sourceExtension, stagedPdfPath };
+module.exports = { collisionPath, MAXIMUM_SUFFIX, outputNameForCombined, outputNameForSeparate, stagedPdfPath };

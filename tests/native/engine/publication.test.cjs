@@ -1,10 +1,8 @@
 "use strict";
 
 /*
- * Putting a finished PDF in place on the real filesystem: comparing names a
- * folder treats as the same, claiming the name, and the staging area beside
- * it. Changes happen to real files at the moment the code looks; the macOS and
- * Windows helpers are stand-ins that move real files and report as they would.
+ * Publication and staging on the real filesystem. Stand-in platform helpers
+ * move real files and report what the operating system would report.
  */
 
 const assert = require("node:assert/strict");
@@ -13,14 +11,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 const { destinationOperations } = require("../../../src/engine/publication.js");
 const { localFilesystem, pdfFacts } = require("../../../src/engine/filesystem.js");
 const { windowsClaim } = require("../../../src/engine/platform/windows-claim.js");
+const { darwinHelper } = require("../../../src/engine/platform/darwin.js");
 const { message } = require("../../../src/core/messages.js");
 
-const PUBLICATION = require.resolve("../../../src/engine/publication.js");
-const { compareNames } = inspectModule(PUBLICATION, ["compareNames"]);
 const POSIX = process.platform !== "win32";
 const isMessage = (id) => (error) => error.message === message(id);
 
@@ -35,8 +31,6 @@ function operations(helpers = {}) {
     return { files, ...destinationOperations(files, helpers.mac ?? null, helpers.windows ?? null) };
 }
 
-const sources = (base, names) => names.map((originalName) => ({ folder: `${base}/`, originalName }));
-
 test("a file that cannot be looked at is a fault, and one that is not there is unknown", { skip: !POSIX || process.getuid?.() === 0 }, (context) => {
     const base = folder(context);
     const { publication } = operations();
@@ -47,42 +41,6 @@ test("a file that cannot be looked at is a fault, and one that is not there is u
     fs.chmodSync(`${base}/closed`, 0o000);
     try { assert.throws(() => publication.facts(`${base}/closed/a.pdf`), { code: "EACCES" }); }
     finally { fs.chmodSync(`${base}/closed`, 0o700); }
-});
-
-test("names compared in a folder are grouped, and a probe tampered with is refused and still removed", (context) => {
-    const base = folder(context);
-    const { files, destinationNames } = operations();
-    assert.deepEqual(destinationNames.groups(sources(base, ["a.png", "b.png", "A.png"])).length, 3);
-    const leftovers = () => fs.readdirSync(base).filter((name) => name.includes("ImageFilesToPDF-names"));
-    assert.deepEqual(leftovers(), [], "the probe folder is removed");
-    const id = files.directoryIdentity(`${base}/`);
-    const tokens = (reserve) => ["a.pdf", "b.pdf"].map(reserve);
-    assert.throws(() => compareNames(files, `${base}/`, "not-the-folder", tokens), isMessage("destinationComparisonUnavailable"));
-    const { readFileSync, openSync } = fs;
-    context.mock.method(fs, "readFileSync", (file, ...rest) => (String(file).includes("ImageFilesToPDF-names") ? "tampered" : readFileSync(file, ...rest)));
-    assert.throws(() => compareNames(files, `${base}/`, id, tokens), isMessage("destinationComparisonTokenUnverified"));
-    context.mock.method(fs, "readFileSync", readFileSync);
-    context.mock.method(fs, "openSync", (file, flags, ...rest) => {
-        if (String(file).includes("ImageFilesToPDF-names") && flags === "wx") { throw Object.assign(new Error("device failed"), { code: "EIO" }); }
-        return openSync(file, flags, ...rest);
-    });
-    assert.throws(() => compareNames(files, `${base}/`, id, tokens), { code: "EIO" });
-    context.mock.method(fs, "openSync", openSync);
-    // A marker replaced by another file, and the probe folder replaced by another folder.
-    for (const tamper of ["marker", "folder"]) {
-        context.mock.method(fs, "readFileSync", (file, ...rest) => {
-            const text = readFileSync(file, ...rest);
-            if (String(file).includes("ImageFilesToPDF-names")) {
-                fs.mkdirSync(`${path.dirname(file)}.spare`, { recursive: true });
-                // Made before the original goes, so the filesystem cannot hand back its inode.
-                if (tamper === "marker") { fs.writeFileSync(`${file}.new`, text); fs.renameSync(`${file}.new`, file); }
-                else { fs.renameSync(path.dirname(file), `${path.dirname(file)}.gone`); fs.mkdirSync(path.dirname(file)); }
-            }
-            return text;
-        });
-        assert.throws(() => compareNames(files, `${base}/`, id, tokens), (error) => error.message === message("destinationComparisonDirectoryRemovalFailed") && error.issues.length >= 1, tamper);
-        context.mock.method(fs, "readFileSync", readFileSync);
-    }
 });
 
 test("a link claim reports what the filesystem said, and what it did not do", (context) => {
@@ -104,9 +62,29 @@ test("a link claim reports what the filesystem said, and what it did not do", (c
     assert.equal(onWindows.link(`${base}/staged.pdf`, `${base}/same.pdf`).state, "unknown", "the target is the source itself");
     context.mock.method(fs, "lstatSync", (file, ...rest) => {
         if (String(file).endsWith("/broken.pdf")) { throw Object.assign(new Error("unreadable"), { code: "EIO" }); }
-        return lstatSync(file, ...rest);
+        const stat = lstatSync(file, ...rest);
+        return file === `${base}/other.pdf` ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { ino: 0n }) : stat;
     });
     assert.equal(onWindows.link(`${base}/staged.pdf`, `${base}/broken.pdf`).state, "unknown");
+    assert.equal(onWindows.link(`${base}/staged.pdf`, `${base}/other.pdf`).state, "unknown", "a target with no verified identity");
+});
+
+test("a real link collision remains uncertain when the target cannot be re-observed", { skip: !POSIX }, (context) => {
+    const base = folder(context);
+    const staged = `${base}/staged.pdf`;
+    const occupied = `${base}/occupied.pdf`;
+    const { publication } = operations();
+    fs.writeFileSync(staged, "prepared");
+    fs.writeFileSync(occupied, "occupied");
+    assert.equal(publication.link(staged, occupied).state, "exists");
+    const { lstatSync } = fs;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (file === occupied) { throw Object.assign(new Error("collision observation denied"), { code: "EACCES" }); }
+        return lstatSync(file, ...args);
+    });
+    assert.equal(publication.link(staged, occupied).state, "unknown");
+    assert.equal(fs.readFileSync(staged, "utf8"), "prepared");
+    assert.equal(fs.readFileSync(occupied, "utf8"), "occupied");
 });
 
 test("a macOS exclusive rename is judged by what happened to the files, not only by its reply", async (context) => {
@@ -145,16 +123,93 @@ test("a failed macOS helper leaves publication unverified", async (context) => {
     assert.equal(fs.readFileSync(to, "utf8"), "previous");
 });
 
+test("a real macOS rename collision is uncertain if the conflicting target disappears before readback", {
+    skip: process.platform !== "darwin"
+}, async (context) => {
+    const base = folder(context);
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/occupied.pdf`;
+    const moved = `${base}/moved-by-owner.pdf`;
+    fs.writeFileSync(from, "staged");
+    fs.writeFileSync(to, "occupied");
+    const native = darwinHelper();
+    context.after(() => native.close());
+    const stable = operations({ mac: native }).publication;
+    assert.equal((await stable.rename(from, to)).state, "exists");
+    assert.equal(fs.readFileSync(to, "utf8"), "occupied");
+
+    let reply = null;
+    const raced = operations({ mac: { async request(event) {
+        reply = await native.request(event);
+        fs.renameSync(to, moved);
+        return reply;
+    } } }).publication;
+    assert.equal((await raced.rename(from, to)).state, "unknown");
+    assert.deepEqual([reply.status, reply.errno], [-1, 17]);
+    assert.equal(fs.readFileSync(from, "utf8"), "staged");
+    assert.equal(fs.readFileSync(moved, "utf8"), "occupied");
+    assert.equal(fs.existsSync(to), false);
+});
+
+test("a successful macOS rename cannot confirm publication through a replaced parent", {
+    skip: process.platform !== "darwin"
+}, async (context) => {
+    const base = folder(context);
+    const parent = `${base}/destination`;
+    const moved = `${base}/previous-destination`;
+    const from = `${base}/staged.pdf`;
+    const to = `${parent}/saved.pdf`;
+    fs.mkdirSync(parent);
+    fs.writeFileSync(from, "staged PDF");
+    const native = darwinHelper();
+    context.after(() => native.close());
+    const { publication } = operations({ mac: { async request(event) {
+        const reply = await native.request(event);
+        fs.renameSync(parent, moved);
+        fs.mkdirSync(parent);
+        fs.writeFileSync(to, "other owner's PDF");
+        return reply;
+    } } });
+    const result = await publication.rename(from, to);
+    assert.equal(result.diagnostic.status, 0);
+    assert.equal(result.state, "unknown");
+    assert.equal(fs.readFileSync(`${moved}/saved.pdf`, "utf8"), "staged PDF");
+    assert.equal(fs.readFileSync(to, "utf8"), "other owner's PDF");
+});
+
 test("a published PDF must be the file expected, under one name only", (context) => {
     const base = folder(context);
     const { publication } = operations();
     fs.writeFileSync(`${base}/out.pdf`, "pdf");
     const expected = publication.facts(`${base}/out.pdf`);
     assert.equal(publication.actualPath(`${base}/out.pdf`, expected), `${base}/out.pdf`);
+    assert.throws(() => publication.actualPath(`${base}/absent.pdf`, expected), isMessage("publishedPdfIdentityUnverified"));
+    fs.writeFileSync(`${base}/other.pdf`, "pdf");
+    assert.throws(() => publication.actualPath(`${base}/other.pdf`, expected), isMessage("publishedPdfIdentityUnverified"));
     assert.throws(() => publication.actualPath(`${base}/out.pdf`, { ...expected, size: 99 }), isMessage("publishedPdfIdentityUnverified"));
     const unicode = `${base}/\uFFFD.pdf`;
     fs.writeFileSync(unicode, "pdf");
     assert.equal(publication.actualPath(unicode, publication.facts(unicode)), unicode);
+});
+
+test("claim readback refuses a replaced parent even when the file's identity still matches", { skip: !POSIX }, (context) => {
+    const base = folder(context);
+    const parent = `${base}/destination`;
+    const moved = `${base}/moved`;
+    const staged = `${base}/staged.pdf`;
+    const output = `${parent}/saved.pdf`;
+    const { publication } = operations();
+    fs.mkdirSync(parent);
+    fs.writeFileSync(staged, "staged PDF");
+    const expected = publication.facts(staged);
+    assert.equal(publication.link(staged, output).state, "created");
+    fs.renameSync(parent, moved);
+    fs.mkdirSync(parent);
+    fs.linkSync(staged, output);
+    assert.deepEqual(publication.facts(output), expected);
+    assert.throws(() => publication.actualPath(output, expected), isMessage("publishedPdfIdentityUnverified"));
+    assert.equal(fs.readFileSync(output, "utf8"), "staged PDF");
+    assert.equal(fs.readFileSync(`${moved}/saved.pdf`, "utf8"), "staged PDF");
 });
 
 test("an incomplete listing only confirms an exact published name", (context) => {
@@ -215,10 +270,25 @@ test("staging cleanup refuses a replaced file even inside its owned directory", 
     assert.equal(fs.readFileSync(original, "utf8"), "pdf");
 });
 
+test("staging cleanup removes an empty owned directory and refuses a regular file substituted for it", (context) => {
+    const base = folder(context);
+    const { operations: staging } = operations();
+    const area = staging.stagingArea(`${base}/out.pdf`);
+    staging.openStaging(area);
+    assert.deepEqual(staging.closeStaging(area), []);
+    assert.equal(fs.existsSync(area.directory), false);
+    const replaced = staging.stagingArea(`${base}/out.pdf`);
+    staging.openStaging(replaced);
+    fs.renameSync(replaced.directory, `${replaced.directory}.old`);
+    fs.writeFileSync(replaced.directory, "replacement");
+    assert.equal(staging.closeStaging(replaced)[0].diagnostic.message, message("stagingDirectoryOwnershipLost"));
+    assert.equal(fs.readFileSync(replaced.directory, "utf8"), "replacement");
+});
+
 function windowsBench(context) {
     const base = folder(context);
-    const files = localFilesystem(null, null);
-    const claim = (move, directoryIdentity = files.directoryIdentity, facts = pdfFacts) =>
+    const { files, publication } = operations();
+    const claim = (move, directoryIdentity = files.directoryIdentity, facts = publication.facts) =>
         windowsClaim({ move }, directoryIdentity, facts, () => undefined)(`${base}/staged.pdf`, `${base}/out.pdf`);
     const stage = () => { fs.rmSync(`${base}/out.pdf`, { force: true }); fs.writeFileSync(`${base}/staged.pdf`, "pdf"); };
     return { base, files, claim, stage };
@@ -243,9 +313,53 @@ test("a Windows move is judged by its reply and by the files", async (context) =
     stage();
     assert.equal((await claim(() => Promise.resolve({ ok: true, value: true }))).state, "unknown", "a success that left the source in place");
     stage();
+    assert.equal((await claim(moving({ ok: false, code: 5 }))).state, "unknown", "a refusal that changed the filesystem");
+    stage();
+    assert.equal((await claim(moving({ ok: true, value: false }))).state, "unknown", "a reply that does not confirm the move");
+    stage();
     assert.equal((await claim((from, to) => { fs.renameSync(from, to); fs.appendFileSync(to, "!"); return Promise.resolve({ ok: true, value: true }); })).state, "unknown");
     stage();
     assert.equal((await claim(() => Promise.reject(new Error("helper failed")))).diagnostic.message, "helper failed");
+});
+
+test("a Windows claim keeps its failed close as independent uncertainty", async (context) => {
+    const { claim, stage } = windowsBench(context);
+    stage();
+    const { closeSync } = fs;
+    const close = context.mock.method(fs, "closeSync", (fd) => {
+        closeSync(fd);
+        throw new Error("Handle close failed.");
+    });
+    const refusal = { ok: false, code: 5 };
+    const result = await claim(() => Promise.resolve(refusal));
+    close.mock.restore();
+    assert.deepEqual(result, { state: "unknown", diagnostic: {
+        previous: { state: "denied", diagnostic: refusal }, message: "Handle close failed."
+    } });
+});
+
+test("Windows publication cannot confirm a move once the held file no longer matches", async (context) => {
+    const base = folder(context);
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/output.pdf`;
+    fs.writeFileSync(from, "staged PDF");
+    const { publication } = operations({ windows: { move(source, target) {
+        fs.renameSync(source, target);
+        return Promise.resolve({ ok: true, value: true });
+    } } });
+    const result = await publication.rename(from, to);
+    assert.equal(result.state, "created");
+    try {
+        const { fstatSync } = fs;
+        const held = context.mock.method(fs, "fstatSync", (fd, ...options) => {
+            const stat = fstatSync(fd, ...options);
+            return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { size: stat.size + 1n });
+        });
+        assert.throws(() => publication.actualPath(to, result.claimed), isMessage("publishedPdfNameAmbiguous"));
+        held.mock.restore();
+        assert.equal(publication.actualPath(to, result.claimed), to);
+        assert.equal(fs.readFileSync(to, "utf8"), "staged PDF");
+    } finally { result.close(); }
 });
 
 test("a Windows move is not trusted when a folder or the source changes around it", async (context) => {
@@ -261,4 +375,26 @@ test("a Windows move is not trusted when a folder or the source changes around i
     fs.mkdirSync(`${base}/directory.pdf`);
     const directoryClaim = await windowsClaim({ move: () => Promise.resolve({ ok: true }) }, files.directoryIdentity, () => ({ identity: "x", size: 0 }), () => undefined)(`${base}/directory.pdf`, `${base}/out.pdf`).catch((error) => ({ state: error.code }));
     assert.ok(["unknown", "EISDIR"].includes(directoryClaim.state));
+});
+
+test("failed readback after an exclusive macOS rename preserves the uncertain write", async (context) => {
+    const base = folder(context);
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/new.pdf`;
+    fs.writeFileSync(from, "staged");
+    const { lstatSync } = fs;
+    let moved = false;
+    context.mock.method(fs, "lstatSync", (file, ...options) => {
+        if (moved && file === to) { throw Object.assign(new Error("Readback unavailable."), { code: "EIO" }); }
+        return lstatSync(file, ...options);
+    });
+    const mac = { request() {
+        fs.renameSync(from, to);
+        moved = true;
+        return Promise.resolve({ status: 0 });
+    } };
+    const { publication } = operations({ mac });
+    assert.deepEqual(await publication.rename(from, to), { state: "unknown", diagnostic: { message: "Readback unavailable." } });
+    assert.equal(fs.readFileSync(to, "utf8"), "staged");
+    assert.equal(fs.existsSync(from), false);
 });

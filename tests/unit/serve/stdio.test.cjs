@@ -5,20 +5,25 @@ const { Buffer } = require("node:buffer");
 const { setImmediate } = require("node:timers");
 const test = require("node:test");
 const { PassThrough, Readable, Writable } = require("node:stream");
-const { utf8Lines, lineWriter } = require("../../../src/serve/stdio.js");
 const { FRAME_BYTES, engineFrames, engineFrameReader } = require("../../../src/finder-wire/frames.js");
-const { encodeMessage } = require("../../../src/finder-wire/protocol.js");
+const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded,
+        require("../../../src/serve/stdio.js"),
+        require("../../../src/finder-wire/protocol.js"));
+});
 
 test("Finder input frames count native bytes and decode split characters strictly", async () => {
     const utf8 = Buffer.from("é\n", "utf8");
-    const input = utf8Lines(Readable.from([utf8.subarray(0, 1), utf8.subarray(1), Buffer.from("two\n")]));
+    const input = loaded.utf8Lines(Readable.from([utf8.subarray(0, 1), utf8.subarray(1), Buffer.from("two\n")]));
     assert.deepEqual(await Array.fromAsync(input.messages), ["é", "two"]);
     for (const [parts, reason] of [
         [[Buffer.from([255, 10])], /UTF-8/u],
         [[Buffer.from("truncated")], /incomplete/u],
         [[Buffer.alloc(FRAME_BYTES, 97), Buffer.from("a")], /transport limit/u]
     ]) {
-        const reader = utf8Lines(Readable.from(parts));
+        const reader = loaded.utf8Lines(Readable.from(parts));
         await assert.rejects(reader.messages.next(), reason);
         reader.close();
     }
@@ -26,11 +31,11 @@ test("Finder input frames count native bytes and decode split characters strictl
 
 test("server and Finder round-trip large messages in bounded frames and reject corrupted sequences", async () => {
     const value = { type: "hello", version: "6.0.0", runtime: "26.13.1", identity: "😀".repeat(FRAME_BYTES) };
-    const expected = encodeMessage("engine", value);
+    const expected = loaded.encodeMessage("engine", value);
     const output = new PassThrough();
     output.setEncoding("utf8");
     const collected = Array.fromAsync(output);
-    assert.equal(await lineWriter(output)(value), true);
+    assert.equal(await loaded.lineWriter(output)(value), true);
     output.end();
     const frames = (await collected).join("").trimEnd().split("\n");
     const reader = engineFrameReader();
@@ -44,7 +49,7 @@ test("server and Finder round-trip large messages in bounded frames and reject c
     assert.throws(() => engineFrameReader().accept("a".repeat(FRAME_BYTES + 1)), /transport limit/u);
     assert.throws(() => engineFrameReader().accept('{"chunk":"wrong","more":true}'), /order/u);
     assert.throws(() => engineFrameReader().accept('{"chunk":'), /JSON/u);
-    assert.deepEqual([...engineFrames("{}\n")], ["{}\n"]);
+    assert.deepEqual(engineFrames("{}\n"), { first: "{}\n", remaining: [] });
 });
 
 test("a backed-up Finder pipe retains control order with bounded progress writes", async () => {
@@ -52,7 +57,7 @@ test("a backed-up Finder pipe retains control order with bounded progress writes
     const output = new Writable({
         write(bytes, encoding, done) { observed.push(JSON.parse(bytes)); setImmediate(done); }
     });
-    const send = lineWriter(output);
+    const send = loaded.lineWriter(output);
     const progress = { type: "progress", done: 1, total: 3, images: 1, phase: "progressFindingImages" };
     const hello = { type: "hello", version: "6.0.0", runtime: "26.13.1", identity: "peer" };
     const active = send(hello);
@@ -69,7 +74,7 @@ test("a Finder peer that stops draining cannot hold the engine writer open", asy
             // Simulate a pipe without a reader.
         }
     });
-    const send = lineWriter(output);
+    const send = loaded.lineWriter(output);
     const hello = { type: "hello", version: "6.0.0", runtime: "26.13.1", identity: "peer" };
     const stalled = send(hello);
     await Promise.resolve();
@@ -77,4 +82,18 @@ test("a Finder peer that stops draining cannot hold the engine writer open", asy
     assert.equal(await stalled, false);
     assert.equal(output.destroyed, true);
     assert.equal(await send(hello), false);
+});
+
+test("the first packet must be written before the writer starts the receipt continuation", async () => {
+    const packets = [];
+    const output = new Writable({
+        write(bytes, encoding, done) {
+            packets.push(JSON.parse(bytes));
+            done(new Error("output peer closed"));
+        }
+    });
+    const receipt = { state: "incomplete", settings: DEFAULT_SETTINGS, documents: [],
+        duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+    assert.equal(await loaded.lineWriter(output)({ type: "outcome", receipt }), false);
+    assert.deepEqual(packets, [{ type: "outcome-start", count: 0, state: "incomplete", settings: DEFAULT_SETTINGS }]);
 });

@@ -9,7 +9,7 @@ const { exitCode } = require("../../../src/cli/exit-code.js");
 const { assertReceipt } = require("../../../tests/integration/lib/receipt.cjs");
 const { setupToolProblem, setupFailure } = require("../../../src/core/setup.js");
 const { schemaText } = require("../../../src/cli/schemas.js");
-const { resultText } = require("../../../src/cli/receipt.js");
+const { resultText, displayPath } = require("../../../src/cli/receipt.js");
 const receiptSchema = JSON.parse(schemaText("result"));
 
 test("every declared run outcome has an exchange value, CLI status and Finder headline", () => {
@@ -40,7 +40,7 @@ test("the installation hint is a separate setup issue in the exchange and Finder
     const missing = setupToolProblem("tool-missing", "pdfcpu");
     const { issues } = setupFailure([missing], "darwin");
     const receipt = runOutcome([], [], issues);
-    assertReceipt(JSON.parse(resultText("convert", receipt)));
+    assertReceipt(JSON.parse(resultText("convert", receipt, displayPath)));
     assert.equal(exitCode(receipt), 3);
     assert.deepEqual(receipt.issues.map(({ code }) => code), ["tool-missing", "install-hint"]);
     const text = completionMessage(receipt);

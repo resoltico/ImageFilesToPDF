@@ -8,11 +8,11 @@ export function guardedBundle(source, minimumNode, base = root) {
     const { runOutcome } = require("../src/core/outcomes.js");
     const { supportsNode } = require("../src/core/runtime.js");
     const { exitCode } = require("../src/cli/exit-code.js");
-    const { resultEnvelope } = require("../src/cli/receipt.js");
+    const { resultText, displayPath } = require("../src/cli/receipt.js");
     const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("../src/core/installation-guide.js");
     const issue = issueMessage("runtime-unsupported", "setup", "runtimeUnsupported", { minimum: minimumNode });
     const outcome = runOutcome([], [], [issue]);
-    const results = Object.fromEntries(["plan", "convert"].map((operation) => [operation, resultEnvelope(operation, outcome)]));
+    const results = Object.fromEntries(["plan", "convert"].map((operation) => [operation, JSON.parse(resultText(operation, outcome, displayPath))]));
     return `"use strict";
 const MINIMUM_NODE_VERSION = ${JSON.stringify(minimumNode)};
 ${supportsNode.toString()}

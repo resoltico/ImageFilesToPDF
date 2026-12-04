@@ -11,11 +11,9 @@ const encodeChunk = (chunk, more) => JSON.stringify({ chunk, more });
 
 test("the Finder sender accepts the largest message and refuses one extra UTF-16 unit", () => {
     const held = "x".repeat(MESSAGE_UNITS - 1);
-    const largest = engineFrames(`${held}\n`);
-    const first = largest.next();
-    assert.equal(first.done, false);
-    assert.deepEqual(JSON.parse(first.value), { chunk: "x".repeat(CHUNK_UNITS), more: true });
-    assert.throws(() => engineFrames(`${held}x\n`).next(), /transport limit/u);
+    const { first } = engineFrames(`${held}\n`);
+    assert.deepEqual(JSON.parse(first), { chunk: "x".repeat(CHUNK_UNITS), more: true });
+    assert.throws(() => engineFrames(`${held}x\n`), /transport limit/u);
 });
 
 test("the Finder receiver caps the whole sequence, including the final chunk", () => {
@@ -39,7 +37,7 @@ test("the frame cap is measured in UTF-8 bytes at the boundary", () => {
     const reader = engineFrameReader();
     assert.equal(reader.accept(exact), exact);
     assert.throws(() => reader.accept(`${exact}x`), /transport limit/u);
-    assert.deepEqual([...engineFrames(`${exact}\n`)], [`${exact}\n`]);
+    assert.deepEqual(engineFrames(`${exact}\n`), { first: `${exact}\n`, remaining: [] });
 });
 
 test("single-byte frames at the limit are accepted and one extra byte is refused", () => {
@@ -61,7 +59,8 @@ test("chunk shape errors are refused independently of whether a sequence has sta
 
 test("a message ending exactly on a chunk boundary uses a final non-continuation frame", () => {
     const message = `${"x".repeat(FRAME_BYTES + CHUNK_UNITS - 1)}\n`;
-    const frames = [...engineFrames(message)];
+    const { first, remaining } = engineFrames(message);
+    const frames = [first, ...remaining];
     assert.equal(frames.length, message.length / CHUNK_UNITS);
     assert.equal(JSON.parse(frames.at(-1)).more, false);
     assert.equal(JSON.parse(frames.at(-1)).chunk.length, CHUNK_UNITS);

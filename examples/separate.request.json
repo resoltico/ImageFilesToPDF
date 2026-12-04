@@ -1,11 +1,10 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "inputs": [
     "materials/source"
   ],
   "recursive": true,
   "settings": {
-    "mode": "separate",
     "imageMetadata": "preserve"
   },
   "destination": {

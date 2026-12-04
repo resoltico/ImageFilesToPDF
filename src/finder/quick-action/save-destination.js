@@ -4,8 +4,7 @@ const { APP_NAME } = require("../../core/product.js");
 const { AUTOMATIC_DESTINATION } = require("../../core/conversion-request.js");
 const { isSeparateMode } = require("../../core/settings.js");
 const { describeOmissions } = require("../../core/selection-policy.js");
-const { message } = require("../../core/messages.js");
-const { plural } = require("../../core/formatting.js");
+const { message, renderDiagnostic } = require("../../core/messages.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
 const { dirname, basename } = require("../../core/paths.js");
 const { displayPath } = require("../../core/display-path.js");
@@ -53,22 +52,21 @@ function chooseDestination(app, settings, draft,
     }
 }
 
-function previewText(plan, selection, diagnostics) {
-    const metadata = plan.settings.imageMetadata === "strip" ? "Image metadata will be stripped."
-        : "Eligible JPEGs will keep their image metadata.";
+function previewText(plan, selection, diagnostics, locale) {
+    const metadata = message(plan.settings.imageMetadata === "strip" ? "previewStripMetadata" : "previewKeepMetadata", {}, displayPath, locale);
     return [
         metadata,
-        diagnostics?.map((issue) => issue.message).filter(Boolean).join("\n\n"),
-        ...plan.documents.map(({ target, sources }) => [targetLine(target, displayPath), ...sources.map(displayPath)].join("\n")),
-        describeOmissions(selection ?? {})
+        diagnostics?.map((issue) => renderDiagnostic(issue, displayPath, locale)).filter(Boolean).join("\n\n"),
+        ...plan.documents.map(({ target, sources }) => [targetLine(target, displayPath, locale), ...sources.map(displayPath)].join("\n")),
+        describeOmissions(selection ?? {}, displayPath, locale)
     ].filter(Boolean).join("\n\n");
 }
 
-function confirmPreview(app, plan, issues, { selection, diagnostics } = {}) {
+function confirmPreview(app, plan, issues, { selection, diagnostics, locale } = {}) {
     const count = plan.documents.length;
-    const detail = [previewText(plan, selection, diagnostics), ...issues.map((issue) => issue.message)].join("\n\n");
+    const detail = [previewText(plan, selection, diagnostics, locale), ...issues.map((issue) => renderDiagnostic(issue, displayPath, locale))].join("\n\n");
     const buttons = [...(issues.length ? [] : ["Create"]), "Change Settings or Destination", "Cancel"];
-    const answer = buttons[showDetails(app, { title: APP_NAME, summary: issues.length ? message("finishedWithIssues") : `Review ${plural(count, "PDF")} before saving.`, detail, buttons })];
+    const answer = buttons[showDetails(app, { title: APP_NAME, summary: issues.length ? message("finishedWithIssues") : message("reviewPdfs", { count }, displayPath, locale), detail, buttons })];
     if (answer === "Create") { return true; }
     if (answer === "Change Settings or Destination") { return false; }
     throw new UserCanceled();

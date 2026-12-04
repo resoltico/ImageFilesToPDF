@@ -8,6 +8,7 @@ const path = require("node:path");
 const { Writable } = require("node:stream");
 const test = require("node:test");
 const { FRAME_BYTES } = require("../../../src/finder-wire/frames.js");
+const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { lineWriter } = require("../../../src/serve/stdio.js");
 
 const ENGINE = path.resolve(__dirname, "../../../src/serve/entry.js");
@@ -80,4 +81,54 @@ test("an invalid engine event seals the writer before its next queued event", as
     assert.deepEqual(await Promise.all([missingIdentity, next]), [false, false]);
     assert.deepEqual(frames, []);
     output.end();
+});
+
+test("the source writer sends its mandatory frame followed by a bounded continuation", async () => {
+    const { engineFrameReader } = require("../../../src/finder-wire/frames.js");
+    const { encodeMessage } = require("../../../src/finder-wire/protocol.js");
+    const large = { ...HELLO, identity: "x".repeat(FRAME_BYTES) };
+    const reader = engineFrameReader();
+    const seen = [];
+    const output = new Writable({
+        write(bytes, encoding, done) {
+            assert.ok(bytes.length <= FRAME_BYTES + 1);
+            seen.push(reader.accept(bytes.toString("utf8").slice(0, -1)));
+            done();
+        }
+    });
+    try {
+        assert.equal(await lineWriter(output)(large), true);
+        assert.ok(seen.length > 1);
+        assert.ok(seen.slice(0, -1).every((entry) => entry === null));
+        assert.equal(seen.at(-1), encodeMessage("engine", large).slice(0, -1));
+    } finally { output.end(); }
+});
+
+function disconnectOnSecondWrite() {
+    const frames = [];
+    const output = new Writable({
+        write(bytes, encoding, done) {
+            frames.push(JSON.parse(bytes.toString("utf8")));
+            if (frames.length === 2) {
+                done(Object.assign(new Error("Broken receiving pipe."), { code: "EPIPE" }));
+            } else { done(); }
+        }
+    });
+    return { send: lineWriter(output), frames };
+}
+
+test("a broken continuation suppresses later frames and queued events", async () => {
+    const { send, frames } = disconnectOnSecondWrite();
+    const large = { ...HELLO, identity: "x".repeat(FRAME_BYTES) };
+    assert.deepEqual(await Promise.all([send(large), send(HELLO)]), [false, false]);
+    assert.deepEqual(frames.map(({ more }) => more), [true, true]);
+});
+
+test("a broken document packet suppresses the outcome terminator and queued events", async () => {
+    const { send, frames } = disconnectOnSecondWrite();
+    const document = { state: "saved", sources: ["/a.png"], intended: "/a.pdf", output: "/a.pdf", pages: 1, issues: [] };
+    const receipt = { state: "complete", settings: DEFAULT_SETTINGS, documents: [document],
+        rejected: [], duplicates: [], skipped: [], issues: [], diagnostics: [] };
+    assert.deepEqual(await Promise.all([send({ type: "outcome", receipt }), send(HELLO)]), [false, false]);
+    assert.deepEqual(frames.map(({ type }) => type), ["outcome-start", "outcome-document"]);
 });

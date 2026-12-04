@@ -2,20 +2,62 @@
 
 const { displayPath } = require("./display-path.js");
 
-const EN_US = "en-US";
-const plurals = new Intl.PluralRules(EN_US);
+const DEFAULT_LOCALE = "en-US";
+
+function renderingLocale(locale = DEFAULT_LOCALE) {
+    try {
+        const requested = new Intl.Locale(locale);
+        return requested.language === "en" && Intl.NumberFormat.supportedLocalesOf([requested.baseName]).length > 0
+            ? requested.baseName : DEFAULT_LOCALE;
+    } catch { return DEFAULT_LOCALE; }
+}
 
 const MESSAGES = Object.freeze({
     destinationFileRequired: "Choose a complete PDF filename ending in .pdf.",
+    destinationModeInferred: "Choose a PDF mode only when saving beside sources. An explicit destination determines the mode.",
     destinationModeMismatch: "Choose a PDF file for combined mode or an existing directory for separate mode.",
     destinationTimestampMismatch: "A timestamp is only available for combined PDFs saved beside the sources.",
+    destinationComponentMissing: "A directory component of the destination does not exist: {path}.",
+    destinationComponentUnreadable: "A directory component of the destination could not be read: {path}.",
+    destinationComponentUnverified: "A directory component of the destination could not be verified: {path}.",
     destinationNotLocal: "The destination must be an unambiguous local path or file URL.",
     destinationDenied: "The destination directory does not permit the required access: {path}.",
     destinationUnavailable: "The destination directory could not be verified: {path}.",
     destinationChanged: "The destination directory changed after planning: {path}.",
     outputExists: "The requested PDF destination is occupied: {path}.",
     planExactFile: "Exact PDF destination: {path}.",
-    planExactDirectory: "PDF name estimated in the selected directory: {path}. Conversion checks filename equivalence.",
+    planExactDirectory: "Estimated PDF in the selected folder: {path}. Names may be numbered.",
+    previewStripMetadata: "Image metadata will be stripped.",
+    previewKeepMetadata: "Eligible JPEGs will keep their image metadata.",
+    planIncludes: Object.freeze({ one: "Plan includes {count} PDF.", other: "Plan includes {count} PDFs." }),
+    reviewPdfs: Object.freeze({ one: "Review {count} PDF before saving.", other: "Review {count} PDFs before saving." }),
+    selectionContinue: Object.freeze({ one: "Continue with {count} image?", other: "Continue with {count} images?" }),
+    selectionExcluded: Object.freeze({ one: "{count} item in your selection cannot be included.", other: "{count} items in your selection cannot be included." }),
+    selectionChoose: "Choose how to save your images as PDF files.",
+    selectionFound: Object.freeze({ one: "Found {count} image in your selection, including subfolders.", other: "Found {count} images in your selection, including subfolders." }),
+    selectionPicked: Object.freeze({ one: "You have selected {count} image.", other: "You have selected {count} images." }),
+    countImages: Object.freeze({ one: "{count} image", other: "{count} images" }),
+    countPdfs: Object.freeze({ one: "{count} PDF", other: "{count} PDFs" }),
+    countSeconds: Object.freeze({ one: "{count} second", other: "{count} seconds" }),
+    durationMinutesOne: Object.freeze({ one: "{minutes} minute, {count} second", other: "{minutes} minute, {count} seconds" }),
+    durationMinutesOther: Object.freeze({ one: "{minutes} minutes, {count} second", other: "{minutes} minutes, {count} seconds" }),
+    modeAlternatives: "For this selection: 1 PDF with {count} pages, or {count} single-page PDFs.",
+    confirmNoPreview: "Create the PDF files?",
+    confirmCombined: Object.freeze({ one: "Create 1 PDF with {count} page?", other: "Create 1 PDF with {count} pages?" }),
+    confirmSeparate: Object.freeze({ one: "Create {count} single-page PDF?", other: "Create {count} single-page PDFs?" }),
+    modeAlternativesUnknown: "Save one PDF with a page for each image, or a single-page PDF per image.",
+    modeAlternativesSingle: "Either option creates the same PDF with 1 page, named after the image.",
+    pageLayoutNote: "Each image gets its own page, centered without cropping. The original files are not changed.",
+    destinationPreviewPath: "Save to: {path}",
+    destinationPreviewFolders: Object.freeze({ one: "Separate PDFs save in each folder you selected, or beside each image you selected: {count} folder.",
+        other: "Separate PDFs save in each folder you selected, or beside each image you selected: {count} folders." }),
+    formSettings: "Choose the PDF settings.",
+    formSourceFolder: "the source folder",
+    formCombined: Object.freeze({ one: "{count} image → 1 PDF with {count} page, saved in {location}",
+        other: "{count} images → 1 PDF with {count} pages, saved in {location}" }),
+    formSeparate: Object.freeze({ one: "{count} image → {count} single-page PDF, saved in {location}",
+        other: "{count} images → {count} single-page PDFs, saved in {location}" }),
+    formSeparateFolders: "{count} images → {count} single-page PDFs, saved in {folders} folders",
     planAutomatic: "Automatic PDF destination: {path}. Conversion may number the name or retain the PDF for recovery.",
     planTargetOccupied: "This path is currently occupied.",
     planTargetUnchecked: "Occupancy could not be verified.",
@@ -64,10 +106,6 @@ const MESSAGES = Object.freeze({
     inspectionIncomplete: "Image inspection did not account for every source.",
     filesystemCapabilitiesMissing: "Required filesystem capabilities are unavailable.",
     publicationIntentMissing: "Publication intent is required for recovery.",
-    destinationComparisonTokenUnverified: "The destination name comparison token could not be verified.",
-    destinationComparisonDirectoryChanged: "The destination comparison directory changed.",
-    destinationComparisonUnavailable: "The destination name comparison could not be established.",
-    destinationComparisonDirectoryRemovalFailed: "The destination comparison directory could not be removed.",
     publishedPdfIdentityUnverified: "The published PDF identity could not be confirmed before reading its name.",
     publishedPdfNameAmbiguous: "The published PDF's stored filename could not be uniquely verified.",
     stagingDirectoryUnverified: "The staging directory identity could not be established.",
@@ -78,8 +116,10 @@ const MESSAGES = Object.freeze({
     filesystemCapabilitiesUnavailable: "Required filesystem/source capabilities are unavailable.",
     uniqueOutputUnavailable: "Could not create a unique output filename.",
     pageSizeUnknown: "Page size is unknown.",
-    pngCountUnverified: "PNG image count could not be verified.",
-    pngCountChunkLimit: "PNG image count exceeded the chunk limit.",
+    pictureStructureUnverified: "The image container structure could not be verified.",
+    sourceImageSequence: "The file contains an image sequence or animation.",
+    pngStructureUnverified: "PNG structure could not be verified.",
+    pngStructureChunkLimit: "PNG structure exceeded the chunk limit.",
     windowsSystemDirectoryUnavailable: "The Windows system directory could not be located.",
     workspaceEntriesUnreadable: "Workspace entries could not be read.",
     workspaceMetadataUnreadable: "Workspace metadata could not be read.",
@@ -92,12 +132,8 @@ const MESSAGES = Object.freeze({
     publishedPdfIdentityChanged: "The published PDF identity changed while reading its stored filename.",
     workspaceOwnerUnknown: "The workspace owner could not be established.",
     headerArgumentBudgetExceeded: "The image header command exceeds the argument budget.",
-    outputComparisonRemovalFailed: "Temporary output-name comparisons could not be removed.",
-    outputComparisonFailed: "Output-name comparison failed.",
     sourceAttributesUnavailable: "Source attributes are unavailable.",
     sourceIdentityUnverified: "Source must be an identifiable regular non-link file with readable version facts.",
-    pngCountUnavailable: "PNG image count is unavailable.",
-    pngCountInvalid: "Invalid PNG image count.",
     workspaceWriterMayBeActive: "A native writer may still own the workspace files.",
     sourceSizeUnrepresentable: "The source size cannot be represented exactly.",
     sourceEndedDuringCapture: "The source ended while it was being copied.",
@@ -121,13 +157,13 @@ const MESSAGES = Object.freeze({
     workspaceOwnershipUnknown: "Workspace ownership could not be established.",
     fileIssue: "{path}: {reason}",
     fileEmptyOrInvalid: "{label} is not a file with anything in it:\n\n{path}",
-    destinationComparisonUnavailableAtPath: "Output names could not be compared in this destination: {folder}",
     destinationDirectoryUnverified: "The destination directory could not be verified: {directory}",
     privateWorkspaceInspectionFailed: "The private working folder could not be inspected.",
     retentionMarkerRemovalFailed: "The workspace retention marker could not be cleared.",
     stagedFileSizeMismatch: "the staged file is {found} bytes where {expected} were expected",
     pdfPageCountMismatch: "the PDF has {found} pages where {expected} were imported",
     publicationClaimFailed: "The PDF destination could not be claimed ({state}).",
+    publicationStoppedPrivate: "Saving stopped. The validated PDF was kept privately.",
     publicationClaimUnverified: "The destination claim could not be verified. The validated original was retained.",
     publicationOriginalUnknown: "The original PDF could not be verified; no trustworthy recovery path is available.",
     publicationOriginalRetained: "The original PDF could not be verified and was not removed.",
@@ -245,6 +281,10 @@ const MESSAGES = Object.freeze({
     settingsColor: "{subject} must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported.",
     settingsChoice: "{subject} must be one of: {choices}.",
     settingsInteger: "{subject} must be a whole number from {minimum} to {maximum}.",
+    settingsRange: "{minimum}–{maximum}",
+    settingsRangeWithUnit: "{minimum}–{maximum} {unit}",
+    settingsRangeWithDescription: "{minimum}–{maximum}, {description}",
+    settingsReviewNumbers: "{paper}, {orientation}, {resolutionLimit} ppi. JPEG quality {quality}.",
     settingsMissing: "{subject} is missing.",
     settingsType: "{subject} must be a JSON {expectedType}, not {description}.",
     settingsObject: "Settings must be an object.",
@@ -254,31 +294,42 @@ const MESSAGES = Object.freeze({
     settingsColorFormHint: "or type #RRGGBB"
 });
 
-function messageTemplate(id, params = {}) {
+function messageTemplate(id, params = {}, locale = DEFAULT_LOCALE) {
     const entry = MESSAGES[id];
-    return typeof entry === "string" ? entry : entry[plurals.select(params.count)];
+    return typeof entry === "string" ? entry : entry[new Intl.PluralRules(renderingLocale(locale)).select(params.count)] ?? entry.other;
 }
 
 function renderTemplate(template, params, value = (name) => params[name]) {
     return template.replace(/\{(?<name>\w+)\}/gu, (token, name) => String(value(name)));
 }
 
-const PATH_PARAMS = new Set(["path", "folder", "directory", "admitted"]);
+const PATH_PARAMS = new Set(["path", "directory", "admitted"]);
 
-function message(id, params = {}, renderPath = displayPath) {
-    return renderTemplate(messageTemplate(id, params), params, (name) => PATH_PARAMS.has(name) ? renderPath(params[name]) : params[name]);
+function message(id, params = {}, renderPath = displayPath, locale = DEFAULT_LOCALE) {
+    const number = new Intl.NumberFormat(renderingLocale(locale));
+    return renderTemplate(messageTemplate(id, params, locale), params, (name) => {
+        if (PATH_PARAMS.has(name)) { return renderPath(params[name]); }
+        return typeof params[name] === "number" ? number.format(params[name]) : params[name];
+    });
 }
 
 function issueMessage(code, stage, id, params = {}) {
-    return { code, stage, params, message: message(id, params) };
+    return { code, stage, params, message: message(id, params), messageId: id };
 }
 
-function issueMessages(issues) {
-    return issues.map((issue) => issue.message).join("\n");
+function renderDiagnostic(diagnostic, renderPath = displayPath, locale = DEFAULT_LOCALE) {
+    const { messageId, params, messageParams, reason } = diagnostic;
+    return Object.hasOwn(MESSAGES, messageId)
+        ? message(messageId, messageParams ?? params, renderPath, locale)
+        : diagnostic.message ?? reason;
+}
+
+function issueMessages(issues, locale = DEFAULT_LOCALE) {
+    return issues.map((issue) => renderDiagnostic(issue, displayPath, locale)).join("\n");
 }
 
 function publicationFailureDetails(reasons, recovery) {
     return [message("publicationFailure"), ...reasons, message("publicationWhereabouts", { path: recovery })].join("\n\n");
 }
 
-module.exports = { messageTemplate, renderTemplate, message, issueMessage, issueMessages, publicationFailureDetails };
+module.exports = { DEFAULT_LOCALE, renderingLocale, messageTemplate, renderTemplate, message, issueMessage, renderDiagnostic, issueMessages, publicationFailureDetails };

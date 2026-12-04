@@ -51,6 +51,19 @@ export function assertActionPins(file, actions) {
     }
 }
 
+// setup-node opts npm projects into the Actions cache unless explicitly disabled.
+export function assertCleanDependencyRestores(file, steps) {
+    for (const { uses, with: inputs } of steps) {
+        const action = typeof uses === "string" ? uses.toLowerCase() : "";
+        if (action.startsWith("actions/cache@") || action.startsWith("actions/cache/") ||
+            (action.startsWith("actions/setup-node@") &&
+                ((inputs?.["package-manager-cache"] !== false && inputs?.["package-manager-cache"] !== "false") ||
+                    Object.hasOwn(inputs, "cache")))) {
+            throw new Error(`${file}: qualification jobs must disable the Actions dependency cache: ${uses}.`);
+        }
+    }
+}
+
 function usesIn(job) {
     // Reusable workflows use the job-level key. Ordinary actions use the step key.
     const steps = Array.isArray(job?.steps) ? job.steps : [];
@@ -71,6 +84,7 @@ function workflowJobs(file, text) {
 function checkPolicies(file, text) {
     const jobs = workflowJobs(file, text);
     assertActionPins(file, jobs.flatMap(usesIn));
+    assertCleanDependencyRestores(file, jobs.flatMap((job) => Array.isArray(job?.steps) ? job.steps.filter(Boolean) : []));
     // Checks literal labels only. The native matrix producer checks its own output.
     assertNamedRunners(file, jobs.flatMap(runnerLabels));
 }

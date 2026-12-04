@@ -130,7 +130,7 @@ test("a subfolder that could not be read is named, not passed over", async () =>
     assert.deepEqual(rejected, [{
         path: "/Trip/Locked",
         name: "Locked",
-        reason: "This item could not be read.", code: "unreadable", stage: "selection"
+        reason: "This item could not be read.", messageId: "selectionUnreadable", messageParams: { formats: "JPEG, PNG, HEIC, TIFF, WebP or AVIF", name: "Locked" }, code: "unreadable", stage: "selection"
     }]);
 });
 

@@ -47,18 +47,10 @@ async function collectImageFiles(app, inputItems, tree, { order, recursive, evid
         },
         refuse(path, code, name) { evidence.rejected.push(selectionRefusal(path, code, name)); }
     };
-    const roots = await selectedItems(tree, inputItems, outcome.rejected, order);
-    const seenFolders = new Set();
-    for (const root of roots) {
-        if (seenFolders.has(root.path)) {
-            outcome.duplicates.push({ path: root.path, admitted: root.path, kind: DUPLICATE_KIND.folder });
-        } else {
-            await admit(app, tree, root, outcome);
-            if (root.kind === "directory" && order !== "given") { seenFolders.add(root.path); }
-        }
-    }
+    const roots = await selectedItems(tree, inputItems, outcome);
+    for (const root of roots) { await admit(app, tree, root, outcome); }
     const { images, rejected, skipped, duplicates } = outcome;
-    return { images, rejected, duplicates, skipped, selectedFolders: seenFolders.size };
+    return { images, rejected, duplicates, skipped, selectedFolders: order === "given" ? 0 : roots.filter(({ kind }) => kind === "directory").length };
 }
 
 function admittedImages(selection, order) {

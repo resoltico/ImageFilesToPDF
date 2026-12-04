@@ -103,7 +103,7 @@ test("decoder failure abandons the incomplete page and reports source and stage"
     await assert.rejects(() => preparePage(job, source, 0), (error) => {
         assert.equal(error.message, "/source.png: This image is damaged or incomplete.");
         assert.deepEqual(error.issues, [{
-            code: "damaged", stage: "preparation", params: {}, source: "/source.png", message: "This image is damaged or incomplete.",
+            code: "damaged", stage: "preparation", params: {}, source: "/source.png", message: "This image is damaged or incomplete.", messageId: "sourceDamaged",
             diagnostic: { message: "Decoder refused data.", command: "thumbnail" }
         }]);
         return true;

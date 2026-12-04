@@ -111,7 +111,7 @@ test("each numeric field is told the bounds it accepts", () => {
         .filter((child) => child.editable === false)
         .map((child) => child.stringValue);
 
-    assert.ok(hints.includes("72–1017 ppi"), hints.join(" | "));
+    assert.ok(hints.includes("72–1,017 ppi"), hints.join(" | "));
     assert.ok(hints.includes("1–100, JPEG re-encoding only"), hints.join(" | "));
 });
 

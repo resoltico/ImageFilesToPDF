@@ -13,7 +13,7 @@ function sourceIssue(code, facts = {}, diagnostic = null) {
         unexaminable: "sourceUnexaminable",
         "not-an-image": "sourceNotImage",
         "unsupported-content": "sourceUnsupportedContent",
-        "multiple-images": "sourceMultipleImages",
+        "multiple-images": Number.isSafeInteger(facts.pages) && facts.pages > 1 ? "sourceMultipleImages" : "sourceImageSequence",
         damaged: "sourceDamaged"
     };
     if (!Object.hasOwn(messages, code)) { throw new Error("Unknown source issue code."); }
@@ -47,6 +47,7 @@ function orientedSize(width, height, orientation) {
 
 function sourceRefusal(path, issue) {
     return { path, name: basename(path), reason: issue.message, code: issue.code, stage: issue.stage,
+        ...(issue.messageId === undefined ? {} : { messageId: issue.messageId, messageParams: issue.params }),
         ...(issue.diagnostic ? { diagnostic: issue.diagnostic } : {}) };
 }
 

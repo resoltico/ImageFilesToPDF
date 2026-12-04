@@ -38,15 +38,15 @@ test("no prompt restates the options listed beneath it", () => {
 
 test("the numeric prompts state the range they will accept", () => {
     // Otherwise a rejection is the first time anyone learns it.
-    assert.match(RESOLUTION.prompt, /\(72–1017 ppi\)/u);
+    assert.match(RESOLUTION.prompt, /\(72–1,017 ppi\)/u);
     assert.match(QUALITY.prompt, /\(1–100/u);
     assert.match(QUALITY.hint, /JPEG re-encoding only/u);
 });
 
 test("the stated range is the range that is actually enforced", () => {
     for (const control of [RESOLUTION, QUALITY]) {
-        assert.ok(control.prompt.includes(String(control.minimum)));
-        assert.ok(control.prompt.includes(String(control.maximum)));
+        const bounds = control.prompt.match(/[0-9][0-9,]*/gu).map((text) => Number(text.replaceAll(",", "")));
+        assert.deepEqual(bounds, [control.minimum, control.maximum]);
     }
 });
 

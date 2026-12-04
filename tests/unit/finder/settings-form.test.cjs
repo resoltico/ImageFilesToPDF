@@ -32,7 +32,7 @@ test("the form's answers become the settings", () => {
     assert.deepEqual(collectViaForm(BRIDGE, present).settings, {
         paperSize: "A4",
         orientation: "Portrait",
-        mode: "combined", imageMetadata: "preserve",
+        mode: "combined", imageMetadata: "strip",
         background: "#FFFFFF",
         resolutionLimit: 300,
         quality: 82
@@ -48,7 +48,7 @@ test("the form's answers become the settings", () => {
     // row has no selection to answer with and nothing to leave alone.
     assert.deepEqual(
         present.seen[0].rows.map((row) => [row.key, row.value, row.invalid]),
-        [["mode", "combined", false], ["imageMetadata", "preserve", false], ["paperSize", "A4", false], ["orientation", "Portrait", false],
+        [["mode", "combined", false], ["imageMetadata", "strip", false], ["paperSize", "A4", false], ["orientation", "Portrait", false],
             ["background", "#FFFFFF", false], ["resolutionLimit", "300", false], ["quality", "82", false]]
     );
 });
@@ -69,7 +69,7 @@ test("a bad answer redisplays the form with the problem and the rest intact", ()
     const paperRow = redisplayed.rows.find((row) => row.key === "paperSize");
 
     assert.equal(redisplayed.detail, "Correct the highlighted setting, listed below.");
-    assert.match(redisplayed.fullDetail, /^Maximum resolution must be a whole number from 72 to 1017/u);
+    assert.match(redisplayed.fullDetail, /^Maximum resolution must be a whole number from 72 to 1,017/u);
     assert.equal(paperRow.value, "Letter");
 });
 

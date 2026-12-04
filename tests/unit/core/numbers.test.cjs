@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { utf8Length, truncateToBytes } = require("../../../src/core/utf8.js");
 const { zeroPad } = require("../../../src/core/numbers.js");
-const { plural, formatDuration } = require("../../../src/core/formatting.js");
+const { formatDuration } = require("../../../src/core/formatting.js");
 
 test("zeroPad pads to width and never truncates", () => {
     assert.equal(zeroPad(1, 6), "000001");
@@ -20,18 +20,23 @@ test("formatDuration reads naturally at each scale", () => {
     assert.equal(formatDuration(3600000), "60 minutes, 0 seconds");
 });
 
+const { message, renderingLocale } = require("../../../src/core/messages.js");
+
 test("plural says one thing in the singular", () => {
     // "1 PDFs" is exactly the sloppiness the "(s)" placeholder was replaced to
     // avoid, so the singular case has to be pinned.
-    assert.equal(plural(1, "PDF"), "1 PDF");
-    assert.equal(plural(1, "image"), "1 image");
-    assert.equal(plural(0, "PDF"), "0 PDFs");
-    assert.equal(plural(2, "PDF"), "2 PDFs");
+    assert.equal(message("countPdfs", { count: 1 }), "1 PDF");
+    assert.equal(message("countImages", { count: 1 }), "1 image");
+    assert.equal(message("countPdfs", { count: 0 }), "0 PDFs");
+    assert.equal(message("countPdfs", { count: 2 }), "2 PDFs");
 });
 
-test("plural accepts an irregular plural", () => {
-    assert.equal(plural(1, "entry", "entries"), "1 entry");
-    assert.equal(plural(3, "entry", "entries"), "3 entries");
+test("rendering falls back explicitly for invalid and unsupported locales", () => {
+    assert.equal(renderingLocale("en-gb"), "en-GB");
+    for (const locale of ["ar-EG", "invalid locale", "", undefined]) {
+        assert.equal(renderingLocale(locale), "en-US");
+        assert.equal(message("countPdfs", { count: 1234 }, undefined, locale), "1,234 PDFs");
+    }
 });
 
 test("a string is measured in the bytes a command line is measured in", () => {

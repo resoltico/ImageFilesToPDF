@@ -29,6 +29,15 @@ function writeFrame(output, frame) {
     });
 }
 
+async function writePacket(output, packet) {
+    const { first, remaining } = engineFrames(encodeMessage("engine", packet));
+    if (!await writeFrame(output, first)) { return false; }
+    for (const frame of remaining) {
+        if (!await writeFrame(output, frame)) { return false; }
+    }
+    return true;
+}
+
 function lineWriter(output) {
     output.on("error", () => undefined);
     let tail = Promise.resolve(true);
@@ -44,11 +53,10 @@ function lineWriter(output) {
         else { controls += 1; }
         tail = tail.then(async (success) => {
             if (!success) { return false; }
-            const packets = event.type === "outcome" ? outcomePackets(event) : [event];
-            for (const packet of packets) {
-                for (const frame of engineFrames(encodeMessage("engine", packet))) {
-                    if (!await writeFrame(output, frame)) { return false; }
-                }
+            const { first, remaining } = event.type === "outcome" ? outcomePackets(event) : { first: event, remaining: [] };
+            if (!await writePacket(output, first)) { return false; }
+            for (const packet of remaining) {
+                if (!await writePacket(output, packet)) { return false; }
             }
             return true;
         }).catch(() => false).finally(() => {

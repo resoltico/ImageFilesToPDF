@@ -3,12 +3,15 @@ const { SETTINGS_SCHEMA, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIss
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
 const { formSummary } = require("../../core/output-description.js");
+const { message, renderDiagnostic } = require("../../core/messages.js");
 const { displayPath } = require("../../core/display-path.js");
 
-function controlFor(field) {
+function controlFor(field, locale) {
     const rule = SETTINGS_SCHEMA[field];
-    return { field, label: `${rule.name}:`, prompt: rule.kind === "integer" ? `${rule.name} (${rule.minimum}–${rule.maximum}${rule.unit ? ` ${rule.unit}` : ""}):` : `${rule.name}:`, defaultValue: rule.default,
-        defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint: rule.formHint,
+    const range = rule.kind === "integer" ? message(rule.unit ? "settingsRangeWithUnit" : "settingsRange", rule, undefined, locale) : "";
+    const hint = rule.kind === "integer" && rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : rule.formHint ?? range;
+    return { field, label: `${rule.name}:`, prompt: range ? `${rule.name} (${range}):` : `${rule.name}:`, defaultValue: rule.default,
+        defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint,
         get choices() {
             return (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` }));
         }
@@ -59,7 +62,7 @@ function defaultAnswers() {
     return answersFromSettings(Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, SETTINGS_SCHEMA[field].default])));
 }
 
-function formRows(answers, invalid) {
+function formRows(answers, invalid, locale) {
     const choices = CHOICE_ROWS.map(({ key, control }) => ({
         key,
         kind: "choice",
@@ -81,16 +84,11 @@ function formRows(answers, invalid) {
         options: presets
     };
 
-    const numbers = NUMBER_ROWS.map(({ key, control }) => ({
-        key,
-        kind: "number",
-        label: control.label,
-        hint: control.hint,
-        value: String(answers[key]),
-        invalid: invalid.has(key),
-        minimum: control.minimum,
-        maximum: control.maximum
-    }));
+    const numbers = NUMBER_ROWS.map(({ key }) => {
+        const control = controlFor(key, locale);
+        return { key, kind: "number", label: control.label, hint: control.hint, value: String(answers[key]),
+            invalid: invalid.has(key), minimum: control.minimum, maximum: control.maximum };
+    });
 
     return [...choices, color, ...numbers];
 }
@@ -105,7 +103,7 @@ function numberValue(answer) {
 function readNumber(answer, control) {
     const value = numberValue(answer);
     const issue = settingIssue(control.field, value);
-    if (issue) { throw new Error(issue.message); }
+    if (issue) { throw new Error(renderDiagnostic(issue, displayPath, control.locale)); }
     return value;
 }
 
@@ -126,7 +124,7 @@ const CANCEL_BUTTON = "Cancel";
 
 function invitation(context = {}, mode = PDF_MODE.combined) {
     const folders = context.previews?.[mode].folders ?? [];
-    return [formSummary(context, mode), folders.length > 0 ? `Save locations:\n${folders.map(displayPath).join("\n")}` : ""].filter(Boolean).join("\n\n");
+    return [formSummary(context, mode, context.locale), folders.length > 0 ? `Save locations:\n${folders.map(displayPath).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 // The message line names what to do; the scrollable note lists each problem before the usual note.
@@ -137,15 +135,15 @@ function correctionLine(problems, destinationReview) {
 }
 
 function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
-    const note = (mode) => [problems.map((problem) => problem.message).join("\n"), invitation(context, mode)].filter(Boolean).join("\n\n");
+    const note = (mode) => [problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n"), invitation(context, mode)].filter(Boolean).join("\n\n");
     return {
         title: APP_NAME,
         detail: correctionLine(problems, context.destinationReview),
         fullDetail: note(answers.mode),
         summaryDetails: { combined: note(PDF_MODE.combined), separate: note(PDF_MODE.separate) },
-        rows: formRows(answers, new Set(problems.map((problem) => problem.key))),
+        rows: formRows(answers, new Set(problems.map((problem) => problem.key)), context.locale),
         buttons: [context.destinationReview ? "Continue" : CREATE_BUTTON, CANCEL_BUTTON]
     };
 }
 
-module.exports = { CONTROLS, PAPER_SIZE, BACKGROUND, labelsOf, valueOfLabel, labelOfValue, defaultAnswers, readAnswers, answersFromSettings, readNumber, readColor, CREATE_BUTTON, CANCEL_BUTTON, formSpec };
+module.exports = { CONTROLS, PAPER_SIZE, BACKGROUND, controlFor, labelsOf, valueOfLabel, labelOfValue, defaultAnswers, readAnswers, answersFromSettings, readNumber, readColor, CREATE_BUTTON, CANCEL_BUTTON, formSpec };

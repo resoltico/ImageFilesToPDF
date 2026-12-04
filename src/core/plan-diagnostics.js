@@ -20,10 +20,10 @@ const LABEL = Object.freeze({
 
 function targetKindFor(destinationKind) { return TARGET_BY_DESTINATION[destinationKind]; }
 
-function targetLine({ kind, path, occupancy }, renderPath) {
-    const target = message(LABEL[kind], { path }, renderPath);
-    if (occupancy === TARGET_OCCUPANCY.occupied) { return `${target} ${message("planTargetOccupied")}`; }
-    if (occupancy === TARGET_OCCUPANCY.unknown) { return `${target} ${message("planTargetUnchecked")}`; }
+function targetLine({ kind, path, occupancy }, renderPath, locale) {
+    const target = message(LABEL[kind], { path }, renderPath, locale);
+    if (occupancy === TARGET_OCCUPANCY.occupied) { return `${target} ${message("planTargetOccupied", {}, renderPath, locale)}`; }
+    if (occupancy === TARGET_OCCUPANCY.unknown) { return `${target} ${message("planTargetUnchecked", {}, renderPath, locale)}`; }
     return target;
 }
 

@@ -92,7 +92,7 @@ function documentPorts(job) {
             requireReleasedResources(job);
             return validatePdf(job, staged, expected);
         },
-        publish: (staged, destination, exactParent) => publishPdf(job, staged, destination, exactParent),
+        publish: (staged, destination, policy) => publishPdf(job, staged, destination, policy),
         remove: (path) => removeOwned(job, path),
         prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.finished("progressPrepared"); } },
         completed: (record) => job.progress.finished(record.state === "saved" ? "progressSaved" : "progressFinished")

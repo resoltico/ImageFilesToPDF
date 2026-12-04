@@ -306,6 +306,12 @@ function verifySettingsRetries(run, checkSaved) {
         }
     }
 }
+function verifyResolutionRetry({ text, opening }) {
+    const ungrouped = text.replace(/(?<=\d)[\p{P}\p{Zs}](?=\d)/gu, "");
+    assert.match(ungrouped, /^Maximum resolution must be a whole number from 72 to 1017\./u);
+    assert.equal(opening, "1018");
+}
+
 function verifySettingsFallback(probe, fixture) {
     const run = (settingsScenario) => invoke(probe, fixture, { settingsScenario });
     const expectedSettings = { mode: "separate", imageMetadata: "strip", paperSize: "Letter", orientation: "Landscape",
@@ -335,8 +341,7 @@ function verifySettingsFallback(probe, fixture) {
     checkSaved(corrected);
     assert.deepEqual([corrected.settingsProbe.forms, corrected.settingsProbe.lists, corrected.settingsProbe.confirmed], [1, 5, 1]);
     assert.equal(corrected.settingsProbe.prompts.length, 4);
-    assert.match(corrected.settingsProbe.prompts[1].text, /72.*1017/u);
-    assert.equal(corrected.settingsProbe.prompts[1].opening, "1018");
+    verifyResolutionRetry(corrected.settingsProbe.prompts[1]);
     const canceled = run("cancel");
     assert.equal(canceled.receipt, null);
     assert.equal(canceled.engineReceipt.state, "canceled");

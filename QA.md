@@ -41,6 +41,12 @@ Native harnesses may import the declared artifact reader. The export gate checks
 binding, including declared build and native probe entry points. It never rebuilds first: stale committed output must fail. Use
 `npm run build` to regenerate intentionally. Inspect discovered tests and all skips.
 
+Run timing-sensitive native suites separately from other long checks that share
+the same host, VM disks or process budget. Check available storage before running
+an instrumented suite or a disposable guest. Keep the failed log when a check
+hits a deadline, and rerun the affected suite with its original limits on a
+quiet host. A retry supplies new evidence for that suite and snapshot.
+
 Machine requests and results use the schemas emitted by the installed
 command. Validate real results, early refusals, diagnostics and nested stack
 omission. Keep private Finder pairing and message validation independent.
@@ -61,6 +67,14 @@ runtime error. Simplify the code that admits an equivalent mutant. The catalog
 tests check issue construction and explicit progress phase identifiers at the
 application boundary.
 
+The local mutation gate independently checks the selected sources, tests,
+runner configuration and complete mutant inventory before accepting its score.
+It accepts only the optional `--concurrency N` setting. Each run that produces
+a report keeps its available outputs and an evidence record in a fresh
+`reports/mutation/local-*` directory. Use the directory printed by that run.
+Successful runs remove their owned scratch files. An interrupted or
+incomplete run supplies no passing verdict.
+
 The fuzz gate (`npm run test:fuzz`) runs the property tests at 2,000 cases each.
 They cover every parser that reads another process's or the user's input: the
 serve protocol, the platform helper's replies, settings values, `/etc/paths`
@@ -73,20 +87,67 @@ is refused in the catalog's words; the gate fails if JavaScript's own
 `SyntaxError` escapes either decoder. Adapter checks exercise the production artifacts and native tools on
 each host.
 
-The native coverage gate holds the engine, command line and serve to 100%
-line, branch and function coverage. A second pass of the native workflows
-runs the same suites on macOS, Linux arm64 and x64, and Windows with
-`IFTP_TEST_CLI` pointing to a temporary source runner and `NODE_V8_COVERAGE` set.
-It verifies that the committed distribution is untouched. The
-`native-coverage-gate` job validates every expected producer, commit and
-source digest before merging the reports across a nonempty scope. Records merge as the
-stretches of source that ran, not as counts, because V8 omits a block whose
-count equals its parent's. A line ran if any of its code did; a branch or
-function ran if the place it begins did; a file in scope that no process
-loaded fails the gate. The suites behind it are in `tests/native/`: serve and
-the CLI as real processes, and the engine's adapters on the real filesystem
-and processes, with a mock only for a fault the platform cannot produce on
-cue and stand-ins for the macOS and Windows helpers' answers.
+Unit, coverage and fuzz qualification set their own test selection and report
+destinations. An inherited filter, preload or coverage destination cannot
+shorten these checks or redirect their evidence. They verify completion for
+each discovered file and reject empty runs. Run Node's test runner directly
+for a deliberate filtered diagnostic.
+
+The native coverage gate requires every in-scope file, executable line, function,
+decision outcome and V8-observed branch range. The testing hook records both
+outcomes of conditional and loop tests, binary short-circuit expressions and
+optional member receivers. For `for…in` and `for…of`, it distinguishes a loop
+that runs its body from one that finishes without entering it. For `switch`, it
+records each case selected by comparison and fallback after no match, including
+when a switch has no default arm. Fall-through does not count as dispatch.
+Directory validation checks the selected directory after its optional ancestors.
+The engine writer sends each required first packet or frame before streaming any
+continuation. The iteration probes measure these optional sequences.
+For logical assignments and defaults, a separate
+completion counter proves a skipped initializer when completed evaluations
+outnumber initializer entries. This can leave an outcome unproven when a
+default runs and evaluation subsequently throws. It preserves the protocol,
+method receivers, assignment targets, initializer names and argument counts.
+The inventory refuses optional chain forms or destructuring defaults that
+cannot be instrumented with those guarantees.
+
+A second pass runs the macOS, Linux and Windows suites with the source runner
+and the native coverage preload. The preload records the V8 inspector's hash
+of each compiled script and binds those hashes to the exact coverage dump.
+The gate compares the compiled hash with the candidate's original or
+instrumented source before merging ranges. A same-length fixture replacement
+with the same URL cannot provide coverage evidence for the candidate.
+The negative controls also test a true-only conditional, an uncalled
+offset-zero function and a missing in-scope file.
+
+Each producer runs `node tools/native-coverage.mjs collect PRODUCER RUN_DIR`.
+The collector requires the exact Node version in `.node-version`, creates a
+fresh run directory, fixes the suite commands for
+that producer, and records successful completion, Node test counts, and the
+completed native CLI cases. The collector supplies the CLI case set explicitly
+and clears inherited project and Node test selectors. The
+preload binds each raw V8 proof to the run and qualification snapshot. The
+collector verifies those bindings before it writes `coverage.json` in the
+run directory.
+The snapshot covers source, suites, shared fixtures, bundles, toolchain inputs,
+and producer workflows. The merge checks every producer, its suite results,
+and the shared snapshot before combining ranges and decision evidence.
+Earlier tests and raw captures from another invocation are refused even when
+the product source is identical.
+
+For a diagnostic sample, run `source RUNNER` to create the source runner and
+its `RUNNER.subject.json`. Set `IFTP_COVERAGE_RUN` to the contents of that
+file, set `NODE_V8_COVERAGE` to a new scratch directory, and use the native
+coverage preload when invoking the probe. Run `diagnose RAW REPORT RUNNER`
+to read the sample. Diagnostic reports cannot qualify a producer.
+
+Successful collection removes temporary raw data after verifying it. Supply
+`--keep-raw` when an independent audit needs the original files. A failed
+collection retains raw evidence it has available and supplies no producer
+record. A non-interactive POSIX collector terminates its test-owned process
+group on interruption. A collector attached to a terminal preserves its
+normal terminal behavior and signals its direct child. Separately detached
+processes and Windows descendants require their own containment.
 
 `tools/eslint/rules.mjs` is the one register of ESLint exceptions: rules off
 everywhere, rules off in a named area, and inline directives. Every inline
@@ -101,15 +162,19 @@ Other runner expressions receive actionlint syntax checks. The gate also
 checks composite steps with actionlint and verifies nested action pins. Dependency and
 toolchain pins live in package.json, package-lock.json, .node-version and
 mise.toml; clean restores use `npm ci --ignore-scripts` with the declared npm
-version.
+version. Hosted QA uses a private pinned npm installation for each job and
+disables the Actions package cache. Its clean dependency restore uses a
+temporary npm download cache. Linux native image builds refresh apt layers.
 
 The [Quality workflow](.github/workflows/quality.yml) runs on pull requests,
 pushes to `main`, a weekly schedule, and manual dispatch. Source checks use
 clean dependency restores. Native artifact jobs exercise the generated bundles
 for the run's source tree. Separate native coverage jobs run against the
 corresponding source. Local runs provide preflight and diagnostic evidence.
-Link to the hosted run for each candidate when reporting completion of the
-recurring matrix.
+Link to the hosted run and attempt for each candidate when reporting completion
+of the recurring matrix. Package, mutation and native evidence handoffs select
+artifacts from that attempt. Rerun the whole workflow if a producer or consumer
+needs a retry.
 
 Hosted mutation testing splits whole files among four jobs on Ubuntu ARM64.
 Each job runs the full unit test set with the same Stryker settings. The required source job
@@ -132,8 +197,11 @@ packaging. GitHub accepts a skipped job for a required check. The active
 [ruleset](https://github.com/resoltico/ImageFilesToPDF/rules) also requires
 CodeQL results. The [release workflow](.github/workflows/release.yml) checks
 the tagged source and passes one digest-bound candidate through the native
-artifact jobs, attestation and publication. The clean reproduction check runs
-independently of the candidate.
+artifact jobs, attestation and publication. The same tag run collects the
+native matrix from source and verifies its merged coverage before attestation
+or publication. The merge checks that the measured bundles match the
+prepared candidate. The clean reproduction check runs independently of the
+candidate.
 
 ## Native platform matrix
 
@@ -157,7 +225,9 @@ Ctrl+C event to it.
 `native-cli.cjs` invokes the committed artifact with strict pdfcpu validation,
 qpdf structure and page counts, source-byte checks, occupied names, 12
 two-process races for each PDF mode, invalid requests, bad overrides and a
-broken receipt stream. Set `IFTP_SECOND_VOLUME` to exercise another device.
+broken receipt stream. Pass `--second-volume` with a directory on another
+device to add the cross-volume checks. The Windows matrix schedules the
+restricted `cross-volume` and `windows-arguments` case sets explicitly.
 `posix-process.py` checks terminal Ctrl+C, a writer surviving SIGKILL, dead idle
 reclamation, source replacement and native header-argument batching, using
 the Python standard library.
@@ -328,8 +398,12 @@ through `IFTP_REJECTED_NODE`.
 
 ## npm distribution
 
-`tools/npm-package.mjs` derives the public manifest from `package.json` and
-packs the committed CLI artifact, README and LICENSE. The
+`tools/npm-package.mjs` reproduces the committed distribution before deriving
+the public manifest from `package.json` and packing the CLI, guides and license.
+A valid checksum or version alone does not establish that the launcher matches
+the current source. Npm writes into a private directory on the destination
+volume. The packer places the tarball at its requested path only after it accepts
+the pack report. A failed pack leaves an earlier tarball intact. The
 [native CLI workflow](.github/workflows/native-cli.yml) shares one tarball
 between its Linux and Windows artifact jobs. Linux uses the npm shipped in
 the Node image. The macOS integration suite packs the same committed inputs
@@ -342,6 +416,9 @@ The Windows launcher suite tests PowerShell execution policies and Ctrl+C
 through `.cmd`. It ends its `cmd.exe` child if it continues to hold the
 redirected receipt open.
 
+`tools/prepare-candidate.mjs` uses the same reproduced CLI bytes for the
+standalone candidate and its tarball. `tools/release-candidate.mjs verify`
+checks the prepared files and digest without installed build dependencies.
 The release workflow attests the tarball and lists it in `SHA256SUMS`. The same
 tarball goes to GitHub and npm staging. See [release publication](CONTRIBUTING.md#documentation-and-releases).
 
@@ -422,3 +499,21 @@ build and architecture, and the installation route and login isolation used in
 the release preparation record. Include the hosted run link or the local
 command, log, or witnessed steps, with outcomes and skips. Identify the base
 commit and tested snapshot for uncommitted inputs.
+
+## Foundations acceptance
+
+Check strict and partial CLI requests and the paired Finder consent workflow with
+the same images. Use real directory aliases, missing components before parent
+traversals, Arabic-Indic digit runs and a filename with a decomposed grapheme at
+the byte limit. Check recorded paths and inspect rendered PDFs independently.
+
+Exercise the actual filesystem for occupied explicit files, generated filename
+reuse, cross-volume claims, unwritable source directories, recoveries and
+ambiguous acknowledgements. Check every split position of the final Finder
+frame with a pending Stop, plus truncated output and abnormal exit. Inspect the
+installed package's local contents and documentation links.
+
+Verify the image container and PDF payload independently for MPO, Ultra HDR,
+regular JPEG, animation and still formats. Inspect practical platform and codec
+skips against the matrix. Use actual V8 output for the offset-zero uncalled
+function and called control.

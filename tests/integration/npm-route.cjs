@@ -57,7 +57,7 @@ function verifyHumanPlan(run, folder, photo) {
 function verifyConversion(run, folder) {
     const photo = path.join(folder, "photo.png");
     execFileSync("vips", ["black", photo, "64", "48", "--bands", "3"]);
-    const request = { schemaVersion: 1, inputs: [photo], destination: { kind: "directory", path: folder }, settings: SETTINGS };
+    const request = { schemaVersion: 2, inputs: [photo], destination: { kind: "directory", path: folder }, settings: { imageMetadata: SETTINGS.imageMetadata } };
     const validResult = installedSchemas((name) => {
         const schema = run(["machine", "schema", name]);
         assert.equal(schema.status, 0, schema.stderr);

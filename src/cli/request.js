@@ -1,25 +1,27 @@
 "use strict";
 
 const { APP_NAME, VERSION } = require("../core/product.js");
-const { SETTINGS_SCHEMA } = require("../core/settings.js");
+const { DEFAULT_SETTINGS, SETTINGS_SCHEMA } = require("../core/settings.js");
+const { message: wording } = require("../core/messages.js");
 const { TIMESTAMP_FORM } = require("../core/timestamps.js");
-const { AUTOMATIC_DESTINATION, CLI_DEFAULT_SETTINGS, cliSettings, requireTimestamp, invalidRequest } = require("../core/conversion-request.js");
+const { AUTOMATIC_DESTINATION, resolveSettings, requireTimestamp, invalidRequest } = require("../core/conversion-request.js");
+const { PathRefusal } = require("../core/path-refusal.js");
 const { localPath } = require("../engine/paths.js");
 const { readJson } = require("./json-input.js");
 const { COMMAND, RUN_LINE, MACHINE_LINE, SETTING_FLAGS } = require("./grammar.js");
 const { REQUEST_VERSION } = require("./schemas.js");
 
-function settingsHelp() {
+function settingsHelp(locale) {
     return Object.entries(SETTING_FLAGS).map(([flag, field]) => {
         const rule = SETTINGS_SCHEMA[field];
         const choices = rule.choices?.map(({ value }) => value).join("|");
-        const values = { integer: `${rule.minimum}–${rule.maximum}`, color: "RRGGBB", choice: choices }[rule.kind];
-        const defaultValue = CLI_DEFAULT_SETTINGS[field];
+        const values = rule.kind === "integer" ? wording("settingsRange", rule, undefined, locale) : { color: "RRGGBB", choice: choices }[rule.kind];
+        const defaultValue = DEFAULT_SETTINGS[field];
         return `  ${flag} ${values} (default ${defaultValue})${rule.description ? ` · ${rule.description}` : ""}`;
     }).join("\n");
 }
 
-function usage() {
+function usage(locale) {
     return `${APP_NAME} ${VERSION}
 
 Usage
@@ -30,8 +32,9 @@ Usage
 
 Choose one destination
   --output FILE.pdf         Combined PDF at the exact filename
-  --output-dir DIRECTORY    Separate PDFs in an existing directory (use --mode separate)
+  --output-dir DIRECTORY    Separate PDFs in an existing directory
   --beside-sources          Automatic placement and numbered filenames when needed
+  --mode                    Choose a PDF mode only with --beside-sources (also accepted in settings)
 
 Options
   --order given|natural     Natural full-path order by default. Given order requires files.
@@ -39,11 +42,13 @@ Options
   --allow-partial           Proceed with admitted images if some inputs are refused
   --settings FILE           Read page settings before applying flags
   --timestamp ${TIMESTAMP_FORM}  Combined naming beside sources
-${settingsHelp()}
+${settingsHelp(locale)}
+
+Enter numeric options without grouping separators.
 
 Examples
   ${COMMAND} convert --output "annex photos.pdf" --order given -- front.jpg -rear.jpg
-  ${COMMAND} plan --mode separate --output-dir converted "Trip photos"
+  ${COMMAND} plan --output-dir converted "Trip photos"
 `;
 }
 
@@ -53,7 +58,10 @@ function requestError(code, field, message) {
 
 function jsonPath(value, field) {
     try { return localPath(value); }
-    catch { throw requestError("request-path", field, "The JSON file must use a local path or file URL."); }
+    catch (error) {
+        if (!(error instanceof PathRefusal)) { throw error; }
+        throw requestError("request-path", field, "The JSON file must use a local path or file URL with verifiable directory components.");
+    }
 }
 
 function hasOnly(record, allowed) {
@@ -70,7 +78,7 @@ function destinationOf(value) {
     throw requestError("request-destination", "destination", "Provide a file or directory destination with a path, or choose beside-sources.");
 }
 
-function invocation(operation, { inputs, settings = {}, order = "natural", recursive = false, allowPartial = false, timestamp, destination }) {
+function invocation(operation, { inputs, settings = {}, order = "natural", recursive = false, allowPartial = false, timestamp, destination }, flags = {}) {
     if (!Array.isArray(inputs) || inputs.length === 0 || !inputs.every(checkInput)) {
         throw requestError("request-inputs", "inputs", "Provide at least one nonempty input path.");
     }
@@ -78,8 +86,9 @@ function invocation(operation, { inputs, settings = {}, order = "natural", recur
     if (typeof recursive !== "boolean" || typeof allowPartial !== "boolean") {
         throw requestError("request-type", typeof recursive === "boolean" ? "allowPartial" : "recursive", "Use a JSON boolean.");
     }
-    return { operation, inputItems: inputs, order, recursive, allowPartial, settings: cliSettings(settings),
-        timestamp: timestamp === undefined ? undefined : requireTimestamp(timestamp), destination: destinationOf(destination) };
+    const target = destinationOf(destination);
+    return { operation, inputItems: inputs, order, recursive, allowPartial, settings: resolveSettings(target, settings, flags),
+        timestamp: timestamp === undefined ? undefined : requireTimestamp(timestamp), destination: target };
 }
 
 async function machineInvocation(command, signal) {
@@ -107,11 +116,11 @@ async function humanInvocation(command, signal) {
     const settings = file === undefined ? {} : await readJson(jsonPath(file, "settings"), "settings", signal);
     const kind = KIND_BY_FLAG[command.destination];
     return invocation(command.operation, {
-        inputs: command.inputItems, settings: { ...settings, ...flagSettings(flags) },
+        inputs: command.inputItems, settings,
         destination: kind ? { kind, path: flags.get(command.destination) } : AUTOMATIC_DESTINATION,
         order: flags.get("--order"), recursive: flags.has("--recursive"), allowPartial: flags.has("--allow-partial"),
         timestamp: flags.get("--timestamp")
-    });
+    }, flagSettings(flags));
 }
 
 function cliInvocation(command, signal) {

@@ -32,7 +32,7 @@ def verify_recovery(root, mode):
         else:
             raise AssertionError("The selected destination permits writes. Run as an unprivileged user.")
         env = {**os.environ, "HOME": str(home), "XDG_STATE_HOME": str(state), "XDG_CONFIG_HOME": str(root / "config")}
-        request = dict(schemaVersion=1, inputs=[str(source)], destination={"kind": "beside-sources"},
+        request = dict(schemaVersion=2, inputs=[str(source)], destination={"kind": "beside-sources"},
                        settings=json.loads(settings.read_text()))
         result = subprocess.run(["node", ARTIFACT, "machine", "convert", "--request", "-"],
                                 input=json.dumps(request), env=env, capture_output=True, text=True, timeout=30)

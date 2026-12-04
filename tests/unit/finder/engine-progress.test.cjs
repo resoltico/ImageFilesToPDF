@@ -3,11 +3,14 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { progressObserver } = inspectModule(require.resolve("../../../src/finder/quick-action/main.js"), ["progressObserver"]);
+const loaded = {};
+test.before(() => {
+    Object.assign(loaded, inspectModule(require.resolve("../../../src/finder/quick-action/main.js"), ["progressObserver"]));
+});
 
 test("Finder renders structured progress with core wording", () => {
     const events = [];
-    const observer = progressObserver(() => ({
+    const observer = loaded.progressObserver(() => ({
         start: (total) => events.push(["start", total]),
         report: (...fields) => events.push(fields),
         poll: () => events.push(["poll"])
@@ -32,7 +35,7 @@ test("Finder renders structured progress with core wording", () => {
 
 test("idle polling stays paused until a new progress event arrives after a modal", () => {
     const steps = [];
-    const observer = progressObserver(() => ({
+    const observer = loaded.progressObserver(() => ({
         start: () => steps.push("start"), report: (done) => steps.push(done),
         pause: () => steps.push("pause"), poll: () => steps.push("poll")
     }));
@@ -46,7 +49,7 @@ test("idle polling stays paused until a new progress event arrives after a modal
 
 test("identical visible progress does not repaint, and each changed field still does", () => {
     const paints = [];
-    const observer = progressObserver(() => ({
+    const observer = loaded.progressObserver(() => ({
         start: (total) => paints.push(["total", total]), report: (...fields) => paints.push(fields)
     }));
     const preparing = { phase: "progressPreparing", done: 0, total: 2, detail: { index: 1, total: 2, name: "a.png" } };
@@ -63,7 +66,7 @@ test("identical visible progress does not repaint, and each changed field still 
 
 test("Finder records panel factory failures and continues accepting engine progress", () => {
     for (const fault of [new TypeError("broken factory"), null]) {
-        const observer = progressObserver(() => {
+        const observer = loaded.progressObserver(() => {
             throw fault;
         });
             observer.progress({ type: "progress", phase: "progressPreparing", done: 0, total: 1, images: 1 });

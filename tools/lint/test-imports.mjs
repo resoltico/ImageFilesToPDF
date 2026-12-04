@@ -47,11 +47,13 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/lint/workflow-rules.mjs",
     "tools/mutation-report.mjs",
     "tools/native-matrix.mjs",
+    "tools/native-suites.mjs",
     "tools/node-boot.mjs",
     "tools/npm-package.mjs",
     "tools/pure-modules.mjs",
     "tools/release.mjs",
     "tools/release-candidate.mjs",
+    "tools/prepare-candidate.mjs",
     "tools/release-provenance.mjs",
     "tools/scoped-bundle.mjs",
     "tools/tests/unit/fake-repo.cjs"

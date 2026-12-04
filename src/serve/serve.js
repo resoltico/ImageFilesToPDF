@@ -12,14 +12,14 @@ const { message, issueMessage } = require("../core/messages.js");
 const IDENTITY = globalThis.iftpWireIdentity ?? "source";
 const { interactions } = require("./interactions.js");
 
-async function relayClient(queue, messages, protocol) {
+async function relayClient(queue, messages, inputFailed) {
     try {
         for await (const line of messages) {
             const answer = decodeMessage("client", line);
             if (answer.type === "stop") { queue.stop(); }
             else { queue.receive(answer); }
         }
-        if (!protocol.eof()) { throw new Error(message("engineSessionFailed")); }
+        inputFailed(new Error(message("engineSessionFailed")));
     } finally { queue.stop(); }
 }
 
@@ -29,7 +29,8 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
     let fault = null;
     let finishing = false;
     let receipt = null;
-    const incoming = relayClient(queue, read, protocol).catch((error) => { if (!finishing) { fault = error; } });
+    const inputFailed = (error) => { if (!finishing) { fault = error; } };
+    const incoming = relayClient(queue, read, inputFailed).catch(inputFailed);
     try {
         const session = interactions((event) => {
             protocol.accept(event);
@@ -48,6 +49,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
         }
     } finally {
         finishing = true;
+        protocol.accept({ type: "work-closed" });
         read.close();
         await incoming;
         try { commands.close(); }

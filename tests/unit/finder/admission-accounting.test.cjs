@@ -45,12 +45,14 @@ test("an input that named itself and did not resolve is reported", async () => {
         {
             path: "/a/second.jpg",
             name: "second.jpg",
-            reason: "No file or folder exists at this path.", code: "not-a-path", stage: "selection"
+            reason: "No file or folder exists at this path.", code: "not-a-path", stage: "selection",
+            messageId: "selectionMissing", messageParams: { formats: "JPEG, PNG, HEIC, TIFF, WebP or AVIF", name: "second.jpg" }
         },
         {
             path: "/a/third.png",
             name: "third.png",
-            reason: "No file or folder exists at this path.", code: "not-a-path", stage: "selection"
+            reason: "No file or folder exists at this path.", code: "not-a-path", stage: "selection",
+            messageId: "selectionMissing", messageParams: { formats: "JPEG, PNG, HEIC, TIFF, WebP or AVIF", name: "third.png" }
         }
     ]);
 });

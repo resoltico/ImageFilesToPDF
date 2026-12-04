@@ -61,7 +61,9 @@ test("what is kept fits the budget it was given", () => {
     }));
 });
 
-test("no character is cut in half", () => {
+const segmenter = new Intl.Segmenter("en-US", { granularity: "grapheme" });
+
+test("a kept prefix ends at a grapheme boundary", () => {
     // Asserted as whole characters taken from the front, not as a round trip
     // through a buffer: an invalid sequence comes back from one as U+FFFD
     // rather than as damage, so that assertion cannot see the fault it is
@@ -70,7 +72,9 @@ test("no character is cut in half", () => {
     fc.assert(fc.property(CUTTING, ([text, budget]) => {
         const kept = truncateToBytes(text, budget);
 
-        assert.equal(kept, [...text].slice(0, [...kept].length).join(""), JSON.stringify(kept));
+        assert.ok(text.startsWith(kept), JSON.stringify(kept));
+        assert.ok(kept.length === 0 || kept.length === text.length || segmenter.segment(text).containing(kept.length).index === kept.length);
+
     }));
 });
 
@@ -84,7 +88,7 @@ test("as much is kept as the budget allows", () => {
 
     fc.assert(fc.property(SHORT, ([text, budget]) => {
         const kept = truncateToBytes(text, budget);
-        const next = [...text][[...kept].length];
+        const next = segmenter.segment(text).containing(kept.length).segment;
 
         assert.ok(
             trueBytes(kept) + trueBytes(next) > budget,

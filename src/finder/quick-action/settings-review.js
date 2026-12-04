@@ -1,15 +1,12 @@
 "use strict";
+const { message: wording, renderDiagnostic } = require("../../core/messages.js");
 
+const { PDF_MODE } = require("../../core/settings.js");
 const { APP_NAME } = require("../../core/product.js");
-const { plural } = require("../../core/formatting.js");
 const { UserCanceled } = require("../../core/errors.js");
 const { CREATE_BUTTON, CANCEL_BUTTON } = require("./settings-model.js");
 const { PAPER_SIZE, labelOfValue } = require("./settings-model.js");
-const {
-    outputSummary,
-    destinationSummary,
-    PAGE_LAYOUT_NOTE
-} = require("../../core/output-description.js");
+const { destinationSummary } = require("../../core/output-description.js");
 const { basename, dirname } = require("../../core/paths.js");
 const { displayPath } = require("../../core/display-path.js");
 
@@ -41,10 +38,11 @@ function confirmAction(app, message, button, summary = REVIEW_SUMMARY) {
  * instead of something discovered afterwards.
  */
 // The name leads so the reason reads beside it; a deep path follows on its own line.
-function refusalLines(entry) {
-    if (!entry.path) { return `${displayPath(entry.name)}: ${entry.reason}`; }
+function refusalLines(entry, locale) {
+    const reason = renderDiagnostic(entry, displayPath, locale);
+    if (!entry.path) { return `${displayPath(entry.name)}: ${reason}`; }
     const path = entry.path.replace(/(?<=.)\/+$/u, "");
-    return `${displayPath(basename(path))}: ${entry.reason}\nin ${displayPath(dirname(path))}`;
+    return `${displayPath(basename(path))}: ${reason}\nin ${displayPath(dirname(path))}`;
 }
 
 function reviewSelection(app, context) {
@@ -52,9 +50,9 @@ function reviewSelection(app, context) {
 
     if (rejected.length > 0) {
         confirmAction(app, [
-            `Not included:\n${rejected.map(refusalLines).join("\n\n")}`,
-            `Continue with ${plural(context.count, "image")}?`
-        ].join("\n\n"), "Continue", `${plural(rejected.length, "item")} in your selection cannot be included.`);
+            `Not included:\n${rejected.map((entry) => refusalLines(entry, context.locale)).join("\n\n")}`,
+            wording("selectionContinue", { count: context.count }, undefined, context.locale)
+        ].join("\n\n"), "Continue", wording("selectionExcluded", { count: rejected.length }, undefined, context.locale));
     }
 }
 
@@ -64,17 +62,17 @@ function reviewSelection(app, context) {
  * same question the form asks, stated with the answers actually given.
  */
 function confirmSettings(app, settings, context) {
-    const output = context.count > 0
-        ? `Create ${outputSummary(settings.mode, context)}?`
-        : "Create the PDF files?";
+    const modeMessage = settings.mode === PDF_MODE.combined ? "confirmCombined" : "confirmSeparate";
+    const id = context.count > 0 ? modeMessage : "confirmNoPreview";
+    const output = wording(id, { count: context.count }, undefined, context.locale);
 
     confirmAction(app, [
         output,
-        PAGE_LAYOUT_NOTE,
-        `${labelOfValue(PAPER_SIZE, settings.paperSize)}, ${settings.orientation}; ` +
-            `${settings.resolutionLimit} ppi; JPEG quality ${settings.quality}.`,
+        wording("pageLayoutNote", {}, undefined, context.locale),
+        wording("settingsReviewNumbers", { paper: labelOfValue(PAPER_SIZE, settings.paperSize),
+            orientation: settings.orientation, resolutionLimit: settings.resolutionLimit, quality: settings.quality }, undefined, context.locale),
         `Page background: ${settings.background}.`,
-        destinationSummary(context, settings.mode)
+        destinationSummary(context, settings.mode, context.locale)
     ].filter(Boolean).join("\n"), CREATE_BUTTON);
 
     return settings;

@@ -2,19 +2,17 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { Stryker } from "@stryker-mutator/core";
-import { root } from "./repository.mjs";
-import { unitScope, unitTestFiles } from "./pure-modules.mjs";
+import { isEntryPoint, root } from "./repository.mjs";
+import { mutationInputs, runMutation } from "./mutation-run.mjs";
+import { qaEnvironment } from "./qa-environment.mjs";
 import { mutationWeights } from "./mutation-weights.mjs";
 import {
-    assertMutationQuality, digest, mutantKey, mutatorOptions, strykerDependencies, strykerVersion,
-    mutationMetrics, verifyMutationReports, verifyShardReport
+    assertMutationQuality, digest, strykerVersion,
+    mutationMetrics, timeoutMetrics, verifyMutationReports, verifyShardReport
 } from "./mutation-report.mjs";
 
 export { mutantKey, verifyMutationReports } from "./mutation-report.mjs";
 
-const { Instrumenter } = await import(pathToFileURL(strykerDependencies.resolve("@stryker-mutator/instrumenter")).href);
 const shardNames = ["1", "2", "3", "4"];
 const reportFile = "report.json";
 const evidenceFile = "evidence.json";
@@ -59,23 +57,6 @@ function subject() {
     return { ...workflowIdentity(), inputDigest: checkoutDigest(), toolchain: toolchain() };
 }
 
-function scopeOf(patterns) {
-    return fs.globSync(patterns, { cwd: root }).map((file) => file.split(path.sep).join("/")).sort();
-}
-
-async function instrumentedFiles() {
-    const files = scopeOf(unitScope);
-    const specification = files.map((name) => ({ name, mutate: true, content: read(name) }));
-    const log = { debug: () => undefined, info: () => undefined, isDebugEnabled: () => false };
-    const generated = await new Instrumenter(log).instrument(specification, { ignorers: [], ...mutatorOptions });
-    const parsed = new Map(specification.map(({ name, content }) => [name, { source: content, mutants: [] }]));
-    for (const mutant of generated.mutants) {
-        assert.equal(mutant.status, undefined, "The mutation inventory contains an ignored mutant.");
-        parsed.get(mutant.fileName).mutants.push(mutantKey(mutant.fileName, mutant, 1));
-    }
-    return parsed;
-}
-
 function partition(files) {
     const groups = shardNames.map((id) => ({ id, cost: 0, files: new Map() }));
     // Measured files use their observed cumulative duration. New files get
@@ -94,10 +75,9 @@ function partition(files) {
 
 export async function planMutationShards() {
     const evidence = subject();
-    const testSources = new Map(scopeOf(unitTestFiles).map((file) => [file, read(file)]));
-    assert.ok(testSources.size > 0, "The mutation test set is empty.");
-    const shards = partition(await instrumentedFiles());
-    const planDigest = digest(JSON.stringify([...shards].map(([id, files]) => [id, [...files].map(
+    const { files, testSources } = await mutationInputs();
+    const shards = partition(files);
+    const planDigest = digest(JSON.stringify([...shards].map(([id, assigned]) => [id, [...assigned].map(
         ([file, { mutants }]) => [file, mutants.toSorted()]
     )])));
     return { subject: { ...evidence, planDigest }, testSources, shards };
@@ -113,10 +93,7 @@ async function runShard(shard, output, plan) {
     fs.mkdirSync(output, { recursive: true });
     assert.equal(fs.readdirSync(output).length, 0, "Mutation output directory must be empty.");
     const reportPath = path.join(output, reportFile);
-    await new Stryker({
-        mutate: [...files.keys()].sort(), reporters: ["json", "clear-text", "progress"],
-        jsonReporter: { fileName: reportPath }
-    }).runMutationTest();
+    await runMutation(files, { reporters: ["json", "clear-text", "progress"], jsonReporter: { fileName: reportPath } });
     const reportText = fs.readFileSync(reportPath, "utf8");
     const evidence = { subject: plan.subject, shard, reportDigest: digest(reportText) };
     const report = verifyShardReport(plan, { evidence, reportText });
@@ -161,7 +138,8 @@ function verifyDirectory(input, plan) {
         const merged = verifyMutationReports(plan, records);
         keepMergedReport(merged, plan, records);
         const metrics = mutationMetrics(merged);
-        const detected = `${metrics.killed} killed, ${metrics.timeout} timed out`;
+        const { hitLimit, wallOrUnclassified } = timeoutMetrics(merged);
+        const detected = `${metrics.killed} killed, ${hitLimit} hit-limit timeouts, ${wallOrUnclassified} wall or unclassified timeouts`;
         console.log(`Verified ${metrics.totalMutants} mutants across four shards (${detected}), mutation score ${metrics.mutationScore}%.`);
     } catch (error) {
         if (error.report) { keepMergedReport(error.report, plan, records); }
@@ -178,9 +156,14 @@ async function main() {
         "Usage: node tools/mutation-shards.mjs run <1|2|3|4> <output-directory> or verify <download-directory>");
     const output = path.resolve(shardRun ? destination : id);
     process.chdir(root);
+    const inherited = qaEnvironment();
+    for (const name of Object.keys(process.env).filter((key) => inherited[key] === undefined)) {
+        delete process.env[name];
+    }
+    process.env.NODE_DISABLE_COMPILE_CACHE = inherited.NODE_DISABLE_COMPILE_CACHE;
     const plan = await planMutationShards();
     if (shardRun) { await runShard(id, output, plan); }
     else { verifyDirectory(output, plan); }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

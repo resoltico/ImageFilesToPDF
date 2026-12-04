@@ -271,3 +271,24 @@ test("acceptance appends new preference diagnostics once", () => {
     remember(values);
     assert.deepEqual(context.diagnostics, [old, late]);
 });
+
+test("the v1 key offers Cancel or Use Defaults and requires a fresh metadata choice", () => {
+    const old = encode(LAST_RUN);
+    const records = new Map([["lastSettings.v1", old]]);
+    const memory = {
+        recall: (key = "lastSettings.v2") => records.get(key),
+        remember: (text) => records.set("lastSettings.v2", text)
+    };
+    const options = { bridge: null, openMemory: () => memory };
+    const cancelled = acceptingHost();
+    cancelled.displayDialog = (text) => {
+        assert.match(text, /saved PDF settings could not be used/u);
+        return { buttonReturned: "Cancel" };
+    };
+    assert.throws(() => chooseSettings(cancelled, previewContext(1), options), /User canceled/u);
+    assert.deepEqual([...records], [["lastSettings.v1", old]]);
+    const accepted = chooseAndAccept(acceptingHost(), previewContext(1), options);
+    assert.equal(accepted.imageMetadata, "strip");
+    assert.equal(JSON.parse(records.get("lastSettings.v2")).imageMetadata, "strip");
+    assert.equal(records.get("lastSettings.v1"), old);
+});

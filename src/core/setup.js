@@ -9,7 +9,7 @@ const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("./installation-guide.js");
 const MINIMUM_PDFCPU_VERSION = "0.16.4";
 
 function setupIssue(code, wording, params, rendered = params) {
-    return { ...issueMessage(code, "setup", wording, rendered), params };
+    return { ...issueMessage(code, "setup", wording, rendered), params, ...(rendered === params ? {} : { messageParams: rendered }) };
 }
 
 function chosenExecutableIssue(name, path) {

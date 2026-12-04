@@ -52,11 +52,11 @@ test("official pdfcpu version lines need no v prefix", () => {
 
 test("the vipsheader probe image is a one-image PNG", () => {
     const { VIPSHEADER_PROBE_IMAGE } = require("../../../src/backend/preflight.js");
-    const { countPng } = require("../../../src/core/png-count.js");
+    const { inspectPng } = require("../../../src/core/png-count.js");
     const { crc32 } = require("node:zlib");
     const { Buffer } = require("node:buffer");
     const bytes = Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64");
-    assert.equal(countPng({ read: (position, size) => bytes.subarray(position, position + size), checksum: crc32 }, bytes.length), 1);
+    assert.deepEqual(inspectPng({ read: (position, size) => bytes.subarray(position, position + size), checksum: crc32 }, bytes.length), { kind: "still", count: 1 });
 });
 
 test("pdfcpu must be at least the minimum version, part by part", () => {

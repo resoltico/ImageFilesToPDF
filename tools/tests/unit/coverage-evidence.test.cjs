@@ -2,14 +2,18 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { nativeSuiteRequirements } = require("../../native-suites.mjs");
 
 const scope = new Map([["src/pick.js", "yes\nno\n"]]);
 const producers = new Map([
     ["linux", { platform: "linux", arch: "arm64", suite: "linux" }],
     ["windows-console", { platform: "win32", arch: "arm64", suite: "console" }]
 ]);
+const summary = { tests: 2, pass: 1, skipped: 1, fail: 0, cancelled: 0, todo: 0 };
 const record = (producer, subject, ran, facts = producers.get(producer)) => ({
-    producer, subject, facts, coverage: { "src/pick.js": { ran, branches: [0, 4], functions: [] } }
+    producer, subject, facts, run: { id: "abcdef01-6789-4234-8123-123456789abc", subject, producer },
+    suites: nativeSuiteRequirements(facts.suite).map(({ name, reports, cli }) => ({ name, status: 0, tests: Array(reports).fill(summary), cli })),
+    coverage: { "src/pick.js": { ran, branches: [0, 4], functions: [], decisions: [] } }
 });
 
 test("valid, disjoint reports combine and stale overlapping spans are refused before union", async () => {
@@ -46,6 +50,38 @@ test("valid, disjoint reports combine and stale overlapping spans are refused be
     assert.throws(() => nativeGaps([], [], read), /scope is empty/u);
 });
 
+test("a producer must bind the run and successfully complete every scheduled suite", async () => {
+    const { coverageSubject, validateCoverage } = await import("../../coverage-evidence.mjs");
+    const subject = coverageSubject("a".repeat(40), scope);
+    const options = { subject, scope, producers };
+    const linux = record("linux", subject, [[0, 4]]);
+    const windows = record("windows-console", subject, [[4, 7]]);
+    assert.throws(() => validateCoverage([linux, { ...windows, run: linux.run }], options), /coverage run mismatch/u);
+    assert.throws(() => validateCoverage([linux, { ...windows, suites: windows.suites.slice(1) }], options), /native suite completion/u);
+    const failed = { ...windows, suites: [{ ...windows.suites[0], status: 1 }, ...windows.suites.slice(1)] };
+    assert.throws(() => validateCoverage([linux, failed], options), /native suite completion/u);
+    linux.suites.find(({ tests }) => tests.length > 0).tests[0] = { ...summary, tests: 0 };
+    assert.throws(() => validateCoverage([linux, windows], options), /native suite completion/u);
+});
+
+test("the full native CLI step rejects successful records for a restricted or incomplete case set", async () => {
+    const { coverageSubject, validateCoverage } = await import("../../coverage-evidence.mjs");
+    const subject = coverageSubject("a".repeat(40), scope);
+    const options = { subject, scope, producers };
+    const linux = record("linux", subject, [[0, 4]]);
+    const windows = record("windows-console", subject, [[4, 7]]);
+    const [normal] = linux.suites;
+    assert.deepEqual(normal.cli, [{ caseSet: "full", cases: [
+        "exact-destination", "setup", "damage", "formats", "png-counts", "selection", "publication-races", "transport", "cross-volume"
+    ] }]);
+    assert.equal(validateCoverage([linux, windows], options).length, 2);
+    for (const cli of [[], [{ caseSet: "cross-volume", cases: ["cross-volume"] }],
+        [{ caseSet: "full", cases: normal.cli[0].cases.slice(1) }]]) {
+        const short = { ...linux, suites: [{ ...normal, cli }, ...linux.suites.slice(1)] };
+        assert.throws(() => validateCoverage([short, windows], options), /native suite completion/u);
+    }
+});
+
 test("coverage producers come from the matrix and exclude packaging", async () => {
     const { coverageProducers, nativeMatrices } = await import("../../native-matrix.mjs");
     assert.equal(nativeMatrices(false).windows.check.includes("npm"), true);
@@ -53,4 +89,15 @@ test("coverage producers come from the matrix and exclude packaging", async () =
     assert.deepEqual([...coverageProducers().keys()], [
         "linux", "linux-x64", "windows-artifact", "windows-console", "windows-arguments", "windows-cards", "macos-coverage"
     ]);
+});
+
+
+test("a producer cannot report a decision outside the source inventory", async () => {
+    const { coverageSubject, validateCoverage } = await import("../../coverage-evidence.mjs");
+    const subject = coverageSubject("a".repeat(40), scope);
+    const options = { subject, scope, producers };
+    const linux = record("linux", subject, [[0, 4]]);
+    const invalidDecision = record("windows-console", subject, [[4, 7]]);
+    invalidDecision.coverage["src/pick.js"].decisions = [[1, true]];
+    assert.throws(() => validateCoverage([linux, invalidDecision], options), /Invalid native coverage ranges/u);
 });

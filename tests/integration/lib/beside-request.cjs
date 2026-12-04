@@ -8,7 +8,7 @@ function besideRequest(file, inputs) {
     const path = file.startsWith("file:") ? fileURLToPath(file) : file;
     const { timestamp, ...settings } = JSON.parse(fs.readFileSync(path, "utf8"));
     return JSON.stringify({
-        schemaVersion: 1, inputs, destination: { kind: "beside-sources" }, recursive: true, allowPartial: true,
+        schemaVersion: 2, inputs, destination: { kind: "beside-sources" }, recursive: true, allowPartial: true,
         settings: { imageMetadata: "preserve", ...settings },
         ...(settings.mode === "combined" && timestamp !== undefined ? { timestamp } : {})
     });
