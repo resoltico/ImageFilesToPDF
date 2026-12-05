@@ -4,7 +4,7 @@ const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { DESTINATIONS } = require("../core/conversion-request.js");
 const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT } = require("../core/outcomes.js");
-const { TARGET_KIND, TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
+const { TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
 
 const REQUEST_VERSION = 2;
 const REQUEST_CONTRACT = "image-files-to-pdf/request/destination";
@@ -63,7 +63,8 @@ const refusal = record({ code: text, stage: text, path: text, name: text, reason
 const diagnostics = array({ type: "object" });
 const confirmedStates = Object.keys(DOCUMENT_OUTPUT);
 
-const target = record({ kind: { enum: Object.values(TARGET_KIND) }, path });
+// Destination-specific constraints fix the required target kind.
+const target = record({ kind: {}, path });
 const planTarget = record({ ...target.properties, occupancy: { enum: Object.values(TARGET_OCCUPANCY) } });
 
 const document = {

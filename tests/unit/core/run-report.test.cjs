@@ -11,8 +11,8 @@ test.before(() => {
         require("../../../src/core/run-report.js"),
         inspectModule(require.resolve("../../../src/core/run-report.js"), ["describeRejections"]));
 });
-const saved = { state: "saved", sources: ["/photos/a.jpg"], pages: 1, issues: [], output: "/photos/a.pdf" };
-const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, issues: [], recovery: "/Downloads/b.pdf" };
+const saved = { state: "saved", sources: ["/photos/a.jpg"], pages: 1, embeddedSourceMetadata: 0, issues: [], output: "/photos/a.pdf" };
+const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, embeddedSourceMetadata: 0, issues: [], recovery: "/Downloads/b.pdf" };
 
 test("saved, recovered and failed report sections are literal shared text", () => {
     assert.equal(loaded.reportText({ ...runOutcome([saved]), elapsedMs: 1000 }),

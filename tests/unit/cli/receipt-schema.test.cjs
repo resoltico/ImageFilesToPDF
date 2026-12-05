@@ -238,6 +238,8 @@ test("result provenance remains constrained even when conversion is incomplete",
     const failed = { state: "failed", sources: ["/photo.png"], target: { kind: "exact-file", path: "/photo.pdf" }, embeddedSourceMetadata: 0, pages: 0, issues: [] };
     assert.throws(() => assertReceipt({ ...convert, documents: [failed] }));
     assertReceipt({ ...convert, destination: DESTINATION, settings: SETTINGS, documents: [failed] });
+    assert.throws(() => assertReceipt({ ...convert, destination: DESTINATION, settings: SETTINGS,
+        documents: [{ ...failed, pages: 1, embeddedSourceMetadata: 1 }] }));
     assert.throws(() => assertReceipt({ ...convert, documents: [saved()] }));
     for (const settings of [false, {}, { ...SETTINGS, background: "c7dae8" }]) {
         assert.throws(() => assertReceipt({ ...convert, settings, documents: [failed] }));
