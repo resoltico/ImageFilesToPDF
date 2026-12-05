@@ -28,17 +28,6 @@ const POLL_MS = 20;
 const FIXTURE_WATCHDOG_MS = 35000;
 const LATE_OUTPUT = "descendant wrote after direct exit\n";
 
-test("a command that writes more than the output limit is stopped and says why", async () => {
-    const commands = commandSession();
-    try {
-        const result = await commands.request(node("const b = Buffer.alloc(1 << 20, 97); for (let i = 0; i < 10; i += 1) { process.stdout.write(b); } setInterval(() => {}, 1000);"));
-        assert.equal(result.error, "The native command exceeded its output limit.");
-        if (process.platform === "win32") { assert.notEqual(result.status, 0); }
-        else { assert.equal(result.signal, "SIGKILL"); }
-        assert.equal(result.settlement, "uncertain");
-    } finally { commands.close(); }
-});
-
 test("a command that cannot start reports the system's reason", async () => {
     const commands = commandSession();
     try {
@@ -149,6 +138,20 @@ function exited(pid) {
         throw error;
     }
 }
+
+test("the output limit refuses the command and reaps its writer", async () => {
+    const commands = commandSession();
+    const argv = node("process.stdout.write(process.pid + '\\n'); const b = Buffer.alloc(1 << 20, 97); for (let i = 0; i < 10; i += 1) { process.stdout.write(b); } setInterval(() => {}, 1000);");
+    try {
+        const result = await commands.request(argv);
+        assert.equal(result.error, "The native command exceeded its output limit.");
+        assert.equal(result.settlement, "uncertain");
+        assert.throws(() => commandOutput(result, argv, "checking"), (failure) => failure.diagnostic.message === result.error);
+        const pid = Number(result.stdout.split("\n", 1)[0]);
+        assert.ok(Number.isInteger(pid) && pid > 1);
+        await waitFor(() => exited(pid), "the output writer exiting");
+    } finally { await commands.close(); }
+});
 
 const HOLD_OUTPUT = `
     const fs = require("node:fs");
