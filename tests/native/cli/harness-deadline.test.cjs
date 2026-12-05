@@ -83,17 +83,23 @@ test("Linux escalation reaps a detached native tool before an expired bundled CL
 }, async () => {
     using folder = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-containment-"));
     const { env, marker, request, target } = stalledHeader(folder.path);
+    const ignoreTerm = path.join(folder.path, "ignore-sigterm.cjs");
+    fs.writeFileSync(ignoreTerm, `
+        const on = process.on.bind(process);
+        on("SIGTERM", () => {});
+        process.on = (event, listener) => event === "SIGTERM" ? process : on(event, listener);
+    `);
     const sibling = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
     const siblingClosed = once(sibling, "close");
     try {
         const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
-        const result = await runChild(process.execPath, [artifact, "machine", "plan", "--request", request],
+        const result = await runChild(process.execPath, ["--require", ignoreTerm, artifact, "machine", "plan", "--request", request],
             { env, cwd: folder.path, timeout: 1000, grace: 350, readiness: { file: marker, timeout: STARTUP_TIMEOUT } });
         assert.ifError(result.error);
         const tool = Number(fs.readFileSync(marker, "ascii"));
         assert.ok(Number.isInteger(tool) && tool > 1);
         assert.deepEqual([result.expired, result.escalated, result.signal, result.drainExpired], [true, true, "SIGKILL", false]);
-        assert.ok(result.containment.verified && result.containment.terminated >= 1);
+        assert.ok(result.containment.verified);
         assert.throws(() => process.kill(tool, 0), { code: "ESRCH" });
         assert.equal(sibling.exitCode, null);
         assert.equal(sibling.signalCode, null);

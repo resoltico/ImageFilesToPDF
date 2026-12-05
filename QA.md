@@ -340,6 +340,16 @@ variable detail must be selectable and scrollable.
 
 ## Platform helpers and recovery
 
+Native command controls use inert processes to verify Stop, deadlines and
+cleanup after an abrupt engine exit. The non-raster admission check witnesses
+whether a native reader received a source path.
+
+The macOS JPEG regression compares conversion with libvips' own
+`fail-on=warning` result for the synthetic
+[decoder warning fixture](tests/integration/fixtures/jpeg-warning-not-forwarded.jpg).
+MozJPEG 4.1.5's `djpeg` reports extraneous scan data for this fixture. Homebrew
+libvips 8.18.8 can decode it without reporting the warning.
+
 The engine uses one persistent PowerShell helper on Windows and one persistent
 osascript helper on macOS. The Windows process-budget check counts process
 starts during a 20-image separate run. Native lifecycle checks cover Ctrl+C,

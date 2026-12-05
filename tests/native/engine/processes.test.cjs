@@ -28,22 +28,15 @@ const POLL_MS = 20;
 const FIXTURE_WATCHDOG_MS = 35000;
 const LATE_OUTPUT = "descendant wrote after direct exit\n";
 
-test("a command that writes more than the output limit is stopped and says why", async () => {
-    const commands = commandSession();
-    try {
-        const result = await commands.request(node("const b = Buffer.alloc(1 << 20, 97); for (let i = 0; i < 10; i += 1) { process.stdout.write(b); } setInterval(() => {}, 1000);"));
-        assert.equal(result.error, "The native command exceeded its output limit.");
-        assert.equal(result.signal, "SIGKILL");
-        assert.equal(result.settlement, "uncertain");
-    } finally { commands.close(); }
-});
-
 test("a command that cannot start reports the system's reason", async () => {
     const commands = commandSession();
     try {
         const result = await commands.request([path.join(path.dirname(process.execPath), "no-such-command")]);
         assert.match(result.error, /ENOENT/u);
         assert.equal(result.settlement, "settled");
+        const missingParent = await commands.request([path.join(path.dirname(process.execPath), "no-such-parent", "no-such-command")]);
+        assert.match(missingParent.error, /ENOENT/u);
+        assert.equal(missingParent.settlement, "settled");
     } finally { commands.close(); }
 });
 
@@ -51,7 +44,7 @@ test("a native command receives explicit environment values in its spawned child
     const commands = commandSession();
     try {
         const argv = node("process.stdout.write(process.env.IFTP_NATIVE_WITNESS)");
-        const result = await commands.request(argv, { detached: false, env: { IFTP_NATIVE_WITNESS: "child witness" } });
+        const result = await commands.request(argv, { env: { IFTP_NATIVE_WITNESS: "child witness" } });
         assert.equal(commandOutput(result, argv, "testing"), "child witness");
         assert.equal(result.settlement, "settled");
     } finally { commands.close(); }
@@ -61,6 +54,7 @@ test("a native command receives explicit environment values in its spawned child
 function freshProcesses() {
     const file = require.resolve("../../../src/engine/processes.js");
     delete require.cache[file];
+    delete require.cache[require.resolve("../../../src/engine/command-host.js")];
     return require("../../../src/engine/processes.js");
 }
 
@@ -68,10 +62,13 @@ test("a command that runs past its deadline is stopped", async (context) => {
     context.mock.timers.enable({ apis: ["setTimeout"] });
     const commands = freshProcesses().commandSession();
     try {
-        const pending = commands.request(node("setInterval(() => {}, 1000);"));
-        context.mock.timers.tick(900000);
+        const argv = node("setInterval(() => {}, 1000);");
+        const pending = commands.request(argv, { timeoutMs: 2000 });
+        context.mock.timers.tick(2000);
         const result = await pending;
         assert.equal(result.error, "The native command timed out.");
+        assert.equal(result.cause, "timeout");
+        assert.throws(() => commandOutput(result, argv, "checking"), (failure) => failure.issues[0].code === "native-timeout");
     } finally { commands.close(); }
 });
 
@@ -95,6 +92,7 @@ test("the session handles Ctrl+C and POSIX termination, and removes only its own
             process.emit(signal);
             assert.equal(commands.stopped(), true);
             assert.throws(() => commands.checkpoint(), { name: "UserCanceled" });
+            assert.throws(() => commands.request(node("")), { name: "UserCanceled" });
         } finally { commands.close(); }
         assert.deepEqual(listeners(), before);
     }
@@ -129,12 +127,31 @@ async function waitFor(check, description) {
 }
 
 function exited(pid) {
-    try { process.kill(pid, 0); return false; }
+    try {
+        process.kill(pid, 0);
+        if (process.platform !== "linux") { return false; }
+        const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+        return stat[stat.lastIndexOf(")") + 2] === "Z";
+    }
     catch (error) {
-        if (error.code === "ESRCH") { return true; }
+        if (error.code === "ESRCH" || error.code === "ENOENT") { return true; }
         throw error;
     }
 }
+
+test("the output limit refuses the command and reaps its writer", async () => {
+    const commands = commandSession();
+    const argv = node("process.stdout.write(process.pid + '\\n'); const b = Buffer.alloc(1 << 20, 97); for (let i = 0; i < 10; i += 1) { process.stdout.write(b); } setInterval(() => {}, 1000);");
+    try {
+        const result = await commands.request(argv);
+        assert.equal(result.error, "The native command exceeded its output limit.");
+        assert.equal(result.settlement, "uncertain");
+        assert.throws(() => commandOutput(result, argv, "checking"), (failure) => failure.diagnostic.message === result.error);
+        const pid = Number(result.stdout.split("\n", 1)[0]);
+        assert.ok(Number.isInteger(pid) && pid > 1);
+        await waitFor(() => exited(pid), "the output writer exiting");
+    } finally { await commands.close(); }
+});
 
 const HOLD_OUTPUT = `
     const fs = require("node:fs");
@@ -160,6 +177,9 @@ const START_HOLDER = `
     const fs = require("node:fs");
     const path = require("node:path");
     const child = spawn(process.execPath, ["-e", process.argv[1], process.argv[2]], { stdio: ["ignore", 1, "ignore"] });
+    const leader = path.join(process.argv[2], "leader");
+    fs.writeFileSync(leader + ".new", String(process.pid));
+    fs.renameSync(leader + ".new", leader);
     child.on("error", (error) => { throw error; });
     setInterval(() => {
         if (fs.existsSync(path.join(process.argv[2], "exit"))) { process.exit(0); }
@@ -191,11 +211,12 @@ function observeChild(context) {
 }
 
 async function inheritedPipeEvidence(folder, observation) {
-    const terminal = once(observation.child, "exit");
+    const terminal = once(observation.child, "message");
     const descendant = await readWitness(folder, "ready");
     try {
         fs.writeFileSync(path.join(folder, "exit"), "");
-        assert.deepEqual(await terminal, [0, null]);
+        const [{ outcome }] = await terminal;
+        assert.deepEqual(outcome, { status: 0, signal: null });
         const aliveAfterDirectExit = !exited(descendant);
         if (aliveAfterDirectExit && !observation.closed) {
             fs.writeFileSync(path.join(folder, "write"), "");
@@ -259,6 +280,7 @@ test("the drain deadline retains collected output and refuses uncertain writes o
     context.mock.timers.enable({ apis: ["setTimeout"] });
     const child = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough() });
     child.unref = context.mock.fn();
+    child.kill = context.mock.fn();
     context.mock.method(childProcess, "spawn", () => child);
     const commands = freshProcesses().commandSession();
     try {
@@ -291,9 +313,9 @@ test("a killed command with no close acknowledgement retains its original failur
     context.mock.method(childProcess, "spawn", () => child);
     const commands = freshProcesses().commandSession();
     try {
-        const response = commands.request(node(""));
+        const response = commands.request(node(""), { timeoutMs: 2000 });
         child.stderr.write("prior evidence");
-        context.mock.timers.tick(900000);
+        context.mock.timers.tick(2000);
         assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);
         assert.equal(child.stdout.destroyed, false);
         context.mock.timers.tick(DRAIN_MS - 1);
@@ -301,7 +323,7 @@ test("a killed command with no close acknowledgement retains its original failur
         context.mock.timers.tick(1);
         const result = await response;
         assert.deepEqual(result, {
-            status: null, signal: null, error: "The native command timed out.",
+            status: null, signal: null, error: "The native command timed out.", cause: "timeout",
             settlement: "uncertain", stdout: "", stderr: "prior evidence"
         });
         assert.ok(child.stdout.destroyed && child.stderr.destroyed);
@@ -331,4 +353,46 @@ test("late output overflow preserves the first error and the existing drain dead
             settlement: "uncertain", stdout: "", stderr: "" });
         assert.equal(child.stdout.destroyed, true);
     } finally { commands.close(); }
+});
+
+test("Stop kills the running command and its native child", { timeout: 15000 }, async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-native-stop-"));
+    const commands = commandSession();
+    const argv = [...node(START_HOLDER), HOLD_OUTPUT, scratch.path];
+    const pending = commands.request(argv);
+    const descendant = await readWitness(scratch.path, "ready");
+    const leader = await readWitness(scratch.path, "leader");
+    try {
+        commands.requestStop();
+        const result = await pending;
+        assert.throws(() => commandOutput(result, argv, "checking"), { name: "UserCanceled" });
+        await waitFor(() => exited(leader) && exited(descendant), "both native processes exiting");
+    } finally {
+        for (const pid of [leader, descendant]) { if (!exited(pid)) { process.kill(pid, "SIGKILL"); } }
+        await commands.close();
+    }
+});
+
+test("an abrupt engine exit leaves no running command or native child", { timeout: 15000 }, async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-native-crash-"));
+    const engine = childProcess.spawn(process.execPath, ["-e", `
+        const { commandSession } = require(process.argv[1]);
+        const commands = commandSession();
+        void commands.request([process.execPath, "-e", ...process.argv.slice(2)]);
+    `, require.resolve("../../../src/engine/processes.js"), START_HOLDER, HOLD_OUTPUT, scratch.path], { stdio: "ignore" });
+    const terminal = once(engine, "close");
+    try {
+        const descendant = await readWitness(scratch.path, "ready");
+        const leader = await readWitness(scratch.path, "leader");
+        try {
+            engine.kill("SIGKILL");
+            await terminal;
+            await waitFor(() => exited(leader) && exited(descendant), "both native processes exiting after the engine");
+        } finally {
+            for (const pid of [leader, descendant]) { if (!exited(pid)) { process.kill(pid, "SIGKILL"); } }
+        }
+    } finally {
+        if (engine.exitCode === null && engine.signalCode === null) { engine.kill("SIGKILL"); }
+        await terminal;
+    }
 });

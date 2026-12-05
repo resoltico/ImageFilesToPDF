@@ -12,7 +12,8 @@ function sourceIssue(code, facts = {}, diagnostic = null) {
         unreadable: facts.unavailable ? "sourceUnavailable" : "sourcePermissionDenied",
         empty: "sourceEmpty",
         unexaminable: "sourceUnexaminable",
-        "not-an-image": "sourceNotImage",
+        "native-timeout": "sourceInspectionTimedOut",
+        "not-an-image": "sourceUnsupportedContent",
         "unsupported-content": "sourceUnsupportedContent",
         "multiple-images": Number.isSafeInteger(facts.pages) && facts.pages > 1 ? "sourceMultipleImages" : "sourceImageSequence",
         damaged: "sourceDamaged",
@@ -26,7 +27,7 @@ function sourceIssue(code, facts = {}, diagnostic = null) {
     };
     if (!Object.hasOwn(messages, code)) { throw new Error("Unknown source issue code."); }
     const params = { ...code === "multiple-images" ? { pages: facts.pages } : {},
-        ...code === "unsupported-content" ? { formats: supportedFormatList() } : {},
+        ...messages[code] === "sourceUnsupportedContent" ? { formats: supportedFormatList() } : {},
         ...Object.hasOwn(INSPECTION_BUDGETS, code) ? { limit: INSPECTION_BUDGETS[code] } : {} };
     return { ...issueMessage(code, "inspection", messages[code], params), ...(diagnostic ? { diagnostic } : {}) };
 }

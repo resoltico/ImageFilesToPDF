@@ -182,9 +182,9 @@ function createConversionFixture(options = {}) {
     const sources = {
         facts: (path) => ({ identity: path, version: "1", size: String(facts(path).size) }),
         readable: (path) => files.has(path),
-        capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: [] }; },
+        capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: fixture.prefix ?? [0xff, 0xd8, 0xff] }; },
         verifyCaptured: () => undefined,
-        prefix: () => [], pictures: (unused, image) => pictureFixture(fixture, image), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
+        prefix: () => fixture.prefix ?? [0xff, 0xd8, 0xff], pictures: (unused, image) => pictureFixture(fixture, image), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
     };
     return Object.assign(fixture, { operations, storage: workspaceStorage(files, put), publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupied } });
 }

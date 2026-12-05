@@ -64,15 +64,13 @@ function injectHandleFailure(handle, kind) {
 
 if (IFTP_TEST_HANDLE) {
     const { open } = fs.promises;
-    let inputOpens = 0;
     let captureOpen = false;
     fs.promises.open = async (file, flags, ...args) => {
+        const capture = target(file) && new Error().stack.includes("Object.capture");
         const handle = await open(file, flags, ...args);
         if (target(file)) {
-            inputOpens += 1;
-            // A PNG is opened first for inspection and again for the actual capture.
-            captureOpen = inputOpens === 2;
-            if (inputOpens === 1 && IFTP_TEST_HANDLE === "inspect") { injectHandleFailure(handle, "inspect"); }
+            captureOpen = capture;
+            if (!captureOpen && IFTP_TEST_HANDLE === "inspect") { injectHandleFailure(handle, "inspect"); }
             if (captureOpen && IFTP_TEST_HANDLE === "input") { injectHandleFailure(handle, "input"); }
         }
         if (flags === "wx" && captureOpen && IFTP_TEST_HANDLE === "output" && path.basename(file) === "input-0") {

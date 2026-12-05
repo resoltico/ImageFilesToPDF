@@ -32,7 +32,7 @@ async function verifyPage(job, imageFile, { captured, facts }) {
     const placement = calculatePlacement(job.geometry, source);
     const pass = job.settings.imageMetadata !== "strip" && canPassThrough(source, placement);
     if (pass) {
-        try { await job.conversion.checkDecode(captured.path); }
+        try { await job.conversion.checkDecode(captured.path, source); }
         catch (error) { preparationFailure(error, imageFile); }
         job.sources.verifyCaptured(captured);
     }
@@ -65,7 +65,7 @@ function beginPagePreparation(job, imageFile, index) {
             job.sources.verifyCaptured(verified.captured);
             if (verified.pass) {
                 ownsCapture = false;
-                return Promise.resolve({ path: capturedPath, placement: verified.placement, encoding: "jpeg" });
+                return Promise.resolve({ path: capturedPath, placement: verified.placement, encoding: "jpeg", primaryEnd: verified.source.primaryEnd });
             }
             return encodePage(job, imageFile, index, verified);
         },

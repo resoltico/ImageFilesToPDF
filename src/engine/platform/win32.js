@@ -19,7 +19,7 @@ function windowsNative(commands) {
             native ??= helperSession(executable, windowsHelperArgs(), { detached: false, validate: windowsReply });
             return await native.request({ type, ...values });
         } catch (error) {
-            if (type !== "move" && commands.stopped()) { throw new UserCanceled(); }
+            if (!["move", "releaseCommand"].includes(type) && commands.stopped()) { throw new UserCanceled(); }
             throw error;
         }
     }
@@ -42,6 +42,8 @@ function windowsNative(commands) {
         hidden: (file) => value("hidden", { path: path.win32.toNamespacedPath(file) }),
         downloads: () => value("downloads"),
         startTime: (pid) => value("startTime", { pid }),
+        protectCommand: (pid) => value("protectCommand", { pid }),
+        releaseCommand: (pid) => value("releaseCommand", { pid }),
         hydrateCloudFile: (file) => value("hydrateCloudFile", { path: path.win32.toNamespacedPath(file) }),
         privateDirectory: (file) => value("privateDirectory", { path: path.win32.normalize(file) }),
         move: (from, to) => ask("move", { from: path.win32.toNamespacedPath(from), to: path.win32.toNamespacedPath(to) }),

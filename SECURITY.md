@@ -65,7 +65,7 @@ Finder and the CLI default to `strip`, which re-encodes eligible JPEGs at the se
 quality without copying source EXIF, GPS, XMP, IPTC or comments. With
 `preserve`, an upright standard-range RGB JPEG without
 an embedded color profile and within the resolution limit is embedded byte
-for byte, including its metadata. Images requiring normalization are
+for byte through its primary end-of-image marker, including its metadata. Images requiring normalization are
 re-encoded without source metadata. Ultra HDR JPEGs are normalized to
 their SDR base image. Qualifying container data and decoder metadata on the captured bytes rules out multiple primary images before rendering or pass-through.
 
@@ -75,7 +75,16 @@ require an explicit choice to use defaults. Cancel leaves the record in place.
 
 ## Commands and trust
 
+The engine matches a supported raster signature before a native tool reads a
+source. Source-reading libvips commands block untrusted loaders. The engine
+allows its own private libvips intermediates to be read by the native loader.
+Decoder warnings that libvips reports count as damage. A damaged JPEG can
+still pass when libvips does not report its decoder warning.
+
 The Node engine passes native arguments directly to the installed executable.
+Commands run in POSIX process groups or Windows Job Objects that bound their
+lifetime to the engine. Stop and command deadlines end the group or job.
+The engine retains private files when it cannot confirm that a writer settled.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts

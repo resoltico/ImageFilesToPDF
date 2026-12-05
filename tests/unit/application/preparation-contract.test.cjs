@@ -101,6 +101,16 @@ test("successful pass-through owns a verified private JPEG copy after full decod
     ]);
 });
 
+test("pass-through carries the verified primary JPEG boundary into the page", async () => {
+    const host = createConversionFixture({ files: ["/source.jpg"] });
+    Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
+    host.sources.pictures = () => ({ kind: "still", count: 1, frame: { width: 64, height: 48, channels: 3 }, primaryEnd: 742 });
+    const job = makeJob(host);
+    const source = imageOf("/source.jpg");
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48, primaryEnd: 742 });
+    assert.equal((await preparePage(job, source, 0)).primaryEnd, 742);
+});
+
 test("decoder failure abandons the incomplete page and reports source and stage", async () => {
     const host = createConversionFixture({ files: ["/source.png"] });
     const job = makeJob(host);

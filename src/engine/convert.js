@@ -13,7 +13,6 @@ const { IssueError, OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { WINDOWS, resolvedSource, outputName, toolPath, resolvedPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
-const { windowsNative } = require("./platform/win32.js");
 const { destinationOperations } = require("./publication.js");
 const { workspaceStore } = require("./workspaces.js");
 const { commandOutput } = require("./processes.js");
@@ -53,7 +52,7 @@ async function writePdf(storage, { path, geometry, expected }, checkpoint, produ
 }
 
 function configure(commands, verifiedPathText) {
-    const windows = WINDOWS ? windowsNative(commands) : null;
+    const windows = WINDOWS ? commands.windows : null;
     const mac = platform === "darwin" ? darwinHelper() : null;
     const files = localFilesystem(windows, mac, commands.checkpoint);
     let storage = null;
@@ -63,7 +62,7 @@ function configure(commands, verifiedPathText) {
         windows && { move: (from, to) => writer(() => windows.move(from, to)) });
 
     return {
-        close: () => (mac ?? windows)?.close(),
+        close: () => mac?.close(),
         capabilities: () => ({ ...files, ...destination }),
         async openStorage() {
             storage = await workspaceStore(files, commands, windows);
@@ -76,9 +75,9 @@ function configure(commands, verifiedPathText) {
             checkpoint: commands.checkpoint,
             writePdf: (path, geometry, expected, produce) => writePdf(storage, { path, geometry, expected }, commands.checkpoint, produce),
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
-            async run(argv, label, { readOnly = false, env }) {
+            async run(argv, label, { readOnly = false, env, timeoutMs }) {
                 commands.checkpoint();
-                const request = (args) => commands.request(args, { env });
+                const request = (args) => commands.request(args, { env, timeoutMs });
                 const result = await (readOnly ? request(argv) : storage.command(argv, request));
                 return commandOutput(result, argv, label, readOnly);
             },

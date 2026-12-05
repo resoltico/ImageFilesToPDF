@@ -104,7 +104,7 @@ installing and removing the action.
    exact-name conflict requires correction. Conversion checks the final names
    again.
 5. Progress shows the current image during preparation and the PDF phase during
-   writing, validation and saving. **Stop** takes effect at the next safe point
+   writing, validation and saving. **Stop** interrupts a running native command
    and keeps every PDF already saved.
 6. Completion lists what was saved, where, and anything that failed.
    **Show in Finder** reveals every saved or recovered PDF; **Details** shows
@@ -144,13 +144,15 @@ content. A typed background color may use either case and an optional `#`.
 
 ## Images and PDFs
 
-Supported formats are JPEG, PNG, HEIC/HEIF, TIFF, WebP and AVIF. Selection requires
-a supported filename extension; animated containers are refused even when they contain one frame. The decoded content decides the format and need
-not match that extension, so a PNG named `photo.jpg` is accepted as PNG. The
-content must be one still image that the installed vips can decode. Animated and multi-image files, vectors, documents, camera RAW,
-empty files and damaged images are refused, with the reason. JPEG decoder
-warnings count as damage. HDR JPEG photos are
-converted as standard-range images, without their gain maps.
+Supported formats are JPEG, PNG, HEIC/HEIF, TIFF, WebP and AVIF. Selection
+requires a supported filename extension and one decodable still image. The
+content need not match the extension, so a PNG named `photo.jpg` is accepted as
+PNG. The engine checks the raster signature before passing a source to libvips.
+It refuses documents, vectors, camera RAW, empty files, damaged images and
+animated containers, including one-frame animations. Decoder warnings that
+libvips reports count as damage. JPEG data after the primary end-of-image marker
+is ignored unless it belongs to a verified MPF index. HDR JPEGs are converted
+to standard range without their gain maps.
 
 Selected folders are searched recursively. The search skips dot-hidden and
 macOS-hidden entries,
@@ -158,7 +160,7 @@ packages, links and regular files with unsupported names. It reports visible
 pipes, sockets and devices, and entries it cannot read or examine. A
 hidden image or folder selected directly is assessed. A selected link or
 package is refused. Overlapping selections, case aliases and hard links are
-deduplicated by identity. Preview and completion list duplicates and skipped
+deduplicated by identity before content inspection. Preview and completion list duplicates and skipped
 entries. Pages follow the full path in natural order, so `2` comes before
 `10`, whatever order the items were selected in.
 

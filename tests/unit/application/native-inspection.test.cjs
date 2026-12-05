@@ -9,6 +9,7 @@ const { OperationError } = require("../../../src/core/errors.js");
 
 const TOOL = "/tools/vipsheader";
 const tools = { vipsheader: TOOL };
+const JPEG_PREFIX = Buffer.from("ffd8ff", "hex");
 const jpeg = "/images/one.jpg";
 const png = "/images/two.png";
 const another = "/images/three.jpg";
@@ -33,7 +34,7 @@ function fixture(paths, options = {}) {
         facts: (path) => ({ identity: path, version: "1", size: "30" }),
         readable: () => true,
         verifyCaptured: () => undefined,
-        prefix: options.prefix,
+        prefix: options.prefix ?? ((file) => file.endsWith(".png") ? Buffer.from("89504e470d0a1a0a", "hex") : JPEG_PREFIX),
         pictures: options.pictures ?? (() => ({ kind: "still", count: 1 })),
         pngPictures(path) { counts.push(path); return options.pngPictures ? options.pngPictures() : { kind: "still", count: 1 }; }
     };
@@ -109,12 +110,12 @@ test("header faults and content refusals retain their types, command and diagnos
         path: jpeg, name: "one.jpg", code: "damaged", stage: "inspection", reason: "This image is damaged or incomplete.", messageId: "sourceDamaged", messageParams: {},
         diagnostic: { detail: "truncated data", message: "Decoder diagnostic", command: "native header output" }
     });
-    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(bad.operations, tools), sources: bad.sources }, { path: jpeg }, "/selected.jpg"),
+    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(bad.operations, tools), sources: bad.sources }, { path: jpeg, prefix: JPEG_PREFIX }, "/selected.jpg"),
         (error) => error.message === "/selected.jpg: This image is damaged or incomplete." && error.issues[0].source === "/selected.jpg");
 
     const fault = new TypeError("unexpected port failure");
     const broken = fixture([jpeg], { read() { throw fault; } });
-    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(broken.operations, tools), sources: broken.sources }, { path: jpeg }, jpeg), (error) => error === fault);
+    await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(broken.operations, tools), sources: broken.sources }, { path: jpeg, prefix: JPEG_PREFIX }, jpeg), (error) => error === fault);
 });
 
 test("unknown-format admission reads a bounded prefix tied to the same observed file", async () => {
@@ -130,11 +131,45 @@ test("unknown-format admission reads a bounded prefix tied to the same observed 
         }
     });
     const result = await inspect();
-    assert.deepEqual(checked, inputs.map((file) => [file, file, "1"]));
+    assert.deepEqual(checked.slice(0, inputs.length), inputs.map((file) => [file, file, "1"]));
     assert.deepEqual(result.rejected.map(({ path, code }) => [path, code]), [
-        [inputs[0], "damaged"], [inputs[1], "not-an-image"], [inputs[2], "unexaminable"]
+        [inputs[0], "damaged"], [inputs[1], "unsupported-content"], [inputs[2], "unexaminable"]
     ]);
     assert.deepEqual(result.images, []);
+});
+
+test("non-raster content never becomes an argument to a native reader", async () => {
+    const { inspect, commands } = fixture([jpeg], {
+        prefix: () => Buffer.from("Plain text in a file named .jpg"),
+        read() { assert.fail("A native reader received a non-raster source."); }
+    });
+    const result = await inspect();
+    assert.deepEqual(result.rejected.map(({ code }) => code), ["unsupported-content"]);
+    assert.deepEqual(commands, []);
+});
+
+test("an unreadable signature does not prevent inspection of a readable sibling", async () => {
+    const { inspect, commands } = fixture([jpeg, png], {
+        prefix(file) {
+            if (file === jpeg) { throw new OperationError("Signature read failed."); }
+            return Buffer.from("89504e470d0a1a0a", "hex");
+        },
+        read: (flag, args) => headers(args)
+    });
+    const result = await inspect();
+    assert.deepEqual(result.rejected.map(({ path, code }) => [path, code]), [[jpeg, "unexaminable"]]);
+    assert.deepEqual(result.images.map(({ path }) => path), [png]);
+    assert.deepEqual(commands, [["checking image headers", TOOL, "-a", png]]);
+});
+
+test("a timed-out native reader refuses the source without trying scalar probes", async () => {
+    const { inspect, commands } = fixture([jpeg], {
+        read() { throw new OperationError("Native command took too long.", { issues: [{ code: "native-timeout" }] }); }
+    });
+    const { rejected } = await inspect();
+    assert.deepEqual(rejected.map(({ code, reason }) => [code, reason]),
+        [["native-timeout", "Checking this image took too long."]]);
+    assert.deepEqual(commands.map(([, , option]) => option), ["-a", "-a"]);
 });
 
 test("unknown-format capture inspection classifies the already captured bytes", async () => {
@@ -159,8 +194,9 @@ test("inspection reports JPEG header budget exhaustion and confirms frame agreem
         { width: 64, height: 49, channels: 3 }, { width: 64, height: 48, channels: 1 }
     ];
     for (const [index, frame] of frames.entries()) {
-        const { images } = await fixture([jpeg], { read, pictures: () => ({ kind: "still", count: 1, frame }) }).inspect();
+        const { images } = await fixture([jpeg], { read, pictures: () => ({ kind: "still", count: 1, frame, primaryEnd: 28 }) }).inspect();
         assert.equal(images[0].admission.image.pdfJpeg, index === 0 ? true : undefined);
+        assert.equal(images[0].admission.image.primaryEnd, 28);
     }
 });
 

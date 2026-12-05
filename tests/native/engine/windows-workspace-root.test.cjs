@@ -5,12 +5,12 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { Buffer } = require("node:buffer");
 const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { setTimeout } = require("node:timers/promises");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { windowsHelperArgs } = require("../../../src/engine/platform/windows-helper.js");
+const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
 const onWindows = process.platform === "win32";
 
@@ -64,12 +64,11 @@ test("Windows verifies existing private roots across helper instances and refuse
     });
 
 function interruptionArgs(marker) {
-    const args = windowsHelperArgs();
-    const original = Buffer.from(args.at(-1), "base64").toString("utf16le");
+    const { WINDOWS_HELPER } = inspectModule(require.resolve("../../../src/engine/platform/windows-helper.js"), ["WINDOWS_HELPER"]);
     const point = "    [ImageFilesToPDFNative]::EnsureDirectory($p, $descriptor.GetSecurityDescriptorBinaryForm())";
-    assert.ok(original.includes(point));
+    assert.ok(WINDOWS_HELPER.includes(point));
     const pause = `\n    [IO.File]::WriteAllText(${literal(marker)}, 'created')\n    Start-Sleep -Seconds 90`;
-    return [...args.slice(0, -1), Buffer.from(original.replace(point, point + pause), "utf16le").toString("base64")];
+    return windowsHelperArgs(WINDOWS_HELPER.replace(point, point + pause));
 }
 
 test("Windows can resume after the creating process is interrupted before privacy verification", { skip: !onWindows, timeout: 60000 }, async (context) => {

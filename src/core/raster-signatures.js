@@ -2,6 +2,8 @@
 
 const SIGNATURE_BYTES = 12;
 const WEBP_TAG_OFFSET = 8;
+const FILE_TYPE_OFFSET = 4;
+const MAJOR_BRAND_OFFSET = 8;
 /* eslint-disable no-magic-numbers -- The format specifications define these byte sequences. */
 const PNG_SIGNATURE = Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const REQUIRED_SIGNATURES = [
@@ -9,8 +11,11 @@ const REQUIRED_SIGNATURES = [
     [[0, [0xff, 0xd8, 0xff]]],
     [[0, [0x49, 0x49, 0x2a, 0x00]]],
     [[0, [0x4d, 0x4d, 0x00, 0x2a]]],
+    [[0, [0x49, 0x49, 0x2b, 0x00]]],
+    [[0, [0x4d, 0x4d, 0x00, 0x2b]]],
     [[0, [0x52, 0x49, 0x46, 0x46]], [WEBP_TAG_OFFSET, [0x57, 0x45, 0x42, 0x50]]]
 ];
+const HEIF_BRANDS = ["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "avif", "avis"];
 const PDF_JPEG_FRAME_MARKERS = Object.freeze([0xc0, 0xc1, 0xc2]);
 const JPEG_FRAME_FIELDS = 6;
 const JPEG_SEGMENT_LENGTH_FIELD = 2;
@@ -28,10 +33,13 @@ function pdfJpegFrame(bytes) {
 
 /* eslint-enable no-magic-numbers */
 
-function unknownFormatCode(prefix) {
+function hasRasterSignature(prefix) {
     const recognized = REQUIRED_SIGNATURES.some((signature) => signature.every(([offset, bytes]) =>
         bytes.every((byte, index) => prefix[offset + index] === byte)));
-    return recognized ? "damaged" : "not-an-image";
+    if (recognized) { return true; }
+    const type = String.fromCharCode(...prefix.slice(FILE_TYPE_OFFSET, MAJOR_BRAND_OFFSET));
+    const brand = String.fromCharCode(...prefix.slice(MAJOR_BRAND_OFFSET, SIGNATURE_BYTES));
+    return type === "ftyp" && HEIF_BRANDS.includes(brand);
 }
 
-module.exports = { PNG_SIGNATURE, SIGNATURE_BYTES, pdfJpegFrameLength, pdfJpegFrame, unknownFormatCode };
+module.exports = { PNG_SIGNATURE, SIGNATURE_BYTES, pdfJpegFrameLength, pdfJpegFrame, hasRasterSignature };

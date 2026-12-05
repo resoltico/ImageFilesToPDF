@@ -18,7 +18,7 @@ const DECLARED_FILES = [
     "src/serve/dialogue.js",
     "src/serve/interactions.js"
 ];
-const VALUE_MODULES = new Set(["node:buffer", "node:path"]);
+const VALUE_MODULES = new Set(["node:buffer", "node:path", "node:zlib"]);
 const HOST_GLOBALS = new Set(["process", "globalThis", "fetch", "setTimeout", "setInterval", "setImmediate", "Application", "ObjC", "$"]);
 
 /*

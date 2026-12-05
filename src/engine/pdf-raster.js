@@ -85,9 +85,9 @@ async function jpeg(handle, size, checkpoint) {
 }
 /* eslint-enable no-magic-numbers */
 
-async function pdfRaster(handle, { encoding, placement }, checkpoint) {
+async function pdfRaster(handle, { encoding, placement, primaryEnd }, checkpoint) {
     const { size } = await handle.stat();
-    const raster = await (encoding === "jpeg" ? jpeg : png)(handle, size, checkpoint);
+    const raster = await (encoding === "jpeg" ? jpeg : png)(handle, primaryEnd ?? size, checkpoint);
     if (raster.width < 1 || raster.height < 1 ||
         raster.width > placement.widthPixels || raster.height > placement.heightPixels) {
         throw new Error("Prepared raster is outside the sampling bounds.");

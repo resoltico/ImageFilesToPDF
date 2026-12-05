@@ -1,30 +1,28 @@
 "use strict";
-
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const test = require("node:test");
 const { pictureFacts } = require("../../../src/backend/picture-facts.js");
 const { jpegStreamEnd } = require("../../../src/backend/jpeg-stream.js");
-
 function reader(bytes) {
     const read = (offset, length) => bytes.subarray(offset, offset + length);
     return { read, scan: read };
 }
-
 const jpeg = Buffer.from("ffd8ffe000040102ffda00060001020301ff0002ffd003ffd9", "hex");
-
 test("JPEG qualification distinguishes a whole codestream, trailing data and broken markers", async () => {
     const metadata = { format: "JPEG", gainMap: false };
     const repeated = Buffer.concat([jpeg, jpeg]);
     const damaged = Buffer.from(jpeg);
     damaged[3] = 0xd8;
     assert.deepEqual(await pictureFacts(reader(jpeg), jpeg.length, metadata), { kind: "still", count: 1 });
-    assert.equal((await pictureFacts(reader(repeated), repeated.length, metadata)).kind, "ambiguous");
+    assert.deepEqual(await pictureFacts(reader(repeated), repeated.length, metadata),
+        { kind: "still", count: 1, primaryEnd: jpeg.length });
     assert.equal((await pictureFacts(reader(damaged), damaged.length, metadata)).kind, "malformed");
     assert.equal((await pictureFacts(reader(jpeg), jpeg.length, { ...metadata, gainMap: true })).kind, "ambiguous");
-    assert.equal((await pictureFacts(reader(jpeg), jpeg.length - 1, metadata)).kind, "malformed");
+    for (const size of [1, 2, 3, jpeg.length - 1]) {
+        assert.equal((await pictureFacts(reader(jpeg.subarray(0, size)), size, metadata)).kind, "malformed");
+    }
 });
-
 test("JPEG entropy scanning crosses read boundaries and progressive scans", async () => {
     const start = Buffer.from("ffda000600010203", "hex");
     const entropy = Buffer.alloc(65535, 1);
@@ -34,7 +32,6 @@ test("JPEG entropy scanning crosses read boundaries and progressive scans", asyn
     assert.equal(await jpegStreamEnd(reader(file), 0, file.length - 1), null);
     assert.equal(await jpegStreamEnd(reader(Buffer.from("ffda0001", "hex")), 0, 4), null);
 });
-
 function riff(types) {
     const chunk = (entry) => {
         const [type, payload] = typeof entry === "string" ? [entry, Buffer.alloc(0)] : entry;
@@ -47,7 +44,6 @@ function riff(types) {
     file.writeUInt32LE(file.length - 8, 4);
     return file;
 }
-
 test("a WebP canvas, animation and ambiguous structure remain distinct", () => {
     for (const [types, pages, expected] of [
         [["VP8 "], undefined, { kind: "still", count: 1 }],
@@ -67,7 +63,6 @@ test("a WebP canvas, animation and ambiguous structure remain distinct", () => {
         assert.deepEqual(pictureFacts(reader(bytes), bytes.length, { format: "WebP", pages }), expected);
     }
 });
-
 function boxes(types) {
     return Buffer.concat(types.map((type) => Buffer.from(`\0\0\0\x08${type}`)));
 }
@@ -94,7 +89,6 @@ test("TIFF classification requires an affirmative directory count", () => {
     assert.deepEqual(classify(undefined), { kind: "ambiguous" });
     assert.deepEqual(pictureFacts(null, 0, { format: "unknown", pages: 1 }), { kind: "ambiguous" });
 });
-
 function indexed({ auxiliary = 0x020002, little = false } = {}) {
     const prefix = Buffer.from("ffe200504d504600", "hex");
     const directory = Buffer.alloc(42);
@@ -122,7 +116,6 @@ function indexed({ auxiliary = 0x020002, little = false } = {}) {
     set(24, primarySize - 10);
     return Buffer.concat([jpeg.subarray(0, 2), prefix, directory, entries, jpeg.subarray(2), jpeg]);
 }
-
 test("MPF counts primary images and recognizes only proven auxiliary content", async () => {
     const qualify = async (input, gainMap = false) => (await pictureFacts(reader(input), input.length, { format: "JPEG", gainMap }));
     for (const little of [false, true]) {
@@ -133,6 +126,9 @@ test("MPF counts primary images and recognizes only proven auxiliary content", a
     const hdr = indexed({ auxiliary: 0 });
     hdr.writeUInt32BE(2000, 56);
     assert.deepEqual(await qualify(hdr, true), { kind: "auxiliary", count: 1 });
+    const earlyEnd = Buffer.from(hdr);
+    earlyEnd.writeUInt16BE(0xffd9, hdr.length - jpeg.length - 4);
+    assert.equal((await qualify(earlyEnd, true)).kind, "ambiguous");
     assert.equal((await qualify(hdr)).kind, "malformed");
     assert.equal((await qualify(Buffer.concat([hdr, jpeg]), true)).kind, "malformed");
     assert.equal((await qualify(Buffer.concat([indexed(), jpeg]))).kind, "ambiguous");
@@ -141,7 +137,6 @@ test("MPF counts primary images and recognizes only proven auxiliary content", a
     const duplicated = Buffer.concat([hdr.subarray(0, 84), hdr.subarray(2, 84), hdr.subarray(84)]);
     assert.equal((await qualify(duplicated, true)).kind, "ambiguous");
 });
-
 test("MPF reads the index within the APP2 payload declared by the segment", async () => {
     const marker = indexed();
     const hold = reader(marker);
@@ -151,7 +146,6 @@ test("MPF reads the index within the APP2 payload declared by the segment", asyn
         { kind: "multiple", count: 2, primaryEnd: marker.length - jpeg.length });
     assert.deepEqual(reads.filter(([offset]) => offset === 10), [[10, 74]]);
 });
-
 test("malformed MPF ranges, counts and byte order are refused", async () => {
     for (const [offset, byte] of [[10, 0], [13, 0], [17, 7], [14, 0x7f], [19, 255], [23, 3], [27, 2],
         [31, 1], [29, 255], [35, 3], [39, 31], [43, 41], [40, 0x7f], [63, 1], [79, 0], [75, 0], [75, 255]]) {
@@ -298,13 +292,19 @@ test("JPEG segment boundaries separate empty blocks from misplaced MPF signature
     assert.equal(await qualify("ffd8ffe200024d504600ffd9"), "malformed");
     assert.equal(await qualify("ffd800e00002ffda0004010203ffd9"), "malformed");
     assert.equal(await qualify("00d8ffe00002ffda0004010203ffd9"), "malformed");
+    const appWithoutScan = Buffer.from("ffd8ffe200064d504600", "hex");
+    const headerOnly = (offset, length) => {
+        assert.ok(offset + length <= 6, "An APP2 segment that consumes the file must be refused before interpreting its payload.");
+        return appWithoutScan.subarray(offset, offset + length);
+    };
+    assert.deepEqual(await pictureFacts({ read: headerOnly }, appWithoutScan.length, { format: "JPEG" }), { kind: "malformed" });
 
     const mpo = indexed();
     mpo[3] = 0xe1;
-    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "ambiguous");
+    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "still");
     mpo[3] = 0xe2;
     mpo[6] = 0x58;
-    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "ambiguous");
+    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "still");
 });
 
 test("JPEG marker qualification stops before the marker beyond its scan limit", async () => {
