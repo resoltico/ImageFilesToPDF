@@ -20,7 +20,7 @@ const { message } = require("../../../src/core/messages.js");
 const CONVERT = require.resolve("../../../src/engine/convert.js");
 
 function workArea(context) {
-    const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-convert-")));
+    const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-convert-")));
     context.after(() => { fs.chmodSync(folder, 0o700); fs.rmSync(folder, { recursive: true, force: true }); });
     const image = path.join(folder, "photo.png");
     execFileSync("vips", ["black", image, "16", "12", "--bands", "3"], { stdio: "pipe" });

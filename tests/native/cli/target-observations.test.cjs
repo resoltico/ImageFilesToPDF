@@ -14,7 +14,7 @@ const CLI = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, ".
 const TIMEOUT = 30000;
 
 function area(context) {
-    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
+    const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
     context.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
     const root = path.join(scratch, "case");
     const home = path.join(scratch, "home");

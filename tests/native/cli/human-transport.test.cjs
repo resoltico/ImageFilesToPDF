@@ -15,7 +15,7 @@ const TIMEOUT = 30000;
 const WINDOWS = process.platform === "win32";
 
 function area(context) {
-    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
+    const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
     context.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
     const root = path.join(scratch, "case");
     const home = path.join(scratch, "home");
