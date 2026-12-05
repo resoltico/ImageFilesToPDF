@@ -61,9 +61,7 @@ function humanIssues(result, locale) {
         const wording = typeof issue.params?.path === "string" ? text : safe(text);
         return issue.source ? `${humanPath(issue.source)} — ${wording}` : wording;
     }),
-        ...result.rejected.map((entry) => `${humanPath(entry.path || entry.name)} — ${safe(renderDiagnostic(entry, humanPath, locale))}`),
-        ...result.diagnostics.filter(({ stage }) => stage === "workspace").map((entry) =>
-            `${safe(renderDiagnostic(entry, humanPath, locale))} ${humanPath(entry.diagnostic.path)}`)].join("\n");
+        ...result.rejected.map((entry) => `${humanPath(entry.path || entry.name)} — ${safe(renderDiagnostic(entry, humanPath, locale))}`)].join("\n");
 }
 
 function machineReport(operation, result) {
