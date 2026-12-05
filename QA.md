@@ -359,7 +359,7 @@ after a forced termination.
 The durable workspace root is `~/Library/Application Support/Image Files to PDF/Workspaces`
 on macOS, `${XDG_STATE_HOME:-$HOME/.local/state}/image-files-to-pdf/workspaces`
 on Linux, and `%LOCALAPPDATA%\Image Files to PDF\Workspaces` on Windows.
-Recovery uses the system Downloads folder when available. The engine keeps
+Recovery uses the system Downloads folder under the intended name for every destination kind when available. The engine keeps
 verified private work when Downloads is absent.
 
 Linux uses hard links for exclusive claims. macOS and Windows can also use
@@ -448,7 +448,7 @@ occupied-target refusal on Windows runners as well as POSIX. A successful
 conversion initializes the workspace before the warm publication race. On
 Windows, four additional combined-mode races use fresh workspace roots and
 require a saved PDF
-and an `output-exists` result. Native tests verify ACLs, reject existing
+and an `output-exists` result with Downloads recovery when the loser finished a PDF. Native tests verify ACLs, reject existing
 nonprivate or reparse roots, and interrupt creation after the filesystem
 call to check that the next process can use the private root. The native
 CLI tests also hold an oversized stdin writer open and require the child

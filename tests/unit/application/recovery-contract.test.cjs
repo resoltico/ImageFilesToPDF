@@ -43,7 +43,7 @@ function recoveryPort(options = {}) {
 function recoveryIssue() {
     return {
         code: "recovery", stage: "recovery", params: {}, message: "The PDF could not be recovered to Downloads.",
-        diagnostic: { message: "The PDF destination could not be claimed (denied).", path: download,
+        diagnostic: { message: "The PDF could not be saved to its requested destination.", path: download,
             detail: { code: "EACCES", state: "denied" } }
     };
 }

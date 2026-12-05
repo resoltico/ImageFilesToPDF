@@ -4,6 +4,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 export IFTP_TEST_CLI="${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}"
 export IFTP_TEST_FINDER="${IFTP_TEST_FINDER:-$ROOT/dist/Image-Files-to-PDF.jxa}"
 owned=$(mktemp -d -t ImageFilesToPDF-suite)
+owned=$(cd "$owned" && pwd -P)
 passed=0
 cleanup() {
     if [ "$passed" = 1 ]; then rm -rf "$owned"; else printf 'Native suite evidence: %s\n' "$owned" >&2; fi

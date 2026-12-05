@@ -14,6 +14,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d -t ImageFilesToPDF-cards)
+WORK=$(cd "$WORK" && pwd -P)
 # A FAT label is eleven characters at most; a longer one is dropped and
 # the volume mounts as NO NAME.
 FAT_NAME=IMGPDFTEST

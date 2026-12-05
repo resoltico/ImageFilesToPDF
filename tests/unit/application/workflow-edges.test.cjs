@@ -152,7 +152,7 @@ test("a blank native destination detail falls back to the operation error", asyn
     const { link } = host.publication;
     host.publication.link = (from, to) => to === target ? { state: "denied", diagnostic: { message: " " } } : link(from, to);
     await assert.rejects(() => publishPdf(job, staged, target), (error) =>
-        error.issues[0].diagnostic.message === "The PDF destination could not be claimed (denied).");
+        error.issues[0].diagnostic.message === "The PDF could not be saved to its requested destination.");
 });
 
 test("missing an individual native operation fails before reclamation or selection", async () => {

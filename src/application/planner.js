@@ -2,6 +2,8 @@
 
 const { documentPlan } = require("../core/document-plan.js");
 const { dirname } = require("../core/paths.js");
+const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
+const { destinationPathIssue } = require("../core/conversion-request.js");
 const { issueMessage } = require("../core/messages.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { OperationError } = require("../core/errors.js");
@@ -14,10 +16,14 @@ function directoryOf(destination) {
 function parentOf(names, path) {
     try { return names.inspectParent(path); }
     catch (error) {
-        if (!(error instanceof OperationError) && !["EACCES", "EPERM", "EROFS", "ENOENT", "ENOTDIR", "ENAMETOOLONG", "ELOOP", "EIO"].includes(error?.code)) { throw error; }
-        const denied = ["EACCES", "EPERM", "EROFS"].includes(error.code);
-        const issue = issueMessage(denied ? "destination-denied" : "destination-unavailable",
-            "planning", denied ? "destinationDenied" : "destinationUnavailable", { path });
+        const native = { EACCES: PATH_PROBLEM.unreadable, EPERM: PATH_PROBLEM.unreadable, EROFS: PATH_PROBLEM.notWritable,
+            ENOENT: PATH_PROBLEM.missing, ENOTDIR: PATH_PROBLEM.notDirectory, ENAMETOOLONG: PATH_PROBLEM.unexaminable,
+            ELOOP: PATH_PROBLEM.unexaminable, EIO: PATH_PROBLEM.unreadable };
+        let problem = native[error?.code];
+        if (error instanceof PathRefusal) { ({ problem } = error); }
+        if (error instanceof OperationError) { problem = PATH_PROBLEM.unexaminable; }
+        if (!problem) { throw error; }
+        const issue = destinationPathIssue(problem, path);
         throw new OperationError(issue.message, { issues: [issue], cause: error });
     }
 }

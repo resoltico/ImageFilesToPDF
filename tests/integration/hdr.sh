@@ -3,6 +3,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d -t ImageFilesToPDF-hdr)
+WORK=$(cd "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=tests/integration/lib/fixtures.sh
 source "$ROOT/tests/integration/lib/fixtures.sh"

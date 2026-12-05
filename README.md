@@ -159,7 +159,7 @@ macOS-hidden entries,
 packages, links and regular files with unsupported names. It reports visible
 pipes, sockets and devices, and entries it cannot read or examine. A
 hidden image or folder selected directly is assessed. A selected link or
-package is refused. Overlapping selections, case aliases and hard links are
+package is refused. Ancestor links are resolved once and the reported path uses the resolved folder. Overlapping selections, case aliases and hard links are
 deduplicated by identity before content inspection. Preview and completion list duplicates and skipped
 entries. Pages follow the full path in natural order, so `2` comes before
 `10`, whatever order the items were selected in.
@@ -171,7 +171,7 @@ when the folders were selected through different spellings. A combined PDF goes 
 the first image's PDF would go. When exactly one image can be included, either
 mode names the PDF after it, as in `photo.pdf`, with no date-time suffix. A combined
 PDF of two or more images is named `Images YYYY-MM-DD at HH.MM.SS.pdf` in local
-time. Separate PDFs take their images' names. Beside Sources and selected folders use numbered names when an exclusive claim finds an existing entry, as in `photo 2.pdf`. Long stems are shortened at grapheme boundaries to leave room for numbering. An explicit PDF file keeps its exact basename. See [Names and saving](HEADLESS.md#names-and-saving).
+time. Separate PDFs take their images' names. Beside Sources and selected folders use numbered names when an exclusive claim finds an existing entry, as in `photo 2.pdf`. Long stems are shortened at grapheme boundaries to leave room for numbering. An explicit PDF file keeps its exact basename. On POSIX, saved and recovered PDFs use the process's file creation mask. See [Names and saving](HEADLESS.md#names-and-saving).
 
 A standard-range RGB JPEG without an embedded color profile, upright, and no
 larger than the maximum resolution allows is embedded unchanged with `preserve`. With `strip`, those JPEGs are re-encoded at the selected quality. Images requiring normalization are rotated upright,
@@ -197,8 +197,11 @@ camera details, inside the PDF. Re-encoded images carry no metadata into the PDF
 Image Files to PDF processes selected images in private workspaces and opens
 inputs read-only. The conversion engine makes no network requests. Windows
 may hydrate cloud placeholders through the registered provider during inspection.
-If automatic placement fails, the engine attempts verified recovery in the system's Downloads folder when available. For explicit destinations, any verified recovery stays in a private workspace. Completion reports the actual recovery location or explains
-what could not be verified. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
+When a save fails, the engine attempts verified recovery in Downloads under the
+intended name, numbering it if necessary. If Downloads is unavailable, the
+verified PDF can stay in the private workspace. Stop before a claim and
+unconfirmed publication can also keep private files. Completion shows the real
+recovery location or explains what could not be confirmed. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
 

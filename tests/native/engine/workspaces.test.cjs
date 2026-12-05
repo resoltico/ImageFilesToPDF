@@ -2,8 +2,7 @@
 
 /*
  * The private workspace store on the real filesystem: its root, the workspaces
- * of this and other processes, and what is left alone. HOME and the state
- * directory point into a temporary folder for each test.
+ * of this and other processes, using a temporary home and state directory.
  */
 
 const assert = require("node:assert/strict");
@@ -52,10 +51,7 @@ function store(context, { files = localFilesystem(null, null), commands = comman
     context.after(() => commands.close?.());
     return workspaceStore(files, commands, windows);
 }
-
-// A process that has ended, so its pid names nobody.
 function endedPid() { return spawnSync(process.execPath, ["-e", "0"]).pid; }
-
 function rootOf(workspace) { return path.dirname(workspace).replaceAll("\\", "/"); }
 
 test("a workspace is made private, owned, released, and its guard kept only when a command failed", async (context) => {
@@ -139,8 +135,13 @@ test("an uncertain writer protects the real workspace from subsequent reclamatio
     assert.equal(await reading, later);
     assert.equal(workspaces.canReleaseFiles(), false);
     const reclaimer = await store(context);
-    const observed = (await reclaimer.reclaim()).find((issue) => issue.diagnostic.path === directory);
-    assert.equal(observed.code, "workspace-retained");
+    const { lstatSync } = fs;
+    const observe = context.mock.method(fs, "lstatSync", (file, ...args) => {
+        assert.ok(file !== guard && file !== `${directory}/retain`, "Inspect liveness before reading foreign markers.");
+        return lstatSync(file, ...args);
+    });
+    try { assert.deepEqual(await reclaimer.reclaim(), []); }
+    finally { observe.mock.restore(); }
     assert.ok(fs.existsSync(guard));
 });
 
@@ -209,34 +210,28 @@ test("stale workspaces of ended processes are reclaimed, and anything doubtful i
     const stale = await make((directory, owner) => ({ ...owner, pid: endedPid() }));
     const alive = await make((directory, owner) => owner);
     const restarted = await make((directory, owner) => ({ ...owner, started: `${owner.started}-earlier` }));
-    const retained = await make((directory, owner) => { fs.writeFileSync(`${directory}/retain`, ""); return owner; });
+    const retained = await make((directory, owner) => {
+        fs.writeFileSync(`${directory}/retain`, "");
+        fs.writeFileSync(`${directory}/staged-0.pdf`, "stored recovery");
+        return { ...owner, pid: endedPid() };
+    });
+    const empty = await make((directory, owner) => {
+        fs.writeFileSync(`${directory}/retain`, "");
+        fs.writeFileSync(`${directory}/command-in-flight`, "");
+        fs.writeFileSync(`${directory}/empty.pdf`, "");
+        fs.mkdirSync(`${directory}/folder.pdf`);
+        return { ...owner, pid: endedPid() };
+    });
     const foreign = await make((directory, owner) => ({ ...owner, format: "someone-else" }));
     const linked = await make((directory, owner) => { fs.writeFileSync(`${directory}/real.json`, JSON.stringify(owner)); fs.linkSync(`${directory}/real.json`, `${directory}/owner.json`); return undefined; });
     const markerDirectory = await make((directory) => {
         fs.mkdirSync(`${directory}/owner.json`);
         return undefined;
     });
-    const found = new Map((await workspaces.reclaim()).map((item) => [item.diagnostic.path, item.code]));
-    assert.equal(found.get(stale), "workspace-reclaimed");
-    assert.equal(found.get(restarted), "workspace-reclaimed", "a pid in use by a later process is not the owner");
-    assert.equal(found.has(alive), false);
-    assert.equal(found.get(retained), "workspace-retained");
-    assert.equal(found.get(foreign), "workspace-unreadable");
-    assert.equal(found.get(linked), "workspace-unreadable", "a hard-linked owner record is not trusted");
-    assert.equal(found.get(markerDirectory), "workspace-unreadable");
+    assert.deepEqual(await workspaces.reclaim(), []);
+    for (const removed of [stale, restarted, empty]) { assert.ok(!fs.existsSync(removed)); }
+    for (const kept of [alive, retained, foreign, linked, markerDirectory]) { assert.ok(fs.existsSync(kept)); }
     assert.equal(fs.statSync(`${markerDirectory}/owner.json`).isDirectory(), true);
-    assert.equal(fs.existsSync(stale), false);
-});
-
-test("a workspace that vanished while it was looked at is no longer anyone's concern", async (context) => {
-    home(context);
-    const workspaces = await store(context);
-    const directory = await workspaces.create();
-    const root = rootOf(directory);
-    const { readdirSync } = fs;
-    context.mock.method(fs, "readdirSync", (target, ...rest) => (String(target).replaceAll("\\", "/") === root ? [...readdirSync(target, ...rest), "run-vanished"] : readdirSync(target, ...rest)));
-    const items = await workspaces.reclaim();
-    assert.ok(!items.some((item) => item.diagnostic.path.endsWith("run-vanished")));
 });
 
 test("a workspace in the wrong place, of the wrong kind, or under a replaced root is refused", { skip: !POSIX }, async (context) => {
@@ -351,8 +346,8 @@ test("the Windows helper's view of the root and of each workspace is taken", asy
     const directory = await workspaces.create();
     const reparse = { ...files, checked: (file) => (file === directory ? { kind: "link" } : files.checked(file)) };
     const viewed = await workspaceStore(reparse, commandSession(), helper({ startTime: () => Promise.resolve("other") }));
-    const [item] = await viewed.reclaim();
-    assert.equal(item.code, "workspace-unreadable");
+    assert.deepEqual(await viewed.reclaim(), []);
+    assert.ok(fs.existsSync(directory));
 });
 
 test("a workspace with no owner record, or an owner the system will not describe, is left in place", { skip: !UNPRIVILEGED }, async (context) => {
@@ -364,9 +359,9 @@ test("a workspace with no owner record, or an owner the system will not describe
     const owner = JSON.parse(fs.readFileSync(`${hidden}/owner.json`, "utf8"));
     fs.rmSync(`${hidden}/owner.json`);
     fs.writeFileSync(`${hidden}/owner.json`, JSON.stringify({ ...owner, pid: 1 }), { mode: 0o600 });
-    const found = new Map((await workspaces.reclaim()).map((item) => [item.diagnostic.path, item]));
-    assert.equal(found.get(unowned).code, "workspace-unreadable");
-    assert.match(found.get(hidden).diagnostic.message, /lifetime/u);
+    assert.deepEqual(await workspaces.reclaim(), []);
+    assert.ok(fs.existsSync(unowned));
+    assert.ok(fs.existsSync(hidden));
 });
 
 test("a workspace removed after it was listed is nobody's concern, and a stop during reclaim is a stop", async (context) => {
@@ -384,6 +379,14 @@ test("a workspace removed after it was listed is nobody's concern, and a stop du
     await watched.create();
     const stopping = await store(context, { windows: { ...helper, startTime: () => Promise.reject(new UserCanceled()) } });
     await assert.rejects(stopping.reclaim(), { name: "UserCanceled" });
+    const fault = new TypeError("Unexpected workspace observation fault.");
+    const { lstatSync } = fs;
+    const broken = context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (String(file).replaceAll("\\", "/").startsWith(`${root}/run-`)) { throw fault; }
+        return lstatSync(file, ...args);
+    });
+    try { await assert.rejects(watched.reclaim(), (error) => error === fault); }
+    finally { broken.mock.restore(); }
 });
 
 test("a root whose folder cannot be written in is refused", { skip: !UNPRIVILEGED }, async (context) => {

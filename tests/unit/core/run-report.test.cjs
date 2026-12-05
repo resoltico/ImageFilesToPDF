@@ -103,29 +103,11 @@ test("recovery prefers the actual publication failure and keeps every other issu
 });
 
 
-test("only meaningful diagnostics for actual retained, reclaimed or unreadable workspaces are human-visible", () => {
-    const path = "/tmp/run-A12345";
-    for (const code of ["workspace-retained", "workspace-reclaimed", "workspace-unreadable"]) {
-        const note = { code, stage: "workspace", message: "Workspace note.", diagnostic: { path } };
-        assert.equal(loaded.reportText({ ...runOutcome([saved], [], [], [note]), elapsedMs: 1000 }),
-            `Created 1 PDF.\n\n1 PDF saved.\n\nSaved to:\n/photos/\na.pdf\n\nTemporary work:\nWorkspace note.\n${path}\n\nElapsed: 1 second`);
-        for (const invalid of [{ ...note, stage: "execution" }, { ...note, code: "observer-fault" }, { ...note, message: " " }, { ...note, message: null },
-            { ...note, diagnostic: { path: "/tmp" } }, { ...note, diagnostic: { path: null } }, { ...note, diagnostic: null }]) {
-            assert.doesNotMatch(loaded.reportText(runOutcome([saved], [], [], [invalid])), /Temporary work:/u);
-        }
-    }
-});
-
-
-test("multiple failed documents and workspace notes retain separate copyable path lines", () => {
+test("failed documents retain separate copyable path lines", () => {
     const failed = ["/first.jpg", "/second.png"].map((path) => ({ state: "failed", sources: [path], pages: 0,
         issues: [{ code: "damaged", stage: "preparation", message: "This image is damaged." }] }));
-    const diagnostics = [
-        { code: "workspace-retained", stage: "workspace", message: "Retained work.", diagnostic: { path: "/tmp/run-A12345" } },
-        { code: "workspace-reclaimed", stage: "workspace", message: "Reclaimed work.", diagnostic: { path: "/tmp/run-B12345" } }
-    ];
-    assert.equal(loaded.reportText(runOutcome(failed, [], [], diagnostics)),
-        "Finished with issues.\nNo PDF was created.\n\n2 PDFs failed.\n\nCould not convert:\n/first.jpg: This image is damaged.\n/second.png: This image is damaged.\n\nTemporary work:\nRetained work.\n/tmp/run-A12345\n\nReclaimed work.\n/tmp/run-B12345");
+    assert.equal(loaded.reportText(runOutcome(failed)),
+        "Finished with issues.\nNo PDF was created.\n\n2 PDFs failed.\n\nCould not convert:\n/first.jpg: This image is damaged.\n/second.png: This image is damaged.");
 });
 
 test("a run with nothing to count reports no counts line", () => {

@@ -3,6 +3,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d -t ImageFilesToPDF-naming)
+WORK=$(cd "$WORK" && pwd -P)
 MOUNT=''
 IMAGE=''
 cleanup() {

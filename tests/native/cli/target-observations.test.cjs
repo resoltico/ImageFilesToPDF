@@ -14,7 +14,7 @@ const CLI = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, ".
 const TIMEOUT = 30000;
 
 function area(context) {
-    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
+    const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
     context.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
     const root = path.join(scratch, "case");
     const home = path.join(scratch, "home");
@@ -55,6 +55,34 @@ test("the built CLI reports an automatic collision before it publishes under the
     assert.equal(JSON.parse(converted.stdout).documents[0].output, numbered);
     assert.equal(fs.readFileSync(held, "utf8"), "occupied");
     execFileSync("qpdf", ["--check", numbered]);
+});
+
+test("source and destination ancestor links resolve while a selected source link is refused", (context) => {
+    const { root, env } = area(context);
+    const physical = path.join(root, "photos");
+    const output = path.join(root, "output");
+    const inputAlias = path.join(root, "photos-alias");
+    const outputAlias = path.join(root, "output-alias");
+    for (const directory of [physical, output]) { fs.mkdirSync(directory); }
+    const type = process.platform === "win32" ? "junction" : "dir";
+    fs.symlinkSync(physical, inputAlias, type);
+    fs.symlinkSync(output, outputAlias, type);
+    const source = image(physical, "photo.png");
+    const request = path.join(root, "request.json");
+    const specification = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        destination: { kind: "directory", path: outputAlias }, inputs: [path.join(inputAlias, "photo.png")] };
+    fs.writeFileSync(request, JSON.stringify(specification));
+    const plan = cli(env, "machine", "plan", "--request", request);
+    assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+    const [estimated] = JSON.parse(plan.stdout).plan.documents;
+    assert.deepEqual([path.normalize(estimated.sources[0]), path.normalize(estimated.target.path)], [source, path.join(output, "photo.pdf")]);
+    const saved = cli(env, "machine", "convert", "--request", request);
+    assert.equal(saved.status, 0, saved.stdout + saved.stderr);
+    assert.equal(path.normalize(JSON.parse(saved.stdout).documents[0].output), path.join(output, "photo.pdf"));
+    fs.writeFileSync(request, JSON.stringify({ ...specification, inputs: [inputAlias, "invalid\0.png"] }));
+    const refused = cli(env, "machine", "plan", "--request", request);
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.deepEqual(JSON.parse(refused.stdout).rejected.map(({ code }) => code).sort(), ["invalid-path-characters", "link"]);
 });
 
 test("valid replacement-character names round-trip through directory, file URL and strict JSON inputs", (context) => {

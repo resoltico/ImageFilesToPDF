@@ -1,11 +1,5 @@
 "use strict";
 
-/*
- * Where the engine finds things on each platform: its tools, its workspace and
- * Downloads, local pathnames, and the Windows helper. Each case runs on the
- * platform its code is for.
- */
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -70,50 +64,45 @@ test("a pathname given with a trailing slash keeps it, and the root stays the ro
     const made = folder(context);
     assert.equal((await resolvedSource(`${made}/`)).path, `${made}/`);
     assert.equal((await resolvedSource("/")).path, "/");
-    const observed = [];
-    assert.equal((await resolvedSource("/./", true, (directory) => {
-        observed.push(directory);
-        return { kind: "directory", identity: "root" };
-    })).path, "/");
-    assert.deepEqual(observed, ["/"]);
+    assert.equal((await resolvedSource("/./", true)).path, "/");
     const root = localFilesystem().checked("/");
     assert.equal(root.kind, "directory");
     assert.ok(root.identity);
     assert.deepEqual(root.prefixes, []);
 });
 
-test("real traversals refuse missing, non-directory and linked components before erasing them", { skip: WINDOWS }, async (context) => {
+test("real traversals resolve directory links while missing or non-directory components are refused", { skip: WINDOWS }, async (context) => {
     const area = folder(context);
     fs.mkdirSync(path.join(area, "directory"));
     fs.writeFileSync(path.join(area, "ordinary"), "not a directory");
     fs.symlinkSync("directory", path.join(area, "linked"));
-    const { tree } = localFilesystem();
-    for (const [component, code] of [["missing", "not-a-path"], ["ordinary", "unexaminable"], ["linked", "link"]]) {
-        const result = await resolvedSource(`${area}/${component}/../target.png`, true, tree.inspect);
+    for (const [component, code] of [["missing", "not-a-path"], ["ordinary", "unexaminable"]]) {
+        const result = await resolvedSource(`${area}/${component}/../target.png`, true);
         assert.equal(result.refusal.code, code);
     }
-    const ambiguous = await resolvedSource(`${area}/file\ufffd.png`, false, tree.inspect);
+    assert.equal((await resolvedSource(`${area}/linked/../target.png`, true)).path, `${area}/target.png`);
+    const ambiguous = await resolvedSource(`${area}/file\ufffd.png`, false);
     assert.equal(ambiguous.refusal.code, "ambiguous-path");
     assert.match(ambiguous.refusal.name, /file\\u\{fffd\}\.png/u);
-    assert.equal((await resolvedSource(`${area}/directory/../target.png`, true, tree.inspect)).path, `${area}/target.png`);
+    assert.equal((await resolvedSource(`${area}/directory/../target.png`, true)).path, `${area}/target.png`);
 });
 
 test("macOS permits parent traversal through the verified system aliases", { skip: process.platform !== "darwin" }, async () => {
-    const { tree } = localFilesystem();
     for (const alias of ["/tmp", "/var"]) {
         assert.equal(fs.realpathSync.native(alias), `/private${alias}`);
-        assert.equal((await resolvedSource(`${alias}/../`, true, tree.inspect)).path, "/private/");
+        assert.equal((await resolvedSource(`${alias}/../`, true)).path, "/private/");
     }
 });
 
-test("the physical ancestors of a macOS system alias must still be directories", { skip: process.platform !== "darwin" }, (context) => {
+test("a resolved macOS ancestor must still be a directory when observed", { skip: process.platform !== "darwin" }, (context) => {
     const { checkedPath } = require("../../../src/engine/path-observation.js");
     using directory = fs.mkdtempDisposableSync("/tmp/iftp-system-alias-");
-    assert.equal(checkedPath(directory.path, true).kind, "directory");
+    const canonical = fs.realpathSync.native(directory.path);
+    assert.equal(checkedPath(canonical, true).kind, "directory");
     const { lstatSync } = fs;
     const changed = context.mock.method(fs, "lstatSync", (file, ...rest) =>
         file === "/private/tmp" ? lstatSync(__filename, ...rest) : lstatSync(file, ...rest));
-    try { assert.equal(checkedPath(directory.path, true).kind, "unexaminable"); }
+    try { assert.equal(checkedPath(canonical, true).kind, "unexaminable"); }
     finally { changed.mock.restore(); }
 });
 
@@ -126,7 +115,7 @@ test("an access-denied real ancestor remains a refusal after a parent traversal"
     fs.chmodSync(blocked, 0o600);
     try {
         await assert.rejects(fs.promises.lstat(nested), { code: "EACCES" });
-        const result = await resolvedSource(`${nested}/../target.png`, true, localFilesystem().tree.inspect);
+        const result = await resolvedSource(`${nested}/../target.png`, true);
         assert.equal(result.refusal.code, "unreadable");
     } finally { fs.chmodSync(blocked, 0o700); }
 });
@@ -144,10 +133,11 @@ test("tool discovery rejects relative overrides, directories, non-executables an
     fs.symlinkSync(subdirectory, path.join(area, "alias"));
     fs.symlinkSync(process.execPath, executable);
     fs.accessSync(executable, fs.constants.X_OK);
-    for (const value of ["relative-vipsheader", area, blocked, `${area}/alias/../executable`]) {
+    for (const value of ["relative-vipsheader", area, blocked]) {
         await assert.rejects(checkTools(commands, { vipsheader: value }, "inspection"), (error) =>
             error.issues[0].code === "chosen-executable-invalid" && error.issues[0].params.path === value);
     }
+    assert.equal(locate("vipsheader", [], { vipsheader: `${area}/alias/../executable` }).file, executable);
     environment(context, { [variable]: undefined, PATH: undefined });
     await assert.rejects(checkTools(commands, undefined, "inspection"), (error) =>
         error.issues[0].code === "tool-missing" && error.issues[0].params.name === "vipsheader");
@@ -206,23 +196,30 @@ test("a Windows pathname that is reserved, or not on a drive, is refused", { ski
     // A relative name resolved inside a network folder is not on a local drive.
     context.mock.method(process, "cwd", () => "\\\\server\\share\\folder");
     assert.equal((await resolvedSource("photo.png")).refusal.code, "not-a-path");
-    assert.ok((await resolvedSource("C:\\folder\\")).path.endsWith("/"));
+    const area = folder(context);
+    assert.ok(resolvedSource(`${area}\\`).path.endsWith("/"));
+    context.mock.method(fs.realpathSync, "native", () => "\\\\server\\share");
+    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "not-a-path");
 });
 
 test("Downloads that cannot be found is no Downloads, and anything else that fails is a fault", async (context) => {
+    const configured = folder(context);
+    if (process.platform === "darwin") {
+        fs.mkdirSync(path.join(configured, "Downloads"));
+        environment(context, { HOME: configured });
+    }
     if (process.platform === "linux") {
         // A Downloads folder Linux names, so there is one to look at.
-        const configured = folder(context);
         fs.writeFileSync(path.join(configured, "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${configured}"\n`);
         environment(context, { XDG_CONFIG_HOME: configured });
     }
     const checked = (code) => ({ checked() { throw Object.assign(new Error(code), { code }); } });
     const helper = (downloads) => (WINDOWS ? { downloads: () => Promise.resolve(downloads) } : undefined);
-    assert.equal(await locations({ checked: () => ({ kind: "file" }) }, helper("C:\\Users\\x\\Downloads")).downloads(), null);
+    assert.equal(await locations({ checked: () => ({ kind: "file" }) }, helper(configured)).downloads(), null);
     if (WINDOWS) {
-        assert.equal(await (locations(checked("ENOENT"), helper("C:\\Users\\x\\Downloads"))).downloads(), null);
+        assert.equal(await (locations(checked("ENOENT"), helper(configured))).downloads(), null);
         assert.equal(await (locations(checked("ENOENT"), helper(null))).downloads(), null, "a helper that knows no Downloads");
-        await assert.rejects(locations(checked("EACCES"), helper("C:\\Users\\x\\Downloads")).downloads(), /EACCES/u);
+        await assert.rejects(locations(checked("EACCES"), helper(configured)).downloads(), /EACCES/u);
     } else {
         assert.equal(await (locations(checked("ENOTDIR"))).downloads(), null);
         await assert.rejects(locations(checked("EACCES")).downloads(), /EACCES/u);
@@ -278,21 +275,26 @@ test("the Windows helper cannot start without SystemRoot", (context) => {
         (error) => error.message === message("windowsSystemDirectoryUnavailable"));
 });
 
-test("traversal observation distinguishes missing and denied paths from faults and Stop", async (context) => {
+test("native parent resolution distinguishes path refusals from faults", (context) => {
     const { resolvedPath } = require("../../../src/engine/paths.js");
-    const made = folder(context).replaceAll("\\", "/");
-    const input = `${made}/./sample.png`;
-    for (const [kind, problem, code] of [["missing", "missing", "not-a-path"], ["unreadable", "unreadable", "unreadable"],
-        ["link", "link", "link"], ["file", "unexaminable", "unexaminable"], ["directory", "unexaminable", "unexaminable"]]) {
-        const inspect = () => ({ kind });
-        assert.equal((await resolvedSource(input, true, inspect)).refusal.code, code);
-        await assert.rejects(() => resolvedPath(input, true, inspect), { problem });
+    const input = `${folder(context)}/./sample.png`;
+    const cases = [["ENOENT", "missing", "not-a-path"], ["EACCES", "unreadable", "unreadable"],
+        ["ELOOP", "link", "link"], ["ENOTDIR", "not-a-folder", "unexaminable"]];
+    for (const [errno, problem, code] of cases) {
+        const cause = Object.assign(new Error("Native path lookup failed"), { code: errno });
+        const lookup = context.mock.method(fs.realpathSync, "native", () => { throw cause; });
+        try {
+            assert.equal(resolvedSource(input, true).refusal.code, code);
+            assert.throws(() => resolvedPath(input, true), (error) => error.problem === problem && error.cause === cause);
+        } finally { lookup.mock.restore(); }
     }
     for (const fault of [new TypeError("broken observation"), new UserCanceled()]) {
-        const inspect = () => { throw fault; };
-        for (const resolve of [resolvedSource, resolvedPath]) {
-            await assert.rejects(() => resolve(input, true, inspect), (error) => error === fault);
-        }
+        const lookup = context.mock.method(fs.realpathSync, "native", () => { throw fault; });
+        try {
+            for (const resolve of [resolvedSource, resolvedPath]) {
+                assert.throws(() => resolve(input, true), (error) => error === fault);
+            }
+        } finally { lookup.mock.restore(); }
     }
 });
 

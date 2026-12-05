@@ -144,7 +144,7 @@ test("recovery releases ownership only after confirmation and retains classified
     await assert.rejects(()=>publishPdf(job,staged,target),(error)=>{
         assert.match(error.message,/The PDF could not be saved where it was meant to go\.\n\n/u);
         assert.match(error.message,/The finished PDF has been kept here:\n\n/u);
-        assert.deepEqual(error.issues[0],{code:"publication",stage:"publication",params:{},message:"The PDF could not be saved to its requested destination.",messageId:"publicationDestinationFailed",diagnostic:{code:13,domain:"NSPOSIXErrorDomain",state:"denied",message:"The PDF destination could not be claimed (denied)."}});
+        assert.deepEqual(error.issues[0],{code:"publication",stage:"publication",params:{},message:"The PDF could not be saved to its requested destination.",messageId:"publicationDestinationFailed",diagnostic:{code:13,domain:"NSPOSIXErrorDomain",state:"denied",message:"The PDF could not be saved to its requested destination."}});
         return true;
     });
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
@@ -292,75 +292,57 @@ test("native claim handle survives confirmation and its release fault keeps the 
         [["cleanup", "Claim handle could not be closed."]]);
 });
 
-test("an exact write-time collision releases the staged PDF and keeps the competing entry", async () => {
+test("an exact write-time collision recovers the validated PDF and keeps the competing entry", async () => {
     const { app, job } = fixture();
     job.destinationNames = { directoryIdentity: () => "selected-parent" };
     app.files.set(target, "other writer");
-    const result = await publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true });
-    assert.equal(result.state, "failed");
-    assert.deepEqual(result.issues.map(({ code, stage, params }) => [code, stage, params.path]),
-        [["output-exists", "publication", target]]);
+    await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) => {
+        assert.equal(error.recovery, "/Downloads/result.pdf");
+        assert.deepEqual(error.issues.map(({ code, stage, params }) => [code, stage, params.path]),
+            [["output-exists", "publication", target]]);
+        return true;
+    });
     assert.equal(app.files.get(target), "other writer");
     assert.ok(!app.files.has(staged));
     assert.equal(job.artifacts.get(staged).state, "released");
-    assert.ok(![...app.files.keys()].some((name) => name.includes(" 2.pdf") || name.startsWith("/Downloads/")));
+    assert.ok(app.files.has("/Downloads/result.pdf"));
 });
 
-test("an exact collision retains a verified original when private cleanup is refused", async () => {
-    const { app, job } = fixture();
-    job.destinationNames = { directoryIdentity: () => "selected-parent" };
-    app.files.set(target, "other writer");
-    job.operations.removeFile = () => ({ state: "failed", issue: { code: "cleanup", stage: "cleanup", message: "Private file is busy." } });
-    await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }),
-        (error) => error.recovery === staged && error.issues.map(({ code }) => code).join() === "output-exists,cleanup");
-    assert.equal(app.files.get(target), "other writer");
-    assert.equal(job.artifacts.get(staged).state, "validated");
-});
-
-test("an exact collision cannot erase its refusal when releasing the retention marker faults", async () => {
-    const { app, job } = fixture();
-    job.destinationNames = { directoryIdentity: () => "selected-parent" };
-    app.files.set(target, "other writer");
-    job.storage.entries = () => ["retain"];
-    job.storage.remove = () => { throw new Error("retention is busy"); };
-    const result = await publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true });
-    assert.equal(result.state, "failed");
-    assert.deepEqual(result.issues.map(({ code }) => code), ["output-exists", "cleanup"]);
-    assert.equal(result.issues[1].stage, "cleanup");
-    assert.equal(app.files.get(target), "other writer");
-});
-
-test("an exact destination whose parent changes during staging keeps only verified private work", async () => {
+test("a replaced destination stays untouched and its verified candidate is recovered to Downloads", async () => {
     const { app, job } = fixture();
     const parents = ["selected-parent", "selected-parent", "changed-parent"];
     job.destinationNames = { directoryIdentity: () => parents.shift() };
-    job.publication.link = () => ({ state: "cross-device" });
+    const { link } = job.publication;
+    job.publication.link = (from, to) => to.startsWith("/Downloads/") ? link(from, to) : { state: "cross-device" };
     await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) =>
-        error.recovery === staged && error.message.includes("destination directory changed after planning: /out/") &&
+        error.recovery === "/Downloads/result.pdf" && error.message.includes("destination directory changed after planning: /out/") &&
         error.issues[0]?.stage === "publication");
-    assert.ok(app.files.has(staged));
+    assert.ok(!app.files.has(staged));
     assert.ok(!app.files.has(target));
-    assert.ok(![...app.files.keys()].some((name) => name.startsWith("/Downloads/")));
+    assert.ok(app.files.has("/Downloads/result.pdf"));
 });
 
-test("a collision with a staging cleanup fault retains the verified private PDF", async () => {
+test("an exact collision reports a staging cleanup fault alongside confirmed recovery", async () => {
     const { app, job } = fixture();
     job.destinationNames = { directoryIdentity: () => "selected-parent" };
+    const { link } = job.publication;
     let claims = 0;
-    job.publication.link = () => ({ state: (claims += 1) === 1 ? "cross-device" : "exists" });
+    job.publication.link = (from, to) => to.startsWith("/Downloads/") ? link(from, to) :
+        { state: (claims += 1) === 1 ? "cross-device" : "exists" };
     job.operations.closeStaging = () => [{ code: "cleanup", stage: "cleanup", message: "Staging directory is busy." }];
     await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) => {
-        assert.equal(error.recovery, staged);
+        assert.equal(error.recovery, "/Downloads/result.pdf");
         assert.deepEqual(error.issues.map(({ code }) => code), ["output-exists", "cleanup"]);
         return true;
     });
-    assert.ok(app.files.has(staged));
+    assert.ok(app.files.has("/Downloads/result.pdf"));
     assert.ok(!app.files.has(target));
 });
 
 test("an exact destination is rechecked before staging or a rename can write there", async () => {
     for (const beforeCopy of [true, false]) {
         const { app, job } = fixture();
+        job.storage.downloads = () => null;
         let checks = 0;
         const untilChanged = beforeCopy ? 1 : 3;
         job.destinationNames = { directoryIdentity: () => (checks += 1) > untilChanged ? "replaced" : "selected-parent" };
@@ -375,16 +357,4 @@ test("an exact destination is rechecked before staging or a rename can write the
         assert.ok(app.files.has(staged));
         assert.ok(!app.files.has(target));
     }
-});
-
-test("a workspace listing fault after refusing a collision is labeled as cleanup", async () => {
-    const { app, job } = fixture();
-    job.destinationNames = { directoryIdentity: () => "parent" };
-    app.files.set(target, "other writer");
-    job.storage.entries = () => { throw new Error("Cannot list retention markers."); };
-    const result = await publishPdf(job, staged, target, { parent: "parent", exactFile: true });
-    assert.equal(result.state, "failed");
-    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]),
-        [["output-exists", "publication"], ["fault", "cleanup"]]);
-    assert.equal(app.files.get(target), "other writer");
 });

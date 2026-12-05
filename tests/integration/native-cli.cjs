@@ -217,7 +217,7 @@ async function verifyExtensionCollisions(folder, photo) {
     }
 }
 
-async function verifyLinkRefusal(folder, photo) {
+async function verifySelectionLinks(folder, photo) {
     const outside = path.join(folder, "outside");
     const selected = path.join(folder, "selected");
     fs.mkdirSync(outside);
@@ -230,9 +230,12 @@ async function verifyLinkRefusal(folder, photo) {
     const combined = config(folder);
     const result = parseReceipt(await cli(combined, [selected], folder));
     assert.deepEqual(result.documents[0].sources, [source]);
-    const refusal = parseReceipt(await cli(combined, [path.join(link, "outside.png")], folder, { expected: 1 }));
+    const refusal = parseReceipt(await cli(combined, [link], folder, { expected: 1 }));
     assert.equal(refusal.rejected[0].code, "link");
-    assert.ok(!fs.existsSync(path.join(outside, "outside.pdf")));
+    const direct = path.join(outside, "outside.png");
+    const through = parseReceipt(await cli(combined, [path.join(link, "outside.png")], folder));
+    assert.deepEqual(through.documents[0].sources, [direct]);
+    verifyPdf(through.documents[0].output, 1);
 }
 
 async function verifyMacPackages(folder, photo) {
@@ -247,7 +250,7 @@ async function verifyMacPackages(folder, photo) {
     }
     const input = selected.replace(/^\/private(?=\/var\/)/u, "");
     const result = parseReceipt(await cli(config(folder), [input], folder));
-    assert.deepEqual(result.documents[0].sources, [path.join(input, "visible.png")]);
+    assert.deepEqual(result.documents[0].sources, [pixel]);
     verifyPdf(result.documents[0].output, 1);
     assert.ok(!fs.existsSync(path.join(selected, "inner.pdf")));
     process.stdout.write("macOS skipped xcodeproj, band and photoslibrary packages.\n");
@@ -344,7 +347,7 @@ async function verifyWindowsLongArguments(folder, photo) {
 async function verifySelection(folder, photo) {
     await verifyNamespace(folder, photo);
     await verifyExtensionCollisions(folder, photo);
-    await verifyLinkRefusal(folder, photo);
+    await verifySelectionLinks(folder, photo);
     if (process.platform === "darwin") { await verifyMacPackages(folder, photo); }
 }
 
@@ -378,7 +381,7 @@ async function checkedRun(folder, options) {
 
 async function main() {
     const options = nativeCliInvocation(process.argv.slice(2));
-    const directory = fs.realpathSync(os.tmpdir());
+    const directory = fs.realpathSync.native(os.tmpdir());
     const folder = fs.mkdtempSync(path.join(directory, "iftp-native-"));
     const completed = await checkedRun(folder, options).catch((error) => {
         process.stderr.write(`Native CLI fixtures retained at ${folder}\n`);

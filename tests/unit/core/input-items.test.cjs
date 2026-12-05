@@ -21,9 +21,15 @@ test("file URLs decode once and refuse ambiguous or malformed names", () => {
     ]) {
         assert.deepEqual(classifyInput(url), { kind: "file-url", path }, url);
     }
-    for (const value of [null, "", "file://localhost", "file:x", "file://", "file:///x%ZZ.png", "file:///x%00.png",
-        "file:///a%2fb.png", "file:///a\\b.png", "file:///a.png?x", "file:///a.png#x", "file:///a\nb.png", "\uD800.png", "a\0b.png"]) {
+    for (const value of [null, "", "file://localhost", "file:x", "file://", "file:///x%ZZ.png",
+        "file:///a%2fb.png", "file:///a\\b.png", "file:///a.png?x", "file:///a.png#x", "file:///a\nb.png"]) {
         assert.deepEqual(classifyInput(value), { kind: "not-a-path" }, value);
+    }
+});
+
+test("names with untransportable characters have their own refusal", () => {
+    for (const value of ["file:///x%00.png", "\uD800.png", "a\0b.png"]) {
+        assert.deepEqual(classifyInput(value), { kind: "invalid-path-characters" }, value);
     }
 });
 

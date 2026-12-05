@@ -13,15 +13,17 @@ const Ajv = require("ajv/dist/2020");
 const { runChild, assertCompleted, failure } = require("./lib/cli-diagnostics.cjs");
 const { hiddenSelection, exactFilename } = require("./lib/selection-evidence.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
-
+const { verifyRaceRecovery } = require("./lib/exact-machine.cjs");
 const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-redesign-"));
 const workspace = path.join(temporary, "case");
 fs.mkdirSync(workspace);
 const home = path.join(temporary, "home");
-fs.mkdirSync(path.join(home, "Downloads"), { recursive: true });
+const configHome = path.join(home, ".config");
+for (const folder of [path.join(home, "Downloads"), configHome]) { fs.mkdirSync(folder, { recursive: true }); }
+fs.writeFileSync(path.join(configHome, "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
 const environment = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, "Local"),
-    XDG_STATE_HOME: path.join(home, "state") };
+    XDG_CONFIG_HOME: configHome, XDG_STATE_HOME: path.join(home, "state") };
 const ajv = new Ajv({ allErrors: true });
 const tool = (name, args) => execFileSync(name, args, { stdio: ["ignore", "pipe", "pipe"] });
 const launch = (args, options = {}) => spawnSync(process.execPath, [artifact, ...args], {
@@ -39,7 +41,6 @@ function childResult(child) {
     child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
     return once(child, "close").then(([status, signal]) => ({ status, signal, stdout, stderr }));
 }
-
 function verifyPdf(pdf, pages) {
     tool("qpdf", ["--check", pdf]);
     assert.equal(Number(tool("qpdf", ["--show-npages", pdf])), pages);
@@ -203,7 +204,7 @@ async function exactRace({ result, json }, { inputs, exact, requestFile, convert
     assert.equal(winner.documents[0].output, path.join(converted, "race.pdf"));
     assert.ok([...loser.issues, ...loser.documents.flatMap(({ issues }) => issues)].some(({ code }) => code === "output-exists"));
     verifyPdf(winner.documents[0].output, 2);
-    assert.deepEqual(fs.readdirSync(path.join(home, "Downloads")), []);
+    verifyRaceRecovery(loser, path.join(home, "Downloads"), "race.pdf", 2);
     fs.mkdirSync(path.join(converted, "directory.pdf"));
     assert.equal(json("convert", makeRequest(inputs, exact("directory")), 1).issues[0].code, "output-exists");
     if (process.platform !== "win32") {

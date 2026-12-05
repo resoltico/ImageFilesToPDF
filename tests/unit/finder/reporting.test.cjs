@@ -30,15 +30,6 @@ test("the no-images report is dismissed with OK", () => {
     assert.deepEqual(buttons.at(-1), ["OK"]);
 });
 
-test("an empty selection reports retained workspace diagnostics with their canonical path", () => {
-    const { reportNoImages } = require("../../../src/finder/quick-action/reporting.js");
-    const app = createFakeApp();
-    reportNoImages(app, { rejected: [], diagnostics: [{ code: "workspace-retained", stage: "workspace", message: "Owned files were retained.", diagnostic: { path: "/work/run-A12345" } }] });
-    const output = app.dialogs.map(({ message }) => message).join("\n");
-    assert.match(output, /Temporary work:\nOwned files were retained\.\n\/work\/run-A12345/u);
-    assert.doesNotMatch(output, /Finder[^]*?\.Temporary work:/u);
-});
-
 test("preview, successful completion and no-images presentation use the same omission wording", () => {
     const { previewText } = require("../../../src/finder/quick-action/save-destination.js");
     const { reportNoImages, reportResult } = require("../../../src/finder/quick-action/reporting.js");

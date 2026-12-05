@@ -169,7 +169,7 @@ test("an oversized open stdin produces a complete refusal and exits without wait
     }
 });
 
-test("a readable, unwritable explicit parent is advisory and conversion retains a verified private PDF", {
+test("an unwritable explicit parent is refused before a workspace is opened", {
     skip: process.platform === "win32" || process.getuid?.() === 0
 }, async (context) => {
     const { folder, file } = requestFile(context);
@@ -184,13 +184,14 @@ test("a readable, unwritable explicit parent is advisory and conversion retains 
         const destination = { kind, path: kind === "file" ? path.join(output, "target.pdf") : output };
         fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", destination, inputs: [source] }));
         const plan = await run(["machine", "plan", "--request", file], options);
-        assert.equal(plan.status, 0, plan.stdout + plan.stderr);
-        assert.equal(JSON.parse(plan.stdout).plan.documents[0].target.occupancy, "available");
+        assert.equal(plan.status, 1, plan.stdout + plan.stderr);
+        assert.equal(JSON.parse(plan.stdout).issues[0].code, "destination-denied");
         const conversion = await run(["machine", "convert", "--request", file], options);
         assert.equal(conversion.status, 1, conversion.stdout + conversion.stderr);
-        const [document] = JSON.parse(conversion.stdout).documents;
-        assert.equal(document.state, "recovered");
-        assert.ok(fs.readFileSync(document.recovery).subarray(0, 5).equals(Buffer.from("%PDF-")));
+        const receipt = JSON.parse(conversion.stdout);
+        assert.deepEqual(receipt.documents, []);
+        assert.equal(receipt.issues[0].code, "destination-denied");
+        assert.ok(!fs.existsSync(state));
         assert.deepEqual(fs.readdirSync(output), []);
     }
 });

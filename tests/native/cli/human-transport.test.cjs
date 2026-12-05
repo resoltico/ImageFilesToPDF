@@ -15,7 +15,7 @@ const TIMEOUT = 30000;
 const WINDOWS = process.platform === "win32";
 
 function area(context) {
-    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
+    const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
     context.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
     const root = path.join(scratch, "case");
     const home = path.join(scratch, "home");
@@ -56,7 +56,7 @@ test("human plan lists effective settings, directory targets, duplicates and ski
     const run = cli(env, "plan", "--output-dir", output, "--settings", config, "--paper-size", "Letter", "--quality", "17",
         album, first, remote, missing);
     const escaped = `${path.join(album, "photo2")}\\u{202e}.png`;
-    const firstTarget = `${path.join(output, "photo2")}\\u{202e}.pdf`;
+    const firstTarget = path.join(output, "photo2.pdf");
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.equal(run.stdout, [
         "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
@@ -164,14 +164,14 @@ test("a human plan that cannot write to standard output exits with failure", { t
     assert.ok(!fs.existsSync(target));
 });
 
-test("an unavailable destination reports selection omissions without a plan", (context) => {
+test("a missing destination is refused without producing a plan", (context) => {
     const { root, env } = area(context);
     const source = image(root, "image.png");
     const target = path.join(root, "missing", "planned.pdf");
     const result = cli(env, "plan", "--output", target, source, source);
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(result.stdout, `Duplicate ${source} (using ${source}).\n`);
-    assert.match(result.stderr, /^The destination directory could not be verified:/u);
+    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^The destination folder does not exist:/u);
     assert.deepEqual(fs.readdirSync(root), ["image.png"]);
 });
 
@@ -218,7 +218,7 @@ exec "$IFTP_NATIVE_VIPS" "$@"
     assert.ok(!fs.existsSync(target));
 });
 
-test("human conversion names the verified recovery and the retained workspace on separate streams", {
+test("human conversion reports its recovery without reporting a foreign workspace", {
     skip: WINDOWS || process.getuid?.() === 0
 }, (context) => {
     const { root, home, env } = area(context);
@@ -248,7 +248,7 @@ test("human conversion names the verified recovery and the retained workspace on
     assert.equal(path.dirname(path.dirname(recovery)), state);
     assert.match(elapsed, /^Elapsed: \d/u);
     assert.deepEqual(remaining, [""]);
-    assert.ok(run.stderr.includes(`A retained or possibly active workspace was left in place. ${retained}\n`), run.stderr);
+    assert.ok(!run.stderr.includes(retained), run.stderr);
     assert.ok(fs.existsSync(path.join(retained, "command-in-flight")));
     assert.equal(execFileSync("qpdf", ["--show-npages", recovery], { encoding: "utf8" }).trim(), "1");
     assert.deepEqual(fs.readFileSync(source), bytes);

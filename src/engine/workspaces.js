@@ -6,7 +6,7 @@ const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { WORKSPACE_PREFIX, isWorkspaceName, validWorkspaceOwner } = require("../core/workspaces.js");
 const { dirname } = require("../core/paths.js");
-const { standardize } = require("./paths.js");
+const { standardize, nativePathProblem } = require("./paths.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
 const { MAC_PS } = require("./executables.js");
@@ -93,29 +93,27 @@ function ownerAt(file) {
     return JSON.parse(ownerOfMarker(file));
 }
 
-function diagnostic(path, code, message, detail) {
-    return { code: `workspace-${code}`, stage: "workspace", message, diagnostic: { path, ...(detail ? { message: detail } : {}) } };
+function hasRetainedPdf(directory) {
+    if (!present(`${directory}/${RETAIN}`)) { return false; }
+    return fs.readdirSync(directory).some((name) => {
+        if (!name.endsWith(".pdf")) { return false; }
+        const stats = fs.lstatSync(`${directory}/${name}`);
+        return stats.isFile() && stats.size > 0;
+    });
 }
-async function reclaimCandidate(directory, { commands, inspect, release, windows }, files) {
+async function reclaimCandidate(directory, { commands, inspect, windows }, files) {
     try {
         const stat = inspect(directory);
-        if (windows && files.checked(directory).kind !== "directory") { throw new Error("The workspace is a reparse point."); }
-        if (present(`${directory}/${RETAIN}`) || (present(`${directory}/${IN_FLIGHT}`) || present(`${directory}/${PDF_IN_FLIGHT}`))) {
-            return diagnostic(directory, "retained", "A retained or possibly active workspace was left in place.");
-        }
+        if (windows && files.checked(directory).kind !== "directory") { return; }
         const owner = ownerAt(`${directory}/${OWNER}`);
-        if (owner?.format !== TAG || !validWorkspaceOwner(owner) || owner.identity !== identity(stat)) {
-            throw new Error("Workspace ownership could not be established.");
-        }
+        if (owner?.format !== TAG || !validWorkspaceOwner(owner) || owner.identity !== identity(stat)) { return; }
         const started = await processStart(owner.pid, commands, windows);
-        if (started === undefined) { throw new Error("Workspace process lifetime could not be established."); }
-        if (started === owner.started) { return null; }
-        release(directory, owner.identity);
-        return diagnostic(directory, "reclaimed", "A stale workspace was reclaimed.");
+        if (started === undefined || started === owner.started) { return; }
+        if (identity(inspect(directory)) === owner.identity && !hasRetainedPdf(directory)) { fs.rmSync(directory, { recursive: true }); }
     } catch (error) {
-        if (isUserCanceled(error)) { throw error; }
-        if (error.code === "ENOENT" && !present(directory)) { return null; }
-        return diagnostic(directory, "unreadable", "A workspace could not be verified and was left in place.", error.message);
+        // A later run cannot establish ownership from an unreadable workspace.
+        if (!(error instanceof OperationError) && !(error instanceof SyntaxError) &&
+            !nativePathProblem(error) && !["EBUSY", "ENOTEMPTY", "EROFS"].includes(error?.code)) { throw error; }
     }
 }
 
@@ -197,13 +195,11 @@ async function workspaceStore(files, commands, windows) {
             }
         },
         async reclaim() {
-            const ports = { commands, inspect, release, windows };
-            const diagnostics = [];
+            const ports = { commands, inspect, windows };
             for (const name of fs.readdirSync(root).filter(isWorkspaceName)) {
-                const item = await reclaimCandidate(`${root}/${name}`, ports, files);
-                if (item) { diagnostics.push(item); }
+                await reclaimCandidate(`${root}/${name}`, ports, files);
             }
-            return diagnostics;
+            return [];
         },
         async writePdf(path, write) {
             if (pdf.path) { throw new OperationError(wording("workspaceWriterMayBeActive")); }

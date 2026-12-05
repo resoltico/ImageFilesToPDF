@@ -88,7 +88,10 @@ Folder inputs scan one level by default. Use `--recursive` to include
 descendants. Walks skip dot-hidden names, macOS hidden items and Windows
 entries with the Hidden attribute, as well as links, packages and files with
 unsupported extensions. Explicitly selected hidden images and folders are
-assessed individually. The scan checks each selected or discovered directory
+assessed individually. The engine resolves ancestor links once at admission
+and reports resolved paths. It refuses a link selected as an input leaf.
+Path characters that cannot name a file are reported as
+`invalid-path-characters`. The scan checks each selected or discovered directory
 against the identity and metadata observed before entry. Each listing binds
 its children to that directory. The scan checks identities and metadata while
 inspecting names and refreshes native policy for the active directory chain
@@ -125,7 +128,10 @@ failure can leave earlier confirmed output.
 
 A plan is advisory. It requires `vipsheader` and reports effective settings,
 source order, grouping and destination intent using read-only destination
-checks. It leaves destination names and workspaces untouched. Windows may
+checks. An explicit destination folder must exist, be a folder, and be
+readable and writable. Plans and conversions check it without creating a
+probe file. The exclusive claim still determines whether a PDF can be saved.
+Plans leave destination names and workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source
 captures before rendering.
@@ -303,14 +309,19 @@ cannot identify who created it.
 ## Names and saving
 
 An explicit file uses its exact basename. An occupied file, directory or link
-at that path produces `output-exists`. An explicit directory stays fixed while
+at that path produces `output-exists`. If another process claims the path after
+preflight, the validated PDF follows the Downloads recovery rule. An explicit
+directory stays fixed while
 each PDF uses the sanitized image stem and retries with a number after a verified
 collision. Automatic placement uses the same numbering rule. The filesystem
 determines which names collide. Exclusive publication determines whether the
 verified parent permits saving. Confirmed paths use the observed stored spelling.
 
-Downloads recovery applies to ordinary automatic placement failures. Explicit
-destinations and Stop before a claim can leave a verified PDF in private storage.
+When an ordinary save fails, the engine tries to recover the verified PDF to
+Downloads under the intended name, numbering when needed. This applies to
+explicit and beside-source destinations. If Downloads is unavailable or Stop
+happens before a claim, a verified PDF can remain in private storage.
+On POSIX, saved and recovered PDFs use `0666 & ~umask`.
 A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
 
 With `--beside-sources`, images found under a selected root are placed in

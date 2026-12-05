@@ -12,6 +12,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SCRIPT="${IFTP_TEST_CLI:-$ROOT/dist/Image-Files-to-PDF.cjs}"
 WORK=$(mktemp -d -t ImageFilesToPDF-background)
+WORK=$(cd "$WORK" && pwd -P)
 
 cleanup() {
     rm -rf "$WORK"

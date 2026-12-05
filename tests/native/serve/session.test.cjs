@@ -35,7 +35,7 @@ function toolPaths() {
 const PRELOAD = path.resolve(__dirname, "../faults/preload.cjs");
 
 function workArea(context) {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-serve-"));
+    const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-serve-")));
     context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
     const image = path.join(folder, "photo.png");
     execFileSync("vips", ["black", image, "16", "12", "--bands", "3"], { stdio: "pipe" });
@@ -90,7 +90,7 @@ test("a conversation asks for settings and ends with the receipt of a saved PDF"
     assert.equal(outcome.receipt.state, "complete");
     const [document] = outcome.receipt.documents;
     assert.ok(fs.existsSync(document.output), JSON.stringify(document));
-    assert.equal(path.dirname(fs.realpathSync(document.output)), fs.realpathSync(folder), "saved beside the image");
+    assert.equal(path.dirname(fs.realpathSync.native(document.output)), folder, "saved beside the image");
 });
 
 test("a client that leaves before starting signals a lost connection", async () => {

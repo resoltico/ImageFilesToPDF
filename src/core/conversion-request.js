@@ -33,6 +33,23 @@ function requestIssue(code, field, id, params) {
     return { ...issueMessage(code, "request", id, params), field };
 }
 
+const DESTINATION_PATH_ISSUES = {
+    [PATH_PROBLEM.syntax]: ["destination-path", "request", "destinationNotLocal"],
+    [PATH_PROBLEM.invalidCharacters]: ["invalid-path-characters", "request", "destinationInvalidCharacters"],
+    [PATH_PROBLEM.missing]: ["destination-missing", "request", "destinationComponentMissing"],
+    [PATH_PROBLEM.notDirectory]: ["destination-not-folder", "request", "destinationNotDirectory"],
+    [PATH_PROBLEM.unreadable]: ["destination-unreadable", "planning", "destinationComponentUnreadable"],
+    [PATH_PROBLEM.notWritable]: ["destination-denied", "planning", "destinationDenied"],
+    [PATH_PROBLEM.link]: ["destination-path", "request", "destinationComponentUnverified"],
+    [PATH_PROBLEM.unexaminable]: ["destination-unavailable", "planning", "destinationUnavailable"]
+};
+
+function destinationPathIssue(problem, path) {
+    const [code, stage, wording] = DESTINATION_PATH_ISSUES[problem];
+    const params = { path: path.replace(/(?<=\/[^/]+)\/$/u, "") };
+    return stage === "request" ? requestIssue(code, "destination.path", wording, params) : issueMessage(code, stage, wording, params);
+}
+
 function invalidRequest(issues) {
     return new OperationError(issueMessages(issues), { issues });
 }
@@ -88,19 +105,12 @@ async function resolvedDestination(value, resolve, draft = false) {
         const folder = await resolvedDestination({ kind: "directory", path: destination.folder }, resolve);
         path = `${folder.path.replace(/\/+$/u, "")}/${destination.filename}`;
     }
-    try { return { kind: destination.kind, path: await resolve(path) }; }
+    try { return { kind: destination.kind, path: await resolve(path, destination.kind) }; }
     catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }
-        const wording = {
-            [PATH_PROBLEM.syntax]: "destinationNotLocal",
-            [PATH_PROBLEM.missing]: "destinationComponentMissing",
-            [PATH_PROBLEM.unreadable]: "destinationComponentUnreadable",
-            [PATH_PROBLEM.link]: "destinationComponentUnverified",
-            [PATH_PROBLEM.unexaminable]: "destinationComponentUnverified"
-        };
-        throw invalidRequest([requestIssue("destination-path", "destination.path", wording[error.problem], { path })]);
+        throw invalidRequest([destinationPathIssue(error.problem, path)]);
     }
 }
 
 module.exports = { AUTOMATIC_DESTINATION, BESIDE_SOURCES, DESTINATIONS, besideSources, modeFor, pageSettings, validDestination, requireDestination,
-    destinationIssues, resolvedDestination, invalidRequest };
+    destinationIssues, destinationPathIssue, resolvedDestination, invalidRequest };
