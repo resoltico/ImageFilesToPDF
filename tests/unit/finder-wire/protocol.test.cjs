@@ -96,7 +96,7 @@ test("the client refuses a mismatched engine version or runtime before starting"
 });
 
 test("outcomes and review contexts reject malformed nested records", () => {
-    const saved = { state: "saved", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 0, output: "/photo.pdf", pages: 1, issues: [], fatal: false, diagnostics: [] };
+    const saved = { state: "saved", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 1, output: "/photo.pdf", pages: 1, issues: [], fatal: false, diagnostics: [] };
     const recovered = { state: "recovered", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 0, recovery: "/home/Downloads/photo.pdf", pages: 1, issues: [issue] };
     const failed = { state: "failed", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 0, pages: 0, issues: [issue] };
     const refused = { path: "/notes.pdf", code: "unsupported-format", stage: "selection", name: "notes.pdf", reason: "Unsupported.", diagnostic: {} };
@@ -108,6 +108,9 @@ test("outcomes and review contexts reject malformed nested records", () => {
         { ...saved, sources: [false] }, { ...saved, sources: [] }, { ...saved, target: { kind: "automatic", path: "" } },
         { ...saved, pages: 0 }, { ...recovered, pages: 0 }, { ...recovered, recovery: "" }, { ...saved, output: "" }, { ...saved, pages: -1 }, { ...saved, state: "validated" },
         { ...failed, issues: [{ ...issue, params: null }] }, { ...recovered, state: "failed" },
+        { ...saved, embeddedSourceMetadata: 2 }, { ...saved, embeddedSourceMetadata: -1 },
+        { ...failed, pages: 1, embeddedSourceMetadata: 1 },
+        { ...saved, target: { kind: "other", path: "/photo.pdf" } },
         ...[null, true]
     ]) { assert.throws(() => loaded.validateMessage("engine", asOutcome([record])), /message fields are invalid/u); }
     assert.throws(() => loaded.validateMessage("engine", { type: "review", context: { ...context, rejected: [{ ...refused, reason: false }] } }), /message fields are invalid/u);

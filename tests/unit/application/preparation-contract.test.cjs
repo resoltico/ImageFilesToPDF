@@ -95,6 +95,7 @@ test("successful pass-through owns a verified private JPEG copy after full decod
     assert.deepEqual(captures, [[source.path, page.path]]);
     assert.equal(page.path, `${job.workspace}/input-0.jpg`);
     assert.equal(page.encoding, "jpeg");
+    assert.equal(page.hasSourceMetadata, true);
     assert.ok(host.files.has(page.path));
     assert.deepEqual(calls.filter(([operation]) => ["avg", "thumbnail", "flatten"].includes(operation)), [
         ["avg", "checking image data"]
