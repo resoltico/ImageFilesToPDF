@@ -69,7 +69,7 @@ function settingsFileIssue(issue, path) {
     if (path === undefined) { return issue; }
     const detail = renderDiagnostic(issue, displayPath);
     const messageParams = { path, detail: issue.messageId ? detail : visibleText(detail) };
-    return { ...issue, params: messageParams, messageParams, messageId: "settingsFileIssue",
+    return { ...issue, stage: "settings", params: messageParams, messageParams, messageId: "settingsFileIssue",
         message: wording("settingsFileIssue", messageParams) };
 }
 

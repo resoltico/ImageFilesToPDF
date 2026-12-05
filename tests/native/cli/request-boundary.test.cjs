@@ -64,6 +64,14 @@ test("the CLI refuses nonlocal request and settings URLs in their respective tra
     assert.equal(human.stderr, `In settings file ${url}: The JSON file must use a local path or file URL with verifiable directory components.\n`);
 });
 
+test("a missing settings file refuses conversion and names the file", (context) => {
+    const { run } = fixture(context);
+    const result = run(["convert", "--output", "result.pdf", "--settings", "absent.json", "source.png"]);
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^In settings file absent\.json:/u);
+});
+
 test("an unexpected request path observation error survives as a setup fault", { skip: process.platform === "win32" }, (context) => {
     const { cwd } = fixture(context);
     const folder = `${fs.realpathSync(cwd)}/folder`;
