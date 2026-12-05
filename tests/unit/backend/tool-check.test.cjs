@@ -234,14 +234,17 @@ test("an unexpected probe fault escapes setup only after the remaining probes se
 });
 
 test("advisory header inspection requires a version banner and a successful command independently", async () => {
-    const valid = "vips-12.18.25";
-    const successful = fixture({ run: () => ({ status: 0, stdout: valid }) });
-    assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    const valid = "vips-12.18.25\n";
+    for (const stdout of [valid, "vips-8.16.1-build\n"]) {
+        const successful = fixture({ run: () => ({ status: 0, stdout }) });
+        assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    }
     for (const response of [
         { status: 1, stdout: valid },
         { status: 0, stdout: valid, error: "spawn failed" },
         { status: 0, stdout: `unexpected ${valid}` },
-        { status: 0, stdout: "vips-8.18.x" }
+        { status: 0, stdout: "vips-8.18.x" },
+        { status: 0, stdout: "vips-8.16.1unexpected" }
     ]) {
         const { result } = fixture({ run: () => response });
         await assert.rejects(() => checkRequiredTools(result, "inspection"), ({ issues }) =>

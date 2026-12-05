@@ -43,7 +43,7 @@ function isPdfcpuUsable(probeOutput) {
 }
 
 function isVipsVersionUsable(probeOutput) {
-    return meetsMinimum(/^vips-(?<version>\d+\.\d+\.\d+)/u.exec(String(probeOutput)), MINIMUM_VIPS_VERSION);
+    return meetsMinimum(/^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(String(probeOutput).trim()), MINIMUM_VIPS_VERSION);
 }
 
 module.exports = {
