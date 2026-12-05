@@ -1,11 +1,15 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { EventEmitter } = require("node:events");
+const { EventEmitter, once } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const process = require("node:process");
 const { PassThrough } = require("node:stream");
 const test = require("node:test");
 const { setImmediate } = require("node:timers");
+const { setTimeout: delay } = require("node:timers/promises");
 const host = require("../../../src/engine/command-host.js");
 const win32 = require("../../../src/engine/platform/win32.js");
 
@@ -17,7 +21,7 @@ function command(context, { windows, signal } = {}) {
     const child = Object.assign(new EventEmitter(), { pid: 321, connected: true, stdout: new PassThrough(), stderr: new PassThrough() });
     const close = () => {
         child.connected = false;
-        setImmediate(() => child.emit("close", 1, null));
+        setImmediate(() => { child.emit("exit", 1, null); child.emit("close", 1, null); });
     };
     child.kill = context.mock.fn(close);
     child.send = context.mock.fn();
@@ -107,7 +111,43 @@ test("a Windows launcher that disconnects during registration never receives arg
         const result = commands.request(argv);
         close();
         ready.resolve();
-        await result;
+        assert.equal((await result).settlement, "uncertain");
         assert.equal(child.send.mock.callCount(), 0);
     } finally { await commands.close(); }
+});
+
+function stopFixture(pid) {
+    try { process.kill(pid, "SIGKILL"); }
+    catch (error) { if (error.code !== "ESRCH") { throw error; } }
+}
+
+test("a broken POSIX output pipe kills the command group while IPC remains open", { skip: WIN, timeout: 10000 }, async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-closed-command-output-"));
+    const pulse = path.join(scratch.path, "pulse"), ready = path.join(scratch.path, "ready");
+    const launcher = host.commandHost(process.execPath, {});
+    const ended = once(launcher, "close");
+    launcher.stderr.resume();
+    launcher.send([process.execPath, "-e", `
+        const fs = require("node:fs");
+        fs.writeFileSync(process.argv[1], String(process.pid));
+        setInterval(() => {
+            if (fs.existsSync(process.argv[2])) { process.stdout.write("fixture output"); }
+        }, 20);
+    `, ready, pulse]);
+    let childPid = null;
+    let groupStopped = false;
+    try {
+        for (let attempt = 0; attempt < 100 && !fs.existsSync(ready); attempt += 1) { await delay(20); }
+        childPid = Number(fs.readFileSync(ready, "utf8"));
+        assert.ok(Number.isInteger(childPid) && childPid > 1);
+        launcher.stdout.destroy();
+        fs.writeFileSync(pulse, "");
+        const outcome = await Promise.race([ended, delay(3000, [null, null], { ref: false })]);
+        groupStopped = outcome[1] === "SIGKILL";
+        assert.deepEqual(outcome, [null, "SIGKILL"]);
+    } finally {
+        if (childPid && !groupStopped) { stopFixture(childPid); }
+        if (launcher.exitCode === null && launcher.signalCode === null) { launcher.kill("SIGKILL"); }
+        await ended;
+    }
 });

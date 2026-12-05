@@ -104,7 +104,13 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         if (event.drained) { release(); }
         else { reported = event.outcome; exited(); }
     });
-    child.once("exit", exited);
+    child.once("exit", () => {
+        if (!released && child.pid) {
+            forced = true;
+            release();
+        }
+        exited();
+    });
     child.once("close", complete);
     stop.addEventListener("abort", abortListener, { once: true });
     return {

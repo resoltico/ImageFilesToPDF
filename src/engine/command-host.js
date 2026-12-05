@@ -9,12 +9,12 @@ const { env, execPath } = require("node:process");
 const HOST = `
 const { spawn } = require("node:child_process");
 function discardGroup() {
-    if (process.platform !== "win32") {
-        process.kill(-process.pid, "SIGKILL");
-    }
+    if (process.platform === "win32") { process.exit(1); }
+    process.kill(-process.pid, "SIGKILL");
 }
 function report(result) {
-    if (process.connected) { process.send(result); }
+    if (!process.connected) { discardGroup(); return; }
+    process.send(result, (error) => { if (error) { discardGroup(); } });
 }
 function reportDrained() {
     process.stdout.write("", () => {
@@ -22,6 +22,8 @@ function reportDrained() {
     });
 }
 process.once("disconnect", discardGroup);
+process.stdout.on("error", discardGroup);
+process.stderr.on("error", discardGroup);
 process.once("message", ([file, ...args]) => {
     const command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     command.stdout.pipe(process.stdout, { end: false });
