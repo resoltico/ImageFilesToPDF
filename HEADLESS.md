@@ -206,8 +206,7 @@ or `$?` in a POSIX shell.
 
 A request is one UTF-8 JSON object without a BOM, with at most 1 MiB of input.
 Surrounding whitespace is allowed. Duplicate keys, malformed UTF-8 or JSON,
-unknown fields, unsupported versions, missing or unsupported contract identifiers, and wrong types are refused. A terminal
-used as stdin is refused immediately. Stop can interrupt a pipe read.
+unknown fields, unsupported versions, missing or unsupported contract identifiers, and wrong types are refused. An unreadable request file or terminal used as stdin produces `invalid-request` and exit 2. Stop can interrupt a pipe read.
 
 ```json
 {
@@ -246,7 +245,7 @@ refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences.
 
 Each handled machine operation writes one newline-terminated JSON result with
-`schemaVersion: 3`, `contract: "image-files-to-pdf/result/destination"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays. A plan includes destination intent and effective page settings. A conversion receipt reports destination and effective page settings together once execution starts. Before execution, both fields may be null.
+`schemaVersion: 3`, `contract: "image-files-to-pdf/result/destination"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays. A plan includes destination intent and effective page settings. A conversion receipt reports destination and effective page settings together once execution starts. Before execution, both fields may be null. The result names the parsed `operation` as `plan` or `convert`. Usage errors without a recognized operation use `operation: null` and omit plan and conversion fields.
 
 | Field | Contents |
 | --- | --- |
@@ -269,15 +268,34 @@ and omission arrays. A separate advisory plan can differ if sources change.
 A plan contains effective settings, ordered documents and destination intent,
 or `plan: null` if planning did not produce a description. Each planned
 document has `sources` and a `target` object with `kind`, `path` and `occupancy`.
-Clients updating from result v2 should read `target` in place of each planned
-document's `intended` and the plan's `provisionalNames`. A conversion's
+Clients updating from result v2 should read `target` in place of each
+document's `intended`. Read observed `occupancy` in plan targets in place of
+the prior `provisionalNames` flag. A conversion's
 `settings` is null until execution starts and then preserves the complete
 normalized settings passed to execution. Confirmed saved and recovered
 documents always have settings. Conversions also carry ordered document
 outcomes and monotonic integer `elapsedMs` when timed. Each document identifies its
-sources, prepared pages and intended target. A saved or recovered PDF has at
-least one prepared page. Failed and canceled work can have zero. Use `output`
-for a confirmed saved path and `recovery` for a verified recovered PDF.
+sources, prepared pages and `target` with `kind` and `path`. Use `output`
+for a confirmed saved path and `recovery` for a verified recovered PDF. A saved
+or recovered PDF has at least one prepared page. Failed and canceled work can
+have zero. In a saved or recovered PDF, `embeddedSourceMetadata` counts pages
+that embed eligible source JPEGs, whether or not a particular image contains
+metadata tags. Documents without a confirmed PDF report zero. The human CLI
+and Finder show a notice when a PDF embeds eligible source JPEGs.
+
+For example, one document from a completed conversion can read:
+
+```json
+{
+  "state": "saved",
+  "sources": ["/materials/source/front.jpg"],
+  "target": { "kind": "exact-file", "path": "/materials/converted/annex-photos.pdf" },
+  "pages": 1,
+  "embeddedSourceMetadata": 1,
+  "issues": [],
+  "output": "/materials/converted/annex-photos.pdf"
+}
+```
 
 Read the operation and state alongside the exit status. Issues include a
 stable code, stage, optional field and parameters. A handled reporting or

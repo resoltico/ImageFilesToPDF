@@ -35,7 +35,9 @@ function fixture(count = 1, options = {}) {
         completed: () => { events.push(["saved"]); },
         ...options.ports
     };
-    return { ports, events, owned, artifacts, plans: documentPlan({mode: options.mode ?? "combined"}, sources, "20261029_123456", {nameGroups: sources.map((unused,index)=>index)}) };
+    const plans = documentPlan({ mode: options.mode ?? "combined" }, sources, "20261029_123456")
+        .map(({ sources: group, destination: path }) => ({ sources: group, target: { kind: "automatic", path } }));
+    return { ports, events, owned, artifacts, plans };
 }
 
 module.exports={fixture};

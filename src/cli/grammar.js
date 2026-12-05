@@ -17,7 +17,7 @@ const VALUES = new Set(["--output", "--output-dir", "--order", "--settings", "--
 
 function machineArgs(args) {
     const [verb, flag, file, ...extra] = args;
-    const operation = OPERATIONS.has(verb) ? verb : "convert";
+    const operation = OPERATIONS.has(verb) ? verb : null;
     if (verb === "schema" && file === undefined && ["request", "result"].includes(flag)) {
         return { kind: "schema", schema: flag, machine: true };
     }

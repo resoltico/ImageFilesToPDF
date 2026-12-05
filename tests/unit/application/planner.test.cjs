@@ -18,14 +18,14 @@ test("an advisory exact directory plan reports shared candidate paths without al
     const ports = { outputName: () => "photo.pdf", destinationNames: { inspectParent: () => "verified",
         occupied: (path) => path === "/out/photo.pdf" } };
     const plan = planDocuments(settings, { images }, { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true }, ports);
-    assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo.pdf", "/out/photo.pdf"]);
+    assert.deepEqual(plan.documents.map(({ target }) => target.path), ["/out/photo.pdf", "/out/photo.pdf"]);
     assert.deepEqual(plan.issues, []);
     assert.deepEqual(plan.targets, [
         { kind: "exact-directory", path: "/out/photo.pdf", occupancy: "occupied" },
         { kind: "exact-directory", path: "/out/photo.pdf", occupancy: "occupied" }
     ]);
     const automatic = planDocuments(settings, { images }, { destination: { kind: "beside-sources" }, timestamp, advisory: true }, ports);
-    assert.deepEqual(automatic.documents.map(({ destination }) => destination), ["/a/photo.pdf", "/b/photo.pdf"]);
+    assert.deepEqual(automatic.documents.map(({ target }) => target.path), ["/a/photo.pdf", "/b/photo.pdf"]);
     assert.deepEqual(automatic.targets, [
         { kind: "automatic", path: "/a/photo.pdf", occupancy: "available" },
         { kind: "automatic", path: "/b/photo.pdf", occupancy: "available" }
@@ -54,7 +54,7 @@ test("read-only estimates leave every image stem unchanged", () => {
     const plan = planDocuments(settings, { images: records },
         { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true },
         { outputName: outputNameForSeparate, destinationNames: { inspectParent: () => "verified", occupied: () => false } });
-    assert.deepEqual(plan.documents.map(({ destination }) => destination), ["/out/photo.pdf", "/out/photo.pdf", "/out/photo-jpg 2.pdf", "/out/photo-jpg.pdf"]);
+    assert.deepEqual(plan.documents.map(({ target }) => target.path), ["/out/photo.pdf", "/out/photo.pdf", "/out/photo-jpg 2.pdf", "/out/photo-jpg.pdf"]);
 });
 
 test("permission and read-only errors refuse explicit destinations before probing targets", () => {
@@ -142,7 +142,7 @@ test("execution fixes the selected parent and leaves both generated names for pu
     const plan = planDocuments(settings, { images }, { destination: { kind: "directory", path: "/out" }, timestamp, advisory: false },
         { destinationNames: names, outputName: () => "photo.pdf" });
     assert.deepEqual(visits, ["/out/", "/out/"]);
-    assert.deepEqual(plan.documents.map(({ destination, exactParent, exactFile }) => [destination, exactParent, exactFile]),
+    assert.deepEqual(plan.documents.map(({ target, exactParent, exactFile }) => [target.path, exactParent, exactFile]),
         [["/out/photo.pdf", "folder id", false], ["/out/photo.pdf", "folder id", false]]);
     assert.deepEqual(plan.issues, []);
 });
@@ -161,12 +161,12 @@ test("advisory candidates use the selected placement", () => {
     const automatic = planDocuments(settings, { images: records }, {
         destination: { kind: "beside-sources" }, timestamp, advisory: true
     }, ports);
-    assert.deepEqual(automatic.documents.map(({ destination }) => destination),
+    assert.deepEqual(automatic.documents.map(({ target }) => target.path),
         ["/a/photo.pdf", "/b/photo.pdf", "/a/other.pdf", "/a/other.pdf"]);
     const exact = planDocuments(settings, { images: records }, {
         destination: { kind: "directory", path: "/out///" }, timestamp, advisory: true
     }, ports);
-    assert.deepEqual(exact.documents.map(({ destination }) => destination),
+    assert.deepEqual(exact.documents.map(({ target }) => target.path),
         ["/out/photo.pdf", "/out/photo.pdf", "/out/other.pdf", "/out/other.pdf"]);
 });
 
@@ -180,7 +180,7 @@ test("case and Unicode spellings remain unchanged at planning", () => {
     const plan = (advisory) => planDocuments(settings, { images: records }, { destination, timestamp, advisory }, { destinationNames, outputName });
     assert.deepEqual(plan(true).targets.filter(({ occupancy }) => occupancy === "occupied").map(({ path }) => path), ["/out/CAFE\u0301.pdf"]);
     assert.deepEqual(plan(false).issues, []);
-    assert.deepEqual(plan(false).documents.map((document) => document.destination), ["/out/Café.pdf", "/out/CAFE\u0301.pdf"]);
+    assert.deepEqual(plan(false).documents.map((document) => document.target.path), ["/out/Café.pdf", "/out/CAFE\u0301.pdf"]);
     destinationNames.occupied = () => true;
     assert.deepEqual(plan(false).issues, [], "the exclusive claim checks generated names");
 });

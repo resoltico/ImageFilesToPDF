@@ -71,6 +71,12 @@ function describeProblems(problems, { renderPath, locale, tell }) {
     }).join("\n");
 }
 
+function embeddedMetadata(result, tell) {
+    return result.documents.filter(({ embeddedSourceMetadata: count }) => count > 0)
+        .map(({ embeddedSourceMetadata: count, output, recovery }) =>
+            tell("embeddedMetadataNotice", { count, path: output ?? recovery })).join("\n");
+}
+
 function conversionReport(summary, result, view) {
     const { includeHeadline, renderPath, locale, tell, fullPaths } = view;
     const heading = includeHeadline ? headline(summary, locale) : "";
@@ -86,6 +92,7 @@ function conversionReport(summary, result, view) {
         resultSection(saved.length > 0 ? `${tell("reportSaved")}\n${saved.join("\n\n")}` : ""),
         diagnosticSection(summary.failures.length > 0 ? `${tell("reportFailures")}\n${describeProblems(summary.failures, view)}` : ""),
         resultSection(recovered.length > 0 ? `${tell("reportRecoveries")}\n${recovered.join("\n\n")}` : ""),
+        resultSection(embeddedMetadata(result, tell)),
         diagnosticSection(summary.problems.length > 0 ? `${tell("reportOtherIssues")}\n${describeProblems(summary.problems, view)}` : ""),
         diagnosticSection(summary.refusals.length > 0 ? describeRejections(summary.refusals, undefined, renderPath, locale) : "")];
 }

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 3,
+  "contract": "image-files-to-pdf/result/destination",
+  "toolVersion": "7.0.0",
+  "operation": "convert",
+  "state": "complete",
+  "duplicates": [],
+  "skipped": [],
+  "rejected": [],
+  "settings": {
+    "imageMetadata": "strip",
+    "paperSize": "A4",
+    "orientation": "Portrait",
+    "resolutionLimit": 300,
+    "quality": 82,
+    "background": "#FFFFFF"
+  },
+  "destination": {
+    "kind": "file",
+    "path": "out.pdf"
+  },
+  "documents": [
+    {
+      "sources": [
+        "source.png"
+      ],
+      "intended": "out.pdf",
+      "pages": 1,
+      "issues": [],
+      "state": "saved",
+      "output": "out.pdf"
+    }
+  ],
+  "elapsedMs": 456,
+  "issues": [],
+  "diagnostics": []
+}

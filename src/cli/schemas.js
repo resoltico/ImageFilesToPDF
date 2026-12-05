@@ -63,31 +63,37 @@ const refusal = record({ code: text, stage: text, path: text, name: text, reason
 const diagnostics = array({ type: "object" });
 const confirmedStates = Object.keys(DOCUMENT_OUTPUT);
 
+// Destination-specific constraints fix the required target kind.
+const target = record({ kind: {}, path });
+const planTarget = record({ ...target.properties, occupancy: { enum: Object.values(TARGET_OCCUPANCY) } });
+
 const document = {
     ...record({
         state: { enum: Object.values(DOCUMENT_OUTCOME) },
-        sources: nonempty(path), intended: path, pages: count, issues: array(ref("issue")),
+        sources: nonempty(path), target, pages: count, embeddedSourceMetadata: count, issues: array(ref("issue")),
         output: path, recovery: path, fatal: boolean, diagnostics
-    }, ["state", "sources", "intended", "pages", "issues"]),
+    }, ["state", "sources", "target", "pages", "embeddedSourceMetadata", "issues"]),
     allOf: [
         ...Object.entries(DOCUMENT_OUTPUT).map(([state, field]) => ({
             if: properties({ state: value(state) }), then: has(field), else: { not: has(field) }
         })),
-        when(properties({ state: { enum: confirmedStates } }), properties({ pages: { ...count, minimum: 1 } }))
+        {
+            ...when(properties({ state: { enum: confirmedStates } }), properties({ pages: { ...count, minimum: 1 } })),
+            else: properties({ embeddedSourceMetadata: value(0) })
+        }
     ]
 };
 
 const effectiveSettings = record(settings("^#[A-F0-9]{6}$"));
-// The destination-specific rules below constrain the required kind.
-const target = record({ kind: {}, path, occupancy: { enum: Object.values(TARGET_OCCUPANCY) } });
+const targetsMatchDestination = Object.keys(DESTINATIONS).map((kind) =>
+    when(properties({ destination: kindIs(kind) }),
+        properties({ documents: array(properties({ target: kindIs(targetKindFor(kind)) })) })));
 const plan = {
     ...record({
         settings: effectiveSettings, destination: destinationFor(path),
-        documents: array(record({ sources: nonempty(path), target }))
+        documents: array(record({ sources: nonempty(path), target: planTarget }))
     }),
-    allOf: Object.keys(DESTINATIONS).map((kind) =>
-        when(properties({ destination: kindIs(kind) }),
-            properties({ documents: array(properties({ target: kindIs(targetKindFor(kind)) })) })))
+    allOf: targetsMatchDestination
 };
 
 const envelope = {
@@ -112,12 +118,15 @@ const beforeExecution = {
 const convertResult = {
     ...record({ ...convertFields, elapsedMs: count }, Object.keys(convertFields)),
     anyOf: [properties(conversionDetails), beforeExecution],
-    ...complete({ documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) })
+    allOf: [
+        complete({ documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) }),
+        ...targetsMatchDestination
+    ]
 };
 
 const result = {
     $schema: DIALECT, title: `Image Files to PDF result v${RESULT_VERSION}`, $defs: { issue, refusal, document, plan },
-    oneOf: [planResult, convertResult]
+    oneOf: [planResult, convertResult, record({ ...envelope, operation: value(null), state: value(RUN_OUTCOME.invalidRequest), issues: nonempty(ref("issue")) })]
 };
 
 function schemaText(name) {

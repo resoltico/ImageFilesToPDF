@@ -5,7 +5,8 @@
 - Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
 - Stop interrupts native commands. Refuse non-raster content before decoding, inspect repeated files once, and accept JPEG trailers without embedding them.
 - Switch from request v1 and result v2 to request v2 and result v3 with mandatory destination contract identifiers. [Command line](HEADLESS.md)
-- Move automatic grouping and timestamps into `destination`. Read observed occupancy in plan targets and destination intent in conversion receipts.
+- Move automatic grouping and timestamps into `destination`. Both plan and conversion documents use `target`. Plan targets include observed occupancy.
+- Machine usage errors can have a null operation. Unreadable requests exit 2. Receipts count pages embedding source metadata, and human reports show a notice.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
 - Finder exact output uses a folder picker and inline filename. Preview the current name before saving. Older saved preferences require Use Defaults or Cancel.
 - Fix PNG and TIFF alpha mattes and PDF margin colors. Lossless output preserves normalized 16-bit samples. Very thin images retain their physical proportions.

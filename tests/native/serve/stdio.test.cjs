@@ -126,7 +126,7 @@ test("a broken continuation suppresses later frames and queued events", async ()
 
 test("a broken document packet suppresses the outcome terminator and queued events", async () => {
     const { send, frames } = disconnectOnSecondWrite();
-    const document = { state: "saved", sources: ["/a.png"], intended: "/a.pdf", output: "/a.pdf", pages: 1, issues: [] };
+    const document = { state: "saved", sources: ["/a.png"], target: { kind: "automatic", path: "/a.pdf" }, embeddedSourceMetadata: 0, output: "/a.pdf", pages: 1, issues: [] };
     const receipt = { state: "complete", settings: DEFAULT_SETTINGS, documents: [document],
         rejected: [], duplicates: [], skipped: [], issues: [], diagnostics: [] };
     assert.deepEqual(await Promise.all([send({ type: "outcome", receipt }), send(HELLO)]), [false, false]);

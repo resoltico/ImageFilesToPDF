@@ -240,7 +240,7 @@ test("an exact plan and conversion share settings, order and destination before 
     assert.deepEqual(result.duplicates, [{ path: "/page2.png", admitted: "/page2.png", kind: "image" }]);
     assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
     const converted = await run(app, invocation, { ...options, reclaim: () => [] });
-    assert.deepEqual(converted.documents.map(({ intended, sources }) => [intended, sources]), result.plan.documents.map(({ target, sources }) => [target.path, sources]));
+    assert.deepEqual(converted.documents.map(({ target, sources }) => [target.path, sources]), result.plan.documents.map(({ target, sources }) => [target.path, sources]));
     assert.equal(converted.documents[0].output, "/output/exact.pdf");
 });
 

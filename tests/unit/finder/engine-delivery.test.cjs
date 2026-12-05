@@ -22,7 +22,7 @@ test.before(() => {
         require("../ports/finder-engine-fixture.cjs"),
         inspectModule(require.resolve("../../../src/finder/quick-action/main.js"), ["progressObserver"]));
 });
-const SAVED = { ...RECEIPT, documents: [{ state: "saved", sources: ["/in/a.png"], pages: 1, issues: [], intended: "/out/a.pdf", output: "/out/a.pdf" }] };
+const SAVED = { ...RECEIPT, documents: [{ state: "saved", sources: ["/in/a.png"], pages: 1, issues: [], target: { kind: "exact-file", path: "/out/a.pdf" }, embeddedSourceMetadata: 0, output: "/out/a.pdf" }] };
 const PDF_PROGRESS = ["progressCreatingPdf", "progressValidatingPdf", "progressSavingPdf"].map((phase) =>
     ({ type: "progress", phase, images: 1, done: 1, total: 1 }));
 

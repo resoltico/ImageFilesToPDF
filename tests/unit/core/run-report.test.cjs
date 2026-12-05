@@ -11,8 +11,8 @@ test.before(() => {
         require("../../../src/core/run-report.js"),
         inspectModule(require.resolve("../../../src/core/run-report.js"), ["describeRejections"]));
 });
-const saved = { state: "saved", sources: ["/photos/a.jpg"], pages: 1, issues: [], output: "/photos/a.pdf" };
-const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, issues: [], recovery: "/Downloads/b.pdf" };
+const saved = { state: "saved", sources: ["/photos/a.jpg"], pages: 1, embeddedSourceMetadata: 0, issues: [], output: "/photos/a.pdf" };
+const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, embeddedSourceMetadata: 0, issues: [], recovery: "/Downloads/b.pdf" };
 
 test("saved, recovered and failed report sections are literal shared text", () => {
     assert.equal(loaded.reportText({ ...runOutcome([saved]), elapsedMs: 1000 }),
@@ -162,4 +162,13 @@ test("plans publish settings and copyable paths separately from their refusals",
     ]);
     assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }, { message: "A setting needs correction." }], rejected: [] }, view),
         [{ channel: "diagnostic", text: "Invalid request.\nA setting needs correction." }]);
+});
+
+test("the shared result names saved and recovered PDFs with source metadata", () => {
+    const documents = [{ ...saved, embeddedSourceMetadata: 1 }, { ...recovered, pages: 2, embeddedSourceMetadata: 2 }];
+    const report = loaded.reportSections(runOutcome(documents));
+    assert.deepEqual(report.at(-1), { channel: "result", text: [
+        "Source image metadata was kept on 1 page of /photos/a.pdf.",
+        "Source image metadata was kept on 2 pages of /Downloads/b.pdf."
+    ].join("\n") });
 });

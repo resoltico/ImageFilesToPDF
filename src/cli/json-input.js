@@ -5,7 +5,6 @@ const { Buffer } = require("node:buffer");
 const { TextDecoder } = require("node:util");
 const { stdin } = require("node:process");
 const { UserCanceled, OperationError } = require("../core/errors.js");
-const { displayPath } = require("../core/display-path.js");
 const { message } = require("../core/messages.js");
 
 const MAX_REQUEST_BYTES = 1048576;
@@ -20,9 +19,9 @@ function oversized(field) {
     return inputError({ stage: "request", field }, "request-too-large", message("jsonTooLarge", { maximum: String(MAX_REQUEST_BYTES) }));
 }
 
-async function fileBytes(path, field, signal) {
+async function readFileBytes(path, field, signal) {
     let file = null;
-    const notRegular = () => inputError({ stage: "transport", field }, "request-not-regular",
+    const notRegular = () => inputError({ stage: "request", field }, "request-not-regular",
         message("jsonNotRegular", { path }), { path });
     try {
         if (!(await fs.promises.stat(path)).isFile()) {
@@ -42,18 +41,24 @@ async function fileBytes(path, field, signal) {
             offset += bytesRead;
         }
         throw oversized(field);
-    } catch (error) {
+    } finally { await file?.close(); }
+}
+
+async function fileBytes(path, field, signal) {
+    try { return await readFileBytes(path, field, signal); }
+    catch (error) {
         if (error instanceof UserCanceled || error.issues) { throw error; }
         if (signal.aborted) { throw new UserCanceled(); }
-        throw inputError({ stage: "transport", field }, "request-unreadable",
-            message("jsonUnreadable", { path, detail: displayPath(error.message) }), { path });
-    } finally { await file?.close(); }
+        if (typeof error.code !== "string") { throw error; }
+        const id = error.code === "ENOENT" ? "jsonFileMissing" : "jsonFileUnreadable";
+        throw inputError({ stage: "request", field }, "request-unreadable", message(id, { path }), { path });
+    }
 }
 
 function stdinBytes(field, signal) {
     if (signal.aborted) { return Promise.reject(new UserCanceled()); }
     if (stdin.isTTY) {
-        return Promise.reject(inputError({ stage: "transport", field }, "request-terminal", message("jsonTerminal")));
+        return Promise.reject(inputError({ stage: "request", field }, "request-terminal", message("jsonTerminal")));
     }
     return new Promise((resolve, reject) => {
         const chunks = [];
@@ -65,7 +70,7 @@ function stdinBytes(field, signal) {
                 else { chunks.push(chunk); }
             },
             end: () => handlers.finish(),
-            failure: (error) => handlers.finish(inputError({ stage: "transport", field }, "request-unreadable", error.message)),
+            failure: () => handlers.finish(inputError({ stage: "request", field }, "request-unreadable", message("jsonStdinUnreadable"))),
             stop: () => handlers.finish(new UserCanceled()),
             finish(error) {
                 stdin.destroy();

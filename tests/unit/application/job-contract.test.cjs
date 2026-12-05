@@ -90,7 +90,7 @@ test("a confirmed PDF survives a later executor fault and workspace teardown fai
     const { runJob: executeJob } = require("../../../src/application/job.js");
     const { job } = await jobFixture("separate");
     job.plans = [
-        { sources: [imageOf("/a/1.png")], destination: "/a/1.pdf" },
+        { sources: [imageOf("/a/1.png")], target: { kind: "automatic", path: "/a/1.pdf" } },
         { get sources() { throw new TypeError("executor bug"); } }
     ];
     job.operations.removeWorkspace = () => { throw new Error("workspace teardown bug"); };

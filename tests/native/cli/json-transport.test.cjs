@@ -79,15 +79,15 @@ finally:
     os.close(slave)
     os.close(master)
 `;
-    refusal(run("python3", ["-c", terminal, NODE, ...REQUEST_FROM_STDIN]), { status: 1, code: "request-terminal", stage: "transport" });
+    refusal(run("python3", ["-c", terminal, NODE, ...REQUEST_FROM_STDIN]), { status: 2, code: "request-terminal", stage: "request" });
 });
 
 test("a write-only descriptor on stdin produces a structured read failure", { skip: !POSIX }, (context) => {
     const file = requestFile(context);
     const fd = fs.openSync(file, "w");
     try {
-        const issue = refusal(run(NODE, REQUEST_FROM_STDIN, fd), { status: 1, code: "request-unreadable", stage: "transport" });
-        assert.match(issue.message, /\bEBADF\b/u);
+        const issue = refusal(run(NODE, REQUEST_FROM_STDIN, fd), { status: 2, code: "request-unreadable", stage: "request" });
+        assert.equal(issue.message, "The JSON request could not be read from standard input.");
     } finally { fs.closeSync(fd); }
 });
 
@@ -148,4 +148,31 @@ test("Stop during a failed request file read takes precedence over the transport
 
 test("Stop as the file closes prevents processing otherwise valid JSON", async (context) => {
     await canceledFile(context, "closed");
+});
+
+test("a request file close error becomes an unreadable request without system error text", async (context) => {
+    const file = requestFile(context);
+    const { open } = fs.promises;
+    context.mock.method(fs.promises, "open", async (...args) => {
+        const opened = await open(...args);
+        const close = opened.close.bind(opened);
+        context.mock.method(opened, "close", async () => {
+            await close();
+            throw Object.assign(new Error("synthetic OS details"), { code: "EIO" });
+        });
+        return opened;
+    });
+    await assert.rejects(() => readJson(file, "request", new AbortController().signal), ({ issues: [problem] }) => {
+        assert.equal(problem.stage, "request");
+        assert.equal(problem.code, "request-unreadable");
+        assert.equal(problem.message, `The JSON file could not be read: ${file}.`);
+        return true;
+    });
+});
+
+test("a programming fault in a file observation propagates as a fault", async (context) => {
+    const file = requestFile(context);
+    const fault = new TypeError("injected observation defect");
+    context.mock.method(fs.promises, "stat", () => { throw fault; });
+    await assert.rejects(() => readJson(file, "request", new AbortController().signal), (error) => error === fault);
 });

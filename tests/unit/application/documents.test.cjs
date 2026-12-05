@@ -14,7 +14,7 @@ test("plan groups ordered sources and chooses per-source destinations", () => {
     assert.equal(combined.plans.length, 1);
     assert.deepEqual(combined.plans[0].sources.map((source) => source.path), ["/source/0.png", "/source/1.png"]);
     const separate = fixture(2, { mode: "separate" });
-    assert.deepEqual(separate.plans.map((plan) => plan.destination), ["/out/0.pdf", "/out/1.pdf"]);
+    assert.deepEqual(separate.plans.map((plan) => plan.target.path), ["/out/0.pdf", "/out/1.pdf"]);
     assert.deepEqual(documentPlan({ mode: "combined" }, [], "stamp"), []);
 });
 
@@ -117,7 +117,7 @@ test("a failed append releases its prepared page", async () => {
 
 test("source mappings, ordered page arguments and semantic failure stages are retained",async ()=>{
     const sample=fixture(3);const records=(await executeDocuments(sample.ports,sample.plans));
-    assert.deepEqual(records,[{state:"saved",sources:["/source/0.png","/source/1.png","/source/2.png"],pages:3,issues:[],intended:"/out/Images 2026-10-29 at 12.34.56.pdf",output:"/out/Images 2026-10-29 at 12.34.56.pdf.actual"}]);
+    assert.deepEqual(records,[{state:"saved",sources:["/source/0.png","/source/1.png","/source/2.png"],pages:3,issues:[],target:{kind:"automatic",path:"/out/Images 2026-10-29 at 12.34.56.pdf"},embeddedSourceMetadata:0,output:"/out/Images 2026-10-29 at 12.34.56.pdf.actual"}]);
     assert.deepEqual(sample.events.filter(([kind])=>kind==="append").map(([,page])=>page),["/work/0.jpg","/work/1.jpg","/work/2.jpg"]);
     for(const stage of ["validate","publish"]) {
         const failed=fixture(1,{ports:{[stage]:()=>{throw new OperationError("refused");}}});
@@ -134,14 +134,14 @@ test("fault mixtures and recovered cancellation stop subsequent work without los
         assert.equal(records[0].state,"recovered");
         assert.equal(Boolean(records[0].fatal),code==="fault");
         assert.equal(records[0].recovery, "/private/verified.pdf");
-        assert.deepEqual(records[1],{state:"not-started",sources:["/source/1.png"],intended:"/out/1.pdf",pages:0,issues:[]});
+        assert.deepEqual(records[1],{state:"not-started",sources:["/source/1.png"],target:{kind:"automatic",path:"/out/1.pdf"},embeddedSourceMetadata:0,pages:0,issues:[]});
     }
 });
 
 test("an empty defensive document cannot issue an empty page append",async ()=>{
     const {executeDocument}=inspectModule(require.resolve("../../../src/application/documents.js"), ["executeDocument"]);
     const sample=fixture(0,{ports:{validate:()=>{throw new OperationError("empty document");}}});
-    const result=(await executeDocument(sample.ports,{sources:[],destination:"/out.pdf"},0));
+    const result=(await executeDocument(sample.ports,{sources:[],target:{kind:"automatic",path:"/out.pdf"}},0));
     assert.equal(result.state,"failed");
     assert.ok(!sample.events.some(([kind])=>kind==="append"));
 });
@@ -353,4 +353,21 @@ test("publication receives the parent's identity and exact file claim policy", a
         return publish(file, path);
     };
     assert.equal((await executeDocuments(sample.ports, sample.plans))[0].state, "saved");
+});
+
+test("metadata counts describe confirmed PDFs and count unchanged source pages only", async () => {
+    for (const [state, expected] of [["saved", 1], ["recovered", 1], ["failed", 0]]) {
+        const sample = fixture(2);
+        const { prepare } = sample.ports;
+        sample.ports.prepare = (source, index) => ({ ...prepare(source, index), hasSourceMetadata: index === 0 });
+        if (state !== "saved") {
+            sample.ports.publish = () => {
+                if (state === "recovered") { throw new IssueError("Recovered.", { recovery: "/Downloads/verified.pdf" }); }
+                throw new Error("Unconfirmed publication.");
+            };
+        }
+        const [result] = await executeDocuments(sample.ports, sample.plans);
+        assert.equal(result.state, state);
+        assert.equal(result.embeddedSourceMetadata, expected);
+    }
 });

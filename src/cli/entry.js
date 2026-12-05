@@ -14,7 +14,7 @@ const USER_ARGUMENTS = 2;
 
 async function result(command, commands, locale) {
     try {
-        const request = await cliInvocation(command, commands.signal);
+        const request = await cliInvocation(command, commands?.signal);
         return await convert(request, commands, { sink: command.machine ? undefined : terminalProgress(locale) });
     } catch (error) { return failedRun(error); }
 }
@@ -29,8 +29,8 @@ async function main() {
     const { locale } = new Intl.NumberFormat().resolvedOptions();
     const text = { help: () => usage(locale), version: () => `${APP_NAME} ${VERSION}\n`, schema: () => schemaText(command.schema) };
     if (Object.hasOwn(text, command.kind)) { return await write(stdout, text[command.kind]()) ? 0 : 1; }
-    const contract = { locale, operation: command.operation ?? "convert", machine: command.machine };
-    const { commands, failure } = openCommands();
+    const contract = { locale, operation: command.operation ?? null, machine: command.machine };
+    const { commands, failure } = command.problem ? {} : openCommands();
     let outcome = failure ?? await result(command, commands, locale);
     let teardownFailed = false;
     try { await commands?.close(); }

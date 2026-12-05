@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
+const { parseReceipt } = require("../../integration/lib/receipt.cjs");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -69,7 +70,7 @@ test("a missing settings file refuses conversion and names the file", (context) 
     const result = run(["convert", "--output", "result.pdf", "--settings", "absent.json", "source.png"]);
     assert.equal(result.status, 2, result.stderr + result.stdout);
     assert.equal(result.stdout, "");
-    assert.match(result.stderr, /^In settings file absent\.json:/u);
+    assert.match(result.stderr, /^The JSON file does not exist: .*absent\.json\.\n$/u);
 });
 
 test("an unexpected request path observation error survives as a setup fault", { skip: process.platform === "win32" }, (context) => {
@@ -155,4 +156,24 @@ test("the human CLI limits mode and timestamp to the corresponding destination",
     assert.equal(accepted.status, 0, accepted.stderr + accepted.stdout);
     assert.match(accepted.stdout, /Images 2026-12-05 at 12\.34\.56\.pdf/u);
     assert.deepEqual(fs.readdirSync(cwd).sort(), ["mode.json", "other.png", "source.png"]);
+});
+
+test("usage refusals name the parsed operation and omit operation-specific fields when unknown", (context) => {
+    const { run } = fixture(context);
+    for (const tail of [[], ["schema"], ["schema", "other"]]) {
+        const response = run(["machine", ...tail]);
+        assert.equal(response.status, 2, response.stdout + response.stderr);
+        assert.equal(response.stderr, "");
+        const receipt = parseReceipt(response.stdout);
+        assert.equal(receipt.state, "invalid-request");
+        assert.equal(receipt.operation, null);
+        assert.equal(Object.hasOwn(receipt, "plan"), false);
+        assert.equal(Object.hasOwn(receipt, "documents"), false);
+    }
+    const plan = run(["machine", "plan"]);
+    assert.equal(plan.status, 2);
+    assert.equal(parseReceipt(plan.stdout).operation, "plan");
+    const convert = run(["machine", "convert"]);
+    assert.equal(convert.status, 2);
+    assert.equal(parseReceipt(convert.stdout).operation, "convert");
 });

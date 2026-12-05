@@ -52,6 +52,7 @@ async function prepareCaptured(ports, context, group, { writer, slots, results }
         context.page = page.path;
         context.stage = "writing";
         await writer.append(page);
+        if (page.hasSourceMetadata) { context.metadataPages += 1; }
         Object.assign(context, { stage: "cleanup", page: undefined });
         ports.remove(page.path);
         ports.prepared();
@@ -109,8 +110,8 @@ function markFatal(record) {
 async function finishDocument(ports, plan, context) {
     await validateDocument(ports, plan, context);
     Object.assign(context, { stage: "publication" });
-    const saved = await ports.publish(context.artifact.path, plan.destination, { parent: plan.exactParent, exactFile: plan.exactFile });
-    const output = saved.state === "saved" ? { output: saved.path } : {};
+    const saved = await ports.publish(context.artifact.path, plan.target.path, { parent: plan.exactParent, exactFile: plan.exactFile });
+    const output = saved.state === "saved" ? { output: saved.path, embeddedSourceMetadata: context.metadataPages } : {};
     Object.assign(context.record, { state: saved.state, ...output });
     context.record.issues.push(...saved.issues);
     markFatal(context.record);
@@ -134,7 +135,7 @@ function documentFailure(context, error) {
     if (record.state === "validated") {
         const recovery = error && Object.hasOwn(error, "recovery") ? error.recovery : undefined;
         if (typeof recovery === "string" && recovery.length > 0) {
-            Object.assign(record, { state: "recovered", recovery });
+            Object.assign(record, { state: "recovered", recovery, embeddedSourceMetadata: context.metadataPages });
         } else {
             if (recovery !== null) {
                 record.issues.push(issueMessage(ISSUE.fault, "publication", "publicationOriginalUnknown"));
@@ -184,7 +185,8 @@ function handleDocumentFailure(context, error) {
 async function executeDocument(ports, plan, documentIndex) {
     // The record gains its state when the document settles, before anyone reads it.
     const context = { documentIndex, artifact: null, stage: "allocation",
-        record: { sources: plan.sources.map((source) => source.path), intended: plan.destination, pages: 0, issues: [] } };
+        metadataPages: 0,
+        record: { sources: plan.sources.map((source) => source.path), target: plan.target, pages: 0, embeddedSourceMetadata: 0, issues: [] } };
     try {
         context.artifact = ports.allocate(documentIndex);
         context.stage = "writing";
@@ -204,7 +206,7 @@ async function executeDocument(ports, plan, documentIndex) {
 async function executeDocuments(ports, plans, records = []) {
     let stopped = false;
     for (const [index, plan] of plans.entries()) {
-        const record = stopped ? { state: "not-started", sources: plan.sources.map((source) => source.path), intended: plan.destination, pages: 0, issues: [] }
+        const record = stopped ? { state: "not-started", sources: plan.sources.map((source) => source.path), target: plan.target, pages: 0, embeddedSourceMetadata: 0, issues: [] }
             : await executeDocument(ports, plan, index);
         records.push(record);
         stopped ||= record.state === "canceled" || record.fatal || record.issues.some((issue) => issue.code === ISSUE.canceled);
