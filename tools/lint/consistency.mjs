@@ -116,6 +116,18 @@ export async function checkPdfcpuVersion(read = readFromDisk) {
     ]);
 }
 
+// Debian runs the libvips floor. Windows and macOS exercise newer codec builds.
+async function vipsFloor(read) {
+    return extract(await read("src/core/setup.js"), /const MINIMUM_VIPS_VERSION = "(?<value>[\d.]+)"/u, "src/core/setup.js");
+}
+
+export async function checkVipsVersion(read = readFromDisk) {
+    return assertAll("libvips versions", [
+        await vipsFloor(read),
+        extract(await read(LINUX_IMAGE), /libvips-tools=(?<value>\d+\.\d+\.\d+)-/u, LINUX_IMAGE)
+    ]);
+}
+
 /*
  * The documents a person follows state the floors in prose, and a stale floor
  * there is the one they act on. Each claim must equal its owner. A pattern
@@ -123,7 +135,8 @@ export async function checkPdfcpuVersion(read = readFromDisk) {
  * the check off. Measurements, such as the host a QA result came from, are not
  * claims, and the patterns do not match them.
  */
-const FLOOR_DOCUMENTS = ["README.md", "INSTALL.txt", "HEADLESS.md", "QA.md", "CONTRIBUTING.md"];
+const INSTALL_GUIDES = ["README.md", "INSTALL.txt", "HEADLESS.md"];
+const FLOOR_DOCUMENTS = [...INSTALL_GUIDES, "QA.md", "CONTRIBUTING.md"];
 
 function unreleased(changelog) {
     const start = changelog.indexOf("## [Unreleased]");
@@ -137,6 +150,7 @@ export async function checkStatedFloors(read = readFromDisk) {
     const owners = {
         "Node.js": nodeFloor(packageJson),
         pdfcpu: extract(await read("src/core/setup.js"), /const MINIMUM_PDFCPU_VERSION = "(?<value>[\d.]+)"/u, "src/core/setup.js")[1],
+        libvips: (await vipsFloor(read))[1],
         macOS: extract(floor, /MINIMUM_MACOS = "(?<value>[\d.]+)"/u, "tools/finder-floor.mjs")[1],
         Safari: extract(floor, /FINDER_JAVASCRIPTCORE = "safari(?<value>[\d.]+)"/u, "tools/finder-floor.mjs")[1]
     };
@@ -144,6 +158,7 @@ export async function checkStatedFloors(read = readFromDisk) {
         "Node.js": [/Node\.js (?<value>\d+\.\d+\.\d+)(?: or (?:later|newer)|\+)/gu, /the (?<value>\d+\.\d+\.\d+) minimum/gu,
             /nodejs\/node\/blob\/v(?<value>\d+\.\d+\.\d+)\//gu, /nodejs\.org\/en\/blog\/release\/v(?<value>\d+\.\d+\.\d+)/gu],
         pdfcpu: [/pdfcpu (?<value>\d+\.\d+\.\d+)(?: or (?:later|newer)|\+)/gu],
+        libvips: [/libvips (?<value>\d+\.\d+\.\d+)(?: or (?:later|newer)|\+)/gu],
         // Two-part macOS versions are floors; hosts are named in full, as macOS 27.2.1.
         macOS: [/macOS (?<value>\d+\.\d+)(?![.\d])/gu],
         Safari: [/Safari (?<value>\d+\.\d+)/gu]
@@ -154,6 +169,8 @@ export async function checkStatedFloors(read = readFromDisk) {
         for (const pattern of patterns) {
             const found = texts.flatMap(([file, text]) => [...text.matchAll(pattern)].map((match) => [file, match.groups.value]));
             if (found.length === 0) { throw new Error(`no document states the ${subject} floor as ${pattern}`); }
+            const missingGuide = subject === "libvips" && INSTALL_GUIDES.find((guide) => !found.some(([file]) => file === guide));
+            if (missingGuide) { throw new Error(`${missingGuide} does not state the libvips floor.`); }
             assertAll(`${subject} floors`, [[`the ${subject} floor's owner`, owners[subject]], ...found]);
         }
     }
@@ -239,8 +256,9 @@ export async function checkConsistency(read = readFromDisk) {
     const url = await checkRepositoryUrl(read);
     const npm = await checkNpmVersion(read);
     const pdfcpu = await checkPdfcpuVersion(read);
+    const vips = await checkVipsVersion(read);
     const floors = await checkStatedFloors(read);
     await checkDataLocations(read);
 
-    return `version ${version}, node ${node}, npm ${npm}, pdfcpu ${pdfcpu}, macOS ${floors.macOS}+, ${url}`;
+    return `version ${version}, node ${node}, npm ${npm}, pdfcpu ${pdfcpu}, libvips ${vips}, macOS ${floors.macOS}+, ${url}`;
 }

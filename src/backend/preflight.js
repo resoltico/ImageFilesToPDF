@@ -2,7 +2,7 @@
 
 const { FAIL_ON_DAMAGE } = require("./commands.js");
 
-const { MINIMUM_PDFCPU_VERSION } = require("../core/setup.js");
+const { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION } = require("../core/setup.js");
 
 const PROBE_WIDTH = "10";
 const VIPSHEADER_PROBE_IMAGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQDu8EAAGkAQTwPW3IAAAAAElFTkSuQmCC";
@@ -21,16 +21,13 @@ function buildPdfcpuProbeArgv(pdfcpuPath) {
     return [pdfcpuPath, "version"];
 }
 
-/* Stable releases only; an unrecognized or prerelease version fails closed. */
-function isPdfcpuUsable(probeOutput) {
-    const match = /^version: v?(?<version>\d+\.\d+\.\d+)[ \t]*$/mu.exec(String(probeOutput));
-
+function meetsMinimum(match, floor) {
     if (!match) {
         return false;
     }
 
     const actual = match.groups.version.split(".").map(Number);
-    const minimum = MINIMUM_PDFCPU_VERSION.split(".").map(Number);
+    const minimum = floor.split(".").map(Number);
 
     for (const [index, part] of minimum.entries()) {
         if (actual[index] > part) { return true; }
@@ -40,11 +37,21 @@ function isPdfcpuUsable(probeOutput) {
     return true;
 }
 
+/* Stable pdfcpu releases only; an unrecognized or prerelease version fails closed. */
+function isPdfcpuUsable(probeOutput) {
+    return meetsMinimum(/^version: v?(?<version>\d+\.\d+\.\d+)[ \t]*$/mu.exec(String(probeOutput)), MINIMUM_PDFCPU_VERSION);
+}
+
+function isVipsVersionUsable(probeOutput) {
+    return meetsMinimum(/^vips-(?<version>\d+\.\d+\.\d+)/u.exec(String(probeOutput)), MINIMUM_VIPS_VERSION);
+}
+
 module.exports = {
     buildVipsProbeArgv,
     buildVipsheaderProbeArgv,
     VIPSHEADER_PROBE_IMAGE,
     isVipsheaderUsable,
+    isVipsVersionUsable,
     buildPdfcpuProbeArgv,
     isPdfcpuUsable
 };

@@ -77,7 +77,7 @@ test("checkConsistency summarizes every fact it agreed", async () => {
 
     assert.equal(
         await checkConsistency(fakeRepo()),
-        "version 1.2.3, node 26.8.1, npm 12.2.2, pdfcpu 0.16.4, macOS 13.5+, https://github.com/someone/Project"
+        "version 1.2.3, node 26.8.1, npm 12.2.2, pdfcpu 0.16.4, libvips 8.16.1, macOS 13.5+, https://github.com/someone/Project"
     );
 });
 
@@ -147,13 +147,22 @@ test("CI installs exactly the oldest pdfcpu accepted, on Linux and Windows", asy
         /could not find the declared value in tests\/integration\/windows-tools\.ps1/u);
 });
 
+test("Linux CI installs the accepted libvips floor and each install guide states it", async () => {
+    const { checkVipsVersion, checkStatedFloors } = await loadConsistency();
+    assert.equal(await checkVipsVersion(fakeRepo()), "8.16.1");
+    await assert.rejects(() => checkVipsVersion(fakeRepo({ "tests/integration/linux-native.Dockerfile": "RUN apt-get install libvips-tools=8.18.8-1" })),
+        /libvips versions disagree[\s\S]*Dockerfile: 8\.18\.8/u);
+    await assert.rejects(() => checkStatedFloors(fakeRepo({ "INSTALL.txt": "Install libvips." })),
+        /INSTALL\.txt does not state the libvips floor/u);
+});
+
 test("a floor a document states must be its owner's, and a measurement is not a claim", async () => {
     const { checkStatedFloors } = await loadConsistency();
-    assert.deepEqual(await checkStatedFloors(fakeRepo()), { "Node.js": "26.8.1", pdfcpu: "0.16.4", macOS: "13.5", Safari: "16.6" });
-    const stale = (text) => fakeRepo({ "HEADLESS.md": text });
-    for (const [text, subject] of [["Node.js 24.0.0 or later", "Node.js"], ["Node.js 24.0.0+", "Node.js"], ["pdfcpu 0.15.0 or newer", "pdfcpu"],
+    assert.deepEqual(await checkStatedFloors(fakeRepo()), { "Node.js": "26.8.1", pdfcpu: "0.16.4", libvips: "8.16.1", macOS: "13.5", Safari: "16.6" });
+    const stale = (text) => fakeRepo({ "QA.md": text });
+    for (const [text, subject] of [["Node.js 24.0.0 or later", "Node.js"], ["Node.js 24.0.0+", "Node.js"], ["pdfcpu 0.15.0 or newer", "pdfcpu"], ["libvips 8.15.0 or newer", "libvips"],
         ["macOS 12.0 or later", "macOS"], ["Safari 15.4", "Safari"], ["below the 24.0.0 minimum", "Node.js"]]) {
-        await assert.rejects(() => checkStatedFloors(stale(text)), new RegExp(`${subject.replace(".", "\\.")} floors disagree[\\s\\S]*HEADLESS\\.md`, "u"), text);
+        await assert.rejects(() => checkStatedFloors(stale(text)), new RegExp(`${subject.replace(".", "\\.")} floors disagree[\\s\\S]*QA\\.md`, "u"), text);
     }
     const changelog = "# Changelog\n\n## [Unreleased]\n\n- Requires Node.js 24.0.0+.\n\n## [1.2.3] - 2026-01-01\n\n- Required Node.js 20.0.0+.\n";
     await assert.rejects(() => checkStatedFloors(fakeRepo({ "CHANGELOG.md": changelog })), /CHANGELOG\.md \(Unreleased\): 24\.0\.0/u);

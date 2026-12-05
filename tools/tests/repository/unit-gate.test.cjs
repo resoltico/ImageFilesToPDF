@@ -115,8 +115,11 @@ test("interrupting an active test removes only that invocation's scratch", {
     fs.writeFileSync(path.join(fixture.path, propertyFile), `
         const test = require("node:test");
         const fs = require("node:fs");
+        const os = require("node:os");
+        const path = require("node:path");
         test("a property remains active", () => new Promise(() => {
-            fs.writeFileSync(process.env.QA_MARKER, "ready");
+            const artifact = fs.mkdtempSync(path.join(os.tmpdir(), "worker-"));
+            fs.writeFileSync(process.env.QA_MARKER, artifact);
             setInterval(() => {}, 1000);
         }));
     `);
@@ -127,9 +130,13 @@ test("interrupting an active test removes only that invocation's scratch", {
     const close = once(child, "close");
     for (let attempt = 0; attempt < 100 && !fs.existsSync(marker); attempt += 1) { await delay(50); }
     assert.ok(fs.existsSync(marker), "The test worker did not actually start.");
+    const artifact = fs.readFileSync(marker, "utf8");
+    const owned = fs.readdirSync(fixture.path).find((entry) => entry.startsWith("iftp-unit-gate-") && entry !== path.basename(other));
     assert.equal(fs.readdirSync(fixture.path).filter((entry) => entry.startsWith("iftp-unit-gate-")).length, 2);
     child.kill("SIGINT");
     assert.deepEqual(await close, [130, null]);
+    assert.ok(artifact.startsWith(path.join(fixture.path, owned) + path.sep), "The gate must own the worker's temp directory.");
+    assert.ok(!fs.existsSync(artifact));
     assert.deepEqual(fs.readdirSync(fixture.path).filter((entry) => entry.startsWith("iftp-unit-gate-")),
         [path.basename(other)]);
 });

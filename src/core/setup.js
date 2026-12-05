@@ -7,6 +7,7 @@ const { RUN_OUTCOME } = require("./outcomes.js");
 const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("./installation-guide.js");
 
 const MINIMUM_PDFCPU_VERSION = "0.16.4";
+const MINIMUM_VIPS_VERSION = "8.16.1";
 
 function setupIssue(code, wording, params, rendered = params) {
     return { ...issueMessage(code, "setup", wording, rendered), params, ...(rendered === params ? {} : { messageParams: rendered }) };
@@ -22,14 +23,13 @@ function setupToolProblem(code, name, override) {
         const params = { variable: override.variable, value: override.value, name };
         return setupIssue(code, "toolOverrideInvalidName", params, { ...params, value: JSON.stringify(params.value) });
     }
-    const version = name === "pdfcpu" ? { minimum: MINIMUM_PDFCPU_VERSION } : {};
-    if (override) {
-        const params = { variable: override.variable, value: override.value, name, ...version };
-        const wording = name === "pdfcpu" ? "toolOverridePdfcpuUnusable" : "toolOverrideUnusableName";
-        return setupIssue(code, wording, params, { ...params, value: JSON.stringify(params.value) });
-    }
     if (code === "tool-missing") { return setupIssue(code, "toolMissing", { name }); }
-    return setupIssue(code, name === "pdfcpu" ? "pdfcpuUnusable" : "toolUnusable", { name, ...version });
+    const minimum = name === "pdfcpu" ? MINIMUM_PDFCPU_VERSION : MINIMUM_VIPS_VERSION;
+    if (override) {
+        const params = { variable: override.variable, value: override.value, name, minimum };
+        return setupIssue(code, "toolOverrideUnusableName", params, { ...params, value: JSON.stringify(params.value) });
+    }
+    return setupIssue(code, "toolUnusable", { name, minimum });
 }
 
 /** Platforms without their own section use the overview of every installation route. */
@@ -63,4 +63,4 @@ function executableChoices({ state, issues }) {
     return FINDER_EXECUTABLES.filter((name) => offered.has(name));
 }
 
-module.exports = { MINIMUM_PDFCPU_VERSION, setupToolProblem, setupFailure, chosenExecutableIssue, executableChoices };
+module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, setupToolProblem, setupFailure, chosenExecutableIssue, executableChoices };
