@@ -56,7 +56,10 @@ const JPEG_START = 0xffd8;
 const JPEG_END = 0xffd9;
 const WORD = 2;
 
-function startsJpeg(reader, offset) { return view(read(reader, offset, WORD)).getUint16(0) === JPEG_START; }
+function startsJpeg(reader, offset, length = WORD) {
+    const marker = read(reader, offset, length);
+    return marker.length === WORD && view(marker).getUint16(0) === JPEG_START;
+}
 
 function jpegRange(reader, offset, size, limit) {
     return size >= 4 && offset + size <= limit &&
@@ -110,13 +113,13 @@ async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame }) 
 }
 
 function jpegPictures(reader, size, gainMap) {
-    if (size < 4 || !startsJpeg(reader, 0)) { return { kind: "malformed" }; }
+    if (!startsJpeg(reader, 0, Math.min(size, WORD))) { return { kind: "malformed" }; }
     let index = null;
     let frame = null;
     let offset = WORD;
     for (let marker = 0; marker < JPEG_HEADER_RECORD_LIMIT; marker += 1) {
-        const pair = read(reader, offset, WORD);
-        if (pair[0] !== 0xff) { return { kind: "malformed" }; }
+        const pair = read(reader, offset, Math.min(size - offset, WORD));
+        if (pair[0] !== 0xff || pair.length !== WORD) { return { kind: "malformed" }; }
         if (pair[1] === 0xff) { offset += 1; }
         else {
             const segment = jpegSegment(reader, offset, pair[1], size);

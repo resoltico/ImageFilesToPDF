@@ -140,11 +140,12 @@ function commandSession() {
             return runChild(argv, options, stop.signal, session.windows);
         },
         checkpoint() { if (stop.signal.aborted) { throw new UserCanceled(); } },
-        close() {
-            requestStop();
-            process.off("SIGINT", requestStop);
-            if (platform !== "win32") { process.off("SIGTERM", requestStop); }
-            return windows?.close();
+        async close() {
+            try {
+                requestStop();
+                process.off("SIGINT", requestStop);
+                if (platform !== "win32") { process.off("SIGTERM", requestStop); }
+            } finally { await windows?.close(); }
         }
     };
     return session;

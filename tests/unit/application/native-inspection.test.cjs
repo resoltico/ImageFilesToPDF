@@ -148,6 +148,20 @@ test("non-raster content never becomes an argument to a native reader", async ()
     assert.deepEqual(commands, []);
 });
 
+test("an unreadable signature does not prevent inspection of a readable sibling", async () => {
+    const { inspect, commands } = fixture([jpeg, png], {
+        prefix(file) {
+            if (file === jpeg) { throw new OperationError("Signature read failed."); }
+            return Buffer.from("89504e470d0a1a0a", "hex");
+        },
+        read: (flag, args) => headers(args)
+    });
+    const result = await inspect();
+    assert.deepEqual(result.rejected.map(({ path, code }) => [path, code]), [[jpeg, "unexaminable"]]);
+    assert.deepEqual(result.images.map(({ path }) => path), [png]);
+    assert.deepEqual(commands, [["checking image headers", TOOL, "-a", png]]);
+});
+
 test("a timed-out native reader refuses the source without trying scalar probes", async () => {
     const { inspect, commands } = fixture([jpeg], {
         read() { throw new OperationError("Native command took too long.", { issues: [{ code: "native-timeout" }] }); }

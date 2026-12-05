@@ -78,6 +78,12 @@ test("private batch metadata and field confirmation run as read-only probes", as
     ]);
 });
 
+test("an empty header batch has no native work or results", async () => {
+    const app = { run() { assert.fail("An empty batch cannot reach the native reader."); } };
+    const decoder = imageInspection(app, { vipsheader: "/v/vipsheader" });
+    assert.deepEqual(await decoder.inspectBatch({}, []), []);
+});
+
 test("the inspection adapter refuses malformed, ambiguous or disagreeing container observations", async () => {
     const { qualifiedFacts } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["qualifiedFacts"]);
     const header = { format: "JPEG", pages: 2 };

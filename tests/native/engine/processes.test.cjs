@@ -33,7 +33,8 @@ test("a command that writes more than the output limit is stopped and says why",
     try {
         const result = await commands.request(node("const b = Buffer.alloc(1 << 20, 97); for (let i = 0; i < 10; i += 1) { process.stdout.write(b); } setInterval(() => {}, 1000);"));
         assert.equal(result.error, "The native command exceeded its output limit.");
-        assert.equal(result.signal, "SIGKILL");
+        if (process.platform === "win32") { assert.notEqual(result.status, 0); }
+        else { assert.equal(result.signal, "SIGKILL"); }
         assert.equal(result.settlement, "uncertain");
     } finally { commands.close(); }
 });

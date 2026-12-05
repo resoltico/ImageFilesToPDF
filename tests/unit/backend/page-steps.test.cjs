@@ -12,14 +12,15 @@ const { conversionOperations } = require("../../../src/backend/conversion.js");
 function pageJob() {
     const removed = [];
     const ran = [];
+    const traits = [];
     return {
-        removed, ran,
+        removed, ran, traits,
         tools: { vips: "/v/vips" },
         settings: { background: "#FFFFFF", quality: 85 },
         cleanupIssues: [],
         operations: {
             toolPath: (path) => path,
-            run: (argv) => { ran.push(argv); return Promise.resolve(""); },
+            run(argv, label, options) { ran.push(argv); traits.push(options); return Promise.resolve(""); },
             verifyFile: () => undefined,
             removeFile: (path) => { removed.push(path); return { state: "removed" }; }
         }
@@ -37,6 +38,9 @@ test("only an image with alpha leaves an intermediate file to remove", async () 
     await conversionOperations(alpha.operations, alpha.tools).prepareImage({ captured: { path: "/w/input-0" }, source: { bands: 4, interpretation: "srgb" },
         page: PAGE, settings: alpha.settings, remove: alpha.operations.removeFile });
     assert.deepEqual(alpha.removed, ["/w/page-0.png.v"]);
+    assert.deepEqual([...opaque.traits, ...alpha.traits].map(({ env, timeoutMs }) => [env.VIPS_BLOCK_UNTRUSTED, timeoutMs]), [
+        ["1", 30000], ["1", 30000], [undefined, 30000]
+    ]);
 });
 
 test("the decode operation checks the captured input", async () => {
@@ -79,6 +83,7 @@ test("16-bit preparation preserves native depth, scales the matte and releases e
         ["/v/vips", "resize", "/w/page-0.png-flatten.v", "/w/page-0.png[keep=none,bitdepth=16]", "0.5", "--vscale=0.5"]
     ]);
     assert.deepEqual(gray.removed, ["/w/page-0.png-autorot.v", "/w/page-0.png-colourspace.v", "/w/page-0.png-flatten.v"]);
+    assert.deepEqual(gray.traits.map(({ timeoutMs }) => timeoutMs), [30250, 30250, 30250, 30250]);
 
     const rgb = pageJob();
     await conversionOperations(rgb.operations, rgb.tools).prepareImage({ captured: { path: "/w/input" },

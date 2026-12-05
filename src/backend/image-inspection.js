@@ -102,7 +102,7 @@ async function confirmBatch(app, tool, paths, parsed) {
 }
 
 async function inspectBatch(app, tools, sources, entries) {
-    const facts = new Array(entries.length);
+    const facts = [];
     const admitted = [];
     for (const [index, { source, file }] of entries.entries()) {
         try {

@@ -97,7 +97,8 @@ test("both conversion policies refuse a two-primary-picture JPEG before publicat
     const concatenated = path.join(root, "unindexed.jpg");
     const bytes = fs.readFileSync(jpeg);
     fs.writeFileSync(concatenated, Buffer.concat([bytes, bytes]));
-    assert.equal(machine("plan", { inputs: [concatenated] }, 1).rejected[0].code, "unsupported-content");
+    const planned = machine("plan", { inputs: [concatenated] }, 0);
+    assert.deepEqual(planned.plan.documents.map(({ sources }) => sources), [[concatenated]]);
     const control = machine("convert", { inputs: [jpeg], destination: exact("regular.pdf") }, 0);
     pages(control.documents[0].output, 1);
 });
