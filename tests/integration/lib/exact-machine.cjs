@@ -165,7 +165,7 @@ async function verifyExactMachine(artifact, root, source) {
     const state = path.join(root, "state");
     fs.mkdirSync(output);
     fs.mkdirSync(state);
-    const machine = machineRunner(artifact, root, { ...process.env, HOME: state, XDG_STATE_HOME: state, LOCALAPPDATA: state });
+    const machine = machineRunner(artifact, root, { ...process.env, HOME: state, USERPROFILE: state, XDG_STATE_HOME: state, LOCALAPPDATA: state });
     const target = path.join(output, "Exact annex.pdf");
     const request = path.join(root, "exact.json");
     const value = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: target }, order: "given" };
