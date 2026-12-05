@@ -54,6 +54,12 @@ def wait_for_helper_exit(helper):
 
 def writer_exited(folder):
     pid = int((folder / "started").read_text())
+    if sys.platform == "linux":
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+        except FileNotFoundError:
+            return True
+        return stat.rpartition(")")[2].lstrip().startswith("Z")
     status = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
     return status.returncode == 1 or status.stdout.strip().startswith("Z")
 

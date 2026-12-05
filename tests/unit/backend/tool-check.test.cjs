@@ -11,7 +11,7 @@ function standardProbe([program, action]) {
 }
 
 function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) {
-    const argv = [], checked = [], opened = [], budgets = [];
+    const argv = [], budgets = [], checked = [], opened = [];
     const result = {
         platform, checkpoint: checkpoint ?? (() => undefined),
         locate(name) { checked.push(name); return locate ? locate(name) : { file: `/tools/${name}` }; },

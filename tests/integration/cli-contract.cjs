@@ -198,8 +198,8 @@ function refusals(pdf,separate) {
     const corpus=["empty.png","vector.png","document.png","random.jpg","multi.tif","animated.webp","cut.webp","unreadable.jpg","photo.jpg"];
     const refused=convert(1,corpus,separate);
     for(const [name,code] of [["empty.png","empty"],["vector.png","unsupported-content"],["document.png","unsupported-content"],["random.jpg","unsupported-content"],["multi.tif","multiple-images"],["animated.webp","multiple-images"],["cut.webp","damaged"],["unreadable.jpg","unreadable"]]) {refusal(refused,name,code);}
-    for (const [name, loader] of [["vector.png", "svgload"], ["document.png", "pdfload"]]) {
-        assert.equal(refused.rejected.find((entry) => entry.path === at(name)).diagnostic.loader, loader);
+    for (const name of ["vector.png", "document.png", "random.jpg"]) {
+        assert.equal(refused.rejected.find((entry) => entry.path === at(name)).diagnostic, undefined);
     }
     assert.equal(refused.documents.length,1);assert.equal(refused.documents[0].state,"saved");
 }

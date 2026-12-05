@@ -205,7 +205,7 @@ async function inheritedPipeEvidence(folder, observation) {
     const descendant = await readWitness(folder, "ready");
     try {
         fs.writeFileSync(path.join(folder, "exit"), "");
-        const [outcome] = await terminal;
+        const [{ outcome }] = await terminal;
         assert.deepEqual(outcome, { status: 0, signal: null });
         const aliveAfterDirectExit = !exited(descendant);
         if (aliveAfterDirectExit && !observation.closed) {

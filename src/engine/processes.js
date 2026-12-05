@@ -52,7 +52,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     let cause = null;
     let output = null;
     let abortListener = null;
-    let reported = null, released = false;
+    let released = false, reported = null;
     function recordError(failure) { error ||= failure.message; }
     function release() {
         if (released) { return; }
@@ -91,15 +91,14 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
             abandonOutput("The native command did not drain its output.");
         }, DRAIN_LIMIT_MS);
     }
-    function finishOutput() {
-        if (reported && child.stdout.readableEnded && child.stderr.readableEnded) { release(); }
-    }
     abortListener = () => terminate("The native command was stopped.", "canceled");
     output = captureOutput(child, terminate);
     deadline = setTimeout(() => terminate("The native command timed out.", "timeout"), timeoutMs);
     child.on("error", recordError);
-    child.once("message", (outcome) => { reported = outcome; exited(); finishOutput(); });
-    for (const stream of [child.stdout, child.stderr]) { stream.once("end", finishOutput); }
+    child.on("message", (event) => {
+        if (event.drained) { release(); }
+        else { reported = event.outcome; exited(); }
+    });
     child.once("exit", exited);
     child.once("close", complete);
     stop.addEventListener("abort", abortListener, { once: true });
