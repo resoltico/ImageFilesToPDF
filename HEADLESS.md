@@ -156,6 +156,10 @@ fields and wrong types. Each supplied layer must be valid before precedence appl
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
 
 Animated PNG, WebP and HEIF/AVIF sequences are refused, including one-frame animations.
+The engine checks for a supported raster signature before native tools read
+source bytes. Decoder warnings that libvips reports count as damage. A JPEG can
+carry a trailer such as a motion-photo video. Data after its primary
+end-of-image marker stays out of the PDF unless it belongs to a verified MPF index.
 
 Structural inspection refuses an image when it reaches the applicable limit
 before completing its safety check. JPEG uses `jpeg-header-budget` at 4,096
@@ -168,7 +172,7 @@ PNG uses `png-chunk-budget` at 131,072 chunks.
 With `strip`, source EXIF, GPS, XMP, IPTC and comments are removed from PDF
 image payloads. Eligible JPEGs are re-encoded using the JPEG quality setting,
 which can change their bytes and appearance. `preserve` embeds eligible
-JPEGs byte for byte with their metadata. Images that require normalization
+primary JPEG images byte for byte with their metadata. Images that require normalization
 are still encoded without source metadata. See [Images and PDFs](README.md#images-and-pdfs).
 
 Use `--timestamp YYYYMMDD_HHMMSS` only for combined naming beside sources.
@@ -290,7 +294,7 @@ the display includes escapes or direction marks.
 | `2` | Invalid invocation, request or settings |
 | `3` | Required setup unavailable |
 
-Ctrl+C stops processing at a safe checkpoint. Confirmed PDFs remain saved.
+Ctrl+C interrupts the running native command. Confirmed PDFs remain saved.
 A broken stdout or abrupt termination can prevent a result from arriving.
 For an exact-destination job, require exit 0, state `complete`, and the
 requested document confirmed saved. An occupied path after a lost result

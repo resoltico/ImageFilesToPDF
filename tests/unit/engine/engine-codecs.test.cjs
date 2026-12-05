@@ -2,6 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
+const { gunzipSync } = require("node:zlib");
 const { encodeHelperRequest, readHelperReply, windowsReply } = require("../../../src/engine/platform/helper-codec.js");
 const { windowsHelperArgs } = require("../../../src/engine/platform/windows-helper.js");
 const { MAC_PS, MAC_OSASCRIPT } = require("../../../src/engine/executables.js");
@@ -58,9 +59,17 @@ test("native helper launch declarations use pinned absolute macOS executables an
     assert.equal(MAC_OSASCRIPT, "/usr/bin/osascript");
     const args = windowsHelperArgs();
     assert.deepEqual(args.slice(0,-1), ["-NoLogo","-NoProfile","-NonInteractive","-OutputFormat","Text","-EncodedCommand"]);
-    const script = Buffer.from(args.at(-1), "base64").toString("utf16le");
+    assert.ok(args.join(" ").length < 32000, "The helper must leave room for the executable path within Windows' command line.");
+    const script = (encoded) => {
+        const launch = Buffer.from(encoded, "base64").toString("utf16le");
+        const { groups: { data } } = /FromBase64String\('(?<data>[^']+)'\)/u.exec(launch);
+        return gunzipSync(Buffer.from(data, "base64")).toString("utf8");
+    };
+    const payload = script(args.at(-1));
     for (const token of ["UTF8Encoding", "OpenStandardInput", "OpenStandardOutput", "SetConsoleCtrlHandler",
-        "'volume'", "'entries'", "'hidden'", "'downloads'", "'privateDirectory'", "'startTime'", "'move'"]) { assert.ok(script.includes(token), token); }
+        "'volume'", "'entries'", "'hidden'", "'downloads'", "'privateDirectory'", "'startTime'", "'move'",
+        "'protectCommand'", "'releaseCommand'"]) { assert.ok(payload.includes(token), token); }
+    assert.equal(script(windowsHelperArgs("Write-Output 'fixture'").at(-1)), "Write-Output 'fixture'");
 });
 
 test("a helper reply that is not JSON is refused in the catalog's words", () => {

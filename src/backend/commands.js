@@ -2,6 +2,14 @@
 const { rgbOf } = require("../core/color.js");
 const DAMAGE_THRESHOLD = "warning";
 const FAIL_ON_DAMAGE = `--fail-on=${DAMAGE_THRESHOLD}`;
+const SOURCE_VIPS_ENV = { VIPS_BLOCK_UNTRUSTED: "1" };
+const RENDER_BASE_MS = 30000;
+const RENDER_MS_PER_MEGAPIXEL = 250;
+const PIXELS_PER_MEGAPIXEL = 1000000;
+
+function renderingBudget({ width = 0, height = 0 } = {}) {
+    return RENDER_BASE_MS + Math.ceil(width * height / PIXELS_PER_MEGAPIXEL) * RENDER_MS_PER_MEGAPIXEL;
+}
 const GRAY_ALPHA_BANDS = 2;
 const RGB_ALPHA_BANDS = 4;
 
@@ -32,4 +40,4 @@ function buildFlattenArgv(vipsPath, inputPath, outputPath, { background, highPre
         ...(highPrecision ? [`--max-alpha=${USHORT_ALPHA_MAX}`] : [])];
 }
 function buildDecodeArgv(vipsPath, inputPath) { return [vipsPath, "avg", `${inputPath}[fail-on=${DAMAGE_THRESHOLD}]`]; }
-module.exports = { FAIL_ON_DAMAGE, buildThumbnailArgv, buildFlattenArgv, buildDecodeArgv, hasAlphaBand };
+module.exports = { FAIL_ON_DAMAGE, SOURCE_VIPS_ENV, renderingBudget, buildThumbnailArgv, buildFlattenArgv, buildDecodeArgv, hasAlphaBand };

@@ -323,7 +323,33 @@ function imageMetadata({ json }, { exact }) {
         assert.ok(pageColor(output, 1)[0] > 190);
     }
     assert.deepEqual(fs.readFileSync(tagged), original);
-    process.stdout.write("Source and extracted JPEG EXIF, GPS, XMP, IPTC and comments checked in both policies.\n");
+    return original;
+}
+
+function jpegTrailer({ json }, { exact }, original) {
+    const motion = path.join(workspace, "motion.jpg");
+    const trailer = Buffer.from("Synthetic motion-photo trailer");
+    fs.writeFileSync(motion, Buffer.concat([original, trailer]));
+    const preserved = json("convert", makeRequest([motion], exact("motion"), { settings: { imageMetadata: "preserve" } }), 0);
+    const [{ output }] = preserved.documents;
+    const prefix = path.join(workspace, "motion-extracted");
+    tool("pdfimages", ["-j", output, prefix]);
+    assert.deepEqual(fs.readFileSync(`${prefix}-000.jpg`), original);
+    assert.ok(!fs.readFileSync(output).includes(trailer));
+    process.stdout.write("Verified JPEG metadata policy and omission of the trailer.\n");
+}
+
+function decoderWarning({ json }, { exact }) {
+    const sample = path.join(__dirname, "fixtures", "jpeg-warning-not-forwarded.jpg");
+    const source = path.join(workspace, "decoder-warning.jpg");
+    fs.copyFileSync(sample, source);
+    const reported = spawnSync("vips", ["avg", `${source}[fail-on=warning]`], { encoding: "utf8" });
+    assert.ifError(reported.error);
+    assert.notEqual(reported.status, null);
+    const request = makeRequest([source], exact("decoder-warning"), { settings: { imageMetadata: "preserve" } });
+    const { documents: [document] } = json("convert", request, reported.status === 0 ? 0 : 1);
+    if (reported.status === 0) { assert.ok(fs.statSync(document.output).size > 0); }
+    else { assert.equal(document.issues[0].code, "damaged"); }
 }
 
 function orientedImage({ json }, { exact }) {
@@ -360,7 +386,11 @@ async function run() {
     hiddenSelection({ ...cli, workspace, verifyPdf }, files);
     exactFilename(cli, files);
     naming(cli, files);
-    if (process.platform === "darwin") { imageMetadata(cli, files); orientedImage(cli, files); }
+    if (process.platform === "darwin") {
+        jpegTrailer(cli, files, imageMetadata(cli, files));
+        orientedImage(cli, files);
+        decoderWarning(cli, files);
+    }
 }
 
 run().then(() => fs.rmSync(temporary, { recursive: true, force: true }), (error) => {

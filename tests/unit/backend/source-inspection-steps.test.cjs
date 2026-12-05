@@ -19,7 +19,7 @@ const absentField = (field) => new OperationError("vipsheader failed", { diagnos
 test("an absent optional field is not a present one", async () => {
     const values = { width: "30", height: "20", bands: "3", "vips-loader": "pngload", interpretation: "srgb" };
     const app = { run(argv, description, traits) {
-        assert.deepEqual(traits, { readOnly: true }, description);
+        assert.deepEqual(traits, { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }, description);
         const [, , field] = argv;
         if (Object.hasOwn(values, field)) { return Promise.resolve(values[field]); }
         return Promise.reject(absentField(field));
@@ -47,7 +47,7 @@ test("an absent-field diagnostic does not hide a software fault, Stop or failed 
 test("a header failure that is the run's, not the image's, is not swallowed", async () => {
     for (const failure of [new UserCanceled(), new Error("helper crashed")]) {
         const app = { run(unused, description, traits) {
-            assert.deepEqual(traits, { readOnly: true }, description);
+            assert.deepEqual(traits, { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }, description);
             return Promise.reject(failure);
         } };
         await assert.rejects(() => parsedHeader(app, "/v/vipsheader", "/w/input-0"), (error) => error === failure);
@@ -70,11 +70,11 @@ test("private batch metadata and field confirmation run as read-only probes", as
         }
     };
     const decoder = imageInspection(app, { vipsheader: "/v/vipsheader" });
-    const facts = await decoder.inspectBatch({ pictures: () => ({ kind: "still", count: 1 }) }, paths.map((path) => ({ source: { path } })));
+    const facts = await decoder.inspectBatch({ pictures: () => ({ kind: "still", count: 1 }) }, paths.map((path) => ({ source: { path, prefix: [0xff, 0xd8, 0xff] } })));
     assert.deepEqual(facts.map(({ orientation }) => orientation), [6, 3]);
     assert.deepEqual(runs, [
-        [["/v/vipsheader", "-a", ...paths], { readOnly: true }],
-        [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: true }]
+        [["/v/vipsheader", "-a", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }],
+        [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }]
     ]);
 });
 
@@ -114,6 +114,6 @@ test("PNG structure takes precedence over the header's picture count", async () 
     const dump = [`${path}: 30x20 uchar, 3 bands, srgb, pngload`,
         "width: 30", "height: 20", "bands: 3", "vips-loader: pngload", "interpretation: srgb", "n-pages: 2", ""].join("\n");
     const decoder = imageInspection({ toolPath: (value) => value, run: ([, flag]) => flag === "-a" ? dump : "2" }, { vipsheader: "/v/vipsheader" });
-    const [image] = await decoder.inspectBatch({ pngPictures: () => ({ kind: "still", count: 1 }) }, [{ source: { path } }]);
+    const [image] = await decoder.inspectBatch({ pngPictures: () => ({ kind: "still", count: 1 }) }, [{ source: { path, prefix: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] } }]);
     assert.deepEqual([image.format, image.pages, image.problem], ["PNG", 1, undefined]);
 });

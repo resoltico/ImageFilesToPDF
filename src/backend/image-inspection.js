@@ -2,10 +2,10 @@
 const { message } = require("../core/messages.js");
 const { isUserCanceled, diagnosticText, commandOf } = require("../core/errors.js");
 const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
-const { unknownFormatCode } = require("../core/raster-signatures.js");
+const { hasRasterSignature } = require("../core/raster-signatures.js");
 const { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata,
     optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("./metadata.js");
-const { buildHeaderArgv, buildFieldArgv, headerGroups } = require("./headers.js");
+const { buildHeaderArgv, buildFieldArgv, headerGroups, SOURCE_HEADER_OPTIONS } = require("./headers.js");
 
 function expectedHeaderFailure(caught) {
     const error = caught;
@@ -16,7 +16,9 @@ function expectedHeaderFailure(caught) {
 
 function failedInspection(caught) {
     const { error, issue } = expectedHeaderFailure(caught);
-    return { problem: issue.code === "damaged" || error.evidence === "damaged-source" ? "damaged" : headerFailureCode(diagnosticText(error)),
+    if (issue.code === "native-timeout") { return { problem: issue.code, diagnostic: error.diagnostic }; }
+    const code = headerFailureCode(diagnosticText(error));
+    return { problem: issue.code === "damaged" || error.evidence === "damaged-source" || code === "not-an-image" ? "damaged" : code,
         diagnostic: { ...issue.diagnostic, message: diagnosticText(error), command: commandOf(error) } };
 }
 
@@ -31,12 +33,13 @@ async function qualifiedFacts(sources, path, facts) {
         if (facts.format !== "PNG" && facts.pages !== undefined && facts.pages !== proof.count) { return { ...facts, problem: "unsupported-content" }; }
         const { frame } = proof;
         const pdfJpeg = frame && frame.width === facts.width && frame.height === facts.height && frame.channels === facts.bands;
-        return { ...facts, pages: proof.count, ...(pdfJpeg ? { pdfJpeg: true } : {}) };
+        const jpeg = pdfJpeg ? { pdfJpeg: true } : {};
+        return { ...facts, pages: proof.count, ...jpeg, ...(proof.primaryEnd === undefined ? {} : { primaryEnd: proof.primaryEnd }) };
     } catch (error) { return { ...facts, ...failedInspection(error) }; }
 }
 
 async function optionalField(app, tool, path, field) {
-    try { return await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingOptionalMetadata"), { readOnly: true }); }
+    try { return await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingOptionalMetadata"), SOURCE_HEADER_OPTIONS); }
     catch (error) {
         expectedHeaderFailure(error);
         if (fieldAbsent(diagnosticText(error), field)) { return undefined; }
@@ -47,7 +50,7 @@ async function optionalField(app, tool, path, field) {
 async function scalarFacts(app, tool, path) {
     const fields = {};
     for (const field of REQUIRED_FIELDS) {
-        fields[field] = (await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingMetadata"), { readOnly: true })).trim();
+        fields[field] = (await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingMetadata"), SOURCE_HEADER_OPTIONS)).trim();
     }
     for (const field of OPTIONAL_FIELDS) {
         const value = await optionalField(app, tool, path, field);
@@ -58,10 +61,10 @@ async function scalarFacts(app, tool, path) {
 
 async function parsedHeader(app, tool, path) {
     try {
-        const text = await app.run(buildHeaderArgv(tool, [path]), message("operationCheckingHeader"), { readOnly: true });
+        const text = await app.run(buildHeaderArgv(tool, [path]), message("operationCheckingHeader"), SOURCE_HEADER_OPTIONS);
         return readMetadata(text, path);
     } catch (error) {
-        expectedHeaderFailure(error);
+        if (expectedHeaderFailure(error).issue.code === "native-timeout") { throw error; }
         return null;
     }
 }
@@ -78,15 +81,11 @@ async function confirmedOne(app, tool, path, parsed) {
 
 async function readOne(app, tools, sources, { path, prefix }) {
     try {
+        if (!hasRasterSignature(await prefix())) { return { problem: "unsupported-content" }; }
         const reportedPath = app.toolPath(path);
         const parsed = await parsedHeader(app, tools.vipsheader, reportedPath);
         return qualifiedFacts(sources, path, await confirmedOne(app, tools.vipsheader, reportedPath, parsed));
-    } catch (error) {
-        const failure = failedInspection(error);
-        if (failure.problem !== "not-an-image") { return failure; }
-        try { return { ...failure, problem: unknownFormatCode(await prefix()) }; }
-        catch (unreadable) { return failedInspection(unreadable); }
-    }
+    } catch (error) { return failedInspection(error); }
 }
 
 async function confirmBatch(app, tool, paths, parsed) {
@@ -94,7 +93,7 @@ async function confirmBatch(app, tool, paths, parsed) {
     for (const field of OPTIONAL_FIELDS) {
         const indices = parsed.flatMap((entry, index) => entry.optional.includes(field) ? [index] : []);
         if (indices.length > 0) {
-            const text = await app.run(buildFieldArgv(tool, field, indices.map((index) => paths[index])), message("operationCheckingOptionalMetadata"), { readOnly: true });
+            const text = await app.run(buildFieldArgv(tool, field, indices.map((index) => paths[index])), message("operationCheckingOptionalMetadata"), SOURCE_HEADER_OPTIONS);
             const values = scalarValues(text, indices.length);
             indices.forEach((index, position) => { raw[index] = optionalValue(raw[index], field, values[position]); });
         }
@@ -103,13 +102,23 @@ async function confirmBatch(app, tool, paths, parsed) {
 }
 
 async function inspectBatch(app, tools, sources, entries) {
-    const paths = entries.map((entry) => app.toolPath(entry.source.path));
-    const text = await app.run(buildHeaderArgv(tools.vipsheader, paths), message("operationCheckingHeaders"), { readOnly: true });
+    const facts = new Array(entries.length);
+    const admitted = [];
+    for (const [index, { source, file }] of entries.entries()) {
+        try {
+            const prefix = source.prefix ?? await sources.prefix(source.path, file);
+            if (hasRasterSignature(prefix)) { admitted.push(index); }
+            else { facts[index] = { problem: "unsupported-content" }; }
+        } catch (error) { facts[index] = failedInspection(error); }
+    }
+    if (admitted.length === 0) { return facts; }
+    const paths = admitted.map((index) => app.toolPath(entries[index].source.path));
+    const text = await app.run(buildHeaderArgv(tools.vipsheader, paths), message("operationCheckingHeaders"), SOURCE_HEADER_OPTIONS);
     const parsed = paths.length === 1 ? [readMetadata(text, paths[0])] : readMetadataBatch(text, paths);
     const confirmed = await confirmBatch(app, tools.vipsheader, paths, parsed);
-    const facts = [];
     for (const [index, image] of confirmed.entries()) {
-        facts.push(await qualifiedFacts(sources, entries[index].source.path, image));
+        const source = admitted[index];
+        facts[source] = await qualifiedFacts(sources, entries[source].source.path, image);
     }
     return facts;
 }

@@ -11,25 +11,27 @@ function standardProbe([program, action]) {
 }
 
 function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) {
-    const argv = [], checked = [], opened = [];
+    const argv = [], checked = [], opened = [], budgets = [];
     const result = {
         platform, checkpoint: checkpoint ?? (() => undefined),
         locate(name) { checked.push(name); return locate ? locate(name) : { file: `/tools/${name}` }; },
-        run(args) {
+        run(args, options) {
             argv.push(args);
+            budgets.push(options?.timeoutMs);
             if (run) { return run(args); }
             return standardProbe(args);
         },
         withSample(inspect) { opened.push(true); return inspect(sample ?? { input: "/form/é.png", output: "/form/output.png", outputExists: () => true }); }
     };
-    return { argv, opened, checked, result };
+    return { argv, opened, checked, budgets, result };
 }
 
 test("setup probes every required tool with the real input and flags before passing it to conversion", async () => {
-    const { argv, opened, checked, result } = fixture();
+    const { argv, opened, checked, budgets, result } = fixture();
     assert.deepEqual(await checkRequiredTools(result), { vips: "/tools/vips", vipsheader: "/tools/vipsheader", pdfcpu: "/tools/pdfcpu" });
     assert.deepEqual(checked, ["vips", "vipsheader", "pdfcpu"]);
     assert.equal(opened.length, 2);
+    assert.deepEqual(budgets, [15000, 15000, 15000, 15000, 15000]);
     assert.deepEqual(argv, [
         ["/tools/vips", "--version"], ["/tools/vipsheader", "--version"], ["/tools/pdfcpu", "version"],
         ["/tools/vips", "thumbnail", "/form/é.png", "/form/output.png", "10", "--size=down", "--export-profile", "srgb", "--fail-on=warning"],

@@ -149,7 +149,7 @@ async function verifyDamage(folder) {
     assert.deepEqual(result.documents, []);
     assert.deepEqual(Object.fromEntries(result.rejected.map(({ name, code }) => [name, code])), {
         "cut.jpg": "damaged", "cut.png": "damaged", "cut.tif": "damaged",
-        "cut.webp": "damaged", "text.png": "not-an-image"
+        "cut.webp": "damaged", "text.png": "unsupported-content"
     });
     for (const [file, contents] of Object.entries(samples)) { assert.deepEqual(fs.readFileSync(file), contents); }
     assert.equal(result.rejected.length, Object.keys(samples).length);

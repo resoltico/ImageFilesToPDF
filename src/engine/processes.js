@@ -1,13 +1,13 @@
 "use strict";
 const { message: wording } = require("../core/messages.js");
 const { Buffer } = require("node:buffer");
-const { spawn } = require("node:child_process");
-const { dirname } = require("node:path");
 const { setTimeout, clearTimeout } = require("node:timers");
-const { platform, env } = require("node:process");
+const { platform, kill } = require("node:process");
 const { IssueError, OperationError, UserCanceled } = require("../core/errors.js");
+const { commandHost } = require("./command-host.js");
+const { windowsNative } = require("./platform/win32.js");
 
-const CHILD_LIMIT_MS = 900000;
+const DEFAULT_COMMAND_BUDGET_MS = 30000;
 const DRAIN_LIMIT_MS = 1000;
 const OUTPUT_LIMIT = 8388608;
 const WINDOWS_UNITS = 32766;
@@ -35,16 +35,38 @@ function captureOutput(child, terminate) {
     return () => ({ stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") });
 }
 
-function settleChild(child, resolve) {
-    let deadline = null;
-    let drain = null;
+function terminateTree(child, windows, fail) {
+    if (!child.pid) { child.kill("SIGKILL"); return; }
+    if (windows) {
+        windows.releaseCommand(child.pid).catch((error) => { fail(error); child.kill("SIGKILL"); });
+    } else {
+        try { kill(-child.pid, "SIGKILL"); }
+        catch (error) { if (error.code !== "ESRCH") { child.kill("SIGKILL"); } }
+    }
+}
+
+function settleChild(child, { stop, timeoutMs, windows }, resolve) {
+    let deadline = null, drain = null;
     let error = "";
     let forced = false;
+    let cause = null;
     let output = null;
+    let abortListener = null;
+    let reported = null, released = false;
+    function recordError(failure) { error ||= failure.message; }
+    function release() {
+        if (released) { return; }
+        released = true;
+        terminateTree(child, windows, recordError);
+    }
     const complete = (status, signal) => {
         clearTimeout(deadline);
         clearTimeout(drain);
-        resolve({ status, signal, error, settlement: forced ? "uncertain" : "settled", ...output() });
+        stop.removeEventListener("abort", abortListener);
+        const outcome = reported ?? { status, signal };
+        resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
+            settlement: forced ? "uncertain" : "settled", ...output(),
+            ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {
         forced = true;
@@ -54,62 +76,91 @@ function settleChild(child, resolve) {
         child.unref();
         complete(child.exitCode, child.signalCode);
     }
-    function terminate(reason) {
+    function terminate(reason, failure = null) {
         if (forced) { return; }
         forced = true;
         error ||= reason;
-        child.kill("SIGKILL");
+        cause = failure;
+        release();
         drain ??= setTimeout(() => abandonOutput(reason), DRAIN_LIMIT_MS);
     }
     function exited() {
         clearTimeout(deadline);
-        drain ??= setTimeout(() => abandonOutput("The native command did not drain its output."), DRAIN_LIMIT_MS);
+        drain ??= setTimeout(() => {
+            release();
+            abandonOutput("The native command did not drain its output.");
+        }, DRAIN_LIMIT_MS);
     }
+    function finishOutput() {
+        if (reported && child.stdout.readableEnded && child.stderr.readableEnded) { release(); }
+    }
+    abortListener = () => terminate("The native command was stopped.", "canceled");
     output = captureOutput(child, terminate);
-    deadline = setTimeout(() => terminate("The native command timed out."), CHILD_LIMIT_MS);
-    child.on("error", (cause) => { error ||= cause.message; });
+    deadline = setTimeout(() => terminate("The native command timed out.", "timeout"), timeoutMs);
+    child.on("error", recordError);
+    child.once("message", (outcome) => { reported = outcome; exited(); finishOutput(); });
+    for (const stream of [child.stdout, child.stderr]) { stream.once("end", finishOutput); }
     child.once("exit", exited);
     child.once("close", complete);
+    stop.addEventListener("abort", abortListener, { once: true });
+    return {
+        terminate,
+        start(argv) { if (!forced && child.connected) { child.send(argv); } }
+    };
 }
 
-function runChild(argv, options) {
+function runChild(argv, options, stop, windows) {
     return new Promise((resolve) => {
-        const [file, ...args] = argv;
-        const child = spawn(file, args, {
-            cwd: dirname(file), env: { ...env, LC_ALL: "C", TZ: "UTC", ...options.env },
-            detached: options.detached ?? true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
-        });
-        settleChild(child, resolve);
+        const child = commandHost(argv[0], options.env);
+        const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows }, resolve);
+        if (!child.pid) { return; }
+        if (windows) {
+            windows.protectCommand(child.pid).then(() => start(argv), (error) => {
+                child.kill("SIGKILL");
+                terminate(error.message);
+            });
+        } else { start(argv); }
     });
 }
 
 function commandSession() {
     const stop = new AbortController();
+    let windows = null;
     function requestStop() { stop.abort(); }
     process.on("SIGINT", requestStop);
     if (platform !== "win32") { process.on("SIGTERM", requestStop); }
-    return {
+    const session = {
         stopped: () => stop.signal.aborted,
         signal: stop.signal,
+        get windows() { return platform === "win32" ? (windows ??= windowsNative(session)) : null; },
         requestStop,
         fits,
         request(argv, options = {}) {
             if (!fits(argv)) { throw new OperationError(wording("commandArgumentBudgetExceeded")); }
-            return runChild(argv, options);
+            if (stop.signal.aborted) { throw new UserCanceled(); }
+            return runChild(argv, options, stop.signal, session.windows);
         },
         checkpoint() { if (stop.signal.aborted) { throw new UserCanceled(); } },
         close() {
+            requestStop();
             process.off("SIGINT", requestStop);
             if (platform !== "win32") { process.off("SIGTERM", requestStop); }
+            return windows?.close();
         }
     };
+    return session;
 }
 
 function commandOutput(result, argv, label, readOnly = false) {
+    if (result.cause === "canceled") { throw new UserCanceled(); }
     if (result.status === 0 && !result.error) { return result.stdout; }
     const detail = result.error || result.stderr || result.stdout || String(result.signal ?? result.status);
     const ErrorKind = result.settlement === "uncertain" && !readOnly ? IssueError : OperationError;
-    throw new ErrorKind(wording("nativeCommandFailedForOperation", { label }), { command: JSON.stringify(argv), params: { label }, diagnostic: { message: detail.trim(), ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
+    const timeout = result.cause === "timeout";
+    const text = wording(timeout ? "nativeCommandTimedOut" : "nativeCommandFailedForOperation", { label });
+    throw new ErrorKind(text, { command: JSON.stringify(argv), params: { label },
+        ...(timeout ? { issues: [{ code: "native-timeout", message: text }] } : {}),
+        diagnostic: { message: detail.trim(), ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
 }
 
 module.exports = { commandSession, commandOutput };

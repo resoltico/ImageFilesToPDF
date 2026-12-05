@@ -52,7 +52,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
         protocol.accept({ type: "work-closed" });
         read.close();
         await incoming;
-        try { commands.close(); }
+        try { await commands.close(); }
         catch (error) { receipt = failedRun(error, receipt); }
     }
     return receipt;

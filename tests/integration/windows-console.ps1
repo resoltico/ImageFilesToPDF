@@ -139,7 +139,7 @@ function Test-InterruptedWriter($Node, $Writer, $Helper) {
     $guard = Join-Path $owned.FullName 'command-in-flight'
     if (-not [IO.File]::Exists($guard)) { throw 'The writer started before its ownership guard.' }
     $Node.Kill()
-    if (-not $Node.WaitForExit(10000) -or $Writer.HasExited) { throw 'The test did not leave a surviving native writer.' }
+    if (-not $Node.WaitForExit(10000) -or -not $Writer.WaitForExit(10000)) { throw 'The engine or its writer survived forced termination.' }
     if (-not $Helper.WaitForExit(10000)) { throw 'The PowerShell helper survived the crashed engine.' }
     $settings = Join-Path $work 'settings.json'
     $result = & node $Artifact machine convert --request $settings
@@ -148,20 +148,16 @@ function Test-InterruptedWriter($Node, $Writer, $Helper) {
     $reported = $receipt.diagnostics | Where-Object {
         $_.code -eq 'workspace-retained' -and $_.diagnostic.path -eq $owned.FullName
     }
-    if (-not $reported -or -not [IO.File]::Exists($guard)) { throw 'Startup failed to preserve the live writer workspace.' }
-    [IO.File]::WriteAllText((Join-Path $work 'release'), 'yes', $utf8)
-    if (-not $Writer.WaitForExit(10000)) { throw 'The fixture writer did not settle.' }
+    if (-not $reported -or -not [IO.File]::Exists($guard)) { throw 'Startup failed to preserve the workspace with unconfirmed settlement.' }
     if (-not [IO.File]::Exists($guard)) { throw 'An unacknowledged writer lost its guard.' }
     $owned.Delete($true)
-    Write-Output 'Windows forced termination left a live decoder. Restart retained its workspace and produced a verified receipt.'
+    Write-Output 'Windows forced termination reaped the decoder. Restart retained its workspace and produced a verified receipt.'
 }
 
 function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {
     [ConsoleStopProbe]::Send([uint32]$Node.Id)
-    if ($Writer.HasExited) { throw 'Ctrl+C reached the detached decoder.' }
-    if ($Helper.HasExited) { throw 'Ctrl+C reached the platform helper before the checkpoint.' }
-    [IO.File]::WriteAllText((Join-Path $work 'release'), 'yes', $utf8)
-    Wait-File (Join-Path $work 'settled')
+    if (-not $Writer.WaitForExit(10000)) { throw 'The decoder survived Stop.' }
+    if ([IO.File]::Exists((Join-Path $work 'settled'))) { throw 'Stop let the blocked decoder resume.' }
     if (-not $Node.WaitForExit(30000)) { throw 'Node did not settle after console Ctrl+C.' }
     if ($Shell) {
         # cmd.exe holds the redirected receipt open while it waits at its batch prompt.
@@ -180,7 +176,7 @@ function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {
     }
     if ($Node.ExitCode -ne 1) { throw 'The console Stop exit status was not 1.' }
     if (-not $Helper.WaitForExit(10000)) { throw 'The PowerShell helper survived Stop.' }
-    Write-Output 'Windows PowerShell console Ctrl+C stopped at the next checkpoint and left the decoder running until settlement.'
+    Write-Output 'Windows PowerShell console Ctrl+C stopped the blocked decoder and closed the platform helper.'
 }
 
 function Test-SourceReplacement($Node) {

@@ -52,6 +52,12 @@ def wait_for_helper_exit(helper):
     wait_for(exited, "the macOS helper survived the engine")
 
 
+def writer_exited(folder):
+    pid = int((folder / "started").read_text())
+    status = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
+    return status.returncode == 1 or status.stdout.strip().startswith("Z")
+
+
 def args(settings, source, mode="combined"):
     request = settings.with_suffix(".request.json")
     request.write_text(json.dumps(dict(schemaVersion=2, contract="image-files-to-pdf/request/destination", inputs=[str(source)],
@@ -117,14 +123,12 @@ def stop_from_terminal(folder, settings, source, env, saved=None):
         helper = wait_for_helper(pid)
         before = saved.read_bytes() if saved else None
         os.write(terminal, b"\x03")
-        time.sleep(0.2)
-        assert os.waitpid(pid, os.WNOHANG)[0] == 0, "Stop must leave the in-flight command running"
-        (folder / "release").touch()
         _, status = wait_for(lambda: (item := os.waitpid(pid, os.WNOHANG))[0] and item,
-                             "the conversion did not stop after the decoder settled")
+                             "the conversion did not stop while the decoder was blocked")
         reaped = True
         assert os.waitstatus_to_exitcode(status) == 1, stderr.read_text()
-        assert (folder / "finished").exists()
+        assert not (folder / "finished").exists()
+        wait_for(lambda: writer_exited(folder), "the decoder survived Stop")
         receipt = json.loads(stdout.read_text())
         assert receipt["state"] == "canceled"
         if saved:
@@ -149,7 +153,7 @@ def stop_from_terminal(folder, settings, source, env, saved=None):
             except ProcessLookupError:
                 pass
         if (folder / "started").exists():
-            wait_for((folder / "finished").exists, "the instrumented decoder did not settle")
+            wait_for(lambda: writer_exited(folder), "the instrumented decoder did not exit")
 
 
 def stop_after_publication(folder, settings, original, env):
@@ -175,20 +179,19 @@ def crash_and_restart(folder, work, settings, source, env, delayed):
                      if json.loads(file.read_text())["pid"] == child.pid)
         guard = owner.parent / "command-in-flight"
         assert guard.exists()
-        writer = int((folder / "started").read_text())
         child.kill()
         assert child.wait(10) == -signal.SIGKILL
         wait_for_helper_exit(helper)
-        os.kill(writer, 0)
+        wait_for(lambda: writer_exited(folder), "the writer survived abrupt engine exit")
         again = cli(settings, source, env)
-        assert guard.exists(), "startup removed a workspace with a live writer"
+        assert guard.exists(), "startup removed a workspace without confirmed settlement"
         assert any(item["code"] == "workspace-retained" and Path(item["diagnostic"]["path"]).samefile(owner.parent)
                    for item in again["diagnostics"])
         assert not (folder / "finished").exists()
     finally:
         (folder / "release").touch()
         if (folder / "started").exists():
-            wait_for((folder / "finished").exists, "the detached writer did not settle")
+            wait_for(lambda: writer_exited(folder), "the detached writer did not exit")
         if child.poll() is None:
             child.kill()
             child.wait(10)
@@ -260,12 +263,12 @@ def long_arguments(folder, settings, original, env):
     for index in range(5):
         depth = depth / (str(index) + ("d" * 100))
     depth.mkdir(parents=True)
-    images = 40
+    images = 202
     sources = [depth / (f"{index:03d}" + ("n" * 165) + ".png") for index in range(205)]
     assert sum(len(os.fsencode(file)) + 1 for file in sources) > 131072
-    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>'
+    text = b'Plain text with a raster filename extension.'
     for index, file in enumerate(sources):
-        file.write_bytes(original if index < images else svg)
+        file.write_bytes(original if index < images else text)
     header = trace_tool(folder, "vipsheader", r'''if [ "$1" = -a ]; then
     printf '%s\n' "$@" >> "$IFTP_HEADER_TRACE"
 fi''')
@@ -283,13 +286,13 @@ fi''')
     observed = [batch for batch in batches if Path(batch[0]).is_relative_to(depth)]
     captured = batches[len(observed):]
     assert len(observed) > 1 and batches[:len(observed)] == observed
-    assert [file for batch in observed for file in batch] == list(map(str, sources))
+    assert [file for batch in observed for file in batch] == included
     assert [Path(file).name for batch in captured for file in batch] == [f"input-{index}" for index in range(images)]
     assert all(1 <= len(batch) <= 4 for batch in captured)
     assert all(len(os.fsencode(header)) + sum(len(os.fsencode(file)) + 1 for file in batch) + 4 <= 122880
                for batch in batches)
     assert int(subprocess.check_output(["qpdf", "--show-npages", document["output"]], text=True)) == images
-    assert all(file.read_bytes() == (original if index < images else svg) for index, file in enumerate(sources))
+    assert all(file.read_bytes() == (original if index < images else text) for index, file in enumerate(sources))
     print(f"Native argv budget: {len(observed)} source and {len(captured)} capture header batches; "
           f"{images} pages; {time.monotonic() - started:.1f}s.")
 
@@ -323,7 +326,7 @@ def main():
         changed_source(folder / "change", settings, folder / "change" / "changed.png", original, env)
         long_arguments(folder / "long-argv", settings, original, env)
         assert source.read_bytes() == original
-        print("Native POSIX terminal Ctrl+C before and after a save, detached writer at SIGKILL, dead-idle reclamation, helper exit, changed source and split native argv passed.")
+        print("Native POSIX Ctrl+C before and after a save, writer cleanup after SIGKILL, dead-idle reclamation, helper exit, changed source and split native argv passed.")
 
 
 if __name__ == "__main__":

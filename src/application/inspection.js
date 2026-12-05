@@ -2,7 +2,7 @@
 const { message } = require("../core/messages.js");
 const { isUserCanceled } = require("../core/errors.js");
 const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
-const { sourceIssue, sourceFileIssue, sourceIssues, sourceRefusal } = require("../core/source-policy.js");
+const { sourceIssue, sourceFileIssue, sourceIssues, sourceRefusal, changedSourceIssue } = require("../core/source-policy.js");
 const { admittedImages } = require("./admission.js");
 const ACCESS_CHECK_INTERVAL = 32;
 
@@ -62,10 +62,21 @@ async function inspectSelection(ports, selection, order) {
     const images = admittedImages(selection, order);
     ports.begin(selection.images.length);
     const candidates = await fileCandidates(ports, selection.images, rejected);
-    let completed = selection.images.length - candidates.length;
+    const identities = new Map();
+    for (const entry of candidates) {
+        const { identity } = entry.file;
+        const aliases = identities.get(identity);
+        if (!aliases) { identities.set(identity, [entry]); }
+        else if (aliases[0].file.version === entry.file.version) { aliases.push(entry); }
+        else { rejected.push(sourceRefusal(entry.source.path, changedSourceIssue(entry.source.path))); }
+    }
+    const representatives = Array.from(identities.values(), ([first]) => first);
+    let completed = selection.images.length - representatives.length;
     ports.checked(completed);
-    for (const batch of ports.batches(candidates)) {
-        await inspectBatch(ports, batch, completed, (entry, facts) => include(images, entry, facts, rejected));
+    for (const batch of ports.batches(representatives)) {
+        await inspectBatch(ports, batch, completed, (entry, facts) => {
+            for (const alias of identities.get(entry.file.identity)) { include(images, alias, facts, rejected); }
+        });
         completed += batch.length;
         ports.checked(completed);
     }

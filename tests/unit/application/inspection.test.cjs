@@ -43,6 +43,25 @@ test("access and empty-file refusals are omitted from header batches", async () 
     assert.equal(sample.selection.rejected.length, 3);
 });
 
+test("identity aliases share one inspection and point to the first admitted path", async () => {
+    const sample = fixture(3, { fileFacts: () => ({ identity: "one-file", version: "v1", size: "100", readable: true }) });
+    const result = await inspectSelection(sample.ports, sample.selection, "given");
+    assert.deepEqual(sample.events.filter(([kind]) => kind === "batch"), [["batch", ["/source/0.png"]]]);
+    assert.deepEqual(result.images.map(({ path }) => path), ["/source/0.png"]);
+    assert.deepEqual(result.duplicates, [
+        { path: "/source/1.png", admitted: "/source/0.png", kind: "image" },
+        { path: "/source/2.png", admitted: "/source/0.png", kind: "image" }
+    ]);
+});
+
+test("a later alias observed at a different version does not inherit the inspection", async () => {
+    const sample = fixture(2, { fileFacts: ({ path }) => ({ identity: "one-file", version: path, size: "100", readable: true }) });
+    const result = await inspectSelection(sample.ports, sample.selection, "given");
+    assert.deepEqual(result.images.map(({ path }) => path), ["/source/0.png"]);
+    assert.equal(result.duplicates.length, 0);
+    assert.deepEqual(result.rejected.slice(1).map(({ path, stage }) => [path, stage]), [["/source/1.png", "capture"]]);
+});
+
 test("a failed batch is reinspected per file and every content refusal names its source", async () => {
     const sample = fixture(3, {
         inspect() { throw new OperationError("batch failed"); },
@@ -87,7 +106,7 @@ test("missing batch results fail the use case before consent", async () => {
 
 test("a Stop midway through per-file fallback retains only settled refusals and duplicate identities", async () => {
     const sample = fixture(5, {
-        fileFacts: () => ({ identity: "same", version: "v1", size: "100", readable: true }),
+        fileFacts: ({ path }) => ({ identity: /[12]\.png$/u.test(path) ? "same" : path, version: "v1", size: "100", readable: true }),
         inspect() { throw new OperationError("batch failed"); },
         inspectOne({ source }) {
             if (source.path.endsWith("0.png")) { return { problem: "not-an-image" }; }

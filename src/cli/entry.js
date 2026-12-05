@@ -33,7 +33,7 @@ async function main() {
     const { commands, failure } = openCommands();
     let outcome = failure ?? await result(command, commands, locale);
     let teardownFailed = false;
-    try { commands?.close(); }
+    try { await commands?.close(); }
     catch (error) {
         teardownFailed = true;
         outcome = failedRun(error, outcome);

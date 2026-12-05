@@ -1,17 +1,84 @@
 "use strict";
 const { Buffer } = require("node:buffer");
+const { gzipSync } = require("node:zlib");
 const { NATIVE_FRAME_BYTES, WINDOWS_DIRECTORY_LIMIT } = require("./helper-codec.js");
 
 const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 public static class ImageFilesToPDFNative {
     private const uint ReadAttributes = 0x80, ShareAll = 7, OpenExisting = 3, OpenReparsePoint = 0x00200000;
     private const uint DirectoryAttribute = 0x10, ReparsePointAttribute = 0x400;
     private const int FileAttributeTagInfo = 9;
+    private const int ExtendedLimitInformation = 9;
+    private const uint KillOnJobClose = 0x2000, SetQuotaAndTerminate = 0x0101;
+    private static readonly Dictionary<int, IntPtr> CommandJobs = new Dictionary<int, IntPtr>();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BasicLimitInformation {
+        public long ProcessTime, JobTime;
+        public uint Flags;
+        public UIntPtr MinimumWorkingSet, MaximumWorkingSet;
+        public uint ActiveProcesses;
+        public UIntPtr Affinity;
+        public uint PriorityClass, SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters {
+        public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobLimitInformation {
+        public BasicLimitInformation Basic;
+        public IoCounters Io;
+        public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr CreateJobObjectW(IntPtr attributes, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr job, int informationClass, ref JobLimitInformation information, int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    public static void ProtectCommand(int pid) {
+        var job = CreateJobObjectW(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try {
+            var information = new JobLimitInformation { Basic = new BasicLimitInformation { Flags = KillOnJobClose } };
+            if (!SetInformationJobObject(job, ExtendedLimitInformation, ref information, Marshal.SizeOf(typeof(JobLimitInformation))))
+                throw new System.ComponentModel.Win32Exception();
+            var process = OpenProcess(SetQuotaAndTerminate, false, pid);
+            if (process == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+            try {
+                if (!AssignProcessToJobObject(job, process)) throw new System.ComponentModel.Win32Exception();
+                CommandJobs.Add(pid, job);
+                job = IntPtr.Zero;
+            } finally { CloseHandle(process); }
+        } finally { if (job != IntPtr.Zero) CloseHandle(job); }
+    }
+
+    public static void ReleaseCommand(int pid) {
+        IntPtr job;
+        if (CommandJobs.TryGetValue(pid, out job)) {
+            if (!CloseHandle(job)) throw new System.ComponentModel.Win32Exception();
+            CommandJobs.Remove(pid);
+        }
+    }
     private const uint Placeholder = 1, Partial = 0x10, InvalidState = UInt32.MaxValue;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -196,6 +263,8 @@ function Answer($request) {
         'downloads' { return Read-Downloads }
         'privateDirectory' { return Ensure-PrivateDirectory $request.path }
         'startTime' { return Read-StartTime $request.pid }
+        'protectCommand' { [ImageFilesToPDFNative]::ProtectCommand($request.pid); return $true }
+        'releaseCommand' { [ImageFilesToPDFNative]::ReleaseCommand($request.pid); return $true }
         'hydrateCloudFile' { return [ImageFilesToPDFNative]::HydrateCloudFile($request.path) }
         'move' { [ImageFilesToPDFNative]::MoveExclusive($request.from, $request.to); return $true }
         default { throw 'Unknown helper request.' }
@@ -221,8 +290,14 @@ while ($null -ne ($line = $reader.ReadLine())) {
 
 `;
 
-function windowsHelperArgs() {
-    return ["-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(WINDOWS_HELPER, "utf16le").toString("base64")];
+function windowsHelperArgs(script = WINDOWS_HELPER) {
+    // PowerShell's UTF-16 encoding would otherwise exceed the Windows argv limit.
+    const data = gzipSync(script).toString("base64");
+    const launch = `$stream = [IO.MemoryStream]::new([Convert]::FromBase64String('${data}'))
+$gzip = [IO.Compression.GZipStream]::new($stream, [IO.Compression.CompressionMode]::Decompress)
+$source = [IO.StreamReader]::new($gzip)
+& ([ScriptBlock]::Create($source.ReadToEnd()))`;
+    return ["-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(launch, "utf16le").toString("base64")];
 }
 
 module.exports = { windowsHelperArgs };

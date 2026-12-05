@@ -1,5 +1,4 @@
 "use strict";
-
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const test = require("node:test");
@@ -19,7 +18,8 @@ test("JPEG qualification distinguishes a whole codestream, trailing data and bro
     const damaged = Buffer.from(jpeg);
     damaged[3] = 0xd8;
     assert.deepEqual(await pictureFacts(reader(jpeg), jpeg.length, metadata), { kind: "still", count: 1 });
-    assert.equal((await pictureFacts(reader(repeated), repeated.length, metadata)).kind, "ambiguous");
+    assert.deepEqual(await pictureFacts(reader(repeated), repeated.length, metadata),
+        { kind: "still", count: 1, primaryEnd: jpeg.length });
     assert.equal((await pictureFacts(reader(damaged), damaged.length, metadata)).kind, "malformed");
     assert.equal((await pictureFacts(reader(jpeg), jpeg.length, { ...metadata, gainMap: true })).kind, "ambiguous");
     assert.equal((await pictureFacts(reader(jpeg), jpeg.length - 1, metadata)).kind, "malformed");
@@ -301,10 +301,10 @@ test("JPEG segment boundaries separate empty blocks from misplaced MPF signature
 
     const mpo = indexed();
     mpo[3] = 0xe1;
-    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "ambiguous");
+    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "still");
     mpo[3] = 0xe2;
     mpo[6] = 0x58;
-    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "ambiguous");
+    assert.equal((await pictureFacts(reader(mpo), mpo.length, { format: "JPEG" })).kind, "still");
 });
 
 test("JPEG marker qualification stops before the marker beyond its scan limit", async () => {

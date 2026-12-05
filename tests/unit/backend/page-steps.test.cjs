@@ -47,18 +47,23 @@ test("the decode operation checks the captured input", async () => {
 });
 
 
-test("decode, page count and validation qualify as read-only", async () => {
+test("decode scales its budget with source pixels while PDF queries have their own budget", async () => {
     const observed = [];
     const operations = {
         toolPath: (path) => path,
-        run(argv, label, options) { observed.push([argv[1], options?.readOnly ?? false]); return "Page count: 1"; },
+        run(argv, label, options) { observed.push([argv[1], options.readOnly, options.timeoutMs, options.env?.VIPS_BLOCK_UNTRUSTED]); return "Page count: 1"; },
         verifyFile: () => undefined
     };
     const conversion = conversionOperations(operations, { vips: "/v/vips", pdfcpu: "/v/pdfcpu" });
-    await conversion.checkDecode("/w/input");
+    await conversion.checkDecode("/w/input", { width: 1200, height: 1000 });
+    await conversion.checkDecode("/w/input", { width: 1200 });
+    await conversion.checkDecode("/w/input", { height: 1000 });
     assert.equal(await conversion.pageCount("/w/candidate.pdf"), 1);
     await conversion.validate("/w/candidate.pdf");
-    assert.deepEqual(observed, [["avg", true], ["info", true], ["validate", true]]);
+    assert.deepEqual(observed, [
+        ["avg", true, 30500, "1"], ["avg", true, 30000, "1"], ["avg", true, 30000, "1"],
+        ["info", true, 120000, undefined], ["validate", true, 120000, undefined]
+    ]);
 });
 
 test("16-bit preparation preserves native depth, scales the matte and releases each intermediate", async () => {
@@ -100,7 +105,7 @@ test("16-bit opaque gray stays gray and only the axis requiring reduction is sca
     assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "resize", "autorot", "resize"]);
     assert.deepEqual(job.ran.filter((argv) => argv[1] === "resize").map((argv) => argv.slice(-2)),
         [["1", "--vscale=0.5"], ["0.5", "--vscale=1"]]);
-    assert.deepEqual(env, Array.from({ length: 4 }, () => ({ VIPS_CONCURRENCY: "2", VIPS_DISC_THRESHOLD: "32m" })));
+    assert.deepEqual(env, ["1", undefined, "1", undefined].map((block) => ({ VIPS_CONCURRENCY: "2", VIPS_DISC_THRESHOLD: "32m", VIPS_BLOCK_UNTRUSTED: block })));
 });
 
 test("16-bit RGB alpha flattens without conversion through grayscale, and JPEG encoding stays in the JPEG path", async () => {

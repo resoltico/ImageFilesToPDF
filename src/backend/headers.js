@@ -1,5 +1,8 @@
 "use strict";
 const { OPTIONAL_FIELDS } = require("./metadata.js");
+const { SOURCE_VIPS_ENV } = require("./commands.js");
+const HEADER_BUDGET_MS = 60000;
+const SOURCE_HEADER_OPTIONS = { readOnly: true, env: SOURCE_VIPS_ENV, timeoutMs: HEADER_BUDGET_MS };
 
 function buildHeaderArgv(tool, paths) { return [tool, "-a", ...paths]; }
 
@@ -26,4 +29,4 @@ function headerGroups(tool, paths, fits) {
     return groups;
 }
 
-module.exports = { buildFieldArgv, buildHeaderArgv, headerGroups };
+module.exports = { buildFieldArgv, buildHeaderArgv, headerGroups, SOURCE_HEADER_OPTIONS };
