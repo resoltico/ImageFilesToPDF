@@ -83,7 +83,8 @@ async function createJob(operations, settings, timestamp, { tools: executables, 
 
 async function runJob(job, sources) {
     const documents = [], issues = [];
-    job.plans = documentPlan(job.settings, sources, job.timestamp, { separateName: job.operations.outputName });
+    job.plans = documentPlan(job.settings, sources, job.timestamp, { separateName: job.operations.outputName })
+        .map(({ sources: group, destination: path }) => ({ sources: group, target: { kind: "automatic", path } }));
     await runApplicationJob(job, { documents, issues });
     return runOutcome(documents, [], issues, job.progress.diagnostics);
 }

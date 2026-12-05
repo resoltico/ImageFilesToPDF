@@ -7,7 +7,7 @@ const { displayPath, visibleText } = require("../core/display-path.js");
 const { OperationError } = require("../core/errors.js");
 const { TIMESTAMP_FORM } = require("../core/timestamps.js");
 const { BESIDE_SOURCES, DESTINATIONS, besideSources, pageSettings, requireDestination, invalidRequest } = require("../core/conversion-request.js");
-const { PathRefusal } = require("../core/path-refusal.js");
+const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { localPath } = require("../engine/paths.js");
 const { readJson } = require("./json-input.js");
 const { COMMAND, RUN_LINE, MACHINE_LINE, SETTING_FLAGS, DESTINATION_FLAGS } = require("./grammar.js");
@@ -37,6 +37,12 @@ function jsonPath(value, field) {
     try { return localPath(value); }
     catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }
+        if ([PATH_PROBLEM.missing, PATH_PROBLEM.unreadable].includes(error.problem)) {
+            const params = { path: value };
+            const id = error.problem === PATH_PROBLEM.missing ? "jsonFileMissing" : "jsonFileUnreadable";
+            throw invalidRequest([{ code: "request-unreadable", stage: "request", field, params,
+                messageId: id, message: wording(id, params) }]);
+        }
         throw requestError("request-path", field, wording("cliJsonPath"));
     }
 }
@@ -67,6 +73,7 @@ const FLAGS_BY_FIELD = Object.fromEntries(Object.entries(SETTING_FLAGS).map(([fl
 
 function settingsFileIssue(issue, path) {
     if (path === undefined) { return issue; }
+    if (Object.hasOwn(issue.params, "path")) { return { ...issue, stage: "settings" }; }
     const detail = renderDiagnostic(issue, displayPath);
     const messageParams = { path, detail: issue.messageId ? detail : visibleText(detail) };
     return { ...issue, stage: "settings", params: messageParams, messageParams, messageId: "settingsFileIssue",

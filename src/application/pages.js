@@ -65,7 +65,7 @@ function beginPagePreparation(job, imageFile, index) {
             job.sources.verifyCaptured(verified.captured);
             if (verified.pass) {
                 ownsCapture = false;
-                return Promise.resolve({ path: capturedPath, placement: verified.placement, encoding: "jpeg", primaryEnd: verified.source.primaryEnd });
+                return Promise.resolve({ path: capturedPath, placement: verified.placement, encoding: "jpeg", primaryEnd: verified.source.primaryEnd, hasSourceMetadata: true });
             }
             return encodePage(job, imageFile, index, verified);
         },

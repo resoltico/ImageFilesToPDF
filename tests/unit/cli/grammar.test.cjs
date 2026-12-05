@@ -36,7 +36,7 @@ test("machine subcommands identify operations and schema discovery explicitly", 
 test("an unknown machine verb is refused even when the remaining arguments name a valid request", () => {
     const result = parseArgs(["machine", "delete", "--request", "valid.json"]);
     assert.equal(result.kind, undefined);
-    assert.equal(result.operation, "convert");
+    assert.equal(result.operation, null);
     assert.equal(result.machine, true);
     assert.match(result.problem, /machine <convert\|plan> --request FILE\|-/u);
     assert.match(result.problem, /machine schema <request\|result>/u);

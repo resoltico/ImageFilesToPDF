@@ -40,7 +40,9 @@ function requestFile(context, content) {
 async function refusal(file, status, options) {
     const result = await run(["machine", "plan", "--request", file], options);
     assert.equal(result.status, status, result.stderr + result.stdout);
-    return JSON.parse(result.stdout).issues[0];
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.state, "invalid-request");
+    return receipt.issues[0];
 }
 
 test("help that cannot be written ends with a failure status", async () => {
@@ -61,8 +63,12 @@ test("request validation refuses syntax, BOM, missing paths, and directories", a
         assert.equal((await refusal(file, 2)).code, code);
     }
     const { file, folder } = requestFile(context);
-    assert.equal((await refusal(file, 1)).code, "request-unreadable");
-    assert.equal((await refusal(folder, 1)).code, "request-not-regular");
+    const missing = await refusal(file, 2);
+    assert.equal(missing.code, "request-unreadable");
+    assert.equal(missing.message, `The JSON file does not exist: ${missing.params.path}.`);
+    assert.equal(path.basename(missing.params.path), "settings.json");
+    assert.equal((await refusal(path.join(folder, "absent", "request.json"), 2)).code, "request-unreadable");
+    assert.equal((await refusal(folder, 2)).code, "request-not-regular");
 });
 
 test("a usable explicit tool reports unexpected observation faults separately from missing executables", {
@@ -120,18 +126,28 @@ test("malformed request shapes and timestamps produce machine refusals before pl
 });
 
 test("a request file that cannot be read is called unreadable", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async (context) => {
-    const { file } = requestFile(context, "{}");
+    const { file, folder } = requestFile(context, "{}");
+    const deniedFolder = path.join(folder, "denied");
+    fs.mkdirSync(deniedFolder);
     fs.chmodSync(file, 0o000);
-    assert.equal((await refusal(file, 1)).code, "request-unreadable");
+    const denied = await refusal(file, 2);
+    assert.equal(denied.code, "request-unreadable");
+    assert.equal(denied.message, `The JSON file could not be read: ${denied.params.path}.`);
+    fs.chmodSync(deniedFolder, 0o000);
+    try {
+        const parentDenied = await refusal(path.join(deniedFolder, "inside", "settings.json"), 2);
+        assert.equal(parentDenied.code, "request-unreadable");
+        assert.match(parentDenied.message, /^The JSON file could not be read:/u);
+    } finally { fs.chmodSync(deniedFolder, 0o700); }
 });
 
 test("a request file replaced between its check and its opening is refused", async (context) => {
     const { file } = requestFile(context, "{}");
-    assert.equal((await refusal(file, 1, { fault: "request-replaced" })).code, "request-not-regular");
+    assert.equal((await refusal(file, 2, { fault: "request-replaced" })).code, "request-not-regular");
 });
 
 test("machine CLI reports a fault before the command starts", async () => {
-    const result = await run(["machine", "plan"], { fault: "signal-handlers" });
+    const result = await run(["machine", "plan", "--request", "-"], { fault: "signal-handlers" });
     assert.equal(result.status, 3);
     assert.equal(JSON.parse(result.stdout).state, "setup-failed");
 });
@@ -226,8 +242,9 @@ test("persistent serialization failure writes one plain diagnostic and no partia
     assert.equal(result.stderr, "The command failed unexpectedly. Injected: receipt serialization failed\n");
 });
 
-test("an unexpected command teardown failure is carried in the machine receipt", async () => {
-    const result = await run(["machine", "plan"], { fault: "command-close-fails" });
+test("an unexpected command teardown failure is carried in the machine receipt", async (context) => {
+    const { file } = requestFile(context, "{}");
+    const result = await run(["machine", "plan", "--request", file], { fault: "command-close-fails" });
     assert.equal(result.status, 1);
     assert.equal(result.stderr, "");
     const receipt = parseReceipt(result.stdout);

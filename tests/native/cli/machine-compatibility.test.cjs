@@ -12,6 +12,7 @@ const oldRequest = fixture("exact.request.json");
 const oldResult = fixture("exact.result.json");
 const oldRequestSchema = fixture("request.schema.json");
 const oldResultSchema = fixture("result.schema.json");
+const beforeFieldFixes = fixture("destination-result.json");
 
 const cli = path.resolve(process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const REQUEST_ID = "image-files-to-pdf/request/destination";
@@ -69,8 +70,12 @@ test("interim and current result readers reject each other's receipts at the sam
     assert.equal(acceptInterim(oldResult), true);
     assert.equal(acceptInterim(receipt), false);
     assert.equal(accept(oldResult), false);
+    assert.equal(beforeFieldFixes.schemaVersion, receipt.schemaVersion);
+    assert.equal(beforeFieldFixes.contract, receipt.contract);
+    assert.equal(accept(beforeFieldFixes), false);
     assert.equal(accept({ ...receipt, destination: null }), false);
     assert.equal(accept({ ...receipt, contract: oldResult.contract }), false);
     assert.equal(accept({ ...receipt, contract: undefined }), false);
-    assert.equal(receipt.documents[0].intended, receipt.destination.path);
+    assert.deepEqual(receipt.documents[0].target, { kind: "exact-file", path: receipt.destination.path });
+    assert.equal(receipt.documents[0].embeddedSourceMetadata, 0);
 });

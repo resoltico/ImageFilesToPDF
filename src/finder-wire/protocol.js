@@ -39,14 +39,18 @@ const refusal = (value) => fields(value, {
 const refusals = (value) => Array.isArray(value) && value.every(refusal);
 
 const DOCUMENT_STATES = new Set(Object.values(DOCUMENT_OUTCOME));
+const TARGET_KINDS = new Set(Object.values(TARGET_KIND));
+const targetKind = (kind) => TARGET_KINDS.has(kind);
+const documentTarget = (value) => fields(value, { required: { kind: targetKind, path } });
 const paths = (value) => Array.isArray(value) && value.length > 0 && value.every(path);
 
 function document(value) {
     return fields(value, {
-        required: { state: (kind) => DOCUMENT_STATES.has(kind), sources: paths, intended: path, pages: count, issues },
+        required: { state: (kind) => DOCUMENT_STATES.has(kind), sources: paths, target: documentTarget, pages: count, embeddedSourceMetadata: count, issues },
         optional: { output: location, recovery: location, fatal: boolean, diagnostics: records }
     }) && Object.values(DOCUMENT_OUTPUT).every((field) => Object.hasOwn(value, field) === (DOCUMENT_OUTPUT[value.state] === field)) &&
-        (!Object.hasOwn(DOCUMENT_OUTPUT, value.state) || positive(value.pages));
+        (Object.hasOwn(DOCUMENT_OUTPUT, value.state)
+            ? positive(value.pages) && value.embeddedSourceMetadata <= value.pages : value.embeddedSourceMetadata === 0);
 }
 
 const documents = (value) => Array.isArray(value) && value.every(document);
@@ -94,7 +98,7 @@ function progressDetail(value) {
 }
 
 const target = (value) => fields(value, { required: { path,
-    kind: (kind) => Object.values(TARGET_KIND).includes(kind),
+    kind: targetKind,
     occupancy: (occupancy) => Object.values(TARGET_OCCUPANCY).includes(occupancy)
 } });
 const plan = (description) => fields(description, {

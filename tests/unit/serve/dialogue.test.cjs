@@ -81,7 +81,7 @@ test("settings requires the reply the conversation promised", async () => {
 });
 
 test("Finder preview requires a separate Create reply and supports editing", async () => {
-    const plan = { documents: [{ intended: "/out/sample.pdf" }] };
+    const plan = { documents: [{ target: { kind: "automatic", path: "/out/sample.pdf" }, embeddedSourceMetadata: 0 }] };
     const decisions = [{ type: "revise", previewId: 1 }, { type: "create", previewId: 2 }];
     const diagnostics = [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/sample.pdf" }, message: "Occupied." }];
     const session = interactions(() => undefined, (event) => {

@@ -14,8 +14,8 @@ const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
 
 function documentCardinality(result) {
     const base = { ...ENVELOPE, state: "incomplete" };
-    const source = { sources: ["photo.png"], intended: "annex.pdf" };
-    const document = { ...source, pages: 1, issues: [] };
+    const source = { sources: ["photo.png"], target: { kind: "automatic", path: "annex.pdf" } };
+    const document = { ...source, pages: 1, embeddedSourceMetadata: 0, issues: [] };
     const conversion = { ...base, operation: "convert", destination: { kind: "beside-sources", mode: "combined" }, settings: SETTINGS };
     for (const [state, location] of [["saved", "output"], ["recovered", "recovery"]]) {
         const record = { ...document, state, [location]: "annex.pdf" };
@@ -32,7 +32,7 @@ function documentCardinality(result) {
         resolutionLimit: 300, quality: 82, background: "#FFFFFF" },
         destination: { kind: "beside-sources", mode: "combined" } };
     const planning = { ...base, operation: "plan", state: "complete" };
-    const planned = { sources: source.sources, target: { kind: "automatic", path: source.intended, occupancy: "available" } };
+    const planned = { sources: source.sources, target: { kind: "automatic", path: source.target.path, occupancy: "available" } };
     assert.equal(result({ ...planning, plan: { ...plan, documents: [planned] } }), true);
     assert.equal(result({ ...planning, plan: { ...plan, documents: [{ ...planned, sources: [] }] } }), false);
     assert.equal(result({ ...planning, plan: { ...plan, documents: [source] } }), false);
@@ -66,7 +66,7 @@ function installedSchemas(discover) {
     }
     const envelope = { ...ENVELOPE, state: "complete" };
     const conversion = { ...envelope, operation: "convert", destination: { kind: "beside-sources", mode: "combined" }, settings: SETTINGS };
-    const failed = { state: "failed", sources: ["photo.png"], intended: "annex.pdf", pages: 0, issues: [] };
+    const failed = { state: "failed", sources: ["photo.png"], target: { kind: "automatic", path: "annex.pdf" }, embeddedSourceMetadata: 0, pages: 0, issues: [] };
     assert.equal(result({ ...envelope, operation: "plan", plan: null }), false);
     assert.equal(result({ ...conversion, documents: [] }), false);
     assert.equal(result({ ...conversion, documents: [failed] }), false);
@@ -145,7 +145,7 @@ async function checkExactTarget(machine, { request, source, target, output }) {
     const initialized = await machine("convert", request);
     assert.equal(initialized.status, 0);
     assert.deepEqual(initialized.receipt.destination, planned.receipt.plan.destination);
-    assert.equal(initialized.receipt.documents[0].intended, initialized.receipt.destination.path);
+    assert.equal(initialized.receipt.documents[0].target.path, initialized.receipt.destination.path);
     assert.equal(initialized.receipt.documents[0].output, target);
     assert.throws(() => assertReceipt({ ...initialized.receipt, destination: null }));
     fs.unlinkSync(target);

@@ -45,7 +45,6 @@ function verifyPdf(pdf, pages) {
     tool("qpdf", ["--check", pdf]);
     assert.equal(Number(tool("qpdf", ["--show-npages", pdf])), pages);
 }
-
 function makeRequest(inputs, destination, options = {}) {
     return { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, destination, ...options };
 }
@@ -187,6 +186,7 @@ async function strictTransport({ result, machine }, { inputs, exact, requestFile
     ];
     for (const [input, issue] of invalid) { assert.equal(machine("convert", input, 2).issues[0].code, issue); }
     assert.equal(result(call(["machine", "plan"], 2)).operation, "plan");
+    assert.equal(result(call(["machine", "schema"], 2)).operation, null);
     const setup = result(call(["machine", "convert", "--request", requestFile], 3, { env: { ...environment, PATH: "" } }));
     assert.equal(setup.state, "setup-failed");
     await checkStdinStop(result);
@@ -272,7 +272,6 @@ async function ordering({ json, result }, { front, rear, exact }) {
     assert.equal(json("plan", makeRequest(["file://host/photo.png", "order/a-unsupported.txt", "order/photo2.jpg"], exact("bad")), 1).plan.documents[0].sources[0], two);
     process.stdout.write("Natural and given page order, duplicate identities, folder depth and strict vs partial input passed.\n");
 }
-
 function naming({ json }, { front, converted }) {
     const names = path.join(workspace, "names");
     fs.mkdirSync(names);
@@ -293,8 +292,7 @@ function naming({ json }, { front, converted }) {
     assert.ok(!fs.readdirSync(converted).some((name) => name.startsWith(".ImageFilesToPDF")));
     process.stdout.write("Secondary collisions use deterministic filenames in the destination namespace.\n");
 }
-
-function imageMetadata({ json }, { exact }) {
+function taggedSource() {
     const tagged = path.join(workspace, "tagged.jpg");
     jpeg(tagged, "#df2430");
     const canaries = ["SYNTHETIC_EXIF", "SYNTHETIC_XMP", "SYNTHETIC_IPTC", "SYNTHETIC_COMMENT"];
@@ -303,11 +301,15 @@ function imageMetadata({ json }, { exact }) {
         `-Comment=${canaries[3]}`, tagged]);
     const metadata = tool("exiftool", ["-GPSLatitude", "-GPSLongitude", "-Make", "-XMP-dc:Description", "-IPTC:Caption-Abstract", "-Comment", tagged]).toString();
     for (const marker of [...canaries, "GPS Latitude", "GPS Longitude"]) { assert.ok(metadata.includes(marker)); }
-    const original = fs.readFileSync(tagged);
+    return { tagged, canaries, original: fs.readFileSync(tagged) };
+}
+function imageMetadata({ json }, { exact }) {
+    const { tagged, canaries, original } = taggedSource();
     for (const policy of ["strip", "preserve"]) {
         const metadataRun = json("convert", makeRequest([tagged], exact(policy),
             { settings: policy === "preserve" ? { imageMetadata: policy } : {} }), 0);
-        const [{ output }] = metadataRun.documents;
+        const [{ output, embeddedSourceMetadata }] = metadataRun.documents;
+        assert.equal(embeddedSourceMetadata, policy === "preserve" ? 1 : 0);
         verifyPdf(output, 1);
         const prefix = path.join(workspace, policy);
         tool("pdfimages", ["-j", output, prefix]);
@@ -326,7 +328,6 @@ function imageMetadata({ json }, { exact }) {
     assert.deepEqual(fs.readFileSync(tagged), original);
     return original;
 }
-
 function jpegTrailer({ json }, { exact }, original) {
     const motion = path.join(workspace, "motion.jpg");
     const trailer = Buffer.from("Synthetic motion-photo trailer");
@@ -339,7 +340,6 @@ function jpegTrailer({ json }, { exact }, original) {
     assert.ok(!fs.readFileSync(output).includes(trailer));
     process.stdout.write("Verified JPEG metadata policy and omission of the trailer.\n");
 }
-
 function decoderWarning({ json }, { exact }) {
     const sample = path.join(__dirname, "fixtures", "jpeg-warning-not-forwarded.jpg");
     const source = path.join(workspace, "decoder-warning.jpg");

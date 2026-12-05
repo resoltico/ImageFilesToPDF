@@ -195,6 +195,7 @@ estimated to exceed 1 GiB when decoded is refused before normalization.
 
 **A JPEG embedded unchanged keeps its metadata**, including any location or
 camera details, inside the PDF. Re-encoded images carry no metadata into the PDF.
+The completion report names PDFs with pages that embed original JPEGs.
 
 Image Files to PDF processes selected images in private workspaces and opens
 inputs read-only. The conversion engine makes no network requests. Windows

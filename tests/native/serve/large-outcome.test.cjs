@@ -13,7 +13,7 @@ test("the serving engine and paired Finder can report a path list larger than th
     assert.ok(count * prefix.length > 33554432);
     const documents = Array.from({ length: count }, (unused, index) => {
         const path = `${prefix}/photo-${index}`;
-        return { state: "saved", sources: [`${path}.png`], intended: `${path}.pdf`, output: `${path}.pdf`, pages: 1, issues: [] };
+        return { state: "saved", sources: [`${path}.png`], target: { kind: "automatic", path: `${path}.pdf` }, embeddedSourceMetadata: 0, output: `${path}.pdf`, pages: 1, issues: [] };
     });
     const receipt = { state: "complete", settings: DEFAULT_SETTINGS, documents, rejected: [], duplicates: [], skipped: [], issues: [], diagnostics: [] };
     const { status, written } = await serverFrames(serve, receipt);

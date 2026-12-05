@@ -25,7 +25,7 @@ const context = previewContext(1, ["/fixture/"]);
 const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "beside-sources", mode: "combined" }, documents: [
     { sources: start.inputItems, target: { kind: "automatic", path: "/fixture/photo.pdf", occupancy: "available" } }
 ] };
-const saved = { state: "saved", sources: start.inputItems, pages: 1, intended: "/fixture/photo.pdf", output: "/fixture/photo.pdf", issues: [] };
+const saved = { state: "saved", sources: start.inputItems, pages: 1, target: { kind: "automatic", path: "/fixture/photo.pdf" }, embeddedSourceMetadata: 0, output: "/fixture/photo.pdf", issues: [] };
 
 function connect(convertRun) {
     const errors = new PassThrough(), input = new PassThrough(), output = new PassThrough();

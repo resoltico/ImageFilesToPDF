@@ -163,3 +163,12 @@ test("plans publish settings and copyable paths separately from their refusals",
     assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }, { message: "A setting needs correction." }], rejected: [] }, view),
         [{ channel: "diagnostic", text: "Invalid request.\nA setting needs correction." }]);
 });
+
+test("the shared result names saved and recovered PDFs with source metadata", () => {
+    const documents = [{ ...saved, embeddedSourceMetadata: 1 }, { ...recovered, pages: 2, embeddedSourceMetadata: 2 }];
+    const report = loaded.reportSections(runOutcome(documents));
+    assert.deepEqual(report.at(-1), { channel: "result", text: [
+        "Source image metadata was kept on 1 page of /photos/a.pdf.",
+        "Source image metadata was kept on 2 pages of /Downloads/b.pdf."
+    ].join("\n") });
+});

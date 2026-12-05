@@ -15,7 +15,7 @@ function stream({ fail = false } = {}) {
 }
 
 const original = "/case/photo\n\u001b\u202e.pdf";
-const saved = { state: "saved", sources: ["/case/photo.png"], intended: original, output: original, pages: 1, issues: [] };
+const saved = { state: "saved", sources: ["/case/photo.png"], target: { kind: "exact-file", path: original }, embeddedSourceMetadata: 0, output: original, pages: 1, issues: [] };
 
 test("the machine result schema publishes its version and settings rules", () => {
     const { schemaText } = require("../../../src/cli/schemas.js");

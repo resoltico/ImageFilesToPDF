@@ -20,8 +20,8 @@ test.before(() => {
 });
 const resultText = (operation, result) => loaded.resultText(operation, result, loaded.displayPath);
 
-function saved() {
-    return { state: "saved", sources: ["/photo.png"], intended: "/photo.pdf", pages: 1, issues: [], output: "/photo.pdf" };
+function saved(kind = "exact-file") {
+    return { state: "saved", sources: ["/photo.png"], target: { kind, path: "/photo.pdf" }, embeddedSourceMetadata: 0, pages: 1, issues: [], output: "/photo.pdf" };
 }
 
 test("machine schema validates an actual result and rejects missing or contradictory confirmation", () => {
@@ -35,7 +35,10 @@ test("machine schema validates an actual result and rejects missing or contradic
     assert.equal(receipt.elapsedMs, 50);
     for (const change of [
         (record) => { delete record.output; },
-        (record) => { delete record.intended; },
+        (record) => { delete record.target; },
+        (record) => { delete record.embeddedSourceMetadata; },
+        (record) => { record.target.kind = "automatic"; },
+        (record) => { record.target.occupancy = "available"; },
         (record) => { record.recovery = "/elsewhere.pdf"; },
         (record) => { record.pages = -1; },
         (record) => { record.state = "not-started"; }
@@ -84,7 +87,7 @@ test("the request schema rejects incompatible JSON encodings of otherwise valid 
 test("saved and recovered paths are disjoint, and declared result records reject unknown fields", () => {
     const result = JSON.parse(resultText("convert", { ...runOutcome([saved()]), settings: SETTINGS, destination: DESTINATION }));
     const [document] = result.documents;
-    const issue = { code: "output-exists", stage: "publication", params: { path: document.intended }, message: "Occupied." };
+    const issue = { code: "output-exists", stage: "publication", params: { path: document.target.path }, message: "Occupied." };
     const incomplete = { ...result, state: "incomplete", issues: [issue] };
     assertReceipt(incomplete);
     for (const replacement of [
@@ -133,7 +136,7 @@ test("complete plan and conversion receipts exclude issues and rejected inputs",
         { skipped: [{ path: "/note.txt", code: "unknown" }] }, { duplicates: [{ path: "/alias.png" }] }]) {
         assert.throws(() => assertReceipt({ ...planning, ...patch }));
     }
-    const conversion = { ...envelope, operation: "convert", destination: { kind: "beside-sources", mode: "combined" }, settings: SETTINGS, documents: [saved()] };
+    const conversion = { ...envelope, operation: "convert", destination: { kind: "beside-sources", mode: "combined" }, settings: SETTINGS, documents: [saved("automatic")] };
     assertReceipt(conversion);
     for (const fields of [{ issues: [issue] }, { rejected: [refusal] }, { documents: [{ ...saved(), issues: [issue] }] }]) {
         assert.throws(() => assertReceipt({ ...conversion, ...fields }));
@@ -185,7 +188,7 @@ test("schemas advertise the version and reject records missing one independently
 test("document issue and recovery constraints also apply within incomplete results", () => {
     const result = { ...ENVELOPE, operation: "convert", state: "incomplete", destination: DESTINATION, settings: SETTINGS };
     const issue = { code: "publish-failed", stage: "publication", params: {}, message: "Publication failed.", source: "/photo.png" };
-    const record = { state: "recovered", intended: "/out/result.pdf", sources: ["/photo.png"], pages: 1, issues: [issue],
+    const record = { state: "recovered", target: { kind: "exact-file", path: "/out/result.pdf" }, embeddedSourceMetadata: 0, sources: ["/photo.png"], pages: 1, issues: [issue],
         recovery: "/private/result.pdf" };
     assertReceipt({ ...result, documents: [record] });
     assert.throws(() => assertReceipt({ ...result, settings: null, documents: [record] }));
@@ -213,7 +216,7 @@ test("request schemas require their envelope and distinguish custom colors from 
 
 test("the result contract rejects an unknown document state even without a path claim", () => {
     const receipt = { ...ENVELOPE, operation: "convert", state: "incomplete", destination: DESTINATION, settings: SETTINGS,
-        documents: [{ state: "garbled", sources: ["/in/a.png"], pages: 0, intended: "/out/a.pdf", issues: [] }] };
+        documents: [{ state: "garbled", sources: ["/in/a.png"], pages: 0, target: { kind: "exact-file", path: "/out/a.pdf" }, embeddedSourceMetadata: 0, issues: [] }] };
     assert.throws(() => assertReceipt(receipt));
     receipt.documents[0].state = "failed";
     assertReceipt(receipt);
@@ -232,7 +235,7 @@ test("result provenance remains constrained even when conversion is incomplete",
     for (const toolVersion of ["", 600]) {
         assert.throws(() => assertReceipt({ ...planning, toolVersion }));
     }
-    const failed = { state: "failed", sources: ["/photo.png"], intended: "/photo.pdf", pages: 0, issues: [] };
+    const failed = { state: "failed", sources: ["/photo.png"], target: { kind: "exact-file", path: "/photo.pdf" }, embeddedSourceMetadata: 0, pages: 0, issues: [] };
     assert.throws(() => assertReceipt({ ...convert, documents: [failed] }));
     assertReceipt({ ...convert, destination: DESTINATION, settings: SETTINGS, documents: [failed] });
     assert.throws(() => assertReceipt({ ...convert, documents: [saved()] }));
@@ -272,5 +275,14 @@ test("the machine schemas constrain placement in requests and conversion results
     assert.equal(result(receipt), true);
     for (const destination of [12, "", { kind: "file" }, { kind: "directory", path: "/out", mode: "separate" }]) {
         assert.equal(result({ ...receipt, destination }), false);
+    }
+});
+
+test("null identifies a usage refusal without a plan or document payload", () => {
+    const issue = { code: "usage", stage: "request", params: {}, message: "Choose an operation." };
+    const refusal = { ...ENVELOPE, state: "invalid-request", operation: null, issues: [issue] };
+    assertReceipt(refusal);
+    for (const patch of [{ issues: [] }, { state: "complete" }, { plan: null }, { documents: [] }]) {
+        assert.throws(() => assertReceipt({ ...refusal, ...patch }));
     }
 });

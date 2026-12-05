@@ -96,16 +96,16 @@ test("the client refuses a mismatched engine version or runtime before starting"
 });
 
 test("outcomes and review contexts reject malformed nested records", () => {
-    const saved = { state: "saved", sources: ["/photo.png"], intended: "/photo.pdf", output: "/photo.pdf", pages: 1, issues: [], fatal: false, diagnostics: [] };
-    const recovered = { state: "recovered", sources: ["/photo.png"], intended: "/photo.pdf", recovery: "/home/Downloads/photo.pdf", pages: 1, issues: [issue] };
-    const failed = { state: "failed", sources: ["/photo.png"], intended: "/photo.pdf", pages: 0, issues: [issue] };
+    const saved = { state: "saved", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 0, output: "/photo.pdf", pages: 1, issues: [], fatal: false, diagnostics: [] };
+    const recovered = { state: "recovered", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 0, recovery: "/home/Downloads/photo.pdf", pages: 1, issues: [issue] };
+    const failed = { state: "failed", sources: ["/photo.png"], target: { kind: "automatic", path: "/photo.pdf" }, embeddedSourceMetadata: 0, pages: 0, issues: [issue] };
     const refused = { path: "/notes.pdf", code: "unsupported-format", stage: "selection", name: "notes.pdf", reason: "Unsupported.", diagnostic: {} };
     const asOutcome = (documents) => ({ type: "outcome", receipt: { ...receipt, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [refused] } });
     assert.doesNotThrow(() => loaded.validateMessage("engine", asOutcome([saved, recovered, failed])));
     assert.doesNotThrow(() => loaded.validateMessage("engine", { type: "review", context: { ...context, rejected: [refused] } }));
     for (const record of [
         { ...saved, output: undefined }, { ...saved, recovery: "/elsewhere.pdf" }, { ...saved, fatal: "yes" },
-        { ...saved, sources: [false] }, { ...saved, sources: [] }, { ...saved, intended: "" },
+        { ...saved, sources: [false] }, { ...saved, sources: [] }, { ...saved, target: { kind: "automatic", path: "" } },
         { ...saved, pages: 0 }, { ...recovered, pages: 0 }, { ...recovered, recovery: "" }, { ...saved, output: "" }, { ...saved, pages: -1 }, { ...saved, state: "validated" },
         { ...failed, issues: [{ ...issue, params: null }] }, { ...recovered, state: "failed" },
         ...[null, true]
@@ -125,7 +125,7 @@ test("a line that is not JSON is refused in the catalog's words", () => {
 test("every list entry, every document state and the output rule are checked", () => {
     assert.throws(() => loaded.decodeMessage("client", JSON.stringify({ type: "start", inputItems: ["/a.png", 5], toolPaths: {} })), /fields are invalid/u);
     const outcome = (documents) => JSON.stringify({ type: "outcome", receipt: { ...evidence, settings: DEFAULT_SETTINGS, state: "incomplete", documents, rejected: [], issues: [], diagnostics: [] } });
-    const document = (state, extra = {}) => ({ state, sources: ["/a.png"], intended: "/a.pdf", pages: 1, issues: [], ...extra });
+    const document = (state, extra = {}) => ({ state, sources: ["/a.png"], target: { kind: "automatic", path: "/a.pdf" }, embeddedSourceMetadata: 0, pages: 1, issues: [], ...extra });
     for (const state of ["failed", "canceled", "not-started"]) { assert.equal(loaded.decodeMessage("engine", outcome([document(state)])).type, "outcome"); }
     assert.equal(loaded.decodeMessage("engine", outcome([document("saved", { output: "/a.pdf" })])).type, "outcome");
     assert.throws(() => loaded.decodeMessage("engine", outcome([document("saved")])), /fields are invalid/u);
@@ -204,8 +204,8 @@ test("selection evidence is closed and confirmed receipts require canonical sett
     const duplicate = { path: "/in/b.png", admitted: "/in/a.png", kind: "image" };
     const skip = { path: "/in/.quiet.png", code: "hidden" };
     const selection = { duplicates: [duplicate], skipped: [skip] };
-    const saved = { state: "saved", sources: ["/in/a.png"], intended: "/out/a.pdf", output: "/out/a.pdf", pages: 1, issues: [] };
-    const recovered = { state: "recovered", sources: ["/in/a.png"], intended: "/out/a.pdf", recovery: "/work/a.pdf", pages: 1, issues: [] };
+    const saved = { state: "saved", sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf" }, embeddedSourceMetadata: 0, output: "/out/a.pdf", pages: 1, issues: [] };
+    const recovered = { state: "recovered", sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf" }, embeddedSourceMetadata: 0, recovery: "/work/a.pdf", pages: 1, issues: [] };
     const reviewed = { type: "review", context: { ...context, ...selection } };
     const outcome = { type: "outcome", receipt: { ...receipt, ...selection, state: "incomplete", documents: [saved, recovered], settings: DEFAULT_SETTINGS, issues: [] } };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", reviewed)).context.skipped, [skip]);
@@ -218,7 +218,7 @@ test("selection evidence is closed and confirmed receipts require canonical sett
     ]) {
         assert.throws(() => loaded.encodeMessage("engine", { ...outcome, receipt: { ...outcome.receipt, ...patch } }), /fields are invalid/u);
     }
-    const failed = { state: "failed", sources: ["/in/a.png"], intended: "/out/a.pdf", pages: 0, issues: [] };
+    const failed = { state: "failed", sources: ["/in/a.png"], target: { kind: "automatic", path: "/out/a.pdf" }, embeddedSourceMetadata: 0, pages: 0, issues: [] };
     assert.equal(loaded.decodeMessage("engine", loaded.encodeMessage("engine", {
         ...outcome, receipt: { ...receipt, state: "incomplete", documents: [failed] }
     })).receipt.settings, null);
@@ -228,10 +228,10 @@ test("selection evidence is closed and confirmed receipts require canonical sett
 });
 
 test("a complete outcome is supported by clean saved records and effective settings", () => {
-    const saved = { state: "saved", sources: ["/a.png"], intended: "/a.pdf", output: "/a.pdf", pages: 1, issues: [] };
+    const saved = { state: "saved", sources: ["/a.png"], target: { kind: "automatic", path: "/a.pdf" }, embeddedSourceMetadata: 0, output: "/a.pdf", pages: 1, issues: [] };
     const complete = { ...receipt, state: "complete", documents: [saved], issues: [], settings: DEFAULT_SETTINGS };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", { type: "outcome", receipt: complete })).receipt, complete);
-    for (const changes of [{ issues: [issue] }, { documents: [] }, { documents: [{ ...saved, intended: undefined }] }]) {
+    for (const changes of [{ issues: [issue] }, { documents: [] }, { documents: [{ ...saved, target: undefined }] }]) {
         assert.throws(() => loaded.encodeMessage("engine", { type: "outcome", receipt: { ...complete, ...changes } }), /fields are invalid/u);
     }
     assert.throws(() => loaded.encodeMessage("engine", { type: "outcome", receipt: { ...complete, settings: null } }), /fields are invalid/u);

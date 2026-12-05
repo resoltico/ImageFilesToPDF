@@ -11,7 +11,7 @@ test.before(() => {
 
 const start = { type: "outcome-start", state: "incomplete", count: 1, settings: DEFAULT_SETTINGS };
 const card = { type: "outcome-document", sources: 2, document: {
-    state: "saved", output: "/saved.pdf", intended: "/saved.pdf", sources: ["/a.png"], pages: 2, issues: []
+    state: "saved", output: "/saved.pdf", target: { kind: "automatic", path: "/saved.pdf" }, embeddedSourceMetadata: 0, sources: ["/a.png"], pages: 2, issues: []
 } };
 const end = { type: "outcome-end", diagnosticsOmitted: false };
 const packet = (entry) => ({ type: "outcome-entry", entry });
@@ -70,7 +70,7 @@ test("document headers cannot publish a card with details or without effective s
 test("interrupted streams retain confirmed cards only and refuse detail before all cards", () => {
     const reader = loaded.engineEventReader();
     inject(reader, { ...start, count: 3 });
-    inject(reader, { ...card, sources: 1, document: { state: "failed", pages: 0, intended: "/before.pdf", sources: ["/before.png"], issues: [] } });
+    inject(reader, { ...card, sources: 1, document: { state: "failed", pages: 0, target: { kind: "automatic", path: "/before.pdf" }, embeddedSourceMetadata: 0, sources: ["/before.png"], issues: [] } });
     inject(reader, card);
     assert.throws(() => inject(reader, packet({ index: 1, field: "sources", value: "/b.png" })), /order/u);
     assert.deepEqual(reader.partial().documents, [card.document]);

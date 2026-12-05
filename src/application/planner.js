@@ -51,7 +51,7 @@ function observeOccupancy(names, path) {
 }
 
 function advise(names, kind, documents) {
-    const targets = documents.map(({ destination: path }) => ({ kind, path, occupancy: observeOccupancy(names, path) }));
+    const targets = documents.map(({ target }) => ({ ...target, occupancy: observeOccupancy(names, target.path) }));
     const fixed = kind === TARGET_KIND.file;
     const issues = fixed ? targets.filter(({ occupancy }) => occupancy === TARGET_OCCUPANCY.occupied)
         .map(({ path }) => issueMessage(ISSUE.outputExists, "publication", "outputExists", { path })) : [];
@@ -65,12 +65,13 @@ function planDocuments(settings, selection, { destination, timestamp, advisory, 
     const folder = exact ? directoryOf(destination) : null;
     const exactParent = exact ? parentOf(names, folder) : null;
     requireParentMatch(folder, exactParent, previewParent);
-    const documents = documentPlan(settings, images, timestamp, { destination, separateName }).map((document) => ({
-        ...document, exactParent, exactFile: destination.kind === "file"
+    const kind = targetKindFor(destination.kind);
+    const documents = documentPlan(settings, images, timestamp, { destination, separateName }).map(({ sources, destination: path }) => ({
+        sources, target: { kind, path }, exactParent, exactFile: destination.kind === "file"
     }));
     if (!advisory) { requirePlanParent(names, destination, exactParent); }
     if (advisory || destination.kind === "file") {
-        return { ...advise(names, targetKindFor(destination.kind), documents), exactParent };
+        return { ...advise(names, kind, documents), exactParent };
     }
     return { documents, issues: [], exactParent };
 }

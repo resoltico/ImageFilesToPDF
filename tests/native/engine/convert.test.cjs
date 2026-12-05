@@ -152,7 +152,7 @@ test("a write-time collision numbers the generated PDF and preserves later separ
     const [collision, saved] = receipt.documents;
     assert.equal(collision.state, "saved");
     assert.equal(path.basename(collision.output), "photo 2.pdf");
-    assert.equal(path.normalize(collision.intended), first);
+    assert.equal(path.normalize(collision.target.path), first);
     assert.equal(collision.recovery, undefined);
     assert.equal(saved.state, "saved");
     assert.equal(fs.readFileSync(first, "utf8"), "another writer");
@@ -188,7 +188,7 @@ test("a late exact publish refusal recovers the verified PDF to Downloads under 
     const receipt = await converted(image, { destination: { kind: "file", path: intended } });
     const [document] = receipt.documents;
     assert.equal(document.state, "recovered");
-    assert.equal(path.normalize(document.intended), intended);
+    assert.equal(path.normalize(document.target.path), intended);
     assert.equal(document.recovery, path.join(downloads, "denied.pdf"));
     // eslint-disable-next-line no-bitwise -- Inspect the deliverable's POSIX mode bits.
     assert.equal(fs.statSync(document.recovery).mode & 0o777, 0o644);

@@ -16,8 +16,8 @@ test.before(() => {
 
 const HELLO = { type: "hello", version: VERSION, runtime: MINIMUM_NODE_VERSION, identity: "paired" };
 const DOCUMENTS = [
-    { state: "saved", sources: ["/in/a.png", "/in/b.png"], intended: "/in/a.pdf", output: "/in/a.pdf", pages: 2, issues: [] },
-    { state: "recovered", sources: ["/in/c.png"], intended: "/in/c.pdf", recovery: "/recovery/c.pdf", pages: 1, issues: [], diagnostics: [] }
+    { state: "saved", sources: ["/in/a.png", "/in/b.png"], target: { kind: "automatic", path: "/in/a.pdf" }, embeddedSourceMetadata: 0, output: "/in/a.pdf", pages: 2, issues: [] },
+    { state: "recovered", sources: ["/in/c.png"], target: { kind: "automatic", path: "/in/c.pdf" }, embeddedSourceMetadata: 0, recovery: "/recovery/c.pdf", pages: 1, issues: [], diagnostics: [] }
 ];
 const RECEIPT = { state: "incomplete", settings: DEFAULT_SETTINGS, rejected: [], issues: [], duplicates: [], skipped: [],
     documents: DOCUMENTS, diagnostics: [{ code: "small-note" }], elapsedMs: 42, reviewed: true };
