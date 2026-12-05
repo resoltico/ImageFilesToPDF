@@ -129,7 +129,9 @@ test("a broken POSIX output pipe kills the command group while IPC remains open"
     launcher.stderr.resume();
     launcher.send([process.execPath, "-e", `
         const fs = require("node:fs");
-        fs.writeFileSync(process.argv[1], String(process.pid));
+        const ready = process.argv[1];
+        fs.writeFileSync(ready + ".new", String(process.pid));
+        fs.renameSync(ready + ".new", ready);
         setInterval(() => {
             if (fs.existsSync(process.argv[2])) { process.stdout.write("fixture output"); }
         }, 20);
