@@ -81,14 +81,17 @@ function detailsAlert(ns, spec) {
     const alert = ns.NSAlert.alloc.init;
     alert.messageText = spec.title;
     alert.informativeText = spec.summary;
+    const scrolls = [];
     if (spec.detail?.trim()) {
-        alert.accessoryView = makeDetails(ns, spec.detail, { left: 0, bottom: 0, width: DETAIL_WIDTH, height: DETAIL_HEIGHT });
+        const view = makeDetails(ns, spec.detail, { left: 0, bottom: 0, width: DETAIL_WIDTH, height: DETAIL_HEIGHT });
+        alert.accessoryView = view;
+        scrolls.push(view);
     }
     for (const button of spec.buttons) {
         const control = alert.addButtonWithTitle(button);
         if (spec.disabledButtons?.includes(button)) { control.enabled = false; }
     }
-    return alert;
+    return { alert, scrolls };
 }
 
 function layoutDetails(ns, alert, scrolls) {
@@ -151,8 +154,8 @@ function runDetailsModal(bridge, alert, scrolls) {
 
 function showDetails(app, spec, bridge = appkitBridge(globalThis.ObjC, globalThis.$)) {
     if (!bridge) { return showDetailPages(app, spec); }
-    const alert = detailsAlert(bridge.ns, spec);
-    const response = runDetailsModal(bridge, alert, spec.detail?.trim() ? [alert.accessoryView] : []);
+    const { alert, scrolls } = detailsAlert(bridge.ns, spec);
+    const response = runDetailsModal(bridge, alert, scrolls);
     return response === MODAL_UNAVAILABLE ? showDetailPages(app, spec) : response - FIRST_BUTTON;
 }
 module.exports = { makeDetails, detailsAlert, layoutDetails, runDetailsModal, showDetails, DETAIL_HEIGHT };

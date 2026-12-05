@@ -96,13 +96,13 @@ function nativeAdapter(responses) {
     const { inspectModule } = require("../ports/inspect-module.cjs");
     const { openDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["openDraft"]);
     const written = [];
-    const property = (key) => {
+    const property = (key, label = key) => {
         let current = "";
-        return Object.defineProperty({}, key, { get: () => current, set: (value) => { current = value; written.push([key, value]); } });
+        return Object.defineProperty({}, key, { get: () => current, set: (value) => { current = value; written.push([label, value]); } });
     };
     const details = property("string");
     const primary = property("title");
-    const destinationControl = { title: "" };
+    const destinationControl = property("title", "destinationTitle");
     let shown = null;
     let unchangedEdit = false;
     let committed = defaultAnswers();
@@ -151,7 +151,7 @@ test("the native form adapter keeps footer actions, preview text and mode invali
     assert.equal(unchanged.modeChanged, false);
     assert.equal(unchanged.edited, false);
     assert.equal(details.string, "Engine checked the exact path");
-    assert.equal(primary.title, "Create");
+    assert.deepEqual([primary.title, primary.enabled], ["Create", true]);
     const observed = [];
     assert.deepEqual(native.show("Review", "Create", (answers, invalidated) => {
         observed.push([answers.mode, invalidated]);
@@ -166,8 +166,8 @@ test("the native form adapter keeps footer actions, preview text and mode invali
 });
 
 test("the native adapter forwards initial and live errors and detects a committed edit without notification", () => {
-    const { native, highlighting, reads, primary, setCommitted } = nativeAdapter([1002, 1000]);
-    const prior = [{ key: "quality", message: "Initial quality issue." }];
+    const { native, highlighting, reads, primary, destinationControl, setCommitted } = nativeAdapter([1002, 1000]);
+    const prior = [{ key: "quality", message: "Initial quality issue." }, { code: "output-exists", message: "General issue." }];
     const current = [{ field: "mode", message: "Live mode issue." }];
     const first = native.show("Review", "Preview", () => {
         assert.equal(primary.enabled, false);
@@ -182,9 +182,9 @@ test("the native adapter forwards initial and live errors and detects a committe
         { problems: current, focusInvalid: undefined }
     ]);
     setCommitted({ ...defaultAnswers(), quality: "082" });
-    const committed = native.show("Review", "Create");
+    const committed = native.show("Review", "Create", undefined, { destinationKind: "directory" });
     assert.deepEqual(reads, [false, true, false, true]);
-    assert.equal(committed.edited, true);
+    assert.deepEqual([committed.edited, destinationControl.title], [true, "✓ Selected folder"]);
 });
 test("feedback focuses on an invalid submit and leaves focus alone after an invalid chooser action", () => {
     const { port, feedback, choosers } = form({ actions: [
@@ -198,7 +198,6 @@ test("feedback focuses on an invalid submit and leaves focus alone after an inva
     assert.deepEqual(feedback[2].problems, feedback[1].problems);
     assert.deepEqual(choosers, []);
 });
-
 test("a chooser dismissal keeps issues until the underlying draft changes", () => {
     for (const edited of [false, true]) {
         const draft = edited ? { quality: "40" } : {};
@@ -217,16 +216,17 @@ test("a chooser dismissal keeps issues until the underlying draft changes", () =
     }
 });
 test("a same-mode edit that preserves preview text and action does not redraw the native details", () => {
-    const { native, written, enableUnchangedEdit } = nativeAdapter([1000]);
+    const { native, primary, written, enableUnchangedEdit } = nativeAdapter([1000]);
     enableUnchangedEdit();
     const same = native.show("No change", "Create", (answers, invalidated) => {
         assert.equal(answers.quality, "082");
+        assert.equal(primary.enabled, true);
         assert.equal(invalidated, false);
         return { note: "No change", label: "Create", destinationKind: "beside-sources" };
-    });
+    }, { problems: [{ code: "output-exists", message: "General issue." }] });
     assert.equal(same.modeChanged, false);
     assert.equal(same.edited, true);
-    assert.deepEqual(written, [["string", "No change"], ["title", "Create"]]);
+    assert.deepEqual(written, [["string", "No change"], ["title", "Create"], ["destinationTitle", "✓ Beside Sources"]]);
 });
 
 test("live edits invalidate preview even when settings normalize to the same value", () => {

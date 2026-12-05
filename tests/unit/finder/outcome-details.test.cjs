@@ -263,10 +263,11 @@ test("an alert with an explanation and no details has no accessory scroll view",
     const alert = { addButtonWithTitle: (title) => ({ title }) };
     const spec = { title: "Image Files to PDF", summary: "Settings saved by an earlier version can't be used.",
         detail: "", buttons: ["Use Defaults", "Cancel"] };
-    for (const detail of ["", "  "]) {
+    for (const detail of [undefined, "", "  "]) {
         const made = detailsAlert({ NSAlert: { alloc: { init: alert } } }, { ...spec, detail });
-        assert.equal(made.informativeText, "Settings saved by an earlier version can't be used.");
-        assert.equal(Object.hasOwn(made, "accessoryView"), false);
+        assert.equal(made.alert.informativeText, "Settings saved by an earlier version can't be used.");
+        assert.equal(Object.hasOwn(made.alert, "accessoryView"), false);
+        assert.deepEqual(made.scrolls, []);
     }
     const app = createFakeApp();
     assert.equal(showDetails(app, spec, null), 0);

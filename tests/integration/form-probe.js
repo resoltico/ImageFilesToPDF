@@ -89,11 +89,11 @@ function writePreview(alert, path) {
 
 function snapshot(folder, scenario, appearance) {
     const described = Object.hasOwn(scenario, "detail");
-    const built = described ? { alert: detailsAlert($, scenario) } : nativeForm(scenario);
+    const built = described ? detailsAlert($, scenario) : nativeForm(scenario);
     const { alert } = built;
     alert.window.appearance = $.NSAppearance.appearanceNamed(appearance);
     const emptyDetails = described && !scenario.detail;
-    layoutDetails($, alert, emptyDetails ? [] : [built.details ?? alert.accessoryView]);
+    layoutDetails($, alert, built.scrolls ?? [built.details]);
     if (emptyDetails) {
         const detailView = alert.accessoryView;
         requireNative(!detailView || detailView.isNil(), "An empty details view was shown.");
@@ -159,7 +159,7 @@ const SCROLL_TOLERANCE = 0.001;
 
 function checkModalScroll(appearance, initialize) {
     const restore = allowWindows($);
-    const alert = detailsAlert($, { title: "Native modal scroll check", summary: "Read full details.",
+    const { alert } = detailsAlert($, { title: "Native modal scroll check", summary: "Read full details.",
         detail: Array.from({ length: 40 }, (ignored, index) => `${index}: Generated native modal details.`).join("\n"), buttons: ["OK"] });
     alert.window.appearance = $.NSAppearance.appearanceNamed(appearance);
     const scroll = alert.accessoryView;
@@ -272,7 +272,7 @@ function checkPreviewCopy() {
     const intended = "/case/été.pdf";
     const mixed = "/case/دفتر-אב.png";
     const detail = previewText({ settings: DEFAULT_SETTINGS, documents: [{ target: { kind: "automatic", path: intended, occupancy: "available" }, sources: [mixed] }] });
-    const alert = detailsAlert($, { title: "Preview", summary: "Review", detail, buttons: ["OK"] });
+    const { alert } = detailsAlert($, { title: "Preview", summary: "Review", detail, buttons: ["OK"] });
     const text = alert.accessoryView.documentView;
     const pasteboard = $.NSPasteboard.pasteboardWithUniqueName;
     try {

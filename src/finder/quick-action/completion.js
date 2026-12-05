@@ -41,7 +41,9 @@ function showCompletion(app, result, reveal = revealOutputs, locale = new Intl.N
     const diagnostics = technicalDetails(result);
     const paths = [...summary.saved.flatMap((group) => group.outputs.map((output) => output.path)), ...summary.recoveries.map((entry) => entry.location)];
     const buttons = [ACTIONS.okay, ACTIONS.showInFinder, ACTIONS.details];
-    const disabledButtons = [paths.length === 0 ? ACTIONS.showInFinder : null, diagnostics ? null : ACTIONS.details].filter(Boolean);
+    const disabledButtons = [];
+    if (paths.length === 0) { disabledButtons.push(ACTIONS.showInFinder); }
+    if (!diagnostics) { disabledButtons.push(ACTIONS.details); }
     // Details is a detour, not an ending: reading it must not take away Show
     // in Finder, so the summary returns until it is dismissed another way.
     for (;;) {
