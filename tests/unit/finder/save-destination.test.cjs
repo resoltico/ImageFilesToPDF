@@ -30,7 +30,7 @@ function bridge({ openPanel }) {
 test("combined and separate send a native chosen path with the mode's destination kind", () => {
     const file = { runModal: 1, URL: { path: "/case" } };
     const combined = app("Save to…", { buttonReturned: "Continue", textReturned: "Exact File.PDF" });
-    const result = chooseDestination(combined, { mode: "combined" }, { folder: "/case", filename: "draft.pdf" }, bridge({ openPanel: file }));
+    const result = chooseDestination(combined, { mode: "combined" }, { folder: "/case", filename: "draft.pdf" }, { bridge: bridge({ openPanel: file }) });
     assert.deepEqual(result, { kind: "file", folder: "/case", filename: "Exact File.PDF" });
     assert.equal(file.directoryURL, "/case");
     assert.equal(file.canCreateDirectories, false);
@@ -41,7 +41,7 @@ test("combined and separate send a native chosen path with the mode's destinatio
         defaultButton: "Continue", cancelButton: "Cancel"
     });
     const first = app("Save to…", { buttonReturned: "Continue", textReturned: "First.pdf" });
-    chooseDestination(first, { mode: "combined" }, null, bridge({ openPanel: file }));
+    chooseDestination(first, { mode: "combined" }, null, { bridge: bridge({ openPanel: file }) });
     assert.equal(first.dialogs[1].options.defaultAnswer, "Images.pdf");
     assert.deepEqual(combined.dialogs[0], {
         text: "Choose where to save the combined PDF.",
@@ -50,7 +50,7 @@ test("combined and separate send a native chosen path with the mode's destinatio
     });
     const directory = { runModal: 1, URL: { path: "/case/converted" } };
     const separate = app("Save to…");
-    const directoryResult = chooseDestination(separate, { mode: "separate" }, { path: "/case" }, bridge({ openPanel: directory }));
+    const directoryResult = chooseDestination(separate, { mode: "separate" }, { path: "/case" }, { bridge: bridge({ openPanel: directory }) });
     assert.deepEqual(directoryResult, { kind: "directory", path: "/case/converted" });
     assert.equal(directory.canChooseDirectories, true);
     assert.equal(directory.canChooseFiles, false);
@@ -64,20 +64,20 @@ test("combined and separate send a native chosen path with the mode's destinatio
 test("chooser cancellation returns to destination choices and Cancel ends the job", () => {
     const panel = { runModal: 0 };
     const scripted = app("Save to…", "Beside Sources");
-    assert.deepEqual(chooseDestination(scripted, { mode: "combined" }, null, bridge({ openPanel: panel })), { kind: "beside-sources", mode: "combined" });
+    assert.deepEqual(chooseDestination(scripted, { mode: "combined" }, null, { bridge: bridge({ openPanel: panel }) }), { kind: "beside-sources", mode: "combined" });
     assert.equal(scripted.dialogs.length, 2);
     assert.equal(scripted.dialogs[0].options.defaultButton, "Beside Sources");
     assert.equal(panel.directoryURL, undefined);
     const fallback = app("Cancel");
-    assert.throws(() => chooseDestination(fallback, { mode: "separate" }, { path: "/out" }, null), /Stopped\./u);
+    assert.throws(() => chooseDestination(fallback, { mode: "separate" }, { path: "/out" }, { bridge: null }), /Stopped\./u);
     assert.deepEqual(fallback.dialogs[0].options, {
         withTitle: "Image Files to PDF", buttons: ["Beside Sources", "Cancel"], defaultButton: "Beside Sources", cancelButton: "Cancel"
     });
-    assert.throws(() => chooseDestination(app("Cancel"), { mode: "combined" }, null, bridge({})), /Stopped\./u);
-    assert.throws(() => chooseDestination(app("Save to…"), { mode: "combined" }, null, null), /Stopped\./u);
+    assert.throws(() => chooseDestination(app("Cancel"), { mode: "combined" }, null, { bridge: bridge({}) }), /Stopped\./u);
+    assert.throws(() => chooseDestination(app("Save to…"), { mode: "combined" }, null, { bridge: null }), /Stopped\./u);
     for (const path of ["", 42]) {
         const openPanel = { runModal: 1, URL: { path } };
-        assert.throws(() => chooseDestination(app("Save to…"), { mode: "separate" }, null, bridge({ openPanel })), /local path/u);
+        assert.throws(() => chooseDestination(app("Save to…"), { mode: "separate" }, null, { bridge: bridge({ openPanel }) }), /local path/u);
     }
 });
 
@@ -150,4 +150,14 @@ test("the stepwise destination draft survives revision in the same mode and clea
         assert.deepEqual(editor.destination({ ...DEFAULT_SETTINGS, mode: "separate" }), { kind: "beside-sources", mode: "separate" });
         assert.deepEqual(defaults, ["Beside Sources", "Save to…", "Beside Sources"]);
     } finally { Object.assign(globalThis, prior); }
+});
+
+test("a dismissed destination dialog stays in the form while faults propagate", () => {
+    const { inspectModule } = require("../ports/inspect-module.cjs");
+    const { chooseDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["chooseDraft"]);
+    const dismiss = { displayDialog: () => ({ buttonReturned: "Cancel" }) };
+    assert.equal(chooseDraft(dismiss, {}, DEFAULT_SETTINGS, { kind: "beside-sources", mode: "combined" }), null);
+    const fault = new TypeError("Destination dialog failed.");
+    const broken = { displayDialog() { throw fault; } };
+    assert.throws(() => chooseDraft(broken, {}, DEFAULT_SETTINGS, { kind: "beside-sources", mode: "combined" }), (error) => error === fault);
 });

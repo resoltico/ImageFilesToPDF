@@ -40,11 +40,13 @@ function showCompletion(app, result, reveal = revealOutputs, locale = new Intl.N
     const summary = summarizeRun(result);
     const diagnostics = technicalDetails(result);
     const paths = [...summary.saved.flatMap((group) => group.outputs.map((output) => output.path)), ...summary.recoveries.map((entry) => entry.location)];
-    const buttons = [ACTIONS.okay, ...paths.length > 0 ? [ACTIONS.showInFinder] : [], ...diagnostics ? [ACTIONS.details] : []];
+    const buttons = [ACTIONS.okay, ACTIONS.showInFinder, ACTIONS.details];
+    const disabledButtons = [paths.length === 0 ? ACTIONS.showInFinder : null, diagnostics ? null : ACTIONS.details].filter(Boolean);
     // Details is a detour, not an ending: reading it must not take away Show
     // in Finder, so the summary returns until it is dismissed another way.
     for (;;) {
-        const response = showDetails(app, { title: APP_NAME, summary: headline(summary, locale), detail: completionMessage(result, false, locale), fallbackDetail: completionMessage(result, true, locale), buttons });
+        const response = showDetails(app, { title: APP_NAME, summary: headline(summary, locale), detail: completionMessage(result, false, locale), fallbackDetail: completionMessage(result, true, locale), buttons, disabledButtons });
+        if (disabledButtons.includes(buttons[response])) { return; }
         if (buttons[response] !== ACTIONS.details) {
             if (buttons[response] === ACTIONS.showInFinder) { reveal(paths); }
             return;

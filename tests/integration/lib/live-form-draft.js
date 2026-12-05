@@ -73,16 +73,17 @@ function checkLiveDraft(requireNative, modalDelay) {
         const accepted = withAction((window) => {
             requireNative(button(window, "Create"), "The initial preview has no Create action.");
             editQuality(window, "999", requireNative);
-            requireNative(button(window, "Preview"), "An invalid live edit should disable Create.");
+            const preview = button(window, "Preview");
+            requireNative(preview && !preview.enabled, "An invalid live edit must disable Preview.");
             const quality = nativeControl(window.contentView, "JPEG quality:");
             requireNative(ObjC.unwrap(quality.accessibilityHelp).includes("must be a whole number"), "Live errors must update accessibility help.");
             requireNative(nativeControl(window.contentView, "InvalidSettingFill", "identifier"), "Live errors must tint the field.");
             requireNative(window.firstResponder.isEqual(quality.currentEditor), "Typing a bad value moved keyboard focus.");
             act = (correction) => {
                 const field = nativeControl(correction.contentView, "JPEG quality:");
-                requireNative(correction.initialFirstResponder.isEqual(field), "Submit did not focus the first invalid field.");
+                requireNative(correction.firstResponder.isEqual(field.currentEditor), "Return left the invalid setting field.");
                 editQuality(correction, "82", requireNative);
-                requireNative(button(correction, "Preview"), "Restoring the prior setting must still require another preview.");
+                requireNative(button(correction, "Preview").enabled, "Correcting the setting must enable Preview.");
                 requireNative(!nativeControl(correction.contentView, "InvalidSettingFill", "identifier"), "A corrected value still has an invalid tint.");
                 requireNative(!ObjC.unwrap(field.accessibilityHelp).includes("must be a whole number"), "A corrected value still exposes an error.");
                 const orientation = nativeControl(correction.contentView, "Orientation:");
@@ -94,7 +95,7 @@ function checkLiveDraft(requireNative, modalDelay) {
                 expecting = "Preview from the edited field";
                 sendReturn(correction);
             };
-            expecting = "the correction round";
+            expecting = "editing the invalid field";
             sendReturn(window);
         }, () => editor.preview(plan(DEFAULT_SETTINGS), []));
         requireNative(!accepted, "Return created from stale consent.");
@@ -106,7 +107,6 @@ function checkLiveDraft(requireNative, modalDelay) {
             sendReturn(window);
         }, () => editor.preview(plan(settings), []));
         requireNative(approved, "Return did not accept the refreshed preview.");
-        console.log("Native field editing, pop-up changes and Return used current preview consent.");
     } finally {
         // eslint-disable-next-line no-unused-expressions -- Native zero-argument method.
         timer.invalidate;

@@ -31,12 +31,13 @@ function suiteFor(state, settings) {
             }
 
             state.wrote.push({ value: value.boxed, key: key.boxed });
-        }
+        },
+        removeObjectForKey(key) { state.removed.push(key.boxed); }
     };
 }
 
 function bridge(settings = {}) {
-    const state = { suites: [], stored: settings.stored ?? null, wrote: [] };
+    const state = { suites: [], stored: settings.stored ?? null, wrote: [], removed: [] };
     const suite = suiteFor(state, settings);
     const ns = (value) => ({ boxed: value });
 
@@ -91,6 +92,7 @@ test("the record goes in a suite of this action's own", () => {
     assert.equal(state.imported, "Foundation", "NSUserDefaults comes from Foundation");
     assert.deepEqual(state.suites, [DOMAIN]);
     assert.deepEqual(state.wrote, [{ value: "{}", key: KEY }]);
+    assert.deepEqual(state.removed, ["lastSettings.v2", "lastSettings.v1"]);
     assert.ok(
         !state.reachedForStandard,
         "the standard defaults belong to whatever is running the script"
@@ -120,10 +122,11 @@ test("nothing remembered and nothing readable are one answer", () => {
 });
 
 test("optional preference write failure remains diagnostic", () => {
-    const { objc, ns } = bridge({ writeThrows: true });
+    const { objc, ns, state } = bridge({ writeThrows: true });
     const memory = createMemory(objc, ns);
     memory.remember("{}");
     assert.equal(memory.diagnostics[0].code, "preferences-write");
+    assert.deepEqual(state.removed, []);
 });
 
 test("absence of either optional preferences capability is explicit without shared diagnostics",()=>{
@@ -155,4 +158,11 @@ test("preference recall distinguishes absent, unavailable, and unrelated diagnos
         diagnostics: [{ code: "preferences-write" }] }), { state: "absent" });
     assert.deepEqual(recallSettings({ state: "available", recall: noValue,
         diagnostics: [{ code: "preferences-read" }] }), { state: "unreadable" });
+});
+
+test("remembering an executable does not clear settings records", () => {
+    const { objc, ns, state } = bridge();
+    createMemory(objc, ns).remember("/bin/pdfcpu", "tool.pdfcpu");
+    assert.deepEqual(state.wrote, [{ value: "/bin/pdfcpu", key: "tool.pdfcpu" }]);
+    assert.deepEqual(state.removed, []);
 });

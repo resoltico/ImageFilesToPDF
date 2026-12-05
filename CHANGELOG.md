@@ -8,7 +8,8 @@
 - Move automatic grouping and timestamps into `destination`. Both plan and conversion documents use `target`. Plan targets include observed occupancy.
 - Machine usage errors can have a null operation. Unreadable requests exit 2. Receipts count pages embedding source metadata, and human reports show a notice.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
-- Finder exact output uses a folder picker and inline filename. Preview the current name before saving. Older saved preferences require Use Defaults or Cancel.
+- Finder shows the active destination on its control, disables Preview for invalid settings, and keeps the review question visible while the refusal list scrolls.
+- Finder explains unusable saved settings without an empty details box. Saving current settings removes obsolete preference records.
 - Fix PNG and TIFF alpha mattes and PDF margin colors. Lossless output preserves normalized 16-bit samples. Very thin images retain their physical proportions.
 - Refuse sources estimated to exceed 1 GiB decoded. Stream one prepared page at a time and verify the completed PDF before publication.
 - Finder defaults to stripping JPEG metadata. Choose Use Defaults for older settings or Cancel to keep them. Choose Keep again to preserve eligible JPEGs.

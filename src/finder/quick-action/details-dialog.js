@@ -64,10 +64,11 @@ function detailPages(text) {
 }
 
 function showDetailPages(app, spec) {
-    const pages = detailPages(spec.fallbackDetail ?? spec.detail);
+    const pages = detailPages(spec.fallbackDetail ?? (spec.detail || spec.summary));
+    const enabled = spec.buttons.filter((button) => !spec.disabledButtons?.includes(button));
     for (const [index, page] of pages.entries()) {
-        const action = index === pages.length - 1 ? spec.buttons[0] : ACTIONS.next;
-        const optional = index === pages.length - 1 ? spec.buttons.slice(1) : spec.buttons.slice(-1).filter((button) => button !== spec.buttons[0]);
+        const action = index === pages.length - 1 ? enabled[0] : ACTIONS.next;
+        const optional = index === pages.length - 1 ? enabled.slice(1) : enabled.slice(-1).filter((button) => button !== enabled[0]);
         const buttons = [...optional, action];
         const response = app.displayDialog(page, { withTitle: spec.title, buttons,
             defaultButton: action, ...(buttons.includes(ACTIONS.cancel) ? { cancelButton: ACTIONS.cancel } : {}) });
@@ -80,8 +81,13 @@ function detailsAlert(ns, spec) {
     const alert = ns.NSAlert.alloc.init;
     alert.messageText = spec.title;
     alert.informativeText = spec.summary;
-    alert.accessoryView = makeDetails(ns, spec.detail, { left: 0, bottom: 0, width: DETAIL_WIDTH, height: DETAIL_HEIGHT });
-    for (const button of spec.buttons) { alert.addButtonWithTitle(button); }
+    if (spec.detail?.trim()) {
+        alert.accessoryView = makeDetails(ns, spec.detail, { left: 0, bottom: 0, width: DETAIL_WIDTH, height: DETAIL_HEIGHT });
+    }
+    for (const button of spec.buttons) {
+        const control = alert.addButtonWithTitle(button);
+        if (spec.disabledButtons?.includes(button)) { control.enabled = false; }
+    }
     return alert;
 }
 
@@ -146,7 +152,7 @@ function runDetailsModal(bridge, alert, scrolls) {
 function showDetails(app, spec, bridge = appkitBridge(globalThis.ObjC, globalThis.$)) {
     if (!bridge) { return showDetailPages(app, spec); }
     const alert = detailsAlert(bridge.ns, spec);
-    const response = runDetailsModal(bridge, alert, [alert.accessoryView]);
+    const response = runDetailsModal(bridge, alert, spec.detail?.trim() ? [alert.accessoryView] : []);
     return response === MODAL_UNAVAILABLE ? showDetailPages(app, spec) : response - FIRST_BUTTON;
 }
 module.exports = { makeDetails, detailsAlert, layoutDetails, runDetailsModal, showDetails, DETAIL_HEIGHT };

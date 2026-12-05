@@ -49,10 +49,10 @@ function reviewSelection(app, context) {
     const { rejected } = context;
 
     if (rejected.length > 0) {
-        confirmAction(app, [
-            `${wording("finderNotIncluded")}\n${rejected.map((entry) => refusalLines(entry, context.locale)).join("\n\n")}`,
-            wording("selectionContinue", { count: context.count }, undefined, context.locale)
-        ].join("\n\n"), ACTIONS.continue, wording("selectionExcluded", { count: rejected.length }, undefined, context.locale));
+        const question = wording("selectionContinue", { count: context.count }, undefined, context.locale);
+        const explanation = wording("selectionExcluded", { count: rejected.length }, undefined, context.locale);
+        const detail = [explanation, ...rejected.map((entry) => refusalLines(entry, context.locale))].join("\n\n");
+        confirmAction(app, detail, ACTIONS.continue, question);
     }
 }
 

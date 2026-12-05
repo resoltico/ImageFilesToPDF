@@ -117,7 +117,13 @@ function makeAlert(state) {
         informativeText: ""
     };
 
-    alert.addButtonWithTitle = (title) => alert.buttons.push(title);
+    alert.buttonControls = [];
+    alert.addButtonWithTitle = (title) => {
+        const control = { title, enabled: true };
+        alert.buttons.push(title);
+        alert.buttonControls.push(control);
+        return control;
+    };
     Object.defineProperty(alert, "layout", { get: () => { alert.layoutPasses += 1; return undefined; } });
     Object.defineProperty(alert, "runModal", {
         get: () => {

@@ -29,7 +29,7 @@ function recallSettings(memory) {
     if (memory.state === "unavailable" || memory.diagnostics?.some(({ code }) => code === "preferences-read")) {
         return { state: "unreadable" };
     }
-    return old ? { state: "refused" } : decodePreference(text);
+    return old ? { state: "older" } : decodePreference(text);
 }
 
 function present(value) {
@@ -61,6 +61,9 @@ function memoryOn(objc, ns, suite) {
         remember(text, key = KEY) {
             try {
                 suite.setObjectForKey(ns(text), ns(key));
+                if (key === KEY) {
+                    for (const obsolete of OLD_KEYS) { suite.removeObjectForKey(ns(obsolete)); }
+                }
             } catch (error) {
                 diagnostics.push({ code: "preferences-write", message: String(error) });
             }

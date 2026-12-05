@@ -32,12 +32,13 @@ function suiteFor(state, settings) {
             }
 
             state.wrote.push({ value: value.boxed, key: key.boxed });
-        }
+        },
+        removeObjectForKey(key) { state.removed.push(key.boxed); }
     };
 }
 
 function bridge(settings = {}) {
-    const state = { suites: [], stored: settings.stored ?? null, wrote: [] };
+    const state = { suites: [], stored: settings.stored ?? null, wrote: [], removed: [] };
     const suite = suiteFor(state, settings);
     const ns = (value) => ({ boxed: value });
 

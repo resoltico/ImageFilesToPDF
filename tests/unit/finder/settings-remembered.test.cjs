@@ -184,7 +184,7 @@ test("an unreadable preference offers defaults while retaining its read diagnost
     const { displayDialog } = host;
     host.displayDialog = (text, options) => { seen.push(text); return displayDialog(text, options); };
     chooseAndAccept(host, context, { bridge: null, openMemory: () => ({ ...read.open(), diagnostics }) });
-    assert.match(seen[0], /saved PDF settings could not be used/u);
+    assert.match(seen[0], /saved PDF settings could not be read/u);
     assert.deepEqual(context.diagnostics, diagnostics);
     assert.equal(read.state.wrote.length, 1);
 });
@@ -249,7 +249,7 @@ test("the preference refusal alert names the app and never writes when canceled"
     const [alert] = state.alerts;
     assert.equal(alert.messageText, "Image Files to PDF");
     assert.equal(alert.informativeText, "The saved PDF settings could not be used. Use the current defaults?");
-    assert.equal(alert.accessoryView.documentView.string, "");
+    assert.equal(alert.accessoryView, null);
     assert.deepEqual(alert.buttons, ["Use Defaults", "Cancel"]);
     assert.deepEqual(stored.state.wrote, []);
 });
@@ -282,7 +282,7 @@ test("the v1 key offers Cancel or Use Defaults and requires a fresh metadata cho
     const options = { bridge: null, openMemory: () => memory };
     const cancelled = acceptingHost();
     cancelled.displayDialog = (text) => {
-        assert.match(text, /saved PDF settings could not be used/u);
+        assert.match(text, /Settings saved by an earlier version can't be used/u);
         return { buttonReturned: "Cancel" };
     };
     assert.throws(() => chooseSettings(cancelled, previewContext(1), options), /Stopped\./u);
