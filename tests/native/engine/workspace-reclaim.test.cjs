@@ -32,9 +32,7 @@ async function expiredWorkspace(storage) {
     return directory;
 }
 
-test("reclamation preserves a replacement workspace and leaves corrupt ownership records alone", {
-    skip: process.platform === "win32"
-}, async (context) => {
+async function isolatedStorage(context, check) {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-reclamation-"));
     const home = fs.realpathSync.native(scratch.path);
     const { env } = process;
@@ -42,8 +40,18 @@ test("reclamation preserves a replacement workspace and leaves corrupt ownership
     const previousState = env.XDG_STATE_HOME;
     env.XDG_STATE_HOME = path.join(home, "state");
     const commands = commandSession();
-    try {
-        const storage = await workspaceStore(localFilesystem(), commands, null);
+    try { await check(await workspaceStore(localFilesystem(), commands, null)); }
+    finally {
+        if (previousState === undefined) { delete env.XDG_STATE_HOME; }
+        else { env.XDG_STATE_HOME = previousState; }
+        await commands.close();
+    }
+}
+
+const POSIX = process.platform !== "win32";
+
+test("reclamation preserves a replacement workspace and leaves corrupt ownership records alone", { skip: !POSIX },
+    (context) => isolatedStorage(context, async (storage) => {
         const corrupt = await storage.create();
         fs.writeFileSync(`${corrupt}/owner.json`, "not json");
         const changed = await expiredWorkspace(storage);
@@ -53,9 +61,29 @@ test("reclamation preserves a replacement workspace and leaves corrupt ownership
         assert.equal(fs.readFileSync(`${changed}/new-owner`, "utf8"), "unchanged");
         assert.ok(fs.existsSync(`${changed}-previous`));
         assert.equal(fs.readFileSync(`${corrupt}/owner.json`, "utf8"), "not json");
-    } finally {
-        if (previousState === undefined) { delete env.XDG_STATE_HOME; }
-        else { env.XDG_STATE_HOME = previousState; }
-        await commands.close();
-    }
-});
+    }));
+
+test("reclamation quietly preserves non-workspace and busy entries but propagates unexpected faults", { skip: !POSIX },
+    (context) => isolatedStorage(context, async (storage) => {
+        const protectedEntry = await storage.create();
+        fs.rmSync(protectedEntry, { recursive: true });
+        fs.writeFileSync(protectedEntry, "foreign entry");
+        const busy = await expiredWorkspace(storage);
+        const { rmSync, lstatSync } = fs;
+        const denied = context.mock.method(fs, "rmSync", (target, options) => {
+            if (target === busy) { throw Object.assign(new Error("volume busy"), { code: "EBUSY" }); }
+            return rmSync(target, options);
+        });
+        try { await storage.reclaim(); }
+        finally { denied.mock.restore(); }
+        assert.equal(fs.readFileSync(protectedEntry, "utf8"), "foreign entry");
+        assert.ok(fs.existsSync(busy));
+
+        const broken = context.mock.method(fs, "lstatSync", (target, ...args) => {
+            // eslint-disable-next-line no-throw-literal -- A fault from outside the adapter need not be an Error.
+            if (target === busy) { throw null; }
+            return lstatSync(target, ...args);
+        });
+        try { await assert.rejects(storage.reclaim(), (error) => error === null); }
+        finally { broken.mock.restore(); }
+    }));
