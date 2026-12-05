@@ -68,7 +68,10 @@ function stalledHeader(folder) {
     execFileSync("vips", ["black", source, "24", "24", "--bands", "3"]);
     fs.writeFileSync(header, `#!/bin/sh
 for arg in "$@"; do
-    case "$arg" in *stall.png) printf '%s\\n' "$$" > "$IFTP_TOOL_PID"; exec /bin/sleep 30;; esac
+    case "$arg" in *stall.png)
+        printf '%s\\n' "$$" > "$IFTP_TOOL_PID.new" && mv "$IFTP_TOOL_PID.new" "$IFTP_TOOL_PID" || exit 1
+        exec /bin/sleep 30
+    ;; esac
 done
 exec "$IFTP_REAL_HEADER" "$@"
 `, { mode: 0o700 });

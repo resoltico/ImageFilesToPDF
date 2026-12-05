@@ -86,7 +86,7 @@ def wrapper(directory, tool, operation):
         '    if [ -n "${IFTP_TEST_AFTER_SAVE:-}" ] && [ ! -f "$IFTP_TEST_AFTER_SAVE" ]; then\n'
         '        exec "$IFTP_TEST_TOOL" "$@"\n'
         '    fi\n'
-        '    printf "%s\n" "$$" > "$IFTP_TEST_STARTED"\n'
+        '    printf "%s\n" "$$" > "$IFTP_TEST_STARTED.new" && mv "$IFTP_TEST_STARTED.new" "$IFTP_TEST_STARTED" || exit 1\n'
         '    remaining=1500\n'
         '    while [ ! -f "$IFTP_TEST_RELEASE" ] && [ "$remaining" -gt 0 ]; do\n'
         '        sleep 0.04; remaining=$((remaining - 1))\n'
