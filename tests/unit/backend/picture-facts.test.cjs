@@ -9,7 +9,6 @@ function reader(bytes) {
     return { read, scan: read };
 }
 const jpeg = Buffer.from("ffd8ffe000040102ffda00060001020301ff0002ffd003ffd9", "hex");
-
 test("JPEG qualification distinguishes a whole codestream, trailing data and broken markers", async () => {
     const metadata = { format: "JPEG", gainMap: false };
     const repeated = Buffer.concat([jpeg, jpeg]);
@@ -45,7 +44,6 @@ function riff(types) {
     file.writeUInt32LE(file.length - 8, 4);
     return file;
 }
-
 test("a WebP canvas, animation and ambiguous structure remain distinct", () => {
     for (const [types, pages, expected] of [
         [["VP8 "], undefined, { kind: "still", count: 1 }],
@@ -65,7 +63,6 @@ test("a WebP canvas, animation and ambiguous structure remain distinct", () => {
         assert.deepEqual(pictureFacts(reader(bytes), bytes.length, { format: "WebP", pages }), expected);
     }
 });
-
 function boxes(types) {
     return Buffer.concat(types.map((type) => Buffer.from(`\0\0\0\x08${type}`)));
 }
@@ -92,7 +89,6 @@ test("TIFF classification requires an affirmative directory count", () => {
     assert.deepEqual(classify(undefined), { kind: "ambiguous" });
     assert.deepEqual(pictureFacts(null, 0, { format: "unknown", pages: 1 }), { kind: "ambiguous" });
 });
-
 function indexed({ auxiliary = 0x020002, little = false } = {}) {
     const prefix = Buffer.from("ffe200504d504600", "hex");
     const directory = Buffer.alloc(42);
@@ -120,7 +116,6 @@ function indexed({ auxiliary = 0x020002, little = false } = {}) {
     set(24, primarySize - 10);
     return Buffer.concat([jpeg.subarray(0, 2), prefix, directory, entries, jpeg.subarray(2), jpeg]);
 }
-
 test("MPF counts primary images and recognizes only proven auxiliary content", async () => {
     const qualify = async (input, gainMap = false) => (await pictureFacts(reader(input), input.length, { format: "JPEG", gainMap }));
     for (const little of [false, true]) {
@@ -151,7 +146,6 @@ test("MPF reads the index within the APP2 payload declared by the segment", asyn
         { kind: "multiple", count: 2, primaryEnd: marker.length - jpeg.length });
     assert.deepEqual(reads.filter(([offset]) => offset === 10), [[10, 74]]);
 });
-
 test("malformed MPF ranges, counts and byte order are refused", async () => {
     for (const [offset, byte] of [[10, 0], [13, 0], [17, 7], [14, 0x7f], [19, 255], [23, 3], [27, 2],
         [31, 1], [29, 255], [35, 3], [39, 31], [43, 41], [40, 0x7f], [63, 1], [79, 0], [75, 0], [75, 255]]) {
@@ -298,6 +292,12 @@ test("JPEG segment boundaries separate empty blocks from misplaced MPF signature
     assert.equal(await qualify("ffd8ffe200024d504600ffd9"), "malformed");
     assert.equal(await qualify("ffd800e00002ffda0004010203ffd9"), "malformed");
     assert.equal(await qualify("00d8ffe00002ffda0004010203ffd9"), "malformed");
+    const appWithoutScan = Buffer.from("ffd8ffe200064d504600", "hex");
+    const headerOnly = (offset, length) => {
+        assert.ok(offset + length <= 6, "An APP2 segment that consumes the file must be refused before interpreting its payload.");
+        return appWithoutScan.subarray(offset, offset + length);
+    };
+    assert.deepEqual(await pictureFacts({ read: headerOnly }, appWithoutScan.length, { format: "JPEG" }), { kind: "malformed" });
 
     const mpo = indexed();
     mpo[3] = 0xe1;
