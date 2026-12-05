@@ -45,6 +45,9 @@ test("a command that cannot start reports the system's reason", async () => {
         const result = await commands.request([path.join(path.dirname(process.execPath), "no-such-command")]);
         assert.match(result.error, /ENOENT/u);
         assert.equal(result.settlement, "settled");
+        const missingParent = await commands.request([path.join(path.dirname(process.execPath), "no-such-parent", "no-such-command")]);
+        assert.match(missingParent.error, /ENOENT/u);
+        assert.equal(missingParent.settlement, "settled");
     } finally { commands.close(); }
 });
 
@@ -70,11 +73,13 @@ test("a command that runs past its deadline is stopped", async (context) => {
     context.mock.timers.enable({ apis: ["setTimeout"] });
     const commands = freshProcesses().commandSession();
     try {
-        const pending = commands.request(node("setInterval(() => {}, 1000);"), { timeoutMs: 2000 });
+        const argv = node("setInterval(() => {}, 1000);");
+        const pending = commands.request(argv, { timeoutMs: 2000 });
         context.mock.timers.tick(2000);
         const result = await pending;
         assert.equal(result.error, "The native command timed out.");
         assert.equal(result.cause, "timeout");
+        assert.throws(() => commandOutput(result, argv, "checking"), (failure) => failure.issues[0].code === "native-timeout");
     } finally { commands.close(); }
 });
 
@@ -98,6 +103,7 @@ test("the session handles Ctrl+C and POSIX termination, and removes only its own
             process.emit(signal);
             assert.equal(commands.stopped(), true);
             assert.throws(() => commands.checkpoint(), { name: "UserCanceled" });
+            assert.throws(() => commands.request(node("")), { name: "UserCanceled" });
         } finally { commands.close(); }
         assert.deepEqual(listeners(), before);
     }

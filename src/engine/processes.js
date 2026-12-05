@@ -41,7 +41,9 @@ function terminateTree(child, windows, fail) {
         windows.releaseCommand(child.pid).catch((error) => { fail(error); child.kill("SIGKILL"); });
     } else {
         try { kill(-child.pid, "SIGKILL"); }
-        catch (error) { if (error.code !== "ESRCH") { child.kill("SIGKILL"); } }
+        catch (error) {
+            if (error.code !== "ESRCH") { fail(error); child.kill("SIGKILL"); }
+        }
     }
 }
 
@@ -57,7 +59,10 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     function release() {
         if (released) { return; }
         released = true;
-        terminateTree(child, windows, recordError);
+        terminateTree(child, windows, (failure) => {
+            forced = true;
+            recordError(failure);
+        });
     }
     const complete = (status, signal) => {
         clearTimeout(deadline);

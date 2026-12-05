@@ -1,0 +1,113 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const process = require("node:process");
+const { PassThrough } = require("node:stream");
+const test = require("node:test");
+const { setImmediate } = require("node:timers");
+const host = require("../../../src/engine/command-host.js");
+const win32 = require("../../../src/engine/platform/win32.js");
+
+const WIN = process.platform === "win32";
+const argv = [process.execPath, "-e", ""];
+const acknowledged = () => Promise.resolve();
+
+function command(context, { windows, signal } = {}) {
+    const child = Object.assign(new EventEmitter(), { pid: 321, connected: true, stdout: new PassThrough(), stderr: new PassThrough() });
+    const close = () => {
+        child.connected = false;
+        setImmediate(() => child.emit("close", 1, null));
+    };
+    child.kill = context.mock.fn(close);
+    child.send = context.mock.fn();
+    context.mock.method(host, "commandHost", () => child);
+    if (windows) { context.mock.method(win32, "windowsNative", () => ({ ...windows, close: acknowledged })); }
+    if (signal) { context.mock.method(process, "kill", signal); }
+    delete require.cache[require.resolve("../../../src/engine/processes.js")];
+    return { child, close, commands: require("../../../src/engine/processes.js").commandSession() };
+}
+
+test("a POSIX group signal failure leaves settlement uncertain", { skip: WIN }, async (context) => {
+    const fail = () => { throw Object.assign(new Error("Group signal failed."), { code: "EPERM" }); };
+    const { child, commands } = command(context, { signal: fail });
+    try {
+        const result = commands.request(argv);
+        child.emit("message", { outcome: { status: 0, signal: null } });
+        child.emit("message", { drained: true });
+        const outcome = await result;
+        assert.equal(outcome.settlement, "uncertain");
+        assert.equal(outcome.error, "Group signal failed.");
+        assert.equal(child.kill.mock.callCount(), 1);
+    } finally { await commands.close(); }
+});
+
+test("a POSIX group already gone does not turn a finished command into a failure", { skip: WIN }, async (context) => {
+    const gone = () => { throw Object.assign(new Error("Process group is gone."), { code: "ESRCH" }); };
+    const { child, close, commands } = command(context, { signal: gone });
+    try {
+        const result = commands.request(argv);
+        child.emit("message", { outcome: { status: 0, signal: null } });
+        child.emit("message", { drained: true });
+        close();
+        const outcome = await result;
+        assert.equal(outcome.settlement, "settled");
+        assert.equal(outcome.error, "");
+        assert.equal(child.kill.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("a Windows process is never sent arguments when job protection fails", { skip: !WIN }, async (context) => {
+    const windows = { protectCommand: () => Promise.reject(new Error("Cannot assign the command job.")), releaseCommand: acknowledged };
+    const { child, commands } = command(context, { windows });
+    try {
+        const result = await commands.request(argv);
+        assert.equal(result.error, "Cannot assign the command job.");
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("a Windows job release failure leaves settlement uncertain", { skip: !WIN }, async (context) => {
+    const windows = { protectCommand: acknowledged, releaseCommand: () => Promise.reject(new Error("Cannot release the command job.")) };
+    const { child, commands } = command(context, { windows });
+    try {
+        const result = commands.request(argv);
+        await Promise.resolve();
+        assert.equal(child.send.mock.callCount(), 1);
+        child.emit("message", { outcome: { status: 0, signal: null } });
+        child.emit("message", { drained: true });
+        const outcome = await result;
+        assert.equal(outcome.error, "Cannot release the command job.");
+        assert.equal(outcome.settlement, "uncertain");
+        assert.equal(child.kill.mock.callCount(), 1);
+    } finally { await commands.close(); }
+});
+
+test("Stop during Windows job registration prevents a delayed command start", { skip: !WIN }, async (context) => {
+    const ready = Promise.withResolvers();
+    const released = Promise.withResolvers();
+    const windows = { protectCommand: () => ready.promise, releaseCommand: () => ready.promise.then(released.resolve) };
+    const { child, close, commands } = command(context, { windows });
+    try {
+        const result = commands.request(argv);
+        commands.requestStop();
+        ready.resolve();
+        await released.promise;
+        close();
+        assert.equal((await result).cause, "canceled");
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("a Windows launcher that disconnects during registration never receives arguments", { skip: !WIN }, async (context) => {
+    const ready = Promise.withResolvers();
+    const windows = { protectCommand: () => ready.promise, releaseCommand: acknowledged };
+    const { child, close, commands } = command(context, { windows });
+    try {
+        const result = commands.request(argv);
+        close();
+        ready.resolve();
+        await result;
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
