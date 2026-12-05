@@ -96,6 +96,18 @@ function machineRunner(artifact, root, env) {
     };
 }
 
+function verifyRaceRecovery(receipt, downloads, basename, pages) {
+    if (receipt.documents.length) {
+        const [recovered] = receipt.documents;
+        assert.equal(recovered.state, "recovered");
+        assert.equal(recovered.recovery, path.join(downloads, basename));
+        execFileSync("qpdf", ["--check", recovered.recovery], { stdio: "pipe" });
+        assert.equal(Number(execFileSync("qpdf", ["--show-npages", recovered.recovery])), pages);
+        fs.unlinkSync(recovered.recovery);
+    }
+    assert.deepEqual(fs.readdirSync(downloads), []);
+}
+
 async function raceTarget(machine, request, target) {
     const finished = await Promise.allSettled(["contender 1", "contender 2"].map((label) => machine("convert", request, label)));
     const problems = finished.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message);
@@ -166,4 +178,4 @@ async function verifyExactMachine(artifact, root, source) {
     if (process.platform === "win32") { await verifyColdRoots({ artifact, root, source, output }); }
 }
 
-module.exports = { installedSchemas, verifyExactMachine };
+module.exports = { verifyRaceRecovery, installedSchemas, verifyExactMachine };

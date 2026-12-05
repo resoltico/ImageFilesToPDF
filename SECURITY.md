@@ -37,7 +37,9 @@ reserving names. A private staging directory can remain after abrupt termination
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
-Generated names retry only an observed existing entry. An occupied explicit filename reports `output-exists` and keeps the existing entry. The requested
+Generated names retry only an observed existing entry. An occupied explicit
+filename reports `output-exists` and keeps the existing entry. A collision
+after preflight sends the validated PDF through Downloads recovery. The requested
 destination folder is checked for read, search and write access without writing a
 probe. The exclusive claim determines whether the save can proceed. The engine
 confirms the stored basename, size and identity in the claimed parent directory.

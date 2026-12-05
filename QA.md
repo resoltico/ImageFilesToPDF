@@ -448,7 +448,7 @@ occupied-target refusal on Windows runners as well as POSIX. A successful
 conversion initializes the workspace before the warm publication race. On
 Windows, four additional combined-mode races use fresh workspace roots and
 require a saved PDF
-and an `output-exists` result. Native tests verify ACLs, reject existing
+and an `output-exists` result with Downloads recovery when the loser finished a PDF. Native tests verify ACLs, reject existing
 nonprivate or reparse roots, and interrupt creation after the filesystem
 call to check that the next process can use the private root. The native
 CLI tests also hold an oversized stdin writer open and require the child

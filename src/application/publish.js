@@ -6,7 +6,6 @@ const { settleSaved } = require("./settling.js");
 const { issueMessage, message } = require("../core/messages.js");
 const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 const { IssueError, diagnosticText, isUserCanceled } = require("../core/errors.js");
-const { releaseOwnedArtifact } = require("./workspace.js");
 const { claimAvailable } = require("./destination.js");
 
 function saved({ job, paths, claimed, facts, area }, issueStart) {
@@ -36,32 +35,16 @@ function savedAtStop(context, issueStart) {
     return saved(context, issueStart);
 }
 
-function settleExactCollision({ job, paths, facts, area }, error, refusal) {
-    const issues = [...refusal, ...(area ? job.operations.closeStaging(area) : [])];
-    if (issues.length === 1) {
-        requireOriginal(job.publication, { staged: paths.staged, expected: facts, cause: error });
-        const removed = job.operations.removeFile(paths.staged);
-        if (removed.state === "removed") {
-            try { releaseOwnedArtifact(job, paths.staged); }
-            catch (failure) { issues.push(...issuesOf(failure, "cleanup")); }
-            return { state: "failed", issues };
-        }
-        issues.push(removed.issue);
-    }
-    requireOriginal(job.publication, { staged: paths.staged, expected: facts, cause: error });
-    const [issue] = issues;
-    throw new IssueError(issue.message, { cause: error, recovery: paths.staged, issues });
-}
-
 async function recoverAfterFailure(context, error) {
     const { job, paths, area } = context;
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: error, candidate: area ? { folder: area.directory } : null });
-    const refusal = failureIssues(error);
-    const [{ code }] = refusal;
-    if (context.exactFile && code === ISSUE.outputExists) { return settleExactCollision(context, error, refusal); }
+    const [refusal, ...additional] = failureIssues(error);
     const failure = await keep(job, paths, { reasons: [diagnosticText(error)], staging: area });
-    const issues = [{ ...issueMessage(code === ISSUE.operation ? ISSUE.publication : code, "publication", "publicationDestinationFailed"),
-        diagnostic: publicationDiagnostic(context, error) }, ...refusal.slice(1), ...failure.issues.slice(1)];
+    const issue = refusal.code === ISSUE.outputExists ? refusal : {
+        ...issueMessage(refusal.code === ISSUE.operation ? ISSUE.publication : refusal.code, "publication", "publicationDestinationFailed"),
+        diagnostic: publicationDiagnostic(context, error)
+    };
+    const issues = [issue, ...additional, ...failure.issues.slice(1)];
     throw new IssueError(failure.message, { cause: failure, recovery: failure.recovery, issues });
 }
 

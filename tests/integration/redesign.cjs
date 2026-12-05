@@ -13,6 +13,7 @@ const Ajv = require("ajv/dist/2020");
 const { runChild, assertCompleted, failure } = require("./lib/cli-diagnostics.cjs");
 const { hiddenSelection, exactFilename } = require("./lib/selection-evidence.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
+const { verifyRaceRecovery } = require("./lib/exact-machine.cjs");
 
 const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-redesign-"));
@@ -203,7 +204,7 @@ async function exactRace({ result, json }, { inputs, exact, requestFile, convert
     assert.equal(winner.documents[0].output, path.join(converted, "race.pdf"));
     assert.ok([...loser.issues, ...loser.documents.flatMap(({ issues }) => issues)].some(({ code }) => code === "output-exists"));
     verifyPdf(winner.documents[0].output, 2);
-    assert.deepEqual(fs.readdirSync(path.join(home, "Downloads")), []);
+    verifyRaceRecovery(loser, path.join(home, "Downloads"), "race.pdf", 2);
     fs.mkdirSync(path.join(converted, "directory.pdf"));
     assert.equal(json("convert", makeRequest(inputs, exact("directory")), 1).issues[0].code, "output-exists");
     if (process.platform !== "win32") {

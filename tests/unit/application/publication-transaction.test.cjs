@@ -292,42 +292,20 @@ test("native claim handle survives confirmation and its release fault keeps the 
         [["cleanup", "Claim handle could not be closed."]]);
 });
 
-test("an exact write-time collision releases the staged PDF and keeps the competing entry", async () => {
+test("an exact write-time collision recovers the validated PDF and keeps the competing entry", async () => {
     const { app, job } = fixture();
     job.destinationNames = { directoryIdentity: () => "selected-parent" };
     app.files.set(target, "other writer");
-    const result = await publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true });
-    assert.equal(result.state, "failed");
-    assert.deepEqual(result.issues.map(({ code, stage, params }) => [code, stage, params.path]),
-        [["output-exists", "publication", target]]);
+    await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) => {
+        assert.equal(error.recovery, "/Downloads/result.pdf");
+        assert.deepEqual(error.issues.map(({ code, stage, params }) => [code, stage, params.path]),
+            [["output-exists", "publication", target]]);
+        return true;
+    });
     assert.equal(app.files.get(target), "other writer");
     assert.ok(!app.files.has(staged));
     assert.equal(job.artifacts.get(staged).state, "released");
-    assert.ok(![...app.files.keys()].some((name) => name.includes(" 2.pdf") || name.startsWith("/Downloads/")));
-});
-
-test("an exact collision retains a verified original when private cleanup is refused", async () => {
-    const { app, job } = fixture();
-    job.destinationNames = { directoryIdentity: () => "selected-parent" };
-    app.files.set(target, "other writer");
-    job.operations.removeFile = () => ({ state: "failed", issue: { code: "cleanup", stage: "cleanup", message: "Private file is busy." } });
-    await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }),
-        (error) => error.recovery === staged && error.issues.map(({ code }) => code).join() === "output-exists,cleanup");
-    assert.equal(app.files.get(target), "other writer");
-    assert.equal(job.artifacts.get(staged).state, "validated");
-});
-
-test("an exact collision cannot erase its refusal when releasing the retention marker faults", async () => {
-    const { app, job } = fixture();
-    job.destinationNames = { directoryIdentity: () => "selected-parent" };
-    app.files.set(target, "other writer");
-    job.storage.entries = () => ["retain"];
-    job.storage.remove = () => { throw new Error("retention is busy"); };
-    const result = await publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true });
-    assert.equal(result.state, "failed");
-    assert.deepEqual(result.issues.map(({ code }) => code), ["output-exists", "cleanup"]);
-    assert.equal(result.issues[1].stage, "cleanup");
-    assert.equal(app.files.get(target), "other writer");
+    assert.ok(app.files.has("/Downloads/result.pdf"));
 });
 
 test("a replaced destination stays untouched and its verified candidate is recovered to Downloads", async () => {
@@ -344,18 +322,20 @@ test("a replaced destination stays untouched and its verified candidate is recov
     assert.ok(app.files.has("/Downloads/result.pdf"));
 });
 
-test("a collision with a staging cleanup fault retains the verified private PDF", async () => {
+test("an exact collision reports a staging cleanup fault alongside confirmed recovery", async () => {
     const { app, job } = fixture();
     job.destinationNames = { directoryIdentity: () => "selected-parent" };
+    const { link } = job.publication;
     let claims = 0;
-    job.publication.link = () => ({ state: (claims += 1) === 1 ? "cross-device" : "exists" });
+    job.publication.link = (from, to) => to.startsWith("/Downloads/") ? link(from, to) :
+        { state: (claims += 1) === 1 ? "cross-device" : "exists" };
     job.operations.closeStaging = () => [{ code: "cleanup", stage: "cleanup", message: "Staging directory is busy." }];
     await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) => {
-        assert.equal(error.recovery, staged);
+        assert.equal(error.recovery, "/Downloads/result.pdf");
         assert.deepEqual(error.issues.map(({ code }) => code), ["output-exists", "cleanup"]);
         return true;
     });
-    assert.ok(app.files.has(staged));
+    assert.ok(app.files.has("/Downloads/result.pdf"));
     assert.ok(!app.files.has(target));
 });
 
@@ -377,16 +357,4 @@ test("an exact destination is rechecked before staging or a rename can write the
         assert.ok(app.files.has(staged));
         assert.ok(!app.files.has(target));
     }
-});
-
-test("a workspace listing fault after refusing a collision is labeled as cleanup", async () => {
-    const { app, job } = fixture();
-    job.destinationNames = { directoryIdentity: () => "parent" };
-    app.files.set(target, "other writer");
-    job.storage.entries = () => { throw new Error("Cannot list retention markers."); };
-    const result = await publishPdf(job, staged, target, { parent: "parent", exactFile: true });
-    assert.equal(result.state, "failed");
-    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]),
-        [["output-exists", "publication"], ["fault", "cleanup"]]);
-    assert.equal(app.files.get(target), "other writer");
 });

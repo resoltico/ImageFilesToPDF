@@ -1,11 +1,5 @@
 "use strict";
 
-/*
- * Where the engine finds things on each platform: its tools, its workspace and
- * Downloads, local pathnames, and the Windows helper. Each case runs on the
- * platform its code is for.
- */
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -202,7 +196,10 @@ test("a Windows pathname that is reserved, or not on a drive, is refused", { ski
     // A relative name resolved inside a network folder is not on a local drive.
     context.mock.method(process, "cwd", () => "\\\\server\\share\\folder");
     assert.equal((await resolvedSource("photo.png")).refusal.code, "not-a-path");
-    assert.ok((await resolvedSource("C:\\folder\\")).path.endsWith("/"));
+    const area = folder(context);
+    assert.ok(resolvedSource(`${area}\\`).path.endsWith("/"));
+    context.mock.method(fs.realpathSync, "native", () => "\\\\server\\share");
+    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "not-a-path");
 });
 
 test("Downloads that cannot be found is no Downloads, and anything else that fails is a fault", async (context) => {

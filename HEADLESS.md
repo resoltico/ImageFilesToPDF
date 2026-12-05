@@ -309,7 +309,9 @@ cannot identify who created it.
 ## Names and saving
 
 An explicit file uses its exact basename. An occupied file, directory or link
-at that path produces `output-exists`. An explicit directory stays fixed while
+at that path produces `output-exists`. If another process claims the path after
+preflight, the validated PDF follows the Downloads recovery rule. An explicit
+directory stays fixed while
 each PDF uses the sanitized image stem and retries with a number after a verified
 collision. Automatic placement uses the same numbering rule. The filesystem
 determines which names collide. Exclusive publication determines whether the
