@@ -249,15 +249,15 @@ function overlappingSelection(context, variant) {
     const occupied = path.join(album, "page2.pdf");
     fs.writeFileSync(occupied, "pre-existing bytes");
     const request = (inputs) => ({ inputs, recursive: true, destination: { kind: "beside-sources", mode: "separate" } });
-    return { root, album, inner, ancestor, machine, occupied, workspace, request };
+    return { root, album, inner, ancestor, reportedAncestor: variant === "system" ? album : ancestor, machine, occupied, workspace, request };
 }
 
-function checkAliasPlan({ album, inner, ancestor, machine, workspace, request }) {
+function checkAliasPlan({ album, inner, ancestor, reportedAncestor, machine, workspace, request }) {
     for (const inputs of [[ancestor, inner], [inner, ancestor]]) {
         const { plan: { documents } } = machine("plan", request(inputs), 0);
         const names = ["page2", "page10"];
-        assert.deepEqual(documents.map(({ target }) => target.path), names.map((name) => path.join(ancestor, `${name}.pdf`)));
-        assert.deepEqual(documents.map(({ sources }) => sources), names.map((name) => [path.join(ancestor, "Inner", `${name}.png`)]));
+        assert.deepEqual(documents.map(({ target }) => target.path), names.map((name) => path.join(reportedAncestor, `${name}.pdf`)));
+        assert.deepEqual(documents.map(({ sources }) => sources), names.map((name) => [path.join(reportedAncestor, "Inner", `${name}.png`)]));
         assert.deepEqual(documents.map(({ target }) => target.occupancy), ["occupied", "available"]);
         assert.ok(!fs.existsSync(workspace));
         assert.deepEqual(fs.readdirSync(inner).sort(), ["page10.png", "page2.png"]);
@@ -265,11 +265,11 @@ function checkAliasPlan({ album, inner, ancestor, machine, workspace, request })
     }
 }
 
-function checkAliasPublication({ album, inner, ancestor, machine, occupied, request }) {
+function checkAliasPublication({ album, inner, ancestor, reportedAncestor, machine, occupied, request }) {
     for (const inputs of [[ancestor, inner], [inner, ancestor]]) {
         const converted = machine("convert", request(inputs), 0);
         assert.deepEqual(converted.documents.map(({ sources }) => sources),
-            ["page2.png", "page10.png"].map((name) => [path.join(ancestor, "Inner", name)]));
+            ["page2.png", "page10.png"].map((name) => [path.join(reportedAncestor, "Inner", name)]));
         assert.deepEqual(converted.documents.map(({ output }) => path.basename(output)), ["page2 2.pdf", "page10.pdf"]);
         assert.deepEqual(converted.documents.map(({ output }) => directoryIdentity(path.dirname(output))),
             [directoryIdentity(album), directoryIdentity(album)]);
@@ -302,7 +302,7 @@ test("case-alias overlapping roots keep the selected ancestor in both operand or
     }
 });
 
-test("macOS system aliases keep the selected ancestor and make the same strict and partial decisions", {
+test("macOS system aliases report the physical ancestor and keep strict and partial decisions", {
     skip: process.platform !== "darwin"
 }, (context) => {
     const overlap = overlappingSelection(context, "system");
