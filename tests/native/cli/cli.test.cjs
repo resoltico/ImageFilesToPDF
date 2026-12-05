@@ -65,7 +65,8 @@ test("request validation refuses syntax, BOM, missing paths, and directories", a
     const { file, folder } = requestFile(context);
     const missing = await refusal(file, 2);
     assert.equal(missing.code, "request-unreadable");
-    assert.equal(missing.message, `The JSON file does not exist: ${missing.params.path}.`);
+    const portablePath = missing.params.path.split(path.sep).join("/");
+    assert.equal(missing.message, `The JSON file does not exist: ${portablePath}.`);
     assert.equal(path.basename(missing.params.path), "settings.json");
     assert.equal((await refusal(path.join(folder, "absent", "request.json"), 2)).code, "request-unreadable");
     assert.equal((await refusal(folder, 2)).code, "request-not-regular");
