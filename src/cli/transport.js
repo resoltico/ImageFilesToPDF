@@ -53,9 +53,9 @@ function terminalProgress(locale) {
     let prior = "";
     let open = false;
     let failed = false;
-    stderr.on("error", () => { failed = true; });
+    stderr.on("error", () => { failed = true; open = false; });
     const finishLine = () => {
-        if (open && !failed) { stderr.write("\n"); }
+        if (open) { stderr.write("\n"); }
         open = false;
         prior = "";
     };

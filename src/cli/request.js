@@ -4,7 +4,7 @@ const { APP_NAME, VERSION } = require("../core/product.js");
 const { DEFAULT_SETTINGS, SETTINGS_SCHEMA, validatePageSettings, presentSettingIssue, settingIssue } = require("../core/settings.js");
 const { message: wording, renderDiagnostic } = require("../core/messages.js");
 const { displayPath, visibleText } = require("../core/display-path.js");
-const { isUserCanceled } = require("../core/errors.js");
+const { OperationError } = require("../core/errors.js");
 const { TIMESTAMP_FORM } = require("../core/timestamps.js");
 const { BESIDE_SOURCES, DESTINATIONS, besideSources, pageSettings, requireDestination, invalidRequest } = require("../core/conversion-request.js");
 const { PathRefusal } = require("../core/path-refusal.js");
@@ -76,7 +76,7 @@ function settingsFileIssue(issue, path) {
 async function settingsFrom(file, signal) {
     try { return await readJson(jsonPath(file, "settings"), "settings", signal); }
     catch (error) {
-        if (isUserCanceled(error) || !error.issues) { throw error; }
+        if (!(error instanceof OperationError)) { throw error; }
         throw invalidRequest(error.issues.map((issue) => settingsFileIssue(issue, file)));
     }
 }

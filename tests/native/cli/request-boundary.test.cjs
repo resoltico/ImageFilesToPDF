@@ -88,6 +88,12 @@ test("an unexpected request path observation error survives as a setup fault", {
     assert.equal(receipt.plan, null);
     assert.equal(receipt.issues[0].code, "fault");
     assert.match(receipt.issues[0].message, /injected observation fault/u);
+    const human = spawnSync(process.execPath, ["--require", preload, artifact, "plan", "--output", "planned.pdf",
+        "--settings", `${folder}/../request.json`, "source.png"], { cwd, encoding: "utf8", timeout: 20000 });
+    assert.ifError(human.error);
+    assert.equal(human.status, 3, human.stderr);
+    assert.equal(human.stdout, "");
+    assert.match(human.stderr, /injected observation fault/u);
 });
 
 test("human plans preserve settings from a local file URL and apply typed flags", (context) => {
