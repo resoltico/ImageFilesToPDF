@@ -29,7 +29,7 @@ test("chooseRequired treats a dismissed list as cancellation", () => {
     const app = createFakeApp();
 
     app.nextChoice = false;
-    assert.throws(() => chooseRequired(app, PAPER_SIZE, "A4"), /User canceled/u);
+    assert.throws(() => chooseRequired(app, PAPER_SIZE, "A4"), /Stopped\./u);
 });
 
 test("collectDialogSettings asks for every setting", () => {

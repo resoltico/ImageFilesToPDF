@@ -65,7 +65,7 @@ test("a cancellation thrown by the native host never starts fallback", () => {
     const canceled = Object.assign(new Error("User canceled"), { errorNumber: -128 });
 
     assert.throws(() => collectSettings(app, {}, BRIDGE, () => { throw canceled; }),
-        /User canceled/u);
+        /Stopped\./u);
     assert.deepEqual(app.listPrompts, []);
     assert.deepEqual(app.dialogs, []);
 });

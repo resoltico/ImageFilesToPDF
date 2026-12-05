@@ -1,7 +1,7 @@
 "use strict";
 const { hostError } = require("../cancellation.js");
 
-const { message, issueMessages } = require("../../core/messages.js");
+const { ACTIONS, message, issueMessages } = require("../../core/messages.js");
 const { APP_NAME } = require("../../core/product.js");
 const { showDetails } = require("./details-dialog.js");
 const { formSpec, answersFromSettings } = require("./settings-model.js");
@@ -102,7 +102,7 @@ function collectSettings(
     if (outcome.settings) { return outcome.settings; }
     if (opening.problems?.length) {
         const detail = issueMessages(opening.problems, opening.context.locale);
-        const response = showDetails(app, { title: APP_NAME, detail, buttons: ["Correct Settings", "Cancel"] }, null);
+        const response = showDetails(app, { title: APP_NAME, detail, buttons: [ACTIONS.correctSettings, ACTIONS.cancel] }, null);
         if (response !== 0) { throw new UserCanceled(); }
     }
     return collectDialogSettings(app, outcome.answers, opening.context);
@@ -121,7 +121,7 @@ function chooseSettings(app, context, injected = {}) {
         const preference = recallSettings(memory);
         if (preference.state === "unreadable" || preference.state === "refused") {
             const summary = message("settingsPreferenceRefused");
-            const response = showDetails(app, { title: APP_NAME, summary, detail: "", fallbackDetail: summary, buttons: ["Use Defaults", "Cancel"] }, bridge);
+            const response = showDetails(app, { title: APP_NAME, summary, detail: "", fallbackDetail: summary, buttons: [ACTIONS.useDefaults, ACTIONS.cancel] }, bridge);
             if (response !== 0) { throw new UserCanceled(); }
         }
         const answers = preference.state === "valid" ? answersFromSettings(preference.settings) : undefined;

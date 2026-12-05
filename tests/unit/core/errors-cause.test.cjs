@@ -56,7 +56,7 @@ test("a cancellation says what it is in a log", () => {
     const canceled = new UserCanceled();
 
     assert.equal(canceled.name, "UserCanceled");
-    assert.equal(String(canceled), "UserCanceled: User canceled.");
+    assert.equal(String(canceled), "UserCanceled: Stopped.");
 });
 
 test("causes preserves the outermost-first chain and bounds cycles at eight errors", () => {

@@ -1,6 +1,6 @@
 "use strict";
 
-const { message } = require("../../core/messages.js");
+const { ACTIONS, message } = require("../../core/messages.js");
 const { APP_NAME } = require("../../core/product.js");
 const { absoluteMacPath, FINDER_EXECUTABLES } = require("../../core/executable-search.js");
 const { reportText } = require("../../core/run-report.js");
@@ -25,7 +25,7 @@ function chooseExecutable(app, name, receipt) {
     const detail = reportText(receipt, false);
     const response = showDetails(app, { title: APP_NAME, summary: `${message("setupFailed")} ${prompt}`,
         detail, fallbackDetail: `${reportText(receipt)}\n\n${prompt}`,
-        buttons: ["Skip", message("chooseExecutableButton")] });
+        buttons: [ACTIONS.skip, message("chooseExecutableButton")] });
     if (response !== 1) { return undefined; }
     try {
         const path = String(app.chooseFile({ withPrompt: message("chooseExecutablePrompt", { name }), invisibles: true }));

@@ -126,9 +126,11 @@ defaults delete com.resoltico.ImageFilesToPDF
 
 ## Settings
 
+Choose one combined PDF or one PDF per image when saving beside sources.
+An explicit file creates a combined PDF, and an explicit folder creates separate PDFs.
+
 | Field | Setting | Values | Default |
 | --- | --- | --- | --- |
-| `mode` | PDF files | `combined`: one PDF, one image per page; `separate`: one PDF per image | `combined` |
 | `imageMetadata` | Image metadata | `preserve` for eligible JPEGs, or `strip` | `strip` |
 | `paperSize` | Paper size | `A4` (595.28 × 841.89 pt) or `Letter` (US Letter, 612 × 792 pt) | `A4` |
 | `orientation` | Orientation | `Portrait` or `Landscape` | `Portrait` |

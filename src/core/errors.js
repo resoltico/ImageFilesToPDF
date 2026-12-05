@@ -42,7 +42,7 @@ class OperationError extends IssueError {
 
 class UserCanceled extends IssueError {
     constructor(options) {
-        super(wording("userCanceled"), options);
+        super(wording("stopped"), options);
         this.name = "UserCanceled";
     }
 }

@@ -1,4 +1,5 @@
 "use strict";
+const { INSPECTION_BATCH_SIZE } = require("../core/limits.js");
 const { OPTIONAL_FIELDS } = require("./metadata.js");
 const { SOURCE_VIPS_ENV } = require("./commands.js");
 const HEADER_BUDGET_MS = 60000;
@@ -21,7 +22,7 @@ function headerGroups(tool, paths, fits) {
             groups.push([path]);
         } else {
             // Each path fits alone (checked above), so an empty group never closes.
-            if (!within([...group, path])) { groups.push(group); group = []; }
+            if (group.length === INSPECTION_BATCH_SIZE || !within([...group, path])) { groups.push(group); group = []; }
             group.push(path);
         }
     }

@@ -76,7 +76,7 @@ test("a bad answer redisplays the form with the problem and the rest intact", ()
 test("canceling the form cancels the run", () => {
     assert.throws(
         () => collectViaForm(BRIDGE, scripted([{ canceled: true }])),
-        /User canceled/u
+        /Stopped\./u
     );
 });
 

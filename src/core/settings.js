@@ -6,33 +6,34 @@ const { PAGE_DEFINITIONS, MINIMUM_RESOLUTION_LIMIT, MAXIMUM_RESOLUTION_LIMIT, MI
 
 const PDF_MODE = Object.freeze({ combined: "combined", separate: "separate" });
 
+const GROUPING_SETTING = { kind: "choice", name: message("settingPdfFiles"), default: PDF_MODE.combined, choices: [
+    { value: PDF_MODE.combined, label: message("settingCombined") }, { value: PDF_MODE.separate, label: message("settingSeparate") }
+] };
 const SETTINGS_SCHEMA = Object.freeze({
-    mode: { kind: "choice", name: "PDF files", default: PDF_MODE.combined, choices: [
-        { value: PDF_MODE.combined, label: "One PDF — one image per page" }, { value: PDF_MODE.separate, label: "Separate PDFs — one page per image" }
+    imageMetadata: { kind: "choice", name: message("settingImageMetadata"), default: "strip", choices: [
+        { value: "preserve", label: message("settingKeepMetadata") }, { value: "strip", label: message("settingStripMetadata") }
     ] },
-    imageMetadata: { kind: "choice", name: "Image metadata", default: "strip", choices: [
-        { value: "preserve", label: "Keep when the original JPEG can be used" }, { value: "strip", label: "Strip image metadata" }
-    ] },
-    paperSize: { kind: "choice", name: "Paper size", default: "A4", choices: Object.entries(PAGE_DEFINITIONS).map(([value, definition]) => ({ value, label: definition.label })) },
-    orientation: { kind: "choice", name: "Orientation", default: "Portrait", choices: ["Portrait", "Landscape"].map((value) => ({ value, label: value })) },
-    resolutionLimit: { kind: "integer", name: "Maximum resolution", default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi" },
-    quality: { kind: "integer", name: "JPEG quality", default: 82, minimum: MINIMUM_QUALITY, maximum: MAXIMUM_QUALITY, description: "JPEG re-encoding only" },
-    background: { kind: "color", name: "Page background", default: "#FFFFFF", formHint: message("settingsColorFormHint"), description: message("settingsColorValue"), choices: [
-        { name: "White", value: "#FFFFFF" }, { name: "Black", value: "#000000" },
-        { name: "Purple", value: "#8E79E0" }, { name: "Dark blue", value: "#204486" }
+    paperSize: { kind: "choice", name: message("settingPaperSize"), default: "A4", choices: Object.entries(PAGE_DEFINITIONS).map(([value, definition]) => ({ value, label: definition.label })) },
+    orientation: { kind: "choice", name: message("settingOrientation"), default: "Portrait", choices: ["Portrait", "Landscape"].map((value) => ({ value, label: value })) },
+    resolutionLimit: { kind: "integer", name: message("settingResolution"), default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi" },
+    quality: { kind: "integer", name: message("settingQuality"), default: 82, minimum: MINIMUM_QUALITY, maximum: MAXIMUM_QUALITY, description: message("settingQualityScope") },
+    background: { kind: "color", name: message("settingBackground"), default: "#FFFFFF", formHint: message("settingsColorFormHint"), description: message("settingsColor", { subject: message("settingBackground") }), choices: [
+        { name: message("colorWhite"), value: "#FFFFFF" }, { name: message("colorBlack"), value: "#000000" },
+        { name: message("colorPurple"), value: "#8E79E0" }, { name: message("colorDarkBlue"), value: "#204486" }
     ] }
 });
-const SETTINGS_FIELDS = Object.keys(SETTINGS_SCHEMA);
-const DEFAULT_SETTINGS = Object.freeze(Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, SETTINGS_SCHEMA[field].default])));
+const EFFECTIVE_SETTINGS = Object.freeze({ mode: GROUPING_SETTING, ...SETTINGS_SCHEMA });
+const SETTINGS_FIELDS = Object.keys(EFFECTIVE_SETTINGS);
+const DEFAULT_SETTINGS = Object.freeze(Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, EFFECTIVE_SETTINGS[field].default])));
 
 function settingProblem(field, code, id, params = {}) {
-    const subject = SETTINGS_SCHEMA[field].name;
+    const subject = EFFECTIVE_SETTINGS[field].name;
     const messageParams = { ...params, subject };
     return { field, code, stage: "settings", params, message: message(id, messageParams), messageId: id, messageParams };
 }
 
 function settingValueIssue(field, value) {
-    const rule = SETTINGS_SCHEMA[field];
+    const rule = EFFECTIVE_SETTINGS[field];
     if (rule.kind === "color") {
         try { normalizeColor(value); return null; }
         catch { return settingProblem(field, "color", "settingsColor"); }
@@ -53,7 +54,7 @@ function settingType(value) {
 function settingIssue(field, value) {
     const issue = settingValueIssue(field, value);
     if (value === undefined) { return { ...issue, diagnostic: { missing: true } }; }
-    const expectedType = SETTINGS_SCHEMA[field].kind === "integer" ? "number" : "string";
+    const expectedType = EFFECTIVE_SETTINGS[field].kind === "integer" ? "number" : "string";
     const actualType = settingType(value);
     return actualType === expectedType ? issue : { ...issue, diagnostic: { expectedType, actualType } };
 }
@@ -75,7 +76,7 @@ function presentSettingIssue(issue, subject, json = false) {
     return { ...issue, message: message(id, messageParams), messageId: id, messageParams };
 }
 
-function validateSettings(input, { partial = false, fields = SETTINGS_FIELDS } = {}) {
+function validate(input, fields, partial) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         return { issues: [issueMessage("object", "settings", "settingsObject")] };
     }
@@ -87,8 +88,12 @@ function validateSettings(input, { partial = false, fields = SETTINGS_FIELDS } =
         if (issue) { issues.push(issue); }
     }
     return issues.length > 0 ? { issues } : { issues: [], settings: Object.fromEntries(present.map((field) =>
-        [field, SETTINGS_SCHEMA[field].kind === "color" ? normalizeColor(input[field]) : input[field]])) };
+        [field, EFFECTIVE_SETTINGS[field].kind === "color" ? normalizeColor(input[field]) : input[field]])) };
 }
+
+function validateSettings(input) { return validate(input, SETTINGS_FIELDS, false); }
+
+function validatePageSettings(input, partial = false) { return validate(input, Object.keys(SETTINGS_SCHEMA), partial); }
 
 function normalizeSettings(input) {
     const result = validateSettings(input);
@@ -100,4 +105,4 @@ function normalizeSettings(input) {
 }
 
 function isSeparateMode(settings) { return settings.mode === PDF_MODE.separate; }
-module.exports = { PDF_MODE, SETTINGS_SCHEMA, DEFAULT_SETTINGS, SETTINGS_FIELDS, settingIssue, presentSettingIssue, validateSettings, normalizeSettings, isSeparateMode };
+module.exports = { PDF_MODE, SETTINGS_SCHEMA, EFFECTIVE_SETTINGS, DEFAULT_SETTINGS, SETTINGS_FIELDS, settingIssue, presentSettingIssue, validatePageSettings, validateSettings, normalizeSettings, isSeparateMode };

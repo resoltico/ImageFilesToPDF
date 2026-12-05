@@ -61,7 +61,15 @@ test("the CLI refuses nonlocal request and settings URLs in their respective tra
     const human = run(["plan", "--output", "planned.pdf", "--settings", url, "source.png"]);
     assert.equal(human.status, 2, human.stderr + human.stdout);
     assert.equal(human.stdout, "");
-    assert.equal(human.stderr, "The JSON file must use a local path or file URL with verifiable directory components.\n");
+    assert.equal(human.stderr, `In settings file ${url}: The JSON file must use a local path or file URL with verifiable directory components.\n`);
+});
+
+test("a missing settings file refuses conversion and names the file", (context) => {
+    const { run } = fixture(context);
+    const result = run(["convert", "--output", "result.pdf", "--settings", "absent.json", "source.png"]);
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^In settings file absent\.json:/u);
 });
 
 test("an unexpected request path observation error survives as a setup fault", { skip: process.platform === "win32" }, (context) => {
@@ -88,6 +96,12 @@ test("an unexpected request path observation error survives as a setup fault", {
     assert.equal(receipt.plan, null);
     assert.equal(receipt.issues[0].code, "fault");
     assert.match(receipt.issues[0].message, /injected observation fault/u);
+    const human = spawnSync(process.execPath, ["--require", preload, artifact, "plan", "--output", "planned.pdf",
+        "--settings", `${folder}/../request.json`, "source.png"], { cwd, encoding: "utf8", timeout: 20000 });
+    assert.ifError(human.error);
+    assert.equal(human.status, 3, human.stderr);
+    assert.equal(human.stdout, "");
+    assert.match(human.stderr, /injected observation fault/u);
 });
 
 test("human plans preserve settings from a local file URL and apply typed flags", (context) => {
@@ -126,9 +140,10 @@ test("the human CLI limits mode and timestamp to the corresponding destination",
     const timestamp = "20261205_123456";
     const cases = [
         [["--output", "planned.pdf", "--mode", "combined"], /Choose a PDF mode only when saving beside sources/u],
-        [["--output", "planned.pdf", "--settings", "mode.json"], /Choose a PDF mode only when saving beside sources/u],
+        [["--output", "planned.pdf", "--settings", "mode.json"], /^In settings file mode\.json: "mode" is not a recognized setting/u],
         [["--output", "planned.pdf", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
-        [["--beside-sources", "--mode", "separate", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u]
+        [["--beside-sources", "--mode", "separate", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
+        [["--beside-sources", "--mode", "unknown"], /--mode must be one of: combined, separate/u]
     ];
     for (const [options, wording] of cases) {
         const result = run(["plan", ...options, "source.png"]);

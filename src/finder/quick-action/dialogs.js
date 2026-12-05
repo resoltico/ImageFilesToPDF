@@ -1,6 +1,7 @@
 "use strict";
 
-const { normalizeSettings, SETTINGS_SCHEMA, SETTINGS_FIELDS } = require("../../core/settings.js");
+const { normalizeSettings, EFFECTIVE_SETTINGS, SETTINGS_FIELDS } = require("../../core/settings.js");
+const { message } = require("../../core/messages.js");
 const { UserCanceled } = require("../../core/errors.js");
 const { readColor } = require("./settings-model.js");
 const { chooseRequired, askUntil, promptInteger } = require("./prompts.js");
@@ -19,13 +20,13 @@ const { defaultAnswers } = require("./settings-model.js");
 const { selectionSummary, outputAlternatives } = require("../../core/output-description.js");
 const { confirmSettings } = require("./settings-review.js");
 
-const CUSTOM_COLOR = "Custom color...";
+const CUSTOM_COLOR = message("finderCustomColor");
 
 /*
  * A color typed rather than chosen, with its own wording: "Page background:"
  * is the question a list answers, and not this one.
  */
-const COLOR_QUESTION = { prompt: "Page background as six hexadecimal digits:" };
+const COLOR_QUESTION = { prompt: message("finderColorQuestion") };
 
 /*
  * The stepwise path has no control that is a list and a field at once, so the
@@ -68,7 +69,7 @@ function chooseColor(app, opening) {
 
 function dialogSetting(app, field, answers, context) {
     const control = CONTROLS[field];
-    const { kind } = SETTINGS_SCHEMA[field];
+    const { kind } = EFFECTIVE_SETTINGS[field];
     if (kind === "color") { return chooseColor(app, answers[field]); }
     if (kind === "integer") { return promptInteger(app, control, answers[field], context.locale); }
     const prompt = field === "mode"

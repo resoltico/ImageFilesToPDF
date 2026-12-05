@@ -1,16 +1,13 @@
 "use strict";
 
-const { displayPath } = require("./display-path.js");
+const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
 
-const DEFAULT_LOCALE = "en-US";
-
-function renderingLocale(locale = DEFAULT_LOCALE) {
-    try {
-        const requested = new Intl.Locale(locale);
-        return requested.language === "en" && Intl.NumberFormat.supportedLocalesOf([requested.baseName]).length > 0
-            ? requested.baseName : DEFAULT_LOCALE;
-    } catch { return DEFAULT_LOCALE; }
-}
+const ACTIONS = Object.freeze({
+    preview: "Preview", create: "Create", cancel: "Cancel", continue: "Continue", okay: "OK",
+    saveTo: "Save to…", besideSources: "Beside Sources", changeSettingsOrDestination: "Change Settings or Destination",
+    stop: "Stop", stopping: "Stopping…", details: "Details", back: "Back", next: "Next",
+    skip: "Skip", showInFinder: "Show in Finder", correctSettings: "Correct Settings", useDefaults: "Use Defaults"
+});
 
 const MESSAGES = Object.freeze({
     destinationIntentRequired: "Choose an exact PDF, an existing folder for separate PDFs, or a PDF mode beside sources.",
@@ -32,10 +29,12 @@ const MESSAGES = Object.freeze({
     destinationFilenameHint: "Include .pdf.",
     pdfCloseUnconfirmed: "The working PDF could not be confirmed closed.",
     outputExists: "The requested PDF destination is occupied: {path}.",
-    planExactFile: "Exact PDF destination: {path}.",
-    planExactDirectory: "Estimated PDF in the selected folder: {path}. Names may be numbered.",
+    planExactFile: "Exact PDF destination: {path}",
+    planExactDirectory: "Estimated PDF in the selected folder: {path}",
     previewStripMetadata: "Image metadata will be stripped.",
     previewKeepMetadata: "Eligible JPEGs will keep their image metadata.",
+    effectivePageSettings: "Effective page settings",
+    stdoutIncomplete: "Standard output could not be completed.",
     planIncludes: Object.freeze({ one: "Plan includes {count} PDF.", other: "Plan includes {count} PDFs." }),
     reviewPdfs: Object.freeze({ one: "Review {count} PDF before saving.", other: "Review {count} PDFs before saving." }),
     selectionContinue: Object.freeze({ one: "Continue with {count} image?", other: "Continue with {count} images?" }),
@@ -65,7 +64,8 @@ const MESSAGES = Object.freeze({
     formSeparate: Object.freeze({ one: "{count} image → {count} single-page PDF, saved in {location}",
         other: "{count} images → {count} single-page PDFs, saved in {location}" }),
     formSeparateFolders: "{count} images → {count} single-page PDFs, saved in {folders} folders",
-    planAutomatic: "Automatic PDF destination: {path}. Conversion may number the name or retain the PDF for recovery.",
+    planAutomatic: "Automatic PDF destination: {path}",
+    planGeneratedNameHint: "Existing names may get a number. If saving fails, the app tries Downloads.",
     planTargetOccupied: "This path is currently occupied.",
     planTargetUnchecked: "Occupancy could not be verified.",
     strictInputRefusal: "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion.",
@@ -76,7 +76,6 @@ const MESSAGES = Object.freeze({
     progressCheckingImages: "Checking images",
     progressCapturing: "Capturing and checking images",
     progressPreparing: "Preparing",
-    progressPrepared: "Prepared",
     progressCreatingPdf: "Creating PDF",
     progressValidatingPdf: "Validating PDF",
     progressSavingPdf: "Saving PDF",
@@ -98,9 +97,9 @@ const MESSAGES = Object.freeze({
     reportCountSaved: Object.freeze({ one: "{count} PDF saved", other: "{count} PDFs saved" }),
     reportCountRecovered: Object.freeze({ one: "{count} PDF recovered", other: "{count} PDFs recovered" }),
     reportCountFailed: Object.freeze({ one: "{count} PDF failed", other: "{count} PDFs failed" }),
-    reportCountCanceled: Object.freeze({ one: "{count} PDF canceled", other: "{count} PDFs canceled" }),
-    reportCountNotStarted: Object.freeze({ one: "{count} PDF not started", other: "{count} PDFs not started" }),
+    reportCountNotCreated: Object.freeze({ one: "{count} PDF not created", other: "{count} PDFs not created" }),
     reportCountRefused: Object.freeze({ one: "{count} refused input", other: "{count} refused inputs" }),
+    reportCountExcluded: Object.freeze({ one: "{count} image not included", other: "{count} images not included" }),
     reportCountDuplicates: Object.freeze({ one: "{count} duplicate", other: "{count} duplicates" }),
     reportCountSkips: Object.freeze({ one: "{count} skip", other: "{count} skips" }),
     inspectionIncomplete: "Image inspection did not account for every source.",
@@ -179,7 +178,7 @@ const MESSAGES = Object.freeze({
     toolOverrideInvalid: "{override} is not an absolute regular executable file.",
     toolMissing: "{name} could not be found.",
     toolUnusable: "{name} failed its capability check. Version {minimum} or later is required.",
-    timestampInvalid: "The timestamp must be a real local date-time in {form} form.",
+    timestampInvalid: "The timestamp must be a valid date-time in {form} form.",
     metadataDuplicateField: "Duplicate image metadata field: {field}",
     metadataAmbiguousBlocks: "Image metadata blocks are ambiguous or out of order.",
     metadataIncompleteBlocks: "Image metadata blocks are incomplete.",
@@ -227,7 +226,6 @@ const MESSAGES = Object.freeze({
     noImagesSelected: "No images selected.",
     noImagesAdmitted: "None of the selected items can be converted.",
     failureDetailsUnreadable: "The failure details could not be read.",
-    userCanceled: "User canceled.",
     destinationUnused: "The requested destination was not used.",
     selectImagesInFinder: "Select image files or folders in Finder, then run the action again.",
     supportedFormats: "Supported: {formats}.",
@@ -236,10 +234,8 @@ const MESSAGES = Object.freeze({
     reportFailures: "Could not convert:",
     reportRecoveries: "Saved elsewhere:",
     reportOtherIssues: "Other issues:",
-    reportNotStarted: "Not started: {count}",
     reportElapsed: "Elapsed: {time}",
     pdfsCreated: Object.freeze({ one: "Created {count} PDF.", other: "Created {count} PDFs." }),
-    pdfsNotCreated: Object.freeze({ one: "{count} PDF not created.", other: "{count} PDFs not created." }),
     pdfsRecovered: Object.freeze({
         one: "{count} PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.",
         other: "{count} PDFs could not be saved where they were meant to go and were kept elsewhere; the location is below."
@@ -263,10 +259,9 @@ const MESSAGES = Object.freeze({
     selectionPackage: "This is a package, not a folder of images.",
     selectionLink: "This is a link; select the file it points to.",
     selectionSpecialFile: "This is not a regular file (a pipe, socket or device).",
-    selectionUnreadable: "This item could not be read.",
     selectionUnexaminable: "This item could not be examined.",
     selectionEmptyFolder: "This folder contains no supported images.",
-    sourcePermissionDenied: "This file cannot be read (permission denied).",
+    sourcePermissionDenied: "This item cannot be read (permission denied).",
     sourceUnexaminable: "This file could not be examined.",
     sourceEmpty: "This file is empty.",
     sourceUnsupportedContent: "This file's content is not a supported still image; use {formats}.",
@@ -293,46 +288,103 @@ const MESSAGES = Object.freeze({
     settingsObject: "Settings must be an object.",
     settingsUnknownKey: "{key} is not a recognized setting.",
     settingsUnknownField: "Unknown setting: {field}.",
-    settingsColorValue: "Six hexadecimal digits in #RRGGBB form, with an optional #.",
+    cliMachineSyntax: "Use {machineLine} or {command} machine schema <request|result>.",
+    cliRepeatedOption: "The option {option} can only be used once.",
+    cliUnknownOption: "Unknown option {option}. Use -- before dash-prefixed paths.",
+    cliInlineOption: "Write {option} and its value as separate arguments.",
+    cliOptionNeedsValue: "The option {option} needs a value.",
+    cliChooseDestination: "Choose one of --output, --output-dir or --beside-sources.",
+    cliInputRequired: "Provide at least one input path.",
+    cliChooseCommand: "Choose convert, plan or machine.",
+    cliUsageHint: "{problem} Run {command} --help for usage.",
+    cliJsonPath: "The JSON file must use a local path or file URL with verifiable directory components.",
+    cliNonemptyInputs: "Provide at least one nonempty input path.",
+    cliOrder: "Choose given or natural order.",
+    cliBoolean: "Use a JSON boolean.",
+    requestSchemaVersion: "Use request schema version {version}.",
+    requestContract: "Use request contract {contract}.",
+    requestUnknownField: "Unknown request field {field}.",
+    settingsFileIssue: "In settings file {path}: {detail}",
+    cliSettingHelp: "  {flag} {values} (default {defaultValue}){hint}",
+    cliUsage: `{app} {version}
+
+Usage
+  {runLine}
+  {machineLine}
+  {command} machine schema <request|result>
+  {command} --help or --version
+
+Choose one destination
+  --output FILE.pdf         Combined PDF at the exact filename
+  --output-dir DIRECTORY    Separate PDFs in an existing directory
+  --beside-sources          Automatic placement and numbered filenames when needed
+  --mode {modes} (default {defaultMode}) · Only with --beside-sources
+
+Options
+  --order given|natural     Natural full-path order by default. Given order requires files.
+  --recursive               Include descendants of selected folders
+  --allow-partial           Proceed with admitted images if some inputs are refused
+  --settings FILE           Read page settings before applying flags
+  --timestamp {timestamp}  Combined naming beside sources
+{settings}
+
+Enter numeric options without grouping separators.
+
+Examples
+  {command} convert --output "annex photos.pdf" --order given -- front.jpg -rear.jpg
+  {command} plan --output-dir converted "Trip photos"
+`,
+    finderStalePreview: "The previous preview is stale. Preview the current draft before creating PDFs.",
+    finderChoosePreview: "Choose the settings and destination, then preview.",
+    finderChooseFolder: "Choose an existing folder for the PDFs.",
+    finderChooseSeparateDestination: "Choose where to save the separate PDFs.",
+    finderChooseCombinedDestination: "Choose where to save the combined PDF.",
+    finderChoosePageSettings: "Choose the page settings, then Create.",
+    finderContinuePageSettings: "Choose the page settings to continue.",
+    finderCorrectSettings: Object.freeze({ one: "Correct the highlighted setting, listed below.", other: "Correct the {count} highlighted settings, listed below." }),
+    finderReviewSettings: "Review the settings before creating PDFs.",
+    reportTechnicalDetails: "Technical details (selectable and copyable)",
+    finderCustomColor: "Custom color...",
+    finderColorQuestion: "Page background as six hexadecimal digits:",
+    finderSaveLocations: "Save locations:",
+    finderFullDetails: "Full details (selectable and scrollable)",
+    finderInvalidValue: "Invalid value. Correct this setting.",
+    finderCurrentDestination: "Destination: {destination}",
+    finderNotIncluded: "Not included:",
+    finderBackgroundValue: "Page background: {background}.",
+    jsonTooLarge: "JSON input exceeds {maximum} bytes.",
+    jsonNotRegular: "The JSON input must be a regular file: {path}.",
+    jsonUnreadable: "Could not read JSON input at {path}: {detail}",
+    jsonTerminal: "Pipe or redirect a JSON request to standard input.",
+    jsonDuplicateKey: "Duplicate JSON key {key}.",
+    jsonUtf8: "JSON input must be UTF-8.",
+    jsonBom: "JSON input must omit the UTF-8 BOM.",
+    jsonMalformed: "Provide one well-formed JSON object.",
+    jsonObject: "Provide one JSON object.",
+    settingPdfFiles: "PDF files",
+    settingCombined: "One PDF — one image per page",
+    settingSeparate: "Separate PDFs — one page per image",
+    settingImageMetadata: "Image metadata",
+    settingKeepMetadata: "Keep when the original JPEG can be used",
+    settingStripMetadata: "Strip image metadata",
+    settingPaperSize: "Paper size",
+    settingOrientation: "Orientation",
+    settingLetter: "US Letter",
+    settingResolution: "Maximum resolution",
+    settingQuality: "JPEG quality",
+    settingQualityScope: "JPEG re-encoding only",
+    settingBackground: "Page background",
+    colorWhite: "White",
+    colorBlack: "Black",
+    colorPurple: "Purple",
+    colorDarkBlue: "Dark blue",
     settingsColorFormHint: "or type #RRGGBB"
 });
 
-function messageTemplate(id, params = {}, locale = DEFAULT_LOCALE) {
-    const entry = MESSAGES[id];
-    return typeof entry === "string" ? entry : entry[new Intl.PluralRules(renderingLocale(locale)).select(params.count)] ?? entry.other;
-}
-
-function renderTemplate(template, params, value = (name) => params[name]) {
-    return template.replace(/\{(?<name>\w+)\}/gu, (token, name) => String(value(name)));
-}
-
-const PATH_PARAMS = new Set(["path", "directory", "admitted"]);
-
-function message(id, params = {}, renderPath = displayPath, locale = DEFAULT_LOCALE) {
-    const number = new Intl.NumberFormat(renderingLocale(locale));
-    return renderTemplate(messageTemplate(id, params, locale), params, (name) => {
-        if (PATH_PARAMS.has(name)) { return renderPath(params[name]); }
-        return typeof params[name] === "number" ? number.format(params[name]) : params[name];
-    });
-}
-
-function issueMessage(code, stage, id, params = {}) {
-    return { code, stage, params, message: message(id, params), messageId: id };
-}
-
-function renderDiagnostic(diagnostic, renderPath = displayPath, locale = DEFAULT_LOCALE) {
-    const { messageId, params, messageParams, reason } = diagnostic;
-    return Object.hasOwn(MESSAGES, messageId)
-        ? message(messageId, messageParams ?? params, renderPath, locale)
-        : diagnostic.message ?? reason;
-}
-
-function issueMessages(issues, locale = DEFAULT_LOCALE) {
-    return issues.map((issue) => renderDiagnostic(issue, displayPath, locale)).join("\n");
-}
+const { messageTemplate, message, issueMessage, renderDiagnostic, issueMessages } = catalog(MESSAGES);
 
 function publicationFailureDetails(reasons, recovery) {
     return [message("publicationFailure"), ...reasons, message("publicationWhereabouts", { path: recovery })].join("\n\n");
 }
 
-module.exports = { DEFAULT_LOCALE, renderingLocale, messageTemplate, renderTemplate, message, issueMessage, renderDiagnostic, issueMessages, publicationFailureDetails };
+module.exports = { ACTIONS, DEFAULT_LOCALE, renderingLocale, messageTemplate, renderTemplate, message, issueMessage, renderDiagnostic, issueMessages, publicationFailureDetails };

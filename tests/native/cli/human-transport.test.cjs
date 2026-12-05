@@ -62,14 +62,15 @@ test("human plan lists effective settings, directory targets, duplicates and ski
         "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
         "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
-        `Estimated PDF in the selected folder: ${firstTarget}. Names may be numbered.`, `  ${escaped}`,
-        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}. Names may be numbered.`, `  ${second}`,
+        `Estimated PDF in the selected folder: ${firstTarget}\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${escaped}`,
+        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${second}`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
     ].join("\n"));
     assert.equal(run.stderr, [
         "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion.",
-        "https://invalid.invalid/photo\\u{202e}.png — Remote URLs are not supported; download the file first.",
-        `${missing} — No file or folder exists at this path.`, ""
+        "Not included from your selection:",
+        "https://invalid.invalid/photo\\u{202e}.png: Remote URLs are not supported; download the file first.",
+        `${missing}: No file or folder exists at this path.`, ""
     ].join("\n"));
     assert.deepEqual(fs.readdirSync(output), []);
     assert.deepEqual(fs.readdirSync(root).sort(), ["album", "output", "settings.json"]);
@@ -135,7 +136,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     ]);
     const human = cli(env, "plan", "--output-dir", output, ...inputs);
     assert.equal(human.status, 0);
-    assert.match(human.stdout, /Names may be numbered[.] This path is currently occupied[.]/u);
+    assert.match(human.stdout, /This path is currently occupied[.]\nExisting names may get a number[.]/u);
     assert.equal(human.stderr, "");
     const converted = cli(env, "machine", "convert", "--request", request);
     assert.equal(converted.status, 0, converted.stdout + converted.stderr);
@@ -153,7 +154,7 @@ test("a human plan that cannot write to standard output exits with failure", { t
     const args = ["plan", "--output", target, source];
     const control = cli(env, ...args);
     assert.equal(control.status, 0, control.stderr);
-    assert.ok(control.stdout.includes(`Exact PDF destination: ${target}.\n`));
+    assert.ok(control.stdout.includes(`Exact PDF destination: ${target}\n`));
     assert.equal(control.stderr, "");
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     context.after(() => { if (child.exitCode === null && child.signalCode === null) { child.kill(); } });
@@ -181,8 +182,8 @@ test("the saved Unicode path can be copied from redirected human output", (conte
     const target = path.join(root, "été.pdf");
     const run = cli(env, "convert", "--output", target, source);
     assert.equal(run.status, 0, run.stderr);
-    const [heading, saved, elapsed, trailing] = run.stdout.split("\n");
-    assert.equal(heading, "Saved to:");
+    const [headline, counts, heading, saved, elapsed, trailing] = run.stdout.split("\n");
+    assert.deepEqual([headline, counts, heading], ["Created 1 PDF.", "1 PDF saved.", "Saved to:"]);
     assert.equal(saved, target);
     assert.match(elapsed, /^Elapsed: \d/u);
     assert.equal(trailing, "");
@@ -212,8 +213,8 @@ exec "$IFTP_NATIVE_VIPS" "$@"
         "convert", "--output", target, source);
     const escaped = `${path.join(root, "image")}\\u{202e}.png`;
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(run.stdout, /^No PDF was created\.\nElapsed: \d/u);
-    assert.equal(run.stderr, `${escaped} — Command failed while normalizing the image.\n`);
+    assert.match(run.stdout, /^Finished with issues\.\nNo PDF was created\.\n1 PDF failed\.\nElapsed: \d/u);
+    assert.equal(run.stderr, `Could not convert:\n${escaped}: Command failed while normalizing the image.\n`);
     assert.equal(fs.readFileSync(marker, "utf8"), "Preparation was attempted\n");
     assert.ok(!fs.existsSync(target));
 });
@@ -241,13 +242,12 @@ test("human conversion reports its recovery without reporting a foreign workspac
     })();
     assert.deepEqual(fs.readdirSync(sourceFolder), ["image.png"]);
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    const [heading, resultLine, elapsed, ...remaining] = run.stdout.split("\n");
-    assert.equal(heading, "Saved elsewhere:");
-    assert.match(resultLine, /^Recovery /u);
-    const recovery = resultLine.slice("Recovery ".length);
+    const lines = run.stdout.split("\n");
+    assert.equal(lines[0], "Finished with issues.");
+    assert.ok(lines.includes("1 PDF recovered."));
+    const recovery = lines[lines.indexOf("Saved elsewhere:") + 1];
     assert.equal(path.dirname(path.dirname(recovery)), state);
-    assert.match(elapsed, /^Elapsed: \d/u);
-    assert.deepEqual(remaining, [""]);
+    assert.match(lines.at(-2), /^Elapsed: \d/u);
     assert.ok(!run.stderr.includes(retained), run.stderr);
     assert.ok(fs.existsSync(path.join(retained, "command-in-flight")));
     assert.equal(execFileSync("qpdf", ["--show-npages", recovery], { encoding: "utf8" }).trim(), "1");
@@ -315,12 +315,13 @@ test("the human terminal sink prints phase changes, escapes details and tolerate
     const { root, env } = area(context);
     const script = path.join(root, "terminal.cjs");
     fs.writeFileSync(script, SINK_DRIVER);
-    for (const [mode, expected] of [
-        ["open", "Checking required tools\nPreparing · 1 of 2 — photo\\u{202e}.png\nSaving PDF\n"],
-        ["disconnect", ""]
+    for (const [mode, terminal, expected] of [
+        ["open", "dumb", "Checking required tools\nPreparing · 1 of 2 — photo\\u{202e}.png\nSaving PDF\n"],
+        ["open", "xterm", "\r\x1b[2KChecking required tools\n\r\x1b[2KPreparing · 1 of 2 — photo\\u{202e}.png\r\x1b[2KPreparing · 2 of 2 — other.png\r\x1b[2KSaving PDF\n"],
+        ["disconnect", "dumb", ""]
     ]) {
         const run = spawnSync("python3", ["-c", PTY_DRIVER, mode, process.execPath, script, TRANSPORT],
-            { env, encoding: "utf8", timeout: TIMEOUT });
+            { env: { ...env, TERM: terminal }, encoding: "utf8", timeout: TIMEOUT });
         assert.ifError(run.error);
         assert.equal(run.status, 0, run.stderr);
         assert.deepEqual(JSON.parse(run.stdout), [0, "Conversion reporting continues\n", expected]);

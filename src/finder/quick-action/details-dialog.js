@@ -1,4 +1,5 @@
 "use strict";
+const { ACTIONS, message } = require("../../core/messages.js");
 const { appkitBridge, MODAL_UNAVAILABLE } = require("./objc-bridge.js");
 const { FIRST_STRONG_ISOLATE, POP_DIRECTIONAL_ISOLATE } = require("../../core/display-path.js");
 
@@ -20,7 +21,7 @@ function makeDetails(ns, text, rect) {
         verticallyResizable: true, horizontallyResizable: false, autoresizingMask: WIDTH_SIZABLE, maxSize: ns.NSMakeSize(size.width, TEXT_HEIGHT) });
     Object.assign(content.textContainer, { containerSize: ns.NSMakeSize(size.width, TEXT_HEIGHT), widthTracksTextView: true });
     content.string = text;
-    content.setAccessibilityLabel("Full details (selectable and scrollable)");
+    content.setAccessibilityLabel(message("finderFullDetails"));
     scroll.documentView = content;
     return scroll;
 }
@@ -65,11 +66,11 @@ function detailPages(text) {
 function showDetailPages(app, spec) {
     const pages = detailPages(spec.fallbackDetail ?? spec.detail);
     for (const [index, page] of pages.entries()) {
-        const action = index === pages.length - 1 ? spec.buttons[0] : "Next";
+        const action = index === pages.length - 1 ? spec.buttons[0] : ACTIONS.next;
         const optional = index === pages.length - 1 ? spec.buttons.slice(1) : spec.buttons.slice(-1).filter((button) => button !== spec.buttons[0]);
         const buttons = [...optional, action];
         const response = app.displayDialog(page, { withTitle: spec.title, buttons,
-            defaultButton: action, ...(buttons.includes("Cancel") ? { cancelButton: "Cancel" } : {}) });
+            defaultButton: action, ...(buttons.includes(ACTIONS.cancel) ? { cancelButton: ACTIONS.cancel } : {}) });
         if (response.buttonReturned !== action) { return spec.buttons.indexOf(response.buttonReturned); }
     }
     return 0;

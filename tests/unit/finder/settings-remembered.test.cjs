@@ -131,7 +131,7 @@ test("a canceled run leaves the last run's settings alone", () => {
 
     host.chooseFromList = () => false;
 
-    assert.throws(() => chooseSettings(host, previewContext(1), { openMemory: memory.open }), /User canceled/u);
+    assert.throws(() => chooseSettings(host, previewContext(1), { openMemory: memory.open }), /Stopped\./u);
     assert.deepEqual(memory.state.wrote, []);
 });
 
@@ -163,7 +163,7 @@ test("a refused record offers defaults and Cancel retains its bytes", () => {
             assert.match(text, /saved PDF settings could not be used/u);
             return { buttonReturned: "Cancel" };
         };
-        assert.throws(() => chooseSettings(host, previewContext(1), { bridge: null, openMemory: memory.open }), /User canceled/u);
+        assert.throws(() => chooseSettings(host, previewContext(1), { bridge: null, openMemory: memory.open }), /Stopped\./u);
         assert.deepEqual(memory.state.wrote, []);
         const confirmed = acceptingHost();
         const prompts = [];
@@ -208,7 +208,7 @@ test("an engine refusal highlights the field and opens the attempted settings be
             assert.deepEqual(spec.rows.filter(({ invalid }) => invalid).map(({ key, value }) => [key, value]), [["quality", "71"]]);
             assert.match(spec.fullDetail, /engine refused this quality/u);
             return { canceled: true };
-        } }), /User canceled/u);
+        } }), /Stopped\./u);
     assert.deepEqual(memory.state.wrote, []);
 
     const accepted = { ...selected, quality: 72 };
@@ -229,7 +229,7 @@ test("the stepwise retry shows the refusal and retains the draft", () => {
         };
         const retry = () => chooseSettings(host, previewContext(1), { bridge: null, previous: attempted,
             problems: [{ field: "quality", message: "Engine quality refusal." }] });
-        if (buttonReturned === "Cancel") { assert.throws(retry, /User canceled/u); }
+        if (buttonReturned === "Cancel") { assert.throws(retry, /Stopped\./u); }
         else {
             assert.deepEqual(retry(), attempted);
             assert.equal(dialogs.find(([text]) => text.startsWith("JPEG quality"))[1].defaultAnswer, "71");
@@ -245,7 +245,7 @@ test("the preference refusal alert names the app and never writes when canceled"
     const stored = memoryHolding("{corrupt");
     assert.throws(() => chooseSettings(acceptingHost(), previewContext(1), {
         bridge: { objc, ns }, openMemory: stored.open, present: () => assert.fail("The preference notice was canceled.")
-    }), /User canceled/u);
+    }), /Stopped\./u);
     const [alert] = state.alerts;
     assert.equal(alert.messageText, "Image Files to PDF");
     assert.equal(alert.informativeText, "The saved PDF settings could not be used. Use the current defaults?");
@@ -285,7 +285,7 @@ test("the v1 key offers Cancel or Use Defaults and requires a fresh metadata cho
         assert.match(text, /saved PDF settings could not be used/u);
         return { buttonReturned: "Cancel" };
     };
-    assert.throws(() => chooseSettings(cancelled, previewContext(1), options), /User canceled/u);
+    assert.throws(() => chooseSettings(cancelled, previewContext(1), options), /Stopped\./u);
     assert.deepEqual([...records], [["lastSettings.v1", old]]);
     const accepted = chooseAndAccept(acceptingHost(), previewContext(1), options);
     assert.equal(accepted.imageMetadata, "strip");

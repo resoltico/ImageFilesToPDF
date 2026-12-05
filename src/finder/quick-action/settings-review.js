@@ -1,5 +1,5 @@
 "use strict";
-const { message: wording, renderDiagnostic } = require("../../core/messages.js");
+const { ACTIONS, message: wording, renderDiagnostic } = require("../../core/messages.js");
 
 const { PDF_MODE } = require("../../core/settings.js");
 const { APP_NAME } = require("../../core/product.js");
@@ -19,7 +19,7 @@ const { displayPath } = require("../../core/display-path.js");
  * never reaches either -- its configuration is the whole of what it is told.
  */
 
-const REVIEW_SUMMARY = "Review the settings before creating PDFs.";
+const REVIEW_SUMMARY = wording("finderReviewSettings");
 
 // A summary that carries a fact leads the text where there is no native alert
 // to show it; the settings review's summary only names the step, so it does not.
@@ -50,9 +50,9 @@ function reviewSelection(app, context) {
 
     if (rejected.length > 0) {
         confirmAction(app, [
-            `Not included:\n${rejected.map((entry) => refusalLines(entry, context.locale)).join("\n\n")}`,
+            `${wording("finderNotIncluded")}\n${rejected.map((entry) => refusalLines(entry, context.locale)).join("\n\n")}`,
             wording("selectionContinue", { count: context.count }, undefined, context.locale)
-        ].join("\n\n"), "Continue", wording("selectionExcluded", { count: rejected.length }, undefined, context.locale));
+        ].join("\n\n"), ACTIONS.continue, wording("selectionExcluded", { count: rejected.length }, undefined, context.locale));
     }
 }
 
@@ -71,7 +71,7 @@ function confirmSettings(app, settings, context) {
         wording("pageLayoutNote", {}, undefined, context.locale),
         wording("settingsReviewNumbers", { paper: labelOfValue(PAPER_SIZE, settings.paperSize),
             orientation: settings.orientation, resolutionLimit: settings.resolutionLimit, quality: settings.quality }, undefined, context.locale),
-        `Page background: ${settings.background}.`,
+        wording("finderBackgroundValue", { background: settings.background }),
         destinationSummary(context, settings.mode, context.locale)
     ].filter(Boolean).join("\n"), CREATE_BUTTON);
 

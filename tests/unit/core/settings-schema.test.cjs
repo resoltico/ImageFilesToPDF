@@ -5,7 +5,8 @@ const { SETTINGS_FIELDS, SETTINGS_SCHEMA, PDF_MODE } = require("../../../src/cor
 
 test("the documented settings order and kinds are canonical", () => {
     assert.deepEqual(SETTINGS_FIELDS, ["mode", "imageMetadata", "paperSize", "orientation", "resolutionLimit", "quality", "background"]);
-    assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "choice", "integer", "integer", "color"]);
+    assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "integer", "integer", "color"]);
+    assert.equal(Object.hasOwn(SETTINGS_SCHEMA, "mode"), false);
     assert.deepEqual(PDF_MODE, { combined: "combined", separate: "separate" });
     assert.equal(SETTINGS_SCHEMA.quality.description, "JPEG re-encoding only");
 });
@@ -42,8 +43,8 @@ test("settings validation carries field facts and adapters supply the subject", 
 });
 
 test("unknown JSON keys and missing or wrongly typed settings keep their meaning", () => {
-    const { validateSettings, settingIssue, presentSettingIssue } = require("../../../src/core/settings.js");
-    const [unknown] = validateSettings({ "quality\n": 17 }, { partial: true }).issues;
+    const { validateSettings, validatePageSettings, settingIssue, presentSettingIssue } = require("../../../src/core/settings.js");
+    const [unknown] = validatePageSettings({ "quality\n": 17 }, true).issues;
     assert.equal(presentSettingIssue(unknown, "quality", true).message, '"quality\\n" is not a recognized setting.');
     assert.equal(validateSettings({ custom: true }).issues[0].message, "Unknown setting: custom.");
     const [missing] = validateSettings({}).issues;
@@ -55,4 +56,11 @@ test("unknown JSON keys and missing or wrongly typed settings keep their meaning
         assert.equal(presentSettingIssue(settingIssue("background", value), "`background`", true).message,
             `\`background\` must be a JSON string, not ${description}.`);
     }
+});
+
+test("the complete page-settings record requires every field and rejects grouping", () => {
+    const { validatePageSettings } = require("../../../src/core/settings.js");
+    assert.deepEqual(validatePageSettings({ quality: 23 }, true), { issues: [], settings: { quality: 23 } });
+    assert.equal(validatePageSettings({ quality: 23 }).issues[0].field, "imageMetadata");
+    assert.equal(validatePageSettings({ quality: 23, mode: "separate" }, true).issues[0].code, "unknown");
 });

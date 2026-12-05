@@ -1,4 +1,5 @@
 "use strict";
+const { ACTIONS } = require("../../core/messages.js");
 
 const PANEL_WIDTH = 420;
 const PADDING_X = 18;
@@ -225,7 +226,7 @@ function stopController(ns, objc) {
     if (!type || type.isNil()) {
         objc.registerSubclass({ name: STOP_ACTIONS_CLASS, superclass: "NSViewController", methods: {
             "requestStop:": { types: ["void", ["id"]], implementation(sender) {
-                sender.title = "Stopping…";
+                sender.title = ACTIONS.stopping;
                 sender.enabled = false;
             } }
         } });
@@ -237,7 +238,7 @@ function stopController(ns, objc) {
 function makeStop(ns, objc) {
     const button = ns.NSButton.alloc.initWithFrame(rectOf(ns, { left: PANEL_WIDTH - PADDING_X - STOP_WIDTH, bottom: PADDING_Y, width: STOP_WIDTH, height: FOOTER_HEIGHT }));
     const controller = stopController(ns, objc);
-    button.title = "Stop";
+    button.title = ACTIONS.stop;
     button.enabled = true;
     button.bezelStyle = 1;
     button.setButtonType(MOMENTARY_PUSH_IN_BUTTON);

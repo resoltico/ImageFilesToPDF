@@ -289,7 +289,11 @@ async function exactSecondVolume(folder, photo, target) {
     const request = path.join(folder, "exact-volume.json");
     fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [photo], destination: { kind: "file", path: output } }));
     const args = [artifact, "machine", "convert", "--request", request];
-    const saved = parseReceipt((await run(process.execPath, args, { encoding: "utf8" })).stdout);
+    const written = await runChild(process.execPath, args, { cwd: folder, timeout: 90000 });
+    const details = { context: "exact cross-volume publication", cwd: folder, files: target };
+    assertCompleted(written, details);
+    if (written.status !== 0) { assert.fail(failure(written, details)); }
+    const saved = parseReceipt(written.stdout);
     assert.equal(saved.documents[0].output, output);
     verifyPdf(output, 1);
     const original = fs.readFileSync(output);
@@ -299,7 +303,6 @@ async function exactSecondVolume(folder, photo, target) {
     assert.deepEqual(fs.readFileSync(output), original);
     assert.deepEqual(fs.readdirSync(target).filter((name) => name.startsWith("external exact")), ["external exact.pdf"]);
 }
-
 async function verifySecondVolume(folder, photo, secondVolume, cardVolume) {
     const first = fs.statSync(folder).dev;
     const second = fs.statSync(secondVolume).dev;

@@ -19,7 +19,8 @@
 - Recover verified PDFs to Downloads after a failed save, including a late exact-file collision. Stop before a claim keeps a private PDF, and late Stop keeps the Finder receipt.
 - Report only the current run's workspaces and silently reclaim abandoned work without a retained PDF.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
-- Human reports and range hints format numbers in the selected English locale. Enter numeric settings without grouping separators.
+- Move `mode` out of CLI settings files. Choose grouping with `--mode` and `--beside-sources`, or use `destination.mode` in a machine request.
+- CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.
 - Directory scans and UTF-8 machine requests accept genuine U+FFFD names. Use an encoded file URL for these arguments. Scans report unrepresentable names as input refusals.
 - Finder marks field errors while editing, requires consent for the current engine preview, and distinguishes Stop from a failure that prevents later work.

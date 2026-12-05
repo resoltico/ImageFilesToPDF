@@ -162,7 +162,7 @@ test("a native stop after the claim is acknowledged only after commit and before
     const {job}=fixture();const {link} = job.publication;
     job.publication.link=(from,to)=>{link(from,to);throw new UserCanceled();};
     assert.equal((await publishPdf(job,staged,target)).path,target);
-    assert.throws(()=>job.progress.phase("Next document"),/User canceled/u);
+    assert.throws(()=>job.progress.phase("Next document"),/Stopped\./u);
 });
 
 test("destination staging cleanup is observed without unmaking a saved output",async ()=>{
@@ -171,7 +171,7 @@ test("destination staging cleanup is observed without unmaking a saved output",a
     job.publication.link=(from,to)=>{calls+=1;return calls===1?{state:"cross-device"}:link(from,to);};
     assert.equal((await publishPdf(job,staged,target)).path,target);assert.ok(app.files.has(target));
     assert.equal(job.cleanupIssues[0].code,"canceled");
-    assert.throws(()=>job.progress.phase("Next document"),/User canceled/u);
+    assert.throws(()=>job.progress.phase("Next document"),/Stopped\./u);
 });
 
 test("an unexpected null native fault preserves the validated PDF as a fatal diagnostic",async ()=>{
@@ -197,7 +197,7 @@ test("recovery cleanup and cancellation issues survive the publication outcome",
 test("stop while releasing the confirmed private copy cannot erase the committed result",async ()=>{
     const {job,app}=fixture({faults: { removeFile: (path) => path === staged ? new UserCanceled() : undefined }});
     assert.equal((await publishPdf(job,staged,target)).path,target);assert.ok(app.files.has(target));
-    assert.equal(job.cleanupIssues[0].code,"canceled");assert.throws(()=>job.progress.phase("Next document"),/User canceled/u);
+    assert.equal(job.cleanupIssues[0].code,"canceled");assert.throws(()=>job.progress.phase("Next document"),/Stopped\./u);
 });
 
 test("successful staging cleanup never invents a stop request",async ()=>{

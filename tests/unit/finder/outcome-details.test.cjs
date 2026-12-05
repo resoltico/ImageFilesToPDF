@@ -18,7 +18,7 @@ const { createFakeApp }=require("../ports/fake-app.cjs");
 function assertOutcomeText(message) {
     assert.match(message,/1 PDF saved; 1 PDF recovered/u);
     assert.match(message,/\/recovery\/b\.pdf/u);
-    assert.match(message,/Not started: 1/u);
+    assert.match(message,/1 PDF not created/u);
     assert.doesNotMatch(message,/backend command/u);
     assert.doesNotMatch(message,/observer-fault/u);
 }
@@ -34,7 +34,7 @@ test("recovery and prepared pages cannot be mistaken for publication",()=>{
     const message=loaded.completionMessage(result);
     assertOutcomeText(message);
     assert.match(message,/Not included from your selection:/u);
-    assert.match(message,/^1 PDF saved; 1 PDF recovered; 1 PDF failed; 1 PDF not started; 1 refused input; 1 duplicate; 2 skips\.$/mu);
+    assert.match(message,/^1 PDF saved; 1 PDF recovered; 1 PDF failed; 1 PDF not created; 1 refused input; 1 duplicate; 2 skips\.$/mu);
     assert.match(message,/Elapsed: 3 seconds\n\nImage Files to PDF \S+$/u, "the dialog ends with elapsed time, then the version");
 });
 
@@ -230,7 +230,7 @@ test("completion labels outputs, failures, recoveries and original refusals with
         { state: "not-started", sources: ["/unattempted.png"], issues: [] }
     ], [{ path: "/a/same.gif", reason: "unsupported" }, { path: "/b/same.gif", reason: "unsupported" }]);
     const text = loaded.completionMessage(value);
-    for (const expected of ["Finished with issues.", "Saved to:", "saved.pdf", "/bad.png: damaged", "/Downloads/kept.pdf", "Not started: 1", "/a/same.gif", "/b/same.gif"]) { assert.ok(text.includes(expected), expected); }
+    for (const expected of ["Finished with issues.", "Saved to:", "saved.pdf", "/bad.png: damaged", "/Downloads/kept.pdf", "1 PDF not created", "/a/same.gif", "/b/same.gif"]) { assert.ok(text.includes(expected), expected); }
     assert.doesNotMatch(text, /private stack|unattempted|diagnostic/u);
 });
 

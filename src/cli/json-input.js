@@ -6,23 +6,24 @@ const { TextDecoder } = require("node:util");
 const { stdin } = require("node:process");
 const { UserCanceled, OperationError } = require("../core/errors.js");
 const { displayPath } = require("../core/display-path.js");
+const { message } = require("../core/messages.js");
 
 const MAX_REQUEST_BYTES = 1048576;
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-function inputError({ stage, field }, code, message, params = {}) {
-    const issue = { stage, field, code, message, params };
+function inputError({ stage, field }, code, text, params = {}) {
+    const issue = { stage, field, code, message: text, params };
     return new OperationError(issue.message, { issues: [issue] });
 }
 
 function oversized(field) {
-    return inputError({ stage: "request", field }, "request-too-large", `JSON input exceeds ${MAX_REQUEST_BYTES} bytes.`);
+    return inputError({ stage: "request", field }, "request-too-large", message("jsonTooLarge", { maximum: String(MAX_REQUEST_BYTES) }));
 }
 
 async function fileBytes(path, field, signal) {
     let file = null;
     const notRegular = () => inputError({ stage: "transport", field }, "request-not-regular",
-        `The JSON input must be a regular file: ${displayPath(path)}.`, { path });
+        message("jsonNotRegular", { path }), { path });
     try {
         if (!(await fs.promises.stat(path)).isFile()) {
             throw notRegular();
@@ -45,14 +46,14 @@ async function fileBytes(path, field, signal) {
         if (error instanceof UserCanceled || error.issues) { throw error; }
         if (signal.aborted) { throw new UserCanceled(); }
         throw inputError({ stage: "transport", field }, "request-unreadable",
-            `Could not read JSON input at ${displayPath(path)}: ${displayPath(error.message)}`, { path });
+            message("jsonUnreadable", { path, detail: displayPath(error.message) }), { path });
     } finally { await file?.close(); }
 }
 
 function stdinBytes(field, signal) {
     if (signal.aborted) { return Promise.reject(new UserCanceled()); }
     if (stdin.isTTY) {
-        return Promise.reject(inputError({ stage: "transport", field }, "request-terminal", "Pipe or redirect a JSON request to standard input."));
+        return Promise.reject(inputError({ stage: "transport", field }, "request-terminal", message("jsonTerminal")));
     }
     return new Promise((resolve, reject) => {
         const chunks = [];
@@ -94,7 +95,7 @@ function checkDuplicateKeys(text, field) {
         else if (token.endsWith(":")) {
             const keys = stack.at(-1);
             const key = JSON.parse(token.slice(0, -1));
-            if (keys.has(key)) { throw inputError({ stage: "request", field }, "duplicate-key", `Duplicate JSON key ${JSON.stringify(key)}.`); }
+            if (keys.has(key)) { throw inputError({ stage: "request", field }, "duplicate-key", message("jsonDuplicateKey", { key: JSON.stringify(key) })); }
             keys.add(key);
         }
     }
@@ -102,13 +103,13 @@ function checkDuplicateKeys(text, field) {
 
 function decode(data, field) {
     try { return DECODER.decode(data); }
-    catch { throw inputError({ stage: "request", field }, "request-encoding", "JSON input must be UTF-8."); }
+    catch { throw inputError({ stage: "request", field }, "request-encoding", message("jsonUtf8")); }
 }
 
 function parse(text, field) {
-    if (text.startsWith("\uFEFF")) { throw inputError({ stage: "request", field }, "request-encoding", "JSON input must omit the UTF-8 BOM."); }
+    if (text.startsWith("\uFEFF")) { throw inputError({ stage: "request", field }, "request-encoding", message("jsonBom")); }
     try { return JSON.parse(text); }
-    catch { throw inputError({ stage: "request", field }, "request-json", "Provide one well-formed JSON object."); }
+    catch { throw inputError({ stage: "request", field }, "request-json", message("jsonMalformed")); }
 }
 
 async function readJson(input, field, signal) {
@@ -118,7 +119,7 @@ async function readJson(input, field, signal) {
     const value = parse(text, field);
     checkDuplicateKeys(text, field);
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-        throw inputError({ stage: "request", field }, "request-object", "Provide one JSON object.");
+        throw inputError({ stage: "request", field }, "request-object", message("jsonObject"));
     }
     return value;
 }

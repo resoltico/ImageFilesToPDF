@@ -1,7 +1,7 @@
 "use strict";
 
 const { pageSettings } = require("../../core/conversion-request.js");
-const { normalizeSettings } = require("../../core/settings.js");
+const { PDF_MODE, validatePageSettings } = require("../../core/settings.js");
 
 const { PREFERENCES_DOMAIN: DOMAIN } = require("../../core/data-locations.js");
 const KEY = "lastSettings.v3";
@@ -15,8 +15,9 @@ function decodePreference(text) {
     if (text === undefined) { return { state: "absent" }; }
     try {
         const { settings, grouping, ...extra } = JSON.parse(text);
-        if (Object.keys(extra).length > 0 || Object.hasOwn(settings, "mode")) { return { state: "refused" }; }
-        return { state: "valid", settings: normalizeSettings({ ...settings, mode: grouping }) };
+        const pages = validatePageSettings(settings).settings;
+        if (Object.keys(extra).length > 0 || !pages || !Object.values(PDF_MODE).includes(grouping)) { return { state: "refused" }; }
+        return { state: "valid", settings: { ...pages, mode: grouping } };
     } catch {
         return { state: "refused" };
     }

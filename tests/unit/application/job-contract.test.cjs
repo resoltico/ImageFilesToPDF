@@ -110,6 +110,7 @@ test("PDF writing, validation and publication clear image detail and new images 
         assert.equal((await runJob(job, [imageOf("/a/1.png"), imageOf("/a/2.png")])).state, "complete");
         const documents = events.filter((event) => phases.includes(event[1]));
         assert.deepEqual(new Set(documents.map((event) => event[1])), new Set(phases));
+        assert.equal(documents.filter(([, description]) => description === "Creating PDF").length, mode === "combined" ? 1 : 2);
         assert.ok(documents.every((event) => event[2] === ""), JSON.stringify(documents));
         for (const name of ["1.png", "2.png"]) {
             assert.ok(events.some((event) => event[1] === "Preparing" && event[2].endsWith(`— ${name}`)), name);
@@ -134,7 +135,8 @@ test("writing, validation and cleanup keep their progress and ownership boundari
     };
     const outcome = (await runJob(job, [imageOf("/a/1.png")]));
     assert.equal(outcome.state, "complete");
-    assert.ok(events.some(([done, description]) => done === 1 && description === "Prepared"));
+    assert.equal(events.filter(([, description]) => description === "Creating PDF").length, 1);
+    assert.ok(events.some(([done, description]) => done === 1 && description === "Validating PDF"));
     assert.deepEqual(outcome.issues, []);
     assert.deepEqual(outcome.documents[0].issues, []);
     assert.ok(app.events.some(([event]) => event === "removeWorkspace"));

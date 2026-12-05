@@ -1,10 +1,11 @@
 "use strict";
+const { message } = require("./messages.js");
 
 /* Paper dimensions are PostScript points. The conservative ppi ceiling keeps
  * a page-filling embedded image within pdfcpu's 100 megapixel default. */
 const PAGE_DEFINITIONS = {
     A4: { label: "A4", widthPoints: 595.2756, heightPoints: 841.8898 },
-    Letter: { label: "US Letter", widthPoints: 612, heightPoints: 792 }
+    Letter: { label: message("settingLetter"), widthPoints: 612, heightPoints: 792 }
 };
 
 const JPEG_HEADER_RECORD_LIMIT = 4096;
@@ -16,6 +17,7 @@ const INSPECTION_BUDGETS = Object.freeze({
     "heif-box-budget": 4096,
     "png-chunk-budget": 131072
 });
+const INSPECTION_BATCH_SIZE = 16;
 const MINIMUM_RESOLUTION_LIMIT = 72;
 
 const PDFCPU_PIXEL_LIMIT = 100000000;
@@ -48,6 +50,7 @@ module.exports = {
     PAGE_DEFINITIONS,
     JPEG_HEADER_RECORD_LIMIT,
     INSPECTION_BUDGETS,
+    INSPECTION_BATCH_SIZE,
     MAX_DECODED_SOURCE_BYTES,
     decodedSourceBytes,
     POINTS_PER_INCH,

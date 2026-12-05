@@ -4,7 +4,7 @@ const { displayPath } = require("./display-path.js");
 
 const phases = new Set([
     "progressCheckingTools", "progressFindingImages", "progressCheckingAccess", "progressCheckingImages",
-    "progressCapturing", "progressPreparing", "progressPrepared", "progressCreatingPdf",
+    "progressCapturing", "progressPreparing", "progressCreatingPdf",
     "progressValidatingPdf", "progressSavingPdf", "progressSaved", "progressFinished"
 ]);
 

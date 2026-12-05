@@ -11,7 +11,7 @@ test("file access and empty-file refusals are distinct and precede content inspe
         assert.match(sourceFileIssue({ readable: true, size }).message, /still exists/u);
     }
     assert.equal(sourceFileIssue({ readable: true, size: "100" }), null);
-    assert.equal(sourceIssue("unreadable").message, "This file cannot be read (permission denied).");
+    assert.equal(sourceIssue("unreadable").message, "This item cannot be read (permission denied).");
     assert.deepEqual(sourceIssue("unexaminable"), { code: "unexaminable", stage: "inspection", params: {}, message: "This file could not be examined.", messageId: "sourceUnexaminable" });
     assert.throws(() => sourceIssue("typo"), /Unknown source issue code/u);
 });

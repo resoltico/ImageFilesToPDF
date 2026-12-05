@@ -75,6 +75,8 @@ function reporting(state, say, requiredStop) {
 
         phase: headline,
 
+        preparedPage() { state.done += 1; },
+
         // What has happened, and the one report that may not stop the run:
         // unwinding past finished work throws away the account of it.
         finished(text) {

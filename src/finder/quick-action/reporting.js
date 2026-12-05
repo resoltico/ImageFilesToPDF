@@ -1,4 +1,5 @@
 "use strict";
+const { ACTIONS } = require("../../core/messages.js");
 const { APP_NAME } = require("../../core/product.js");
 const { noImagesHeadline, describeNoImages } = require("../../core/run-report.js");
 const { describeOmissions } = require("../../core/selection-policy.js");
@@ -10,7 +11,7 @@ function reportNoImages(app, result) {
     const { rejected } = result;
     const detail = [describeNoImages(rejected, false, locale), describeOmissions(result, undefined, locale)].filter(Boolean).join("\n\n");
     const summary = noImagesHeadline(rejected);
-    showDetails(app, { title: APP_NAME, summary, detail, fallbackDetail: `${summary}\n\n${detail}`, buttons: ["OK"] });
+    showDetails(app, { title: APP_NAME, summary, detail, fallbackDetail: `${summary}\n\n${detail}`, buttons: [ACTIONS.okay] });
     return undefined;
 }
 
