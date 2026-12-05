@@ -7,6 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { destinationOperations } = require("../../../src/engine/publication.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
+const { resolvedPath } = require("../../../src/engine/paths.js");
 
 test("preflight refuses a changed or unidentified destination", () => {
     using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
@@ -15,10 +16,14 @@ test("preflight refuses a changed or unidentified destination", () => {
     const { destinationNames } = destinationOperations(localFilesystem());
     fs.writeFileSync(route, "");
     assert.throws(() => destinationNames.inspectParent(route), { problem: "not-a-folder" });
+    assert.throws(() => resolvedPath(route, true, "directory"), { problem: "not-a-folder" });
     fs.unlinkSync(route);
     assert.throws(() => destinationNames.inspectParent(route), { code: "ENOENT" });
     fs.mkdirSync(route);
     assert.equal(destinationNames.inspectParent(route), localFilesystem().directoryIdentity(route));
+    const alias = path.join(base, "alias").replaceAll("\\", "/");
+    fs.symlinkSync(route, alias, process.platform === "win32" ? "junction" : "dir");
+    assert.throws(() => destinationNames.inspectParent(alias), /could not be verified/iu);
     const { destinationNames: unverified } = destinationOperations({ checked: () => ({ kind: "directory" }) });
     assert.throws(() => unverified.inspectParent(route), /could not be verified/iu);
     const { destinationNames: special } = destinationOperations({ checked: () => ({ kind: "other" }) });

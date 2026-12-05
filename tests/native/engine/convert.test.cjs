@@ -166,9 +166,18 @@ test("a late exact publish refusal recovers the verified PDF to Downloads under 
     const home = path.join(folder, "home");
     const downloads = path.join(home, "Downloads");
     fs.mkdirSync(downloads, { recursive: true });
-    const previous = process.env.HOME;
-    process.env.HOME = home;
-    context.after(() => { process.env.HOME = previous; });
+    const config = path.join(home, ".config");
+    fs.mkdirSync(config);
+    fs.writeFileSync(path.join(config, "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
+    const { env } = process;
+    const previous = { HOME: env.HOME, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME };
+    Object.assign(env, { HOME: home, XDG_CONFIG_HOME: config });
+    context.after(() => {
+        for (const [key, value] of Object.entries(previous)) {
+            if (value === undefined) { delete env[key]; }
+            else { env[key] = value; }
+        }
+    });
     const mask = process.umask(0o022);
     context.after(() => { process.umask(mask); });
     const { linkSync } = fs;
