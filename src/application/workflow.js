@@ -138,7 +138,7 @@ async function processRequest(invocation, options, run) {
     const request = interactive ? await interactiveRequest(selection, options, ports, run) : unattended;
     Object.assign(run, { stage: "planning" });
     recordInputConsent(selection, invocation, interactive, run);
-    const planned = requestPlan(request, selection, ports, advisory || run.issues.length > 0);
+    const planned = requestPlan(request, selection, ports, advisory);
     run.issues.push(...planned.issues);
     if (advisory) {
         run.plan = planned.description;
