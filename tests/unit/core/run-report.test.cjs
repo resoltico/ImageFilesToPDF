@@ -30,7 +30,7 @@ test("counts, folders and stop wording retain exact layout", () => {
         { state: "not-started", sources: ["/unstarted.jpg"], pages: 0, issues: [] },
         { state: "canceled", sources: ["/stopped.jpg"], pages: 0, issues: [] }]);
     assert.equal(loaded.reportText(result),
-        "Stopped. 2 PDFs not created.\nCreated 3 PDFs.\n\n3 PDFs saved; 1 PDF canceled; 1 PDF not started.\n\nSaved to:\n/photos/\na.pdf\nc.pdf\n\n/other/\nd.pdf\n\nNot started: 1");
+        "Stopped.\nCreated 3 PDFs.\n\n3 PDFs saved; 2 PDFs not created.\n\nSaved to:\n/photos/\na.pdf\nc.pdf\n\n/other/\nd.pdf");
     assert.equal(loaded.reportText(runOutcome([saved]), false), "1 PDF saved.\n\nSaved to:\n/photos/\na.pdf");
 });
 
@@ -64,7 +64,7 @@ test("expected setup refusal has its own literal headline and no conversion head
 test("a stop with no output has one headline and no duplicate not-created sentence", () => {
     const stopped = { state: "canceled", sources: ["/stop.jpg"], pages: 0, issues: [] };
     const result = runOutcome([stopped, { ...stopped, state: "not-started" }]);
-    assert.equal(loaded.reportText(result), "Stopped. No PDF was created.\n\n1 PDF canceled; 1 PDF not started.\n\nNot started: 1");
+    assert.equal(loaded.reportText(result), "Stopped. No PDF was created.\n\n2 PDFs not created.");
     const kept = runOutcome([recovered], [], [{ code: "canceled", stage: "publication" }]);
     assert.equal(loaded.reportText(kept), "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
 });
@@ -133,4 +133,33 @@ test("human setup reporting uses the catalog parameters while preserving machine
     const text = loaded.reportText({ ...runOutcome([], [], error.issues), duplicates: [], skipped: [] }, true, undefined, "en-ZA");
     assert.match(text, /Install libvips and pdfcpu\./u);
     assert.deepEqual(error.issues.at(-1).params, { platform: "darwin", packages: ["libvips", "pdfcpu"] });
+});
+
+test("the result sections share the reviewed exclusion count and keep diagnostic text separate", () => {
+    const refused = [{ path: "/bad.jpg", name: "bad.jpg", reason: "Unsupported." }];
+    const result = runOutcome([saved], refused);
+    const report = loaded.reportSections({ ...result, reviewed: true }, { fullPaths: true });
+    assert.deepEqual(report, [
+        { channel: "result", text: "Created 1 PDF." },
+        { channel: "result", text: "1 PDF saved; 1 image not included." },
+        { channel: "result", text: "Saved to:\n/photos/a.pdf" },
+        { channel: "diagnostic", text: "Not included from your selection:\n/bad.jpg: Unsupported." }
+    ]);
+});
+
+test("plans publish settings and copyable paths separately from their refusals", () => {
+    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+    const refused = [{ name: "broken.jpg", path: "/broken.jpg", reason: "Damaged." }];
+    const view = { operation: "plan", locale: "en-US" };
+    const plan = { settings: DEFAULT_SETTINGS, documents: [{ sources: ["/photo.jpg"],
+        target: { kind: "exact-file", path: "/result.pdf", occupancy: "available" } }] };
+    assert.deepEqual(loaded.reportSections({ plan, issues: [], rejected: refused }, view), [
+        { channel: "result", text: ["Plan includes 1 PDF.", "Effective page settings", "  PDF files — combined",
+            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait", "  Maximum resolution — 300 ppi",
+            "  JPEG quality — 82 (JPEG re-encoding only)", "  Page background — #FFFFFF", "Exact PDF destination: /result.pdf",
+            "  /photo.jpg"].join("\n") },
+        { channel: "diagnostic", text: "Not included from your selection:\n/broken.jpg: Damaged." }
+    ]);
+    assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }], rejected: [] }, view),
+        [{ channel: "diagnostic", text: "Invalid request." }]);
 });

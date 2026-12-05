@@ -20,7 +20,7 @@ const SELECTION_REASONS = Object.freeze({
     package: "selectionPackage",
     link: "selectionLink",
     "special-file": "selectionSpecialFile",
-    unreadable: "selectionUnreadable",
+    unreadable: "sourcePermissionDenied",
     unexaminable: "selectionUnexaminable",
     "folder-changed": "selectionFolderChanged",
     "folder-too-large": "selectionFolderTooLarge",

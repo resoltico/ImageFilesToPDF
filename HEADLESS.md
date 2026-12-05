@@ -139,8 +139,7 @@ captures before rendering.
 An `exact-file` target uses the requested path. An `exact-directory` target
 estimates a name in the selected directory. Conversion checks filesystem
 equivalence when assigning the batch's final names. An `automatic` target is
-the initial beside-source path. Conversion can number the name or keep the
-PDF for recovery. Occupancy is `available`, `occupied` or `unknown` at the time
+the initial beside-source path. Existing filenames can be numbered. If saving fails, the engine tries Downloads. Occupancy is `available`, `occupied` or `unknown` at the time
 of observation. Occupied automatic targets and estimated batch names are
 advisory. An occupied explicit file is refused. Generated names are candidates and may repeat within a plan.
 
@@ -149,11 +148,10 @@ advisory. An occupied explicit file is refused. Generated names are candidates a
 Page settings use defaults, then values from `--settings FILE`, then explicit
 flags. The optional settings file is one UTF-8 JSON object without a BOM or
 duplicate keys. It accepts a subset of the fields below and rejects unknown
-fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `mode` or `--mode` only with beside-source placement.
+fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `--mode` with `--beside-sources` to choose `combined` (the default) or `separate`. In a machine request, set `destination.mode`. Supply `--timestamp` as a calendar label in `YYYYMMDD_HHMMSS` form, starting with year `0001`.
 
 | Field | Setting | Flag | Values | CLI default |
 | --- | --- | --- | --- | --- |
-| `mode` | PDF files | `--mode` | `combined`, `separate` | `combined` |
 | `imageMetadata` | Image metadata | `--image-metadata` | `strip`, `preserve` | `strip` |
 | `paperSize` | Paper size | `--paper-size` | `A4`, `Letter` | `A4` |
 | `orientation` | Orientation | `--orientation` | `Portrait`, `Landscape` | `Portrait` |
@@ -288,7 +286,9 @@ result stream or abrupt termination can prevent a complete JSON result.
 
 For the human CLI, readable results and full saved paths go to stdout.
 Diagnostics and terminal progress go to stderr. Invalid invocations and
-settings leave stdout empty. Redirected output has no progress. Path text
+settings leave stdout empty. An interactive terminal updates one status line.
+With `TERM=dumb`, stderr shows one line per phase change. Redirected
+stderr has no progress. Path text
 escapes controls and literal escape syntax, and isolates right-to-left text
 from surrounding wording. Use the machine result for exact path values when
 the display includes escapes or direction marks.

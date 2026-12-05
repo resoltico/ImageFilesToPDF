@@ -29,3 +29,10 @@ test("a command exactly at the byte budget stays grouped and one oversized path 
     assert.deepEqual(headerGroups("header", ["/a.png", "/b.png"], 41), [["/a.png", "/b.png"]]);
     assert.throws(() => headerGroups("header", ["/long.png"], 34), /exceeds/u);
 });
+
+test("large groups are bounded so inspection can report progress", () => {
+    const paths = Array.from({ length: 40 }, (unused, index) => `photo-${index}.jpg`);
+    const groups = groupHeaders("vipsheader", paths, () => true);
+    assert.deepEqual(groups.map((group) => group.length), [16, 16, 8]);
+    assert.deepEqual(groups.flat(), paths);
+});

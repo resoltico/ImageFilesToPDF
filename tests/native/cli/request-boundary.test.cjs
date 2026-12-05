@@ -61,7 +61,7 @@ test("the CLI refuses nonlocal request and settings URLs in their respective tra
     const human = run(["plan", "--output", "planned.pdf", "--settings", url, "source.png"]);
     assert.equal(human.status, 2, human.stderr + human.stdout);
     assert.equal(human.stdout, "");
-    assert.equal(human.stderr, "The JSON file must use a local path or file URL with verifiable directory components.\n");
+    assert.equal(human.stderr, `In settings file ${url}: The JSON file must use a local path or file URL with verifiable directory components.\n`);
 });
 
 test("an unexpected request path observation error survives as a setup fault", { skip: process.platform === "win32" }, (context) => {
@@ -126,9 +126,10 @@ test("the human CLI limits mode and timestamp to the corresponding destination",
     const timestamp = "20261205_123456";
     const cases = [
         [["--output", "planned.pdf", "--mode", "combined"], /Choose a PDF mode only when saving beside sources/u],
-        [["--output", "planned.pdf", "--settings", "mode.json"], /Choose a PDF mode only when saving beside sources/u],
+        [["--output", "planned.pdf", "--settings", "mode.json"], /^In settings file mode\.json: "mode" is not a recognized setting/u],
         [["--output", "planned.pdf", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
-        [["--beside-sources", "--mode", "separate", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u]
+        [["--beside-sources", "--mode", "separate", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
+        [["--beside-sources", "--mode", "unknown"], /--mode must be one of: combined, separate/u]
     ];
     for (const [options, wording] of cases) {
         const result = run(["plan", ...options, "source.png"]);

@@ -74,7 +74,7 @@ test("but a cancellation is honored, not turned into dialogs", () => {
 
     assert.throws(
         () => collectSettings(host, {}, BRIDGE, scripted([{ canceled: true }])),
-        /User canceled/u
+        /Stopped\./u
     );
     assert.equal(host.listPrompts.length, 0);
 });

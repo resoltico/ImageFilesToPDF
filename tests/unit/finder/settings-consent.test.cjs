@@ -20,7 +20,7 @@ test("native cancellation wins over valid answers and never invokes fallback", (
         return { canceled: true, answers: defaultAnswers() };
     };
 
-    assert.throws(() => collectSettings(app, {}, BRIDGE, present), /User canceled/u);
+    assert.throws(() => collectSettings(app, {}, BRIDGE, present), /Stopped\./u);
     assert.equal(presentations, 1);
     assert.deepEqual(app.listPrompts, []);
     assert.deepEqual(app.dialogs, []);

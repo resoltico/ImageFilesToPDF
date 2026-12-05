@@ -3,7 +3,7 @@
 const { AUTOMATIC_DESTINATION, DESTINATIONS, besideSources } = require("../../core/conversion-request.js");
 const { isSeparateMode } = require("../../core/settings.js");
 const { UserCanceled } = require("../../core/errors.js");
-const { message } = require("../../core/messages.js");
+const { ACTIONS, message } = require("../../core/messages.js");
 const { settingsModal } = require("./appkit.js");
 const { MODAL_UNAVAILABLE } = require("./objc-bridge.js");
 const { nativeDestination, chooseDestination, confirmPreview, previewText, previewIssues } = require("./save-destination.js");
@@ -11,9 +11,9 @@ const { readAnswers } = require("./settings-model.js");
 const { displayPath } = require("../../core/display-path.js");
 
 const FIRST_BUTTON = 1000;
-const ACTIONS = ["submit", "cancel", "choose", "automatic"];
+const FORM_ACTIONS = ["submit", "cancel", "choose", "automatic"];
 const [FOLDER_FIELD, FILENAME_FIELD] = DESTINATIONS.file.form;
-const STALE_PREVIEW = "The previous preview is stale. Preview the current draft before creating PDFs.";
+const STALE_PREVIEW = message("finderStalePreview");
 
 function sameDraft(left, right) {
     const keys = Object.keys(left);
@@ -22,9 +22,9 @@ function sameDraft(left, right) {
 
 function openDraft(bridge, spec, createModal = settingsModal) {
     const modal = createModal(bridge, {
-        ...spec, detail: "Choose the settings and destination, then preview.",
+        ...spec, detail: message("finderChoosePreview"),
         rows: [...spec.rows, { key: FILENAME_FIELD, kind: "text", label: `${message("destinationFilenameLabel")}:`, value: "Images.pdf", hint: message("destinationFilenameHint") }],
-        buttons: ["Preview", "Cancel", "Save to…", "Beside Sources"]
+        buttons: [ACTIONS.preview, ACTIONS.cancel, ACTIONS.saveTo, ACTIONS.besideSources]
     });
     const details = modal.built.details.documentView;
     const primary = modal.alert.buttons.objectAtIndex(0);
@@ -46,7 +46,7 @@ function openDraft(bridge, spec, createModal = settingsModal) {
                 modal.showProblems(current.problems);
             });
             if (response === MODAL_UNAVAILABLE) { return null; }
-            const action = ACTIONS[response - FIRST_BUTTON] ?? "cancel";
+            const action = FORM_ACTIONS[response - FIRST_BUTTON] ?? "cancel";
             if (action === "cancel") { throw new UserCanceled(); }
             const answers = modal.answers();
             return { action, primary: bridge.objc.unwrap(primary.title), answers, modeChanged,
@@ -58,8 +58,8 @@ function openDraft(bridge, spec, createModal = settingsModal) {
 
 function displayDraft(destination, review, issues, locale) {
     const folder = destination[FOLDER_FIELD] ?? destination.path;
-    const path = folder ? displayPath(folder) : "Beside Sources";
-    return [`Destination: ${path}`, review, previewIssues(issues, locale)].filter(Boolean).join("\n\n");
+    const path = folder ? displayPath(folder) : ACTIONS.besideSources;
+    return [message("finderCurrentDestination", { destination: path }), review, previewIssues(issues, locale)].filter(Boolean).join("\n\n");
 }
 
 function namedDestination(destination, answers) {
@@ -82,7 +82,7 @@ function draftFeedback({ submitted, destination, note, problems, primary, locale
         const current = readAnswers(formAnswers(answers));
         const target = changedMode ? besideSources(answers.mode) : namedDestination(destination, answers);
         if (submitted && (edited || !matchesDraft(submitted, current.settings, target, changedMode))) {
-            return { label: "Preview", note: displayDraft(target, STALE_PREVIEW, current.problems, locale), problems: current.problems };
+            return { label: ACTIONS.preview, note: displayDraft(target, STALE_PREVIEW, current.problems, locale), problems: current.problems };
         }
         const activeProblems = edited ? current.problems : (current.problems ?? problems);
         return { label: primary, note: displayDraft(target, note, activeProblems, locale), problems: activeProblems };
@@ -121,7 +121,7 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
         let note = review;
         let focusInvalid = true;
         for (;;) {
-            const primary = ready ? "Create" : "Preview";
+            const primary = ready ? ACTIONS.create : ACTIONS.preview;
             const feedback = draftFeedback({ submitted, destination, note, problems, primary, locale });
             const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid, filenameVisible: destination.kind === "file" });
             if (!next) { return null; }
@@ -129,7 +129,7 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
             const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);
             if (draft) {
                 const matches = !next.edited && matchesDraft(submitted, draft.settings, destination, changedMode);
-                if (draft.action === "submit") { return { ...draft, create: ready && next.primary === "Create" && matches }; }
+                if (draft.action === "submit") { return { ...draft, create: ready && next.primary === ACTIONS.create && matches }; }
                 if (refresh) { return { ...draft, create: false }; }
                 ready &&= matches;
                 if (!matches) { problems = undefined; }

@@ -21,10 +21,11 @@ const LABEL = Object.freeze({
 function targetKindFor(destinationKind) { return TARGET_BY_DESTINATION[destinationKind]; }
 
 function targetLine({ kind, path, occupancy }, renderPath, locale) {
-    const target = message(LABEL[kind], { path }, renderPath, locale);
-    if (occupancy === TARGET_OCCUPANCY.occupied) { return `${target} ${message("planTargetOccupied", {}, renderPath, locale)}`; }
-    if (occupancy === TARGET_OCCUPANCY.unknown) { return `${target} ${message("planTargetUnchecked", {}, renderPath, locale)}`; }
-    return target;
+    const occupancyText = { occupied: "planTargetOccupied", unknown: "planTargetUnchecked" }[occupancy];
+    return [message(LABEL[kind], { path }, renderPath, locale),
+        occupancyText ? message(occupancyText, {}, renderPath, locale) : "",
+        kind === TARGET_KIND.file ? "" : message("planGeneratedNameHint", {}, renderPath, locale)
+    ].filter(Boolean).join("\n");
 }
 
 module.exports = { TARGET_KIND, TARGET_OCCUPANCY, targetKindFor, targetLine };

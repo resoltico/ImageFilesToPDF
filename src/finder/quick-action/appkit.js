@@ -1,4 +1,5 @@
 "use strict";
+const { message } = require("../../core/messages.js");
 
 const ROW_HEIGHT = 32;
 const LABEL_WIDTH = 140;
@@ -281,7 +282,7 @@ function buildForm(bridge, spec, widgets) {
             control.setAccessibilityHelp([problem, rule].filter(Boolean).join(" "));
             previous = problem;
         };
-        renderProblems[row.key](row.invalid ? "Invalid value. Correct this setting." : "");
+        renderProblems[row.key](row.invalid ? message("finderInvalidValue") : "");
         controls[row.key] = control;
         rowViews[row.key] = [label, control, hint].filter(Boolean);
     });

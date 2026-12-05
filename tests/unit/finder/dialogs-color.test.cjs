@@ -101,7 +101,7 @@ test("canceling either step cancels the run", () => {
     const dismissed = createFakeApp();
 
     dismissed.nextChoice = false;
-    assert.throws(() => chooseColor(dismissed), /User canceled/u);
+    assert.throws(() => chooseColor(dismissed), /Stopped\./u);
 
     const canceled = createFakeApp();
 

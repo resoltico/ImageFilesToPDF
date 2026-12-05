@@ -241,5 +241,6 @@ test("an invalidated branch withholds its images while strict and partial rules 
         assert.deepEqual(result.rejected.map(({ code }) => code), kind === "changed" ? ["folder-changed"] : []);
         assert.deepEqual(result.skipped, kind === "hidden" ? [{ code: "hidden", path: parent }] : []);
         assert.deepEqual(result.documents.flatMap(({ sources }) => sources), kind === "hidden" || allowPartial ? [source] : []);
+        assert.equal(result.reviewed, kind !== "hidden" && allowPartial ? true : undefined);
     }
 });

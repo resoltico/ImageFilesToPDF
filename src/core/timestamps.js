@@ -18,6 +18,7 @@ function isTimestamp(value) {
     const match = TIMESTAMP_PATTERN.exec(value);
     if (!match) { return false; }
     const { year, month, day, hour, minute, second } = match.groups;
+    if (year === "0000") { return false; }
     const date = new Date(0);
     date.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
     date.setUTCHours(Number(hour), Number(minute), Number(second), 0);

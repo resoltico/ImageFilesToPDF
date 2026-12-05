@@ -34,8 +34,8 @@ test("selection problems are reviewed separately before any conversion", () => {
 test("canceling either consent dialog is honored", () => {
     const app = { displayDialog: () => ({ buttonReturned: "Cancel" }) };
 
-    assert.throws(() => reviewSelection(app, CONTEXT), /User canceled/u);
-    assert.throws(() => confirmSettings(app, SETTINGS, CONTEXT), /User canceled/u);
+    assert.throws(() => reviewSelection(app, CONTEXT), /Stopped\./u);
+    assert.throws(() => confirmSettings(app, SETTINGS, CONTEXT), /Stopped\./u);
 });
 
 test("fallback confirmation states the actual settings and count", () => {

@@ -49,7 +49,7 @@ test("the conversion form keeps the same controls through exact selection, choos
     assert.deepEqual(choosers, [{ mode: "combined", draft: automatic }, { mode: "combined", draft: exact }]);
     assert.deepEqual(displays.map(({ label }) => label), ["Preview", "Create", "Create"]);
     assert.deepEqual(feedback.map(({ filenameVisible }) => filenameVisible), [false, true, true]);
-    assert.ok(displays.slice(1).every(({ note }) => note.includes("Exact PDF destination: /case/annex.pdf.\n/input/photo.png")));
+    assert.ok(displays.slice(1).every(({ note }) => note.includes("Exact PDF destination: /case/annex.pdf\n/input/photo.png")));
 });
 
 test("changed settings or mode require another engine preview before Create", () => {
@@ -82,7 +82,7 @@ test("field validation keeps the draft alive, and native unavailability falls ba
     const { port, displays } = form({ actions: [step("submit", { quality: "800" }), step("submit"), null] });
     assert.equal(port.present({}, {}).settings.quality, 82);
     assert.match(displays[1].note, /JPEG quality.*100/u);
-    assert.throws(() => port.preview(makePlan(automatic), []), /User canceled/u);
+    assert.throws(() => port.preview(makePlan(automatic), []), /Stopped\./u);
     assert.equal(port.present({}, {}), null);
     assert.deepEqual(port.destination(DEFAULT_SETTINGS), automatic);
 });
@@ -158,8 +158,8 @@ test("the native form adapter keeps footer actions, preview text and mode invali
     assert.deepEqual(observed, [["separate", true], ["combined", true]]);
     assert.equal(details.string, "The draft changed.");
     assert.equal(native.show("", "Preview").action, "automatic");
-    assert.throws(() => native.show("", "Preview"), /User canceled/u);
-    assert.throws(() => native.show("", "Preview"), /User canceled/u);
+    assert.throws(() => native.show("", "Preview"), /Stopped\./u);
+    assert.throws(() => native.show("", "Preview"), /Stopped\./u);
     assert.equal(native.show("", "Preview"), null);
 });
 
@@ -256,7 +256,7 @@ test("an occupied automatic name appears alongside a nonblocking Finder preview"
     Object.assign(plan.documents[0].target, { path, occupancy: "occupied" });
     assert.equal(port.preview(plan, []), true);
     assert.equal(displays.at(-1).label, "Create");
-    assert.match(displays.at(-1).note, /Café\\u\{a\}\.pdf.*currently occupied/u);
+    assert.match(displays.at(-1).note, /Café\\u\{a\}\.pdf\nThis path is currently occupied/u);
 });
 
 test("the detected mode can invalidate approval even when the native change notice is absent", () => {
@@ -266,7 +266,7 @@ test("the detected mode can invalidate approval even when the native change noti
     port.present({}, {});
     assert.equal(displays[0].note, "Destination: Beside Sources");
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nExact PDF destination: /case/annex.pdf.\n/input/photo.png");
+    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nExact PDF destination: /case/annex.pdf\n/input/photo.png");
     assert.deepEqual(port.present({}, {}).destination, separateAutomatic);
 });
 

@@ -59,7 +59,7 @@ test("a value that is not a timestamp is refused, not repaired", () => {
 test("the refusal says what was wrong and what is wanted", () => {
     assert.throws(() => readTimestamp("2026/09/12"), (error) => {
         assert.match(error.message, /YYYYMMDD_HHMMSS/u);
-        assert.match(error.message, /real local date-time/u);
+        assert.match(error.message, /valid date-time/u);
 
         return true;
     });
@@ -87,4 +87,10 @@ test("calendar-invalid, overflowing and trailing-data timestamps are refused", (
 
 test("non-string timestamps are refused without invoking conversion hooks", () => {
     for (const value of [Symbol("timestamp"), Object.create(null), { toString: null }]) { assert.equal(isTimestamp(value), false); }
+});
+
+test("the timestamp is a calendar label from year 1 and does not resolve a time zone", () => {
+    assert.throws(() => readTimestamp("00000101_000000"), /valid date-time/u);
+    assert.equal(readTimestamp("00010101_000000"), "00010101_000000");
+    assert.equal(readTimestamp("20260329_033000"), "20260329_033000");
 });

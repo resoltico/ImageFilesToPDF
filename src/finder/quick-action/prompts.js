@@ -1,4 +1,5 @@
 "use strict";
+const { ACTIONS } = require("../../core/messages.js");
 
 const { hostError } = require("../cancellation.js");
 const { UserCanceled, errorMessage } = require("../../core/errors.js");
@@ -47,9 +48,9 @@ function askUntil(app, question, read) {
             {
                 withTitle: APP_NAME,
                 defaultAnswer: answer,
-                buttons: ["Cancel", "OK"],
-                defaultButton: "OK",
-                cancelButton: "Cancel"
+                buttons: [ACTIONS.cancel, ACTIONS.okay],
+                defaultButton: ACTIONS.okay,
+                cancelButton: ACTIONS.cancel
             }
         );
 

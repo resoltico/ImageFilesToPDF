@@ -21,7 +21,7 @@ const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const value = (constant) => ({ const: constant });
 const record = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
 
-const settings = (colorPattern) => Object.fromEntries(Object.entries(SETTINGS_SCHEMA).filter(([field]) => field !== "mode").map(([name, rule]) => {
+const settings = (colorPattern) => Object.fromEntries(Object.entries(SETTINGS_SCHEMA).map(([name, rule]) => {
     if (rule.kind === "integer") { return [name, { type: "integer", minimum: rule.minimum, maximum: rule.maximum }]; }
     return [name, rule.kind === "choice" ? { enum: rule.choices.map((choice) => choice.value) }
         : { type: "string", pattern: colorPattern }];

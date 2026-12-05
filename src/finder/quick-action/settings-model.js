@@ -1,13 +1,13 @@
 "use strict";
-const { SETTINGS_SCHEMA, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIssue } = require("../../core/settings.js");
+const { EFFECTIVE_SETTINGS, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIssue } = require("../../core/settings.js");
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
 const { formSummary } = require("../../core/output-description.js");
-const { message, renderDiagnostic } = require("../../core/messages.js");
+const { ACTIONS, message, renderDiagnostic } = require("../../core/messages.js");
 const { displayPath } = require("../../core/display-path.js");
 
 function controlFor(field, locale) {
-    const rule = SETTINGS_SCHEMA[field];
+    const rule = EFFECTIVE_SETTINGS[field];
     const range = rule.kind === "integer" ? message(rule.unit ? "settingsRangeWithUnit" : "settingsRange", rule, undefined, locale) : "";
     const hint = rule.kind === "integer" && rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : rule.formHint ?? range;
     return { field, label: `${rule.name}:`, prompt: range ? `${rule.name} (${range}):` : `${rule.name}:`, defaultValue: rule.default,
@@ -47,7 +47,7 @@ function valueOfLabel(control, label) {
 }
 
 function rowsFor(kind) {
-    return SETTINGS_FIELDS.filter((field) => SETTINGS_SCHEMA[field].kind === kind)
+    return SETTINGS_FIELDS.filter((field) => EFFECTIVE_SETTINGS[field].kind === kind)
         .map((key) => ({ key, control: CONTROLS[key] }));
 }
 const CHOICE_ROWS = rowsFor("choice");
@@ -59,7 +59,7 @@ function answersFromSettings(settings) {
 }
 
 function defaultAnswers() {
-    return answersFromSettings(Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, SETTINGS_SCHEMA[field].default])));
+    return answersFromSettings(Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, EFFECTIVE_SETTINGS[field].default])));
 }
 
 function formRows(answers, invalid, locale) {
@@ -119,19 +119,18 @@ function readAnswers(answers) {
 }
 
 
-const CREATE_BUTTON = "Create";
-const CANCEL_BUTTON = "Cancel";
+const CREATE_BUTTON = ACTIONS.create;
+const CANCEL_BUTTON = ACTIONS.cancel;
 
 function invitation(context = {}, mode = PDF_MODE.combined) {
     const folders = context.previews?.[mode].folders ?? [];
-    return [formSummary(context, mode, context.locale), folders.length > 0 ? `Save locations:\n${folders.map(displayPath).join("\n")}` : ""].filter(Boolean).join("\n\n");
+    return [formSummary(context, mode, context.locale), folders.length > 0 ? `${message("finderSaveLocations")}\n${folders.map(displayPath).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 // The message line names what to do; the scrollable note lists each problem before the usual note.
 function correctionLine(problems, destinationReview) {
-    if (problems.length === 0) { return destinationReview ? "Choose the page settings to continue." : "Choose the page settings, then Create."; }
-    return problems.length === 1 ? "Correct the highlighted setting, listed below."
-        : `Correct the ${problems.length} highlighted settings, listed below.`;
+    if (problems.length === 0) { return message(destinationReview ? "finderContinuePageSettings" : "finderChoosePageSettings"); }
+    return message("finderCorrectSettings", { count: problems.length });
 }
 
 function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
@@ -142,7 +141,7 @@ function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
         fullDetail: note(answers.mode),
         summaryDetails: { combined: note(PDF_MODE.combined), separate: note(PDF_MODE.separate) },
         rows: formRows(answers, new Set(problems.map((problem) => problem.key)), context.locale),
-        buttons: [context.destinationReview ? "Continue" : CREATE_BUTTON, CANCEL_BUTTON]
+        buttons: [context.destinationReview ? ACTIONS.continue : CREATE_BUTTON, CANCEL_BUTTON]
     };
 }
 

@@ -69,12 +69,12 @@ test("chooser cancellation returns to destination choices and Cancel ends the jo
     assert.equal(scripted.dialogs[0].options.defaultButton, "Beside Sources");
     assert.equal(panel.directoryURL, undefined);
     const fallback = app("Cancel");
-    assert.throws(() => chooseDestination(fallback, { mode: "separate" }, { path: "/out" }, null), /User canceled/u);
+    assert.throws(() => chooseDestination(fallback, { mode: "separate" }, { path: "/out" }, null), /Stopped\./u);
     assert.deepEqual(fallback.dialogs[0].options, {
         withTitle: "Image Files to PDF", buttons: ["Beside Sources", "Cancel"], defaultButton: "Beside Sources", cancelButton: "Cancel"
     });
-    assert.throws(() => chooseDestination(app("Cancel"), { mode: "combined" }, null, bridge({})), /User canceled/u);
-    assert.throws(() => chooseDestination(app("Save to…"), { mode: "combined" }, null, null), /User canceled/u);
+    assert.throws(() => chooseDestination(app("Cancel"), { mode: "combined" }, null, bridge({})), /Stopped\./u);
+    assert.throws(() => chooseDestination(app("Save to…"), { mode: "combined" }, null, null), /Stopped\./u);
     for (const path of ["", 42]) {
         const openPanel = { runModal: 1, URL: { path } };
         assert.throws(() => chooseDestination(app("Save to…"), { mode: "separate" }, null, bridge({ openPanel })), /local path/u);
@@ -86,13 +86,13 @@ test("Finder preview uses engine-provided intent and gates Create on issues", ()
         documents: [{ target: { kind: "exact-directory", path: "/out/Fresh.pdf", occupancy: "available" }, sources: ["/in/one.png", "/in/two.png"] }] };
     const consent = app("Create");
     assert.equal(confirmPreview(consent, plan, []), true);
-    assert.equal(consent.dialogs[0].text.replace("check\ns", "checks"), "Image metadata will be stripped.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf. Names may be numbered.\n/in/one.png\n/in/two.png");
+    assert.equal(consent.dialogs[0].text.replace("check\ns", "checks"), "Image metadata will be stripped.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\nExisting names may get a number. If saving fails, the app tries Downloads.\n/in/one.png\n/in/two.png");
     const edit = app("Change Settings or Destination");
     assert.equal(confirmPreview(edit, { ...plan, settings: { imageMetadata: "preserve" } },
         [{ code: "output-exists", message: "That destination is occupied." }]), false);
     assert.deepEqual(edit.dialogs[0].options.buttons, ["Cancel", "Change Settings or Destination"]);
-    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks"), "Eligible JPEGs will keep their image metadata.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf. Names may be numbered.\n/in/one.png\n/in/two.png\n\nThat destination is occupied.\nChoose a different PDF filename or folder.");
-    assert.throws(() => confirmPreview(app("Cancel"), plan, []), /User canceled/u);
+    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks"), "Eligible JPEGs will keep their image metadata.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\nExisting names may get a number. If saving fails, the app tries Downloads.\n/in/one.png\n/in/two.png\n\nThat destination is occupied.\nChoose a different PDF filename or folder.");
+    assert.throws(() => confirmPreview(app("Cancel"), plan, []), /Stopped\./u);
 });
 
 test("a known exact collision appears once and names the next action", () => {

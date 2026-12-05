@@ -4,7 +4,7 @@ const { APP_NAME } = require("../../core/product.js");
 const { besideSources } = require("../../core/conversion-request.js");
 const { isSeparateMode } = require("../../core/settings.js");
 const { describeOmissions } = require("../../core/selection-policy.js");
-const { message, renderDiagnostic } = require("../../core/messages.js");
+const { ACTIONS, message, renderDiagnostic } = require("../../core/messages.js");
 const { ISSUE } = require("../../core/outcomes.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
 const { displayPath } = require("../../core/display-path.js");
@@ -15,8 +15,8 @@ const { appkitBridge } = require("./objc-bridge.js");
 function nativeDestination(bridge, separate, draft) {
     const { ns, objc } = bridge;
     const panel = ns.NSOpenPanel.openPanel;
-    panel.title = "Save to…";
-    panel.message = "Choose an existing folder for the PDFs.";
+    panel.title = ACTIONS.saveTo;
+    panel.message = message("finderChooseFolder");
     panel.canChooseFiles = false;
     panel.canChooseDirectories = true;
     panel.allowsMultipleSelection = false;
@@ -32,18 +32,18 @@ function nativeDestination(bridge, separate, draft) {
 function chooseDestination(app, settings, draft,
     bridge = appkitBridge(globalThis.ObjC, globalThis.$)) {
     for (;;) {
-        const buttons = ["Beside Sources", ...(bridge ? ["Save to…"] : []), "Cancel"];
+        const buttons = [ACTIONS.besideSources, ...(bridge ? [ACTIONS.saveTo] : []), ACTIONS.cancel];
         const separate = isSeparateMode(settings);
-        const response = app.displayDialog(separate ? "Choose where to save the separate PDFs." : "Choose where to save the combined PDF.", {
-            withTitle: APP_NAME, buttons, defaultButton: (draft?.path || draft?.folder) && bridge ? "Save to…" : "Beside Sources", cancelButton: "Cancel"
+        const response = app.displayDialog(message(separate ? "finderChooseSeparateDestination" : "finderChooseCombinedDestination"), {
+            withTitle: APP_NAME, buttons, defaultButton: (draft?.path || draft?.folder) && bridge ? ACTIONS.saveTo : ACTIONS.besideSources, cancelButton: ACTIONS.cancel
         });
-        if (response.buttonReturned === "Beside Sources") { return besideSources(settings.mode); }
-        if (response.buttonReturned !== "Save to…" || !bridge) { throw new UserCanceled(); }
+        if (response.buttonReturned === ACTIONS.besideSources) { return besideSources(settings.mode); }
+        if (response.buttonReturned !== ACTIONS.saveTo || !bridge) { throw new UserCanceled(); }
         const destination = nativeDestination(bridge, separate, draft);
         if (destination && !separate) {
             const answer = app.displayDialog(message("destinationFileRequired"), {
-                withTitle: APP_NAME, defaultAnswer: draft?.filename ?? "Images.pdf", buttons: ["Continue", "Cancel"],
-                defaultButton: "Continue", cancelButton: "Cancel"
+                withTitle: APP_NAME, defaultAnswer: draft?.filename ?? "Images.pdf", buttons: [ACTIONS.continue, ACTIONS.cancel],
+                defaultButton: ACTIONS.continue, cancelButton: ACTIONS.cancel
             });
             return { ...destination, filename: answer.textReturned };
         }
@@ -70,10 +70,10 @@ function previewIssues(issues, locale) {
 function confirmPreview(app, plan, issues, { selection, diagnostics, locale } = {}) {
     const count = plan.documents.length;
     const detail = [previewText(plan, selection, diagnostics, locale), previewIssues(issues, locale)].filter(Boolean).join("\n\n");
-    const buttons = [...(issues.length ? [] : ["Create"]), "Change Settings or Destination", "Cancel"];
+    const buttons = [...(issues.length ? [] : [ACTIONS.create]), ACTIONS.changeSettingsOrDestination, ACTIONS.cancel];
     const answer = buttons[showDetails(app, { title: APP_NAME, summary: issues.length ? message("finishedWithIssues") : message("reviewPdfs", { count }, displayPath, locale), detail, buttons })];
-    if (answer === "Create") { return true; }
-    if (answer === "Change Settings or Destination") { return false; }
+    if (answer === ACTIONS.create) { return true; }
+    if (answer === ACTIONS.changeSettingsOrDestination) { return false; }
     throw new UserCanceled();
 }
 

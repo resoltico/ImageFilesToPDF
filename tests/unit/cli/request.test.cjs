@@ -113,7 +113,9 @@ test("exact destinations infer mode and reject any explicit mode or invalid over
     await assert.rejects(() => read(args), /JSON number/u);
     fs.writeFileSync(file, '{"mode":"separate"}');
     await assert.rejects(() => read(args), ({ issues: [issue] }) =>
-        issue.code === "destination-mode" && issue.field === "mode" && /explicit destination determines the mode/u.test(issue.message));
+        issue.code === "unknown" && issue.field === "mode" && issue.message === `In settings file ${file}: "mode" is not a recognized setting.`);
+    fs.writeFileSync(file, '{}');
+    await assert.rejects(() => read([...args, "--mode", "separate"]), /explicit destination determines the mode/u);
 });
 
 test("a Stop while observing the destination keeps its cancellation kind", async () => {
@@ -175,4 +177,22 @@ test("the destination boundary distinguishes raw filename text from a valid mach
         (error) => error.issues[0].code === "destination-filename" && error.issues[0].field === "filename");
     assert.deepEqual(await resolvedDestination(file("/out///", "annex.PDF"), (value) => value, true),
         { kind: "file", path: "/out/annex.PDF" });
+});
+
+test("help and an attached flag value use the CLI grammar's own instructions", () => {
+    const { parseArgs } = require("../../../src/cli/grammar.js");
+    const { usage } = require("../../../src/cli/request.js");
+    assert.equal(parseArgs(["help"]).kind, "help");
+    assert.equal(parseArgs(["plan", "--help"]).kind, "help");
+    assert.equal(parseArgs(["plan", "--output=x.pdf", "photo.png"]).problem,
+        "Write --output and its value as separate arguments.");
+    assert.doesNotMatch(usage(), /also accepted in settings/u);
+});
+
+test("settings parse errors identify their file in the catalog", async (context) => {
+    const file = settingsAt(context);
+    fs.writeFileSync(file, '{"quality":1,"quality":2}');
+    await assert.rejects(() => read(["plan", "--output", "result.pdf", "--settings", file, "photo.png"]),
+        ({ issues: [issue] }) => issue.code === "duplicate-key" &&
+            issue.message === `In settings file ${file}: Duplicate JSON key "quality".`);
 });

@@ -74,12 +74,18 @@ function documentPorts(job) {
                 throw error;
             }
         },
-        write: (path, expected, produce) => job.operations.writePdf(path, job.geometry, expected, (writer) => produce({
-            append(page) {
-                job.progress.phase("progressCreatingPdf");
-                return writer.append(page);
-            }
-        })),
+        write: (path, expected, produce) => job.operations.writePdf(path, job.geometry, expected, (writer) => {
+            let creating = false;
+            return produce({
+                append(page) {
+                    if (!creating) {
+                        job.progress.phase("progressCreatingPdf");
+                        creating = true;
+                    }
+                    return writer.append(page);
+                }
+            });
+        }),
         beforeValidation: () => retainCandidate(job),
         validate(staged, expected) {
             requireReleasedResources(job);
@@ -90,7 +96,7 @@ function documentPorts(job) {
             removeOwned(job, path);
             requireReleasedResources(job);
         },
-        prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.finished("progressPrepared"); } },
+        prepared: () => { if (!isSeparateMode(job.settings)) { job.progress.preparedPage(); } },
         completed: (record) => job.progress.finished(record.state === "saved" ? "progressSaved" : "progressFinished")
     };
  }

@@ -1,4 +1,5 @@
 "use strict";
+const { ACTIONS, message } = require("../../core/messages.js");
 const { APP_NAME, VERSION } = require("../../core/product.js");
 const { summarizeRun } = require("../../core/run-summary.js");
 const { headline, reportText } = require("../../core/run-report.js");
@@ -39,16 +40,16 @@ function showCompletion(app, result, reveal = revealOutputs, locale = new Intl.N
     const summary = summarizeRun(result);
     const diagnostics = technicalDetails(result);
     const paths = [...summary.saved.flatMap((group) => group.outputs.map((output) => output.path)), ...summary.recoveries.map((entry) => entry.location)];
-    const buttons = ["OK", ...paths.length > 0 ? ["Show in Finder"] : [], ...diagnostics ? ["Details"] : []];
+    const buttons = [ACTIONS.okay, ...paths.length > 0 ? [ACTIONS.showInFinder] : [], ...diagnostics ? [ACTIONS.details] : []];
     // Details is a detour, not an ending: reading it must not take away Show
     // in Finder, so the summary returns until it is dismissed another way.
     for (;;) {
         const response = showDetails(app, { title: APP_NAME, summary: headline(summary, locale), detail: completionMessage(result, false, locale), fallbackDetail: completionMessage(result, true, locale), buttons });
-        if (buttons[response] !== "Details") {
-            if (buttons[response] === "Show in Finder") { reveal(paths); }
+        if (buttons[response] !== ACTIONS.details) {
+            if (buttons[response] === ACTIONS.showInFinder) { reveal(paths); }
             return;
         }
-        showDetails(app, { title: APP_NAME, summary: "Technical details (selectable and copyable)", detail: diagnostics, buttons: ["Back"] });
+        showDetails(app, { title: APP_NAME, summary: message("reportTechnicalDetails"), detail: diagnostics, buttons: [ACTIONS.back] });
     }
 }
 
