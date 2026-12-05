@@ -454,8 +454,31 @@ call to check that the next process can use the private root. The native
 CLI tests also hold an oversized stdin writer open and require the child
 to exit before EOF. On unprivileged POSIX hosts they use a read-only
 directory to verify that plan and conversion refuse known denial before
-rendering. Late denial is checked separately against verified private
-recovery.
+rendering. Late denial is checked separately by verifying recovery in
+Downloads or private retention when Downloads is unavailable.
+
+## Integrated field acceptance
+
+Run the quality and macOS integration commands on the delivered commit.
+Record the commit, both bundle digests and the Linux and Windows CI evidence.
+Run the field corpus against the built CLI in an isolated home and temporary
+directory using synthetic inputs. Compare before and after inventories of the
+host's Downloads entries and `iftp-*` temporary directories. After the run,
+verify that its native helper processes have exited. Interrupt a test gate
+after its workers start and verify that the gate removes its scratch directory.
+
+Use inert mismatched input to verify refusal before the image reader. Use
+controlled helper stand-ins to verify Stop and engine-death cleanup. Check that
+a prior run's retained PDF survives silently, and verify newly saved and
+recovered paths and page counts on disk. Check the original metadata in any
+embedded source independently of the reported count.
+
+Use a signed scratch applet to exercise the delivered Finder bundle. Record the
+selection review, preference handling, invalid-field and destination controls,
+preview, completion actions and Stop. Back up and restore applet preferences
+if the probe uses the product preference domain. Track the installed
+[Finder Quick Action acceptance](#installed-finder-quick-action-acceptance)
+separately, along with any keyboard-only or VoiceOver checks still due.
 
 ## Installed Finder Quick Action acceptance
 
