@@ -57,3 +57,10 @@ test("unknown JSON keys and missing or wrongly typed settings keep their meaning
             `\`background\` must be a JSON string, not ${description}.`);
     }
 });
+
+test("the complete page-settings record requires every field and rejects grouping", () => {
+    const { validatePageSettings } = require("../../../src/core/settings.js");
+    assert.deepEqual(validatePageSettings({ quality: 23 }, true), { issues: [], settings: { quality: 23 } });
+    assert.equal(validatePageSettings({ quality: 23 }).issues[0].field, "imageMetadata");
+    assert.equal(validatePageSettings({ quality: 23, mode: "separate" }, true).issues[0].code, "unknown");
+});

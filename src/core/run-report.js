@@ -90,20 +90,24 @@ function conversionReport(summary, result, view) {
         diagnosticSection(summary.refusals.length > 0 ? describeRejections(summary.refusals, undefined, renderPath, locale) : "")];
 }
 
-function planReport(result, { tell, renderPath, locale }) {
-    const { plan } = result;
+function describePlan(plan, { tell, renderPath, locale }) {
+    if (!plan) { return ""; }
     const number = new Intl.NumberFormat(renderingLocale(locale));
-    const settings = plan ? Object.entries(EFFECTIVE_SETTINGS).map(([field, { name, unit, description, kind }]) => {
+    const settings = Object.entries(EFFECTIVE_SETTINGS).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];
         const value = [displayed, unit].filter(Boolean).join(" ");
         const hint = kind === "integer" && description ? ` (${description})` : "";
         return `  ${name} — ${visibleText(value)}${hint}`;
-    }) : [];
-    const planned = plan ? [
-        tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,
+    });
+    return [tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,
         ...plan.documents.flatMap(({ target, sources }) => [targetLine(target, renderPath, locale), ...sources.map((source) => `  ${renderPath(source)}`)])
-    ].join("\n") : "";
-    return [resultSection(planned), diagnosticSection(result.issues.map((issue) => diagnosticText(issue, renderPath, locale)).join("\n")),
+    ].join("\n");
+}
+
+function planReport(result, view) {
+    const { renderPath, locale } = view;
+    return [resultSection(describePlan(result.plan, view)),
+        diagnosticSection(result.issues.map((issue) => diagnosticText(issue, renderPath, locale)).join("\n")),
         diagnosticSection(result.rejected.length ? describeRejections(result.rejected, undefined, renderPath, locale) : "")];
 }
 

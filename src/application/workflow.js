@@ -116,14 +116,10 @@ async function executePlan(request, environment, options, { run, planned }) {
     await runJob(job, run);
 }
 
-function refuseUnacknowledgedInputs(selection, invocation, interactive, run) {
-    if (interactive || selection.rejected.length === 0) { return false; }
-    if (invocation.allowPartial) {
-        run.reviewed = true;
-        return false;
-    }
-    run.issues.push(issueMessage("input-refused", "selection", "strictInputRefusal"));
-    return true;
+function recordInputConsent(selection, invocation, interactive, run) {
+    if (interactive || selection.rejected.length === 0) { return; }
+    if (invocation.allowPartial) { run.reviewed = true; }
+    else { run.issues.push(issueMessage("input-refused", "selection", "strictInputRefusal")); }
 }
 
 async function processRequest(invocation, options, run) {
@@ -141,8 +137,8 @@ async function processRequest(invocation, options, run) {
     const ports = { destinationNames: environment.destinationNames, outputName: operations.outputName, time: options.planningTime ?? options.now() };
     const request = interactive ? await interactiveRequest(selection, options, ports, run) : unattended;
     Object.assign(run, { stage: "planning" });
-    const strict = refuseUnacknowledgedInputs(selection, invocation, interactive, run);
-    const planned = requestPlan(request, selection, ports, advisory || strict);
+    recordInputConsent(selection, invocation, interactive, run);
+    const planned = requestPlan(request, selection, ports, advisory || run.issues.length > 0);
     run.issues.push(...planned.issues);
     if (advisory) {
         run.plan = planned.description;

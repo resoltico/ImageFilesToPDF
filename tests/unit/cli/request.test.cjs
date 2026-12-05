@@ -187,6 +187,7 @@ test("help and an attached flag value use the CLI grammar's own instructions", (
     assert.equal(parseArgs(["plan", "--output=x.pdf", "photo.png"]).problem,
         "Write --output and its value as separate arguments.");
     assert.doesNotMatch(usage(), /also accepted in settings/u);
+    assert.match(usage(), /Page background must be six hexadecimal digits, for example #C7DAE8\. The # is optional, and transparency is not supported\./u);
 });
 
 test("settings parse errors identify their file in the catalog", async (context) => {

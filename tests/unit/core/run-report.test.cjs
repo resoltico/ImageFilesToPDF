@@ -137,12 +137,12 @@ test("human setup reporting uses the catalog parameters while preserving machine
 
 test("the result sections share the reviewed exclusion count and keep diagnostic text separate", () => {
     const refused = [{ path: "/bad.jpg", name: "bad.jpg", reason: "Unsupported." }];
-    const result = runOutcome([saved], refused);
+    const result = runOutcome([saved, { ...saved, output: "/photos/again.pdf" }], refused);
     const report = loaded.reportSections({ ...result, reviewed: true }, { fullPaths: true });
     assert.deepEqual(report, [
-        { channel: "result", text: "Created 1 PDF." },
-        { channel: "result", text: "1 PDF saved; 1 image not included." },
-        { channel: "result", text: "Saved to:\n/photos/a.pdf" },
+        { channel: "result", text: "Created 2 PDFs." },
+        { channel: "result", text: "2 PDFs saved; 1 image not included." },
+        { channel: "result", text: "Saved to:\n/photos/a.pdf\n/photos/again.pdf" },
         { channel: "diagnostic", text: "Not included from your selection:\n/bad.jpg: Unsupported." }
     ]);
 });
@@ -151,15 +151,15 @@ test("plans publish settings and copyable paths separately from their refusals",
     const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
     const refused = [{ name: "broken.jpg", path: "/broken.jpg", reason: "Damaged." }];
     const view = { operation: "plan", locale: "en-US" };
-    const plan = { settings: DEFAULT_SETTINGS, documents: [{ sources: ["/photo.jpg"],
+    const plan = { settings: { ...DEFAULT_SETTINGS, resolutionLimit: 1017 }, documents: [{ sources: ["/photo.jpg"],
         target: { kind: "exact-file", path: "/result.pdf", occupancy: "available" } }] };
     assert.deepEqual(loaded.reportSections({ plan, issues: [], rejected: refused }, view), [
         { channel: "result", text: ["Plan includes 1 PDF.", "Effective page settings", "  PDF files — combined",
-            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait", "  Maximum resolution — 300 ppi",
+            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait", "  Maximum resolution — 1,017 ppi",
             "  JPEG quality — 82 (JPEG re-encoding only)", "  Page background — #FFFFFF", "Exact PDF destination: /result.pdf",
             "  /photo.jpg"].join("\n") },
         { channel: "diagnostic", text: "Not included from your selection:\n/broken.jpg: Damaged." }
     ]);
-    assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }], rejected: [] }, view),
-        [{ channel: "diagnostic", text: "Invalid request." }]);
+    assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }, { message: "A setting needs correction." }], rejected: [] }, view),
+        [{ channel: "diagnostic", text: "Invalid request.\nA setting needs correction." }]);
 });
