@@ -123,7 +123,8 @@ Finder and the CLI strip metadata by default. Choose Keep in Finder or pass
 settings require Use Defaults or Cancel. Choose Keep again to opt in.
 
 If a save fails, the action can recover the verified PDF to Downloads under
-the intended name. If Downloads is unavailable, or Stop occurred before saving,
+the intended name. If that name is taken, the action fits a numbered name in
+Downloads. If Downloads is unavailable, or Stop occurred before saving,
 the verified PDF can remain in a private workspace. Completion reports the
 actual location or any remaining uncertainty.
 

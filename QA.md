@@ -359,8 +359,10 @@ after a forced termination.
 The durable workspace root is `~/Library/Application Support/Image Files to PDF/Workspaces`
 on macOS, `${XDG_STATE_HOME:-$HOME/.local/state}/image-files-to-pdf/workspaces`
 on Linux, and `%LOCALAPPDATA%\Image Files to PDF\Workspaces` on Windows.
-Recovery uses the system Downloads folder under the intended name for every destination kind when available. The engine keeps
-verified private work when Downloads is absent.
+Recovery uses the system Downloads folder under the intended name for every
+destination kind when available. Native tests verify recovery after a late
+exact-file collision with free and occupied at-limit Downloads names, including
+a multibyte boundary. The engine keeps verified private work when Downloads is absent.
 
 Linux uses hard links for exclusive claims. macOS and Windows can also use
 exclusive rename from an owned staging copy. The native FAT32 and exFAT probes

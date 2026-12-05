@@ -160,9 +160,7 @@ test("a write-time collision numbers the generated PDF and preserves later separ
     execFileSync("qpdf", ["--check", saved.output], { stdio: "pipe" });
 });
 
-test("a late exact publish refusal recovers the verified PDF to Downloads under the intended name", { skip: process.platform === "win32" }, async (context) => {
-    const { folder, image } = workArea(context);
-    const intended = path.join(folder, "denied.pdf");
+function isolatedDownloads(context, folder) {
     const home = path.join(folder, "home");
     const downloads = path.join(home, "Downloads");
     fs.mkdirSync(downloads, { recursive: true });
@@ -178,6 +176,13 @@ test("a late exact publish refusal recovers the verified PDF to Downloads under 
             else { env[key] = value; }
         }
     });
+    return downloads;
+}
+
+test("a late exact publish refusal recovers the verified PDF to Downloads under the intended name", { skip: process.platform === "win32" }, async (context) => {
+    const { folder, image } = workArea(context);
+    const intended = path.join(folder, "denied.pdf");
+    const downloads = isolatedDownloads(context, folder);
     const mask = process.umask(0o022);
     context.after(() => { process.umask(mask); });
     const { linkSync } = fs;
@@ -195,3 +200,36 @@ test("a late exact publish refusal recovers the verified PDF to Downloads under 
     assert.ok(!fs.existsSync(intended));
     execFileSync("qpdf", ["--check", document.recovery], { stdio: "pipe" });
 });
+
+const exactName = `${"a".repeat(251)}.pdf`;
+const longRecoveryCases = [
+    { label: "a free at-limit basename", name: exactName, expected: exactName },
+    { label: "an occupied at-limit basename", name: exactName, expected: `${"a".repeat(249)} 2.pdf` },
+    { label: "an occupied multibyte boundary", name: `${"b".repeat(248)}e\u0301.pdf`, expected: `${"b".repeat(248)} 2.pdf` }
+];
+
+for (const { label, name, expected } of longRecoveryCases) {
+    test(`a late exact collision recovers to Downloads with ${label}`, { skip: process.platform === "win32" }, async (context) => {
+        const { folder, image } = workArea(context);
+        const downloads = isolatedDownloads(context, folder);
+        const intended = path.join(folder, name);
+        const downloadsName = path.join(downloads, name);
+        const recovery = path.join(downloads, expected);
+        if (name !== expected) { fs.writeFileSync(downloadsName, "existing Downloads file"); }
+        const { linkSync } = fs;
+        context.mock.method(fs, "linkSync", (from, to) => {
+            if (path.normalize(to) === intended) { fs.writeFileSync(intended, "late competing file", { flag: "wx" }); }
+            return linkSync(from, to);
+        });
+        const receipt = await converted(image, { destination: { kind: "file", path: intended } });
+        const [document] = receipt.documents;
+        assert.equal(fs.readFileSync(intended, "utf8"), "late competing file");
+        if (name !== expected) { assert.equal(fs.readFileSync(downloadsName, "utf8"), "existing Downloads file"); }
+        assert.equal(document.state, "recovered");
+        assert.equal(path.normalize(document.target.path), intended);
+        assert.equal(document.recovery, recovery, JSON.stringify(document.issues));
+        assert.deepEqual(document.issues.map(({ code, stage }) => [code, stage]), [["output-exists", "publication"]]);
+        execFileSync("qpdf", ["--check", recovery], { stdio: "pipe" });
+        assert.equal(execFileSync("qpdf", ["--show-npages", recovery], { encoding: "utf8" }).trim(), "1");
+    });
+}

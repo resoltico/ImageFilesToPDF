@@ -7,8 +7,8 @@ const { utf8Length } = require("./utf8.js");
 const { issueMessage, issueMessages } = require("./messages.js");
 const { OperationError } = require("./errors.js");
 const { PathRefusal, PATH_PROBLEM } = require("./path-refusal.js");
+const { MAX_PDF_FILENAME_BYTES } = require("./limits.js");
 
-const MAX_FILENAME_BYTES = 255;
 const PDF_SUFFIX = ".pdf";
 const BESIDE_SOURCES = "beside-sources";
 const DESTINATIONS = Object.freeze({
@@ -85,7 +85,7 @@ function requireDestination(value, draft = false) {
 
 function validFilename(name) {
     return name.length > PDF_SUFFIX.length && name.toLowerCase().endsWith(PDF_SUFFIX) &&
-        !/[/\p{Cs}]/u.test(name) && !name.includes("\0") && utf8Length(name) <= MAX_FILENAME_BYTES;
+        !/[/\p{Cs}]/u.test(name) && !name.includes("\0") && utf8Length(name) <= MAX_PDF_FILENAME_BYTES;
 }
 
 function destinationIssues(destination) {

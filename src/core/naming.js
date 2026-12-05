@@ -1,9 +1,9 @@
 "use strict";
 const { utf8Length, truncateToBytes } = require("./utf8.js");
-const { fileStem, sanitizeFilename } = require("./paths.js");
+const { dirname, fileStem, sanitizeFilename } = require("./paths.js");
+const { MAX_PDF_FILENAME_BYTES } = require("./limits.js");
 const { readTimestamp } = require("./timestamps.js");
 const MAXIMUM_SUFFIX = 10000;
-const FILENAME_BUDGET_BYTES = 255;
 const COLLISION_RESERVE_BYTES = 5;
 const EXTENSION = ".pdf";
 
@@ -20,7 +20,7 @@ function outputNameForCombined(timestamp) {
 }
 
 function boundedStem(stem) {
-    const budget = FILENAME_BUDGET_BYTES - utf8Length(EXTENSION) - COLLISION_RESERVE_BYTES;
+    const budget = MAX_PDF_FILENAME_BYTES - utf8Length(EXTENSION) - COLLISION_RESERVE_BYTES;
     // Sanitizing a stem that was already sanitized and kept whole changes nothing.
     return sanitizeFilename(truncateToBytes(stem, Math.max(budget, 0)));
 }
@@ -36,7 +36,12 @@ function stemOf(path) {
 
 /** Existing entries are never replaced; exclusive publication applies every suffix. */
 function collisionPath(initialPath, attempt) {
-    return attempt === 1 ? initialPath : `${stemOf(initialPath)} ${attempt}${initialPath.slice(-EXTENSION.length)}`;
+    if (attempt === 1) { return initialPath; }
+    const directory = dirname(initialPath);
+    const stem = stemOf(initialPath).slice(directory.length);
+    const suffix = ` ${attempt}${initialPath.slice(-EXTENSION.length)}`;
+    const shortened = truncateToBytes(stem, MAX_PDF_FILENAME_BYTES - utf8Length(suffix));
+    return `${directory}${shortened || "image"}${suffix}`;
 }
 
 function stagedPdfPath(workspace, token) { return `${workspace}/staged-${sanitizeFilename(String(token))}.pdf`; }

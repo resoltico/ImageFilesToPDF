@@ -19,7 +19,7 @@
 - Overlapping folder selections save beside the outermost selected folder that finds the image, including when operands use different directory spellings.
 - JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
-- Recover verified PDFs to Downloads after a failed save, including a late exact-file collision. Stop before a claim keeps a private PDF, and late Stop keeps the Finder receipt.
+- Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers. Stop before a claim keeps a private PDF. Late Stop keeps the Finder receipt.
 - Report only the current run's workspaces and silently reclaim abandoned work without a retained PDF.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - Move `mode` out of CLI settings files. Choose grouping with `--mode` and `--beside-sources`, or use `destination.mode` in a machine request.
