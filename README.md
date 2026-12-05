@@ -25,7 +25,7 @@ commands and machine results.
 ## Requirements
 
 - macOS 13.5 or later with Shortcuts and Node.js 26.13.1 or later.
-- libvips with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
+- libvips 8.16.1 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
 
 The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list).
 Finder execution on macOS 13.5–14 has not been tested.
@@ -201,7 +201,7 @@ what could not be verified. [SECURITY.md](SECURITY.md) describes the file-safety
 ## Command line
 
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
-Windows. Install Node.js 26.13.1 or later, libvips and stable pdfcpu
+Windows. Install Node.js 26.13.1 or later, libvips 8.16.1 or later, and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
 then install the command with npm, which comes with Node.js:
 

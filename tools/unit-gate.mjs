@@ -125,9 +125,13 @@ const scratchRoot = gate === "mutation" ? path.join(root, ".stryker-tmp") : os.t
 if (gate === "mutation") { fs.mkdirSync(scratchRoot, { recursive: true }); }
 const scratch = fs.mkdtempSync(path.join(scratchRoot, "iftp-unit-gate-"));
 try {
-    const env = qaEnvironment();
+    const temporary = path.join(scratch, "worker-temp");
+    fs.mkdirSync(temporary);
+    const env = { ...qaEnvironment(), TMPDIR: temporary, TMP: temporary, TEMP: temporary };
     if (gate === "mutation") {
-        process.exitCode = await run(["tools/mutation-local.mjs", scratch, workers], env);
+        const campaign = path.join(scratch, "campaign");
+        fs.mkdirSync(campaign);
+        process.exitCode = await run(["tools/mutation-local.mjs", campaign, workers], env);
     } else {
         process.exitCode = await runTests(gate, scratch, env);
     }

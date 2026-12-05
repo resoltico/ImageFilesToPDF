@@ -208,7 +208,7 @@ candidate.
 | Target | Native tools and filesystem | Required checks |
 | --- | --- | --- |
 | macOS arm64 | macOS 26 CI and current macOS, local APFS, Homebrew libvips and pdfcpu | Committed Node bundle, APFS variants, a second volume, Apple-only HFS+/FAT/exFAT and JXA native probes |
-| Linux arm64 | Debian 13 Docker image with libvips, HEIF plugins and pdfcpu as [the image](tests/integration/linux-native.Dockerfile) pins them | Committed Node bundle on overlay and a distinct tmpfs device, terminal and crash lifecycle, npm route with the image's npm |
+| Linux arm64 | Debian 13 Docker image at the libvips floor, with HEIF plugins and pdfcpu as [the image](tests/integration/linux-native.Dockerfile) pins them | Committed Node bundle on overlay and a distinct tmpfs device, terminal and crash lifecycle, npm route with the image's npm |
 | Linux x86-64 | The same Debian 13 image on an x86-64 runner, with its x86-64 pdfcpu | The same checks as Linux arm64 |
 | Windows arm64 | Windows 11 ARM runner, NTFS, PowerShell 7, the ARM64 libvips "all" build and x64 pdfcpu under emulation as [the tools script](tests/integration/windows-tools.ps1) pins them | Node from `.node-version`, PowerShell argv and encoding, console Ctrl+C, NTFS ownership and publication, cross-volume NTFS, FAT32 and exFAT publication, npm route and launchers |
 | Windows x86-64 | Windows Server 2025 runner, NTFS, PowerShell 7, the x64 libvips "all" build, qpdf and pdfcpu as the tools script pins them | Native CLI suite and npm launchers, PowerShell Unicode arguments and UTF-8 redirection, oversized open-stdin refusal, private workspace ACL and identity, direct-console Ctrl+C |

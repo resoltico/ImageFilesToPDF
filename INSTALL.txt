@@ -19,7 +19,8 @@ Installing the tools
 macOS
 -----
 
-Install libvips with vips and vipsheader, and stable pdfcpu 0.16.4 or later.
+Install libvips 8.16.1 or later with vips and vipsheader, and stable
+pdfcpu 0.16.4 or later.
 
 Homebrew supports macOS 15 and later on Apple Silicon.
 
@@ -64,7 +65,8 @@ from the download folder:
 Install the CLI
 ===============
 
-Install Node.js 26.13.1 or later, libvips and stable pdfcpu 0.16.4 or later,
+Install Node.js 26.13.1 or later, libvips 8.16.1 or later, and
+stable pdfcpu 0.16.4 or later,
 and put vips, vipsheader and pdfcpu on PATH. Then install the command with npm,
 which comes with Node.js:
 

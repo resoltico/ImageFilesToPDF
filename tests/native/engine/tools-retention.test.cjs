@@ -7,6 +7,19 @@ const test = require("node:test");
 const { checkTools } = require("../../../src/engine/tools.js");
 const { commandSession } = require("../../../src/engine/processes.js");
 
+test("a successful native setup command must produce its thumbnail", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    context.mock.method(os, "tmpdir", () => scratch.path);
+    const commands = commandSession();
+    try {
+        await assert.rejects(checkTools({ ...commands, request(argv) {
+            return commands.request(argv[1] === "thumbnail" ? [process.execPath, "-e", ""] : argv);
+        } }, undefined, "conversion"), ({ issues }) => issues[0].code === "tool-unusable" &&
+            issues[0].params.name === "vips" && issues[0].diagnostic.status === 0);
+        assert.deepEqual(fs.readdirSync(scratch.path), []);
+    } finally { commands.close(); }
+});
+
 test("an uncertain native setup writer retains only its own sample directory", async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
     context.mock.method(os, "tmpdir", () => scratch.path);

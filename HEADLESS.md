@@ -1,6 +1,6 @@
 # Command line
 
-Install Node.js 26.13.1 or later, libvips (`vips` and `vipsheader`), and stable
+Install Node.js 26.13.1 or later, libvips 8.16.1 or later (`vips` and `vipsheader`), and stable
 pdfcpu 0.16.4 or later as described below, then install the
 `image-files-to-pdf` command with npm, which comes with Node.js:
 
@@ -38,7 +38,7 @@ Put the executable directories on `PATH`.
 ### Linux
 
 Use distribution packages or upstream releases for Node.js 26.13.1 or later,
-libvips with the codecs you need, and stable pdfcpu 0.16.4 or later for your
+libvips 8.16.1 or later with the codecs you need, and stable pdfcpu 0.16.4 or later for your
 architecture. Put the executable directories on `PATH`.
 
 ### Windows

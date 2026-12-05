@@ -5,6 +5,11 @@ const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { failedRun } = require("../../../src/core/outcomes.js");
 
+function standardProbe([program, action]) {
+    if (program.endsWith("pdfcpu")) { return { status: 0, stdout: "version: v0.16.4" }; }
+    return { status: 0, stdout: action === "--version" ? "vips-8.16.1" : "1" };
+}
+
 function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) {
     const argv = [], checked = [], opened = [];
     const result = {
@@ -13,7 +18,7 @@ function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) 
         run(args) {
             argv.push(args);
             if (run) { return run(args); }
-            return { status: 0, stdout: args[0].endsWith("pdfcpu") ? "version: v0.16.4" : "1" };
+            return standardProbe(args);
         },
         withSample(inspect) { opened.push(true); return inspect(sample ?? { input: "/form/é.png", output: "/form/output.png", outputExists: () => true }); }
     };
@@ -26,8 +31,9 @@ test("setup probes every required tool with the real input and flags before pass
     assert.deepEqual(checked, ["vips", "vipsheader", "pdfcpu"]);
     assert.equal(opened.length, 2);
     assert.deepEqual(argv, [
+        ["/tools/vips", "--version"], ["/tools/vipsheader", "--version"], ["/tools/pdfcpu", "version"],
         ["/tools/vips", "thumbnail", "/form/é.png", "/form/output.png", "10", "--size=down", "--export-profile", "srgb", "--fail-on=warning"],
-        ["/tools/vipsheader", "-f", "width", "/form/é.png"], ["/tools/pdfcpu", "version"]
+        ["/tools/vipsheader", "-f", "width", "/form/é.png"]
     ]);
 });
 
@@ -108,7 +114,7 @@ test("setup requires status, native error and feature evidence independently", a
     ];
     for (const [failed, tool] of cases) {
         const { result } = fixture({
-            run: ([program]) => program.endsWith(`/${tool}`) ? failed : { status: 0, stdout: program.endsWith("pdfcpu") ? "version: v0.16.4" : "1" }
+            run: (args) => args[1] !== "--version" && args[0].endsWith(`/${tool}`) ? failed : standardProbe(args)
         });
         await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
             issues.length === 2 && issues[0].code === "tool-unusable" && issues[0].params.name === tool &&
@@ -138,9 +144,9 @@ test("one missing automatic tool gives one hint for precisely that package", asy
 test("vips is judged by its output file and vipsheader by its answer", async () => {
     // vips prints nothing useful; only the file it writes shows it worked.
     const answers = { pdfcpu: "version: v0.16.4", vipsheader: "1", vips: "" };
-    const quietVips = fixture({ run: (args) => ({ status: 0, stdout: answers[args[0].split("/").pop()] }) });
+    const quietVips = fixture({ run: (args) => (args[1] === "--version" ? standardProbe(args) : { status: 0, stdout: answers[args[0].split("/").pop()] }) });
     assert.equal((await checkRequiredTools(quietVips.result)).vips, "/tools/vips");
-    const wrongAnswer = fixture({ run: (args) => ({ status: 0, stdout: args[0].endsWith("pdfcpu") ? "version: v0.16.4" : "2" }) });
+    const wrongAnswer = fixture({ run: (args) => (args[0].endsWith("/vipsheader") && args[1] !== "--version" ? { status: 0, stdout: "2" } : standardProbe(args)) });
     await assert.rejects(() => checkRequiredTools(wrongAnswer.result), (error) => {
         assert.deepEqual(failedRun(error).issues.map(({ params }) => params.name).filter(Boolean), ["vipsheader"]);
         return true;
@@ -194,8 +200,8 @@ test("only an uncertain writer retains the private setup sample", async () => {
     for (const [supportRetention, settlement, expected] of [[true, "uncertain", [0]], [false, "uncertain", []], [true, "settled", []]]) {
         const retained = [];
         const { result } = fixture({
-            run: ([tool]) => tool.endsWith("/pdfcpu")
-                ? { status: 0, stdout: "version: v0.16.4" }
+            run: (args) => args[0].endsWith("/pdfcpu") || args[1] === "--version"
+                ? standardProbe(args)
                 : { status: 1, error: "Native probe failed.", settlement }
         });
         let sampleIndex = 0;
@@ -228,17 +234,35 @@ test("an unexpected probe fault escapes setup only after the remaining probes se
 });
 
 test("advisory header inspection requires a version banner and a successful command independently", async () => {
-    const valid = "vips-12.18.25";
-    const successful = fixture({ run: () => ({ status: 0, stdout: valid }) });
-    assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    const valid = "vips-12.18.25\n";
+    for (const stdout of [valid, "vips-8.16.1-build\n"]) {
+        const successful = fixture({ run: () => ({ status: 0, stdout }) });
+        assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
+    }
     for (const response of [
         { status: 1, stdout: valid },
         { status: 0, stdout: valid, error: "spawn failed" },
         { status: 0, stdout: `unexpected ${valid}` },
-        { status: 0, stdout: "vips-8.18.x" }
+        { status: 0, stdout: "vips-8.18.x" },
+        { status: 0, stdout: "vips-8.16.1unexpected" }
     ]) {
         const { result } = fixture({ run: () => response });
         await assert.rejects(() => checkRequiredTools(result, "inspection"), ({ issues }) =>
             issues[0].code === "tool-unusable" && issues[0].params.name === "vipsheader");
+    }
+});
+
+test("setup refuses below-floor libvips tools before opening samples", async () => {
+    for (const [capability, oldTool] of [["inspection", "vipsheader"], [undefined, "vips"], [undefined, "vipsheader"]]) {
+        const { result, argv } = fixture({ run: ([tool, action]) => {
+            if (action === "--version") {
+                return { status: 0, stdout: tool.endsWith(`/${oldTool}`) ? "vips-8.16.0" : "vips-8.16.1" };
+            }
+            return { status: 0, stdout: tool.endsWith("/pdfcpu") ? "version: v0.16.4" : "1" };
+        } });
+        await assert.rejects(() => checkRequiredTools(result, capability), ({ issues }) =>
+            issues[0].code === "tool-unusable" && issues[0].params.name === oldTool &&
+            issues[0].message.includes("8.16.1"));
+        assert.deepEqual(argv.filter(([tool]) => tool.endsWith(`/${oldTool}`)), [[`/tools/${oldTool}`, "--version"]]);
     }
 });

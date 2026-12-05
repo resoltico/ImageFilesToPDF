@@ -55,14 +55,11 @@ public class DecoderProbe
             FileName = Environment.GetEnvironmentVariable("IFTP_CONSOLE_TOOL"),
             Arguments = String.Join(" ", argv.Select(arg => "\"" + arg + "\"")),
             UseShellExecute = false,
-            RedirectStandardOutput = change
+            RedirectStandardOutput = true
         }))
         {
-            if (change)
-            {
-                using (var stdout = new FileStream(new SafeFileHandle(GetStdHandle(-11), false), FileAccess.Write))
-                    child.StandardOutput.BaseStream.CopyTo(stdout);
-            }
+            using (var stdout = new FileStream(new SafeFileHandle(GetStdHandle(-11), false), FileAccess.Write))
+                child.StandardOutput.BaseStream.CopyTo(stdout);
             child.WaitForExit();
             return child.ExitCode;
         }

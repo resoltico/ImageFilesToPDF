@@ -193,7 +193,10 @@ owned by `src/core/data-locations.js`.
 CI tests on the floors it promises. `.node-version`, `mise.toml` and the Linux
 test image run the Node floor itself, and Linux and Windows CI install exactly
 the oldest pdfcpu accepted (`MINIMUM_PDFCPU_VERSION`); raising a floor raises
-them with it. `packageManager` pins npm and `engines.npm` holds installs to it.
+them with it. Linux CI also installs the libvips floor (`MINIMUM_VIPS_VERSION`).
+Windows uses a pinned newer libvips build for its supported architectures.
+The local unit gate owns worker temporary files and removes them after the workers stop, including on interruption.
+`packageManager` pins npm and `engines.npm` holds installs to it.
 `tools/lint/consistency.mjs` holds these, and every floor the documents state,
 to their owners. Homebrew on macOS CI stays unpinned, as a compatibility probe.
 

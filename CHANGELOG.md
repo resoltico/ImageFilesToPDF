@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
 - Switch from request v1 and result v2 to request v2 and result v3 with mandatory destination contract identifiers. [Command line](HEADLESS.md)
 - Move automatic grouping and timestamps into `destination`. Read observed occupancy in plan targets and destination intent in conversion receipts.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.

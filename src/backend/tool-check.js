@@ -1,34 +1,34 @@
 "use strict";
 const { setupToolProblem, setupFailure } = require("../core/setup.js");
-const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable, buildPdfcpuProbeArgv, isPdfcpuUsable } = require("./preflight.js");
+const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable, isVipsVersionUsable,
+    buildPdfcpuProbeArgv, isPdfcpuUsable } = require("./preflight.js");
 
 const { TOOL_NAMES } = require("../core/executable-search.js");
 
-function probeArgv(name, file, sample) {
-    if (name === "pdfcpu") { return buildPdfcpuProbeArgv(file); }
-    if (name === "vipsheader") { return buildVipsheaderProbeArgv(file, sample.input); }
-    return buildVipsProbeArgv(file, sample);
+function accepted(result, check) {
+    return result.status === 0 && !result.error && check(result.stdout);
 }
 
-function probeAccepted(name, result, sample) {
-    if (result.status !== 0 || result.error) { return false; }
-    if (name === "pdfcpu") { return isPdfcpuUsable(result.stdout); }
-    if (name === "vipsheader") { return isVipsheaderUsable(result.stdout); }
-    return sample.outputExists();
-}
-
-function checkedTool(ports, name, found, capability) {
+async function checkedTool(ports, name, found, capability) {
     if (!found.file) { return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override); }
-    const inspect = async (sample) => {
-        const advisory = capability === "inspection";
-        const result = await ports.run(advisory ? [found.file, "--version"] : probeArgv(name, found.file, sample));
-        if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
-        // The banner identifies the installation. Patch suffixes need not be numeric.
-        if (advisory ? result.status === 0 && !result.error && /^vips-\d+\.\d+\.\d/u.test(result.stdout) : probeAccepted(name, result, sample)) { return null; }
+    function problem(result) {
         const issue = setupToolProblem("tool-unusable", name, found.override);
         return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, message: result.error || result.stderr || result.stdout } };
-    };
-    return name === "pdfcpu" || capability === "inspection" ? inspect(null) : ports.withSample(inspect);
+    }
+    if (name === "pdfcpu") {
+        const version = await ports.run(buildPdfcpuProbeArgv(found.file));
+        return accepted(version, isPdfcpuUsable) ? null : problem(version);
+    }
+    const version = await ports.run([found.file, "--version"]);
+    if (!accepted(version, isVipsVersionUsable)) { return problem(version); }
+    if (capability === "inspection") { return null; }
+    return ports.withSample(async (sample) => {
+        const header = name === "vipsheader";
+        const argv = header ? buildVipsheaderProbeArgv(found.file, sample.input) : buildVipsProbeArgv(found.file, sample);
+        const result = await ports.run(argv);
+        if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
+        return accepted(result, header ? isVipsheaderUsable : sample.outputExists) ? null : problem(result);
+    });
 }
 
 async function checkRequiredTools(ports, capability) {
