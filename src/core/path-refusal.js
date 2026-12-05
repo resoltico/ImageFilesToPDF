@@ -2,7 +2,8 @@
 
 const PATH_PROBLEM = Object.freeze({
     syntax: "syntax", missing: "missing", unreadable: "unreadable",
-    link: "link", unexaminable: "unexaminable"
+    link: "link", unexaminable: "unexaminable", notDirectory: "not-a-folder",
+    invalidCharacters: "invalid-path-characters", notWritable: "not-writable"
 });
 
 class PathRefusal extends Error {

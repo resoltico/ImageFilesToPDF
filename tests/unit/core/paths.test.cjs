@@ -51,6 +51,7 @@ test("fileStem keeps a leading dot but drops the last extension", () => {
 test("sanitizeFilename preserves Unicode and strips separators", () => {
     assert.equal(sanitizeFilename("  A:B/C  "), "A_B_C");
     assert.equal(sanitizeFilename("Žalioji byla"), "Žalioji byla");
+    assert.equal(sanitizeFilename("תמונה\u202ephoto\u2069"), "תמונה_photo");
     assert.equal(sanitizeFilename("/leading"), "leading");
 });
 

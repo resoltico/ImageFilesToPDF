@@ -144,7 +144,7 @@ test("recovery releases ownership only after confirmation and retains classified
     await assert.rejects(()=>publishPdf(job,staged,target),(error)=>{
         assert.match(error.message,/The PDF could not be saved where it was meant to go\.\n\n/u);
         assert.match(error.message,/The finished PDF has been kept here:\n\n/u);
-        assert.deepEqual(error.issues[0],{code:"publication",stage:"publication",params:{},message:"The PDF could not be saved to its requested destination.",messageId:"publicationDestinationFailed",diagnostic:{code:13,domain:"NSPOSIXErrorDomain",state:"denied",message:"The PDF destination could not be claimed (denied)."}});
+        assert.deepEqual(error.issues[0],{code:"publication",stage:"publication",params:{},message:"The PDF could not be saved to its requested destination.",messageId:"publicationDestinationFailed",diagnostic:{code:13,domain:"NSPOSIXErrorDomain",state:"denied",message:"The PDF could not be saved to its requested destination."}});
         return true;
     });
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
@@ -330,17 +330,18 @@ test("an exact collision cannot erase its refusal when releasing the retention m
     assert.equal(app.files.get(target), "other writer");
 });
 
-test("an exact destination whose parent changes during staging keeps only verified private work", async () => {
+test("a replaced destination stays untouched and its verified candidate is recovered to Downloads", async () => {
     const { app, job } = fixture();
     const parents = ["selected-parent", "selected-parent", "changed-parent"];
     job.destinationNames = { directoryIdentity: () => parents.shift() };
-    job.publication.link = () => ({ state: "cross-device" });
+    const { link } = job.publication;
+    job.publication.link = (from, to) => to.startsWith("/Downloads/") ? link(from, to) : { state: "cross-device" };
     await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) =>
-        error.recovery === staged && error.message.includes("destination directory changed after planning: /out/") &&
+        error.recovery === "/Downloads/result.pdf" && error.message.includes("destination directory changed after planning: /out/") &&
         error.issues[0]?.stage === "publication");
-    assert.ok(app.files.has(staged));
+    assert.ok(!app.files.has(staged));
     assert.ok(!app.files.has(target));
-    assert.ok(![...app.files.keys()].some((name) => name.startsWith("/Downloads/")));
+    assert.ok(app.files.has("/Downloads/result.pdf"));
 });
 
 test("a collision with a staging cleanup fault retains the verified private PDF", async () => {
@@ -361,6 +362,7 @@ test("a collision with a staging cleanup fault retains the verified private PDF"
 test("an exact destination is rechecked before staging or a rename can write there", async () => {
     for (const beforeCopy of [true, false]) {
         const { app, job } = fixture();
+        job.storage.downloads = () => null;
         let checks = 0;
         const untilChanged = beforeCopy ? 1 : 3;
         job.destinationNames = { directoryIdentity: () => (checks += 1) > untilChanged ? "replaced" : "selected-parent" };

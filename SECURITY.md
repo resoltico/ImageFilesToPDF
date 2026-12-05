@@ -28,8 +28,9 @@ able to race ancestor replacement, same-account attackers, and filesystems
 without trustworthy identities and version facts are outside the trust boundary.
 Convert stable sources in directories you trust.
 
-The engine checks components in their supplied order before processing parent
-traversals. It preserves native spelling for filesystem access. Advisory plans
+The engine resolves ancestor links once at admission, then verifies directory
+identities along the resolved path. The source leaf remains no-follow. A
+selected destination folder is an ancestor of the output. Advisory plans
 read the selection and destination observations without creating workspaces or
 reserving names. A private staging directory can remain after abrupt termination.
 
@@ -37,8 +38,10 @@ The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
 Generated names retry only an observed existing entry. An occupied explicit filename reports `output-exists` and keeps the existing entry. The requested
-destination must be readable and searchable so the tool can confirm the stored
-basename, size and identity in the claimed parent directory. Ordinary saves and
+destination folder is checked for read, search and write access without writing a
+probe. The exclusive claim determines whether the save can proceed. The engine
+confirms the stored basename, size and identity in the claimed parent directory.
+Saved and recovered POSIX PDFs receive `0666 & ~umask` before publication. Ordinary saves and
 Downloads recovery use the same confirmation, and a native claim handle stays
 open through verification. A stored name observed exactly can still be
 confirmed when a sibling is undecodable. When confirmation would require a
@@ -46,7 +49,10 @@ Unicode-equivalent lookup, an undecodable sibling makes the observation
 inconclusive. Cleanup issues are reported with confirmed paths. A possibly
 successful but unconfirmed claim leaves the public entry and private original in
 place. If even the original cannot be verified, the result reports uncertainty
-without supplying a recovery path. For automatic placement an unavailable exclusive route tries Downloads under the same rules. Verified recovery for explicit destinations stays private. Stop before a claim retains a validated private PDF. The engine closes executable work before sending its receipt and reports confirmed paths through reporting faults.
+without supplying a recovery path. When an ordinary save fails, verified
+recovery tries Downloads under the intended name regardless of destination kind.
+Stop before a claim retains a validated private PDF. The engine closes executable
+work before sending its receipt and reports confirmed paths through reporting faults.
 
 Workspace metadata records process identity and retention before use. The
 engine's durable workspace root is private to the current user, using POSIX
@@ -55,9 +61,10 @@ record binds the directory's identity to a process ID and start discriminator.
 The engine creates a guard before starting a workspace-writing command and
 removes it after the writer and its streams close with known settlement.
 A deadline or damaged writer transport can leave settlement uncertain and
-the guard in place. Startup preserves guarded
-workspaces and reclaims recognized, unretained work only when it verifies that
-the recorded owner instance has ended.
+the guard in place. Startup checks the recorded owner before considering
+retention. It reclaims recognized work after the owner has ended when there is
+no retained PDF. A later run leaves retained PDFs and workspaces of uncertain
+ownership in place without reporting them as its own.
 
 ## Embedded image metadata
 

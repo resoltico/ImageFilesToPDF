@@ -62,7 +62,7 @@ test("advisory paths resolve in order, keep original spelling and leave storage 
     const refused = machine("plan", { inputs: ["missing/../page٢.png", `${uri}/missing/%2e%2e/page١٠.png`] }, 1);
     assert.deepEqual(refused.rejected.map(({ code }) => code), ["not-a-path", "not-a-path"]);
     const badTarget = machine("plan", { inputs: [first], destination: { kind: "file", path: `${uri}/missing/%2e%2e/new.pdf` } }, 2);
-    assert.equal(badTarget.issues[0].code, "destination-path");
+    assert.equal(badTarget.issues[0].code, "destination-missing");
     const workspace = process.platform === "darwin" ? path.join(home, "Library", "Application Support", "Image Files to PDF") : state;
     const unchanged = () => {
         assert.ok(!fs.existsSync(workspace), "an advisory plan must not create owned workspace state");

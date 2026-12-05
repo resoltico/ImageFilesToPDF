@@ -12,10 +12,12 @@
 - Refuse sources estimated to exceed 1 GiB decoded. Stream one prepared page at a time and verify the completed PDF before publication.
 - Finder defaults to stripping JPEG metadata. Choose Use Defaults for older settings or Cancel to keep them. Choose Keep again to preserve eligible JPEGs.
 - Generated names in selected folders and beside sources number on verified collision. An occupied explicit file is refused. Long stems keep whole graphemes.
-- Parent traversals require real, verified directories. Folder aliases are counted once by identity, and natural order compares decimal digits from all scripts.
+- Resolve ancestor links for source and destination paths. Refuse selected source links. Deduplicate folder aliases by identity and sort decimal digits naturally in all scripts.
 - Overlapping folder selections save beside the outermost selected folder that finds the image, including when operands use different directory spellings.
 - JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
-- Downloads is checked only after ordinary automatic save failure. Stop before a claim keeps a verified private PDF, and late Stop preserves a complete Finder receipt.
+- Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
+- Recover a verified PDF to Downloads under its intended name after ordinary save failures. Stop before a claim keeps a private PDF, and late Stop keeps the Finder receipt.
+- Report only the current run's workspaces and silently reclaim abandoned work without a retained PDF.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - Human reports and range hints format numbers in the selected English locale. Enter numeric settings without grouping separators.
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.

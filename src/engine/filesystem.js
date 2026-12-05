@@ -7,7 +7,7 @@ const { OperationError, diagnosticText, isUserCanceled } = require("../core/erro
 const { failureIssues, ISSUE } = require("../core/outcomes.js");
 const { captureIssue, changedSourceIssue } = require("../core/source-policy.js");
 const { ordinaryWindowsPath } = require("./path-syntax.js");
-const { WINDOWS, standardize, MAC_SYSTEM_ALIASES, nativePathProblem } = require("./paths.js");
+const { WINDOWS, standardize, nativePathProblem } = require("./paths.js");
 const { pictureFacts } = require("../backend/picture-facts.js");
 const { inspectPng } = require("../core/png-count.js");
 const { SIGNATURE_BYTES } = require("../core/raster-signatures.js");
@@ -44,7 +44,7 @@ function validMacFacts(record) {
 }
 
 async function macAttributes(mac, { prefixes, leaf, kind }) {
-    const paths = [...prefixes.filter((part) => !MAC_SYSTEM_ALIASES.has(part)), leaf];
+    const paths = [...prefixes, leaf];
     const records = await mac.request({ type: "packages", paths });
     if (!Array.isArray(records) || records.length !== paths.length || !records.every(validMacFacts)) { return { kind: "unexaminable" }; }
     const { hidden } = records.at(-1);

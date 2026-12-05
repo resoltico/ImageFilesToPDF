@@ -1,7 +1,5 @@
 "use strict";
 const { formatDuration } = require("./formatting.js");
-const { basename } = require("./paths.js");
-const { isWorkspaceName } = require("./workspaces.js");
 const { summarizeRun } = require("./run-summary.js");
 const { supportedFormatList } = require("./formats.js");
 const { describeOmissions } = require("./selection-policy.js");
@@ -74,18 +72,10 @@ function summaryText(summary, { includeHeadline, renderPath, locale }, evidence)
     ].filter(Boolean).join("\n\n");
 }
 
-function workspaceText(diagnostics, renderPath = displayPath, locale = DEFAULT_LOCALE) {
-    const workspaces = diagnostics.filter((entry) => entry.stage === "workspace" &&
-        ["workspace-retained", "workspace-reclaimed", "workspace-unreadable"].includes(entry.code) &&
-        typeof entry.message === "string" && entry.message.trim() &&
-        typeof entry.diagnostic?.path === "string" && isWorkspaceName(basename(entry.diagnostic.path)));
-    return workspaces.length > 0 ? `${message("reportWorkspaces")}\n${workspaces.map((entry) => `${renderDiagnostic(entry, renderPath, locale)}\n${renderPath(entry.diagnostic.path)}`).join("\n\n")}` : "";
-}
-
 // Elapsed time is the last section of the command-line report.
 function reportText(result, includeHeadline = true, renderPath = displayPath, locale = DEFAULT_LOCALE) {
     const elapsed = result.elapsedMs === undefined ? "" : formatDuration(result.elapsedMs, locale);
-    return [summaryText(summarizeRun(result), { includeHeadline, renderPath, locale }, result), describeOmissions(result, renderPath, locale), workspaceText(result.diagnostics, renderPath, locale), elapsed ? message("reportElapsed", { time: elapsed }, renderPath, locale) : ""].filter(Boolean).join("\n\n");
+    return [summaryText(summarizeRun(result), { includeHeadline, renderPath, locale }, result), describeOmissions(result, renderPath, locale), elapsed ? message("reportElapsed", { time: elapsed }, renderPath, locale) : ""].filter(Boolean).join("\n\n");
 }
 
 function noImagesHeadline(rejected) {
@@ -98,4 +88,4 @@ function describeNoImages(rejected, includeHeadline = true, locale = DEFAULT_LOC
     return includeHeadline ? `${noImagesHeadline(rejected)}\n\n${detail}` : detail;
 }
 
-module.exports = { headline, reportText, noImagesHeadline, describeNoImages, workspaceText };
+module.exports = { headline, reportText, noImagesHeadline, describeNoImages };

@@ -126,12 +126,20 @@ test("a Stop while observing the destination keeps its cancellation kind", async
 test("the destination boundary maps declared path refusals and propagates an adapter defect", async () => {
     const { resolvedDestination } = require("../../../src/core/conversion-request.js");
     const target = { kind: "file", path: "report.pdf" };
-    for (const [problem, wording] of [
-        [PATH_PROBLEM.syntax, /unambiguous local path/u], [PATH_PROBLEM.missing, /does not exist/u], [PATH_PROBLEM.unreadable, /could not be read/u],
-        [PATH_PROBLEM.link, /could not be verified/u], [PATH_PROBLEM.unexaminable, /could not be verified/u]
+    for (const [problem, code, stage, wording] of [
+        [PATH_PROBLEM.syntax, "destination-path", "request", /unambiguous local path/u],
+        [PATH_PROBLEM.missing, "destination-missing", "request", /does not exist/u],
+        [PATH_PROBLEM.notDirectory, "destination-not-folder", "request", /not a folder/u],
+        [PATH_PROBLEM.invalidCharacters, "invalid-path-characters", "request", /characters a file or folder/u],
+        [PATH_PROBLEM.unreadable, "destination-unreadable", "planning", /could not be read/u],
+        [PATH_PROBLEM.notWritable, "destination-denied", "planning", /permission to save/u],
+        [PATH_PROBLEM.link, "destination-path", "request", /could not be verified/u],
+        [PATH_PROBLEM.unexaminable, "destination-unavailable", "planning", /could not be verified/u]
     ]) {
         await assert.rejects(() => resolvedDestination(target, () => { throw new PathRefusal(problem); }),
-            ({ issues: [issue] }) => issue.code === "destination-path" && issue.field === "destination.path" && issue.params.path === "report.pdf" && wording.test(issue.message));
+            ({ issues: [issue] }) => issue.code === code && issue.stage === stage &&
+                issue.field === (stage === "request" ? "destination.path" : undefined) &&
+                issue.params.path === "report.pdf" && wording.test(issue.message));
     }
     const fault = new TypeError("broken destination observation");
     await assert.rejects(() => resolvedDestination(target, () => { throw fault; }), (error) => error === fault);
@@ -139,7 +147,8 @@ test("the destination boundary maps declared path refusals and propagates an ada
 
 test("path observation evidence has stable kinds and retains the native cause", () => {
     assert.deepEqual(PATH_PROBLEM, {
-        syntax: "syntax", missing: "missing", unreadable: "unreadable", link: "link", unexaminable: "unexaminable"
+        syntax: "syntax", missing: "missing", unreadable: "unreadable", link: "link", unexaminable: "unexaminable",
+        notDirectory: "not-a-folder", invalidCharacters: "invalid-path-characters", notWritable: "not-writable"
     });
     const native = new Error("Permission denied.");
     const problem = new PathRefusal("unreadable", native);

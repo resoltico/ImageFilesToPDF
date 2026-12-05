@@ -81,8 +81,8 @@ function configure(commands, verifiedPathText) {
                 const result = await (readOnly ? request(argv) : storage.command(argv, request));
                 return commandOutput(result, argv, label, readOnly);
             },
-            resolve: (value) => resolvedSource(value, verifiedPathText, files.tree.inspect),
-            resolvePath: (value) => resolvedPath(value, verifiedPathText, files.tree.inspect),
+            resolve: (value) => resolvedSource(value, verifiedPathText),
+            resolvePath: (value, kind) => resolvedPath(value, verifiedPathText, kind),
             outputName,
             fileKind: async (file) => (await files.tree.inspect(file)).kind,
             verifyFile(file, label) {

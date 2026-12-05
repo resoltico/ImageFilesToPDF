@@ -122,10 +122,10 @@ Finder and the CLI strip metadata by default. Choose Keep in Finder or pass
 --image-metadata preserve to keep eligible JPEGs byte for byte. Older Finder
 settings require Use Defaults or Cancel. Choose Keep again to opt in.
 
-If saving beside sources fails, the action can recover a verified PDF to
-Downloads. When that recovery is unavailable, or when an explicit destination
-fails, a verified PDF can remain in a private workspace. Completion reports
-the actual location or any remaining uncertainty.
+If a save fails, the action can recover the verified PDF to Downloads under
+the intended name. If Downloads is unavailable, or Stop occurred before saving,
+the verified PDF can remain in a private workspace. Completion reports the
+actual location or any remaining uncertainty.
 
 README.md in the repository describes the settings, supported images and output
 in full. HEADLESS.md describes command-line use.

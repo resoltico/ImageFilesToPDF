@@ -85,7 +85,7 @@ function convert(records,wanted,protectedFile=null) {
         if(capability.supported) {
             assertSavedPdf(document, typeof wanted[index] === "string" ? wanted[index] : wanted[index][receipt.documents.indexOf(document)]);
         } else {
-            recoveries.push(assertRecoveredPdf(document,records[index].path,capability,inventory));
+            recoveries.push(assertRecoveredPdf(document,records[index].observedPath ?? records[index].path,capability,inventory));
             assert.equal(fs.existsSync(path.join(records[index].folder,Array.isArray(wanted[index]) ? wanted[index][receipt.documents.indexOf(document)] : wanted[index])),false,"no partial output on the unsupported volume");
         }
     }
@@ -119,7 +119,7 @@ function folderAliases() {
     const records=sources(path.join(parent,"images"),"photo","other");
     if(same) {
         fs.copyFileSync(path.join(work,"photo.png"),path.join(parent,"images","photo.png"));
-        records[1]={path:path.join(root,"folder/images/photo.png"),originalName:"photo.png",folder:`${root}/folder/images/`};
+        records[1]={path:path.join(root,"folder/images/photo.png"),observedPath:path.join(parent,"images/photo.png"),originalName:"photo.png",folder:`${root}/folder/images/`};
     } else {
         const lower=path.join(root,"folder/images");fs.mkdirSync(lower);
         fs.copyFileSync(path.join(work,"photo.png"),path.join(lower,"photo.png"));
@@ -136,6 +136,7 @@ function normalizedFolders() {
     const records=[{path:path.join(parent,"photo.jpg"),folder:`${parent}/`,originalName:"photo.jpg"},
         {path:path.join(other,"photo.png"),folder:`${other}/`,originalName:"photo.png"}];
     records.forEach((record,index)=>fs.copyFileSync(path.join(work,index===0?"photo.jpg":"photo.png"),record.path));
+    if(same) {records[1].observedPath=path.join(parent,"photo.png");}
     if(label!=="exfat") {convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);}
 }
 

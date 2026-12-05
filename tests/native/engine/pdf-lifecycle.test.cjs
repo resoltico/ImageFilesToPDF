@@ -75,7 +75,7 @@ for (const mode of ["slow", "open", "write", "close", "write-close", "interrupt"
                 assert.equal(result.signal, "SIGKILL");
                 assert.equal(fs.existsSync(run.output), false);
                 execFileSync(process.execPath, [cli, ...run.convert], { env: run.env });
-                assert.equal(fs.readdirSync(run.root).length, 1, "the crash workspace must survive the next run");
+                assert.deepEqual(fs.readdirSync(run.root), [], "the next run must clear the unfinished crash workspace");
                 return;
             }
             assert.equal(result.stderr, "");

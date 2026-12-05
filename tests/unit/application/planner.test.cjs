@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { planDocuments, requirePlanParent } = require("../../../src/application/planner.js");
+const { PathRefusal, PATH_PROBLEM } = require("../../../src/core/path-refusal.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
@@ -36,7 +37,7 @@ test("an unavailable or replaced explicit parent aborts before the planner hands
     const left = () => { throw Object.assign(new Error("Lost directory"), { code: "ENOENT" }); };
     const plan = (directoryIdentity) => planDocuments(DEFAULT_SETTINGS, { images },
         { destination, timestamp, advisory: false }, { destinationNames: { inspectParent: directoryIdentity, occupied: () => false } });
-    assert.throws(() => plan(left), /destination directory could not be verified/u);
+    assert.throws(() => plan(left), /destination folder does not exist/u);
     let parent = 0;
     assert.throws(() => plan(() => String(parent += 1)), ({ issues: [issue] }) => {
         assert.equal(issue.code, "destination-changed");
@@ -63,7 +64,13 @@ test("permission and read-only errors refuse explicit destinations before probin
     ];
     for (const destination of candidates) {
         const mode = destination.kind === "file" ? "combined" : "separate";
-        for (const code of ["EACCES", "EPERM", "EROFS", "ENOENT"]) {
+        const refusals = [
+            ["EACCES", "destination-unreadable", "planning", /could not be read/u],
+            ["EPERM", "destination-unreadable", "planning", /could not be read/u],
+            ["EROFS", "destination-denied", "planning", /permission to save/u],
+            ["ENOENT", "destination-missing", "request", /does not exist/u]
+        ];
+        for (const [code, outcome, stage, wording] of refusals) {
             const nativeError = Object.assign(new Error("Native refusal"), { code });
             const names = {
                 inspectParent(directory) { assert.equal(directory, "/out/"); throw nativeError; },
@@ -74,23 +81,32 @@ test("permission and read-only errors refuse explicit destinations before probin
                 (error) => {
                     const [issue] = error.issues;
                     assert.equal(error.cause, nativeError);
-                    assert.equal(issue.stage, "planning");
-                    assert.deepEqual(issue.params, { path: "/out/" });
-                    assert.equal(issue.code, code === "ENOENT" ? "destination-unavailable" : "destination-denied");
-                    assert.match(issue.message, code === "ENOENT" ? /could not be verified/u : /does not permit/u);
+                    assert.equal(issue.stage, stage);
+                    assert.deepEqual(issue.params, { path: "/out" });
+                    assert.equal(issue.code, outcome);
+                    assert.match(issue.message, wording);
                     return true;
                 });
         }
     }
 });
 
-test("native path observation refusals remain planning issues", () => {
+test("a typed write refusal keeps every component of the destination folder", () => {
+    const destination = { kind: "directory", path: "/parent/out" };
+    const cause = new PathRefusal(PATH_PROBLEM.notWritable);
+    const destinationNames = { inspectParent() { throw cause; } };
+    assert.throws(() => planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames }), (error) =>
+        error.cause === cause && error.issues[0].code === "destination-denied" && error.issues[0].params.path === "/parent/out");
+});
+
+test("a named non-folder is an invalid request and unreadable targets are planning issues", () => {
     const destination = { kind: "file", path: "/out/result.pdf" };
-    for (const code of ["ENOTDIR", "ENAMETOOLONG", "ELOOP", "EIO"]) {
+    for (const [code, outcome, stage] of [["ENOTDIR", "destination-not-folder", "request"], ["ENAMETOOLONG", "destination-unavailable", "planning"],
+        ["ELOOP", "destination-unavailable", "planning"], ["EIO", "destination-unreadable", "planning"]]) {
         const cause = Object.assign(new Error("Native path lookup failed"), { code });
         const destinationNames = { inspectParent() { throw cause; } };
         assert.throws(() => planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames }),
-            (error) => error.cause === cause && error.issues[0].code === "destination-unavailable");
+            (error) => error.cause === cause && error.issues[0].code === outcome && error.issues[0].stage === stage);
     }
 });
 

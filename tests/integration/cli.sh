@@ -3,6 +3,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d -t ImageFilesToPDF-cli)
+WORK=$(cd "$WORK" && pwd -P)
 trap 'chmod -R u+rwX "$WORK"; rm -rf "$WORK"' EXIT
 # shellcheck source=tests/integration/lib/assert.sh
 source "$ROOT/tests/integration/lib/assert.sh"

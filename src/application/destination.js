@@ -105,7 +105,7 @@ async function claimAvailable(context, destination, checkpoint, copyCheckpoint =
             throw unconfirmedClaim(context.job.publication, { staged: context.paths.staged, original: context.facts,
                 path: context.paths.final, claimed: context.claimed, diagnostic: outcome.diagnostic });
         }
-        if (outcome.state !== "exists") { throw new OperationError(message("publicationClaimFailed", { state: outcome.state })); }
+        if (outcome.state !== "exists") { throw new OperationError(message("publicationDestinationFailed")); }
         if (context.exactFile) {
             const issue = issueMessage(ISSUE.outputExists, "publication", "outputExists", { path: destination });
             throw new OperationError(issue.message, { issues: [issue] });

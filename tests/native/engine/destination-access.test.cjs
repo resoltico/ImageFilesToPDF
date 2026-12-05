@@ -1,0 +1,55 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { destinationOperations } = require("../../../src/engine/publication.js");
+const { localFilesystem } = require("../../../src/engine/filesystem.js");
+
+test("preflight refuses a changed or unidentified destination", () => {
+    using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
+    const base = fs.realpathSync.native(area.path).replaceAll("\\", "/");
+    const route = path.join(base, "destination").replaceAll("\\", "/");
+    const { destinationNames } = destinationOperations(localFilesystem());
+    fs.writeFileSync(route, "");
+    assert.throws(() => destinationNames.inspectParent(route), { problem: "not-a-folder" });
+    fs.unlinkSync(route);
+    assert.throws(() => destinationNames.inspectParent(route), { code: "ENOENT" });
+    fs.mkdirSync(route);
+    assert.equal(destinationNames.inspectParent(route), localFilesystem().directoryIdentity(route));
+    const { destinationNames: unverified } = destinationOperations({ checked: () => ({ kind: "directory" }) });
+    assert.throws(() => unverified.inspectParent(route), /could not be verified/iu);
+    const { destinationNames: special } = destinationOperations({ checked: () => ({ kind: "other" }) });
+    assert.throws(() => special.inspectParent(route), { problem: "not-a-folder" });
+});
+
+test("preflight distinguishes a denied write probe from an I/O fault", (context) => {
+    using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
+    const base = fs.realpathSync.native(area.path).replaceAll("\\", "/");
+    const { accessSync, constants } = fs;
+    const { destinationNames } = destinationOperations(localFilesystem());
+    const denied = Object.assign(new Error("read-only volume"), { code: "EROFS" });
+    const fault = Object.assign(new Error("lost volume"), { code: "EIO" });
+    for (const [error, expected] of [[denied, { problem: "not-writable", cause: denied }], [fault, fault]]) {
+        const probe = context.mock.method(fs, "accessSync", (target, mode) => {
+            if (target === base && mode === constants.W_OK) { throw error; }
+            return accessSync(target, mode);
+        });
+        try { assert.throws(() => destinationNames.inspectParent(base), expected); }
+        finally { probe.mock.restore(); }
+    }
+});
+
+test("a staging folder cannot be published as a regular PDF", { skip: process.platform === "win32" }, () => {
+    using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
+    const base = fs.realpathSync.native(area.path);
+    const staged = path.join(base, "staged.pdf");
+    const output = path.join(base, "out.pdf");
+    fs.mkdirSync(staged, { mode: 0o700 });
+    const { publication } = destinationOperations(localFilesystem());
+    assert.equal(publication.link(staged, output).state, "unknown");
+    assert.equal(fs.statSync(staged).mode % 512, 0o700);
+    assert.equal(fs.existsSync(output), false);
+});

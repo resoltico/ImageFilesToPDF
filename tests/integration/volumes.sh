@@ -14,6 +14,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d -t ImageFilesToPDF-volumes)
+WORK=$(cd "$WORK" && pwd -P)
 VOLUME_NAME=ImageFilesToPDF-test-volume
 VOLUME="$WORK/mount-APFS"
 

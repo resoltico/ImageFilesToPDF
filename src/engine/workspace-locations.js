@@ -1,6 +1,7 @@
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
+const fs = require("node:fs");
 const { env, platform } = require("node:process");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
@@ -27,17 +28,18 @@ function posixDownloads(home) {
 async function downloadsDirectory(files, windows, home) {
     const configured = windows ? await windows.downloads() : posixDownloads(home);
     const absolute = windows ? isDriveAbsolute(configured ?? "") : typeof configured === "string" && path.posix.isAbsolute(configured);
-    const directory = absolute ? standardize(configured) : null;
-    let downloads = null;
-    if (directory) {
-        try { if (files.checked(directory).kind === "directory") { downloads = `${directory}/`; } }
-        catch (error) { if (error.code !== "ENOENT" && error.code !== "ENOTDIR") { throw error; } }
+    if (!absolute) { return null; }
+    try {
+        const directory = standardize(fs.realpathSync.native(configured));
+        return files.checked(directory).kind === "directory" ? `${directory}/` : null;
+    } catch (error) {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") { return null; }
+        throw error;
     }
-    return downloads;
 }
 
 function locations(files, windows) {
-    const home = os.homedir();
+    const home = platform === "darwin" ? fs.realpathSync.native(os.homedir()) : os.homedir();
     return { root: workspaceRoot(home), downloads: () => downloadsDirectory(files, windows, home) };
 }
 

@@ -160,9 +160,17 @@ test("a write-time collision numbers the generated PDF and preserves later separ
     execFileSync("qpdf", ["--check", saved.output], { stdio: "pipe" });
 });
 
-test("a failed exact publish retains the verified private PDF and leaves the requested entry absent", async (context) => {
+test("a late exact publish refusal recovers the verified PDF to Downloads under the intended name", { skip: process.platform === "win32" }, async (context) => {
     const { folder, image } = workArea(context);
     const intended = path.join(folder, "denied.pdf");
+    const home = path.join(folder, "home");
+    const downloads = path.join(home, "Downloads");
+    fs.mkdirSync(downloads, { recursive: true });
+    const previous = process.env.HOME;
+    process.env.HOME = home;
+    context.after(() => { process.env.HOME = previous; });
+    const mask = process.umask(0o022);
+    context.after(() => { process.umask(mask); });
     const { linkSync } = fs;
     context.mock.method(fs, "linkSync", (from, to) => {
         if (path.normalize(to) === intended) { throw Object.assign(new Error("injected denial"), { code: "EACCES" }); }
@@ -172,10 +180,9 @@ test("a failed exact publish retains the verified private PDF and leaves the req
     const [document] = receipt.documents;
     assert.equal(document.state, "recovered");
     assert.equal(path.normalize(document.intended), intended);
-    const workspace = path.dirname(document.recovery);
-    assert.match(path.basename(workspace), /^run-[A-Za-z0-9]{6}$/u);
-    assert.equal(path.extname(document.recovery), ".pdf");
+    assert.equal(document.recovery, path.join(downloads, "denied.pdf"));
+    // eslint-disable-next-line no-bitwise -- Inspect the deliverable's POSIX mode bits.
+    assert.equal(fs.statSync(document.recovery).mode & 0o777, 0o644);
     assert.ok(!fs.existsSync(intended));
     execFileSync("qpdf", ["--check", document.recovery], { stdio: "pipe" });
-    fs.rmSync(workspace, { recursive: true });
 });

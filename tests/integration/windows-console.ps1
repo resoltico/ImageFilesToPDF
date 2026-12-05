@@ -145,13 +145,9 @@ function Test-InterruptedWriter($Node, $Writer, $Helper) {
     $result = & node $Artifact machine convert --request $settings
     if ($LASTEXITCODE -ne 0) { throw 'The restarted CLI failed.' }
     $receipt = $result | ConvertFrom-Json
-    $reported = $receipt.diagnostics | Where-Object {
-        $_.code -eq 'workspace-retained' -and $_.diagnostic.path -eq $owned.FullName
-    }
-    if (-not $reported -or -not [IO.File]::Exists($guard)) { throw 'Startup failed to preserve the workspace with unconfirmed settlement.' }
-    if (-not [IO.File]::Exists($guard)) { throw 'An unacknowledged writer lost its guard.' }
-    $owned.Delete($true)
-    Write-Output 'Windows forced termination reaped the decoder. Restart retained its workspace and produced a verified receipt.'
+    $foreign = $receipt.diagnostics | Where-Object { $_.code -like 'workspace-*' }
+    if ($foreign -or [IO.Directory]::Exists($owned.FullName)) { throw 'Restart did not silently reclaim the unfinished workspace.' }
+    Write-Output 'Windows forced termination reaped the decoder. Restart reclaimed its unfinished workspace and produced a verified receipt.'
 }
 
 function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {

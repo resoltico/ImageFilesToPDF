@@ -72,10 +72,10 @@ test("an unexpected request path observation error survives as a setup fault", {
     const preload = path.join(cwd, "observation-fault.cjs");
     fs.writeFileSync(preload, `
         const fs = require("node:fs");
-        const { lstatSync } = fs;
-        fs.lstatSync = (value, ...args) => {
-            if (value === ${JSON.stringify(folder)}) { throw new TypeError("injected observation fault"); }
-            return lstatSync(value, ...args);
+        const { native } = fs.realpathSync;
+        fs.realpathSync.native = (value, ...args) => {
+            if (value === ${JSON.stringify(`${folder}/..`)}) { throw new TypeError("injected observation fault"); }
+            return native(value, ...args);
         };
     `);
     const result = spawnSync(process.execPath, ["--require", preload, artifact, "machine", "plan", "--request",

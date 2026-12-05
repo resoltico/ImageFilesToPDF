@@ -2,8 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { platform } = require("node:process");
-const { standardize, MAC_SYSTEM_ALIASES } = require("./paths.js");
+const { standardize } = require("./paths.js");
 
 const BIGINT = { bigint: true };
 const NO_INODE = 0n;
@@ -42,20 +41,8 @@ function checkedPath(file, withAncestors) {
     const ancestors = [];
     for (const part of prefixes) {
         const stats = fs.lstatSync(part, BIGINT);
-        if (stats.isDirectory()) {
-            if (withAncestors) { addAncestor(ancestors, stats); }
-        } else {
-            const macAlias = platform === "darwin" && MAC_SYSTEM_ALIASES.get(part);
-            if (!macAlias || !stats.isSymbolicLink() || fs.realpathSync.native(part) !== macAlias) {
-                return { kind: stats.isSymbolicLink() ? "link" : "unexaminable" };
-            }
-            if (withAncestors) {
-                // Include the physical directories bypassed by the system spelling.
-                const physical = pathPrefixes(macAlias).slice(1).map((native) => fs.lstatSync(native, BIGINT));
-                if (!physical.every((entry) => entry.isDirectory())) { return { kind: "unexaminable" }; }
-                physical.forEach((entry) => addAncestor(ancestors, entry));
-            }
-        }
+        if (!stats.isDirectory()) { return { kind: stats.isSymbolicLink() ? "link" : "unexaminable" }; }
+        if (withAncestors) { addAncestor(ancestors, stats); }
     }
     const stats = fs.lstatSync(leaf, BIGINT);
     return { stats, kind: kindOf(stats), prefixes, leaf, identity: identity(stats), version: entryVersion(stats), ancestors };

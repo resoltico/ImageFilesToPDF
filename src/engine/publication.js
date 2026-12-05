@@ -2,11 +2,14 @@
 const { message } = require("../core/messages.js");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
+const { platform, umask } = require("node:process");
 const { OperationError } = require("../core/errors.js");
+const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
 const { basename, dirname } = require("../core/paths.js");
 const { copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
+const DELIVERABLE_MODE = 0o666;
 
 const CLAIM_ERRORS = {
     EEXIST: "exists", EXDEV: "cross-device", ENOTSUP: "unsupported", ENOSYS: "unsupported",
@@ -38,12 +41,23 @@ function windowsLinkRefusal(from, to) {
     return id && id !== source.identity ? "exists" : "unknown";
 }
 
+function setDeliverableMode(file) {
+    // eslint-disable-next-line no-bitwise -- Open the verified staging leaf without following links.
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try {
+        if (!fs.fstatSync(fd).isFile()) { throw new OperationError(message("stagingFileOwnershipLost")); }
+        // eslint-disable-next-line no-bitwise -- A public PDF uses the process's ordinary creation mask.
+        fs.fchmodSync(fd, DELIVERABLE_MODE & ~umask());
+    } finally { fs.closeSync(fd); }
+}
+
 function linkClaim(files, windows, parents) {
     return function link(from, to) {
         parents.delete(to);
         let linking = false;
         try {
             const directory = files.directoryIdentity(dirname(to));
+            if (platform !== "win32" && !windows) { setDeliverableMode(from); }
             linking = true;
             fs.linkSync(from, to);
             parents.set(to, { directory });
@@ -67,6 +81,20 @@ function linkClaim(files, windows, parents) {
 
 function occupied(path) {
     return Boolean(fs.lstatSync(path, { throwIfNoEntry: false, bigint: true }));
+}
+
+function inspectParent(files, directory) {
+    const found = files.checked(directory);
+    if (found.kind === "file" || found.kind === "other") { throw new PathRefusal(PATH_PROBLEM.notDirectory); }
+    if (found.kind !== "directory" || !found.identity) { throw new OperationError(message("destinationDirectoryUnverified", { directory })); }
+    // eslint-disable-next-line no-bitwise -- Reading and traversing the destination are independent permissions.
+    fs.accessSync(directory, fs.constants.R_OK | fs.constants.X_OK);
+    try { fs.accessSync(directory, fs.constants.W_OK); }
+    catch (error) {
+        if (["EACCES", "EPERM", "EROFS"].includes(error.code)) { throw new PathRefusal(PATH_PROBLEM.notWritable, error); }
+        throw error;
+    }
+    return found.identity;
 }
 
 function observeMacClaim({ from, to, original, directory }, reported, files, parents) {
@@ -158,7 +186,7 @@ function destinationOperations(files, mac, windows) {
             copyBeside: copyPrivate },
         destinationNames: {
             directoryIdentity: files.directoryIdentity,
-            inspectParent: files.directoryIdentity,
+            inspectParent: (directory) => inspectParent(files, directory),
             occupied
         }
     };

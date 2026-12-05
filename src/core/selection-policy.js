@@ -12,6 +12,7 @@ const SELECTION_REASONS = Object.freeze({
     "unsupported-format": "selectionUnsupportedFormat",
     "not-a-file": "sourceUnavailable",
     "not-a-path": "selectionMissing",
+    "invalid-path-characters": "selectionInvalidCharacters",
     "ambiguous-path": "selectionAmbiguousPath",
     "unrepresentable-name": "selectionUnrepresentableName",
     "remote-url": "selectionRemoteUrl",
