@@ -69,7 +69,7 @@ test("changed settings or mode require another engine preview before Create", ()
 });
 
 test("occupied preview stays on Preview and reports the active issue", () => {
-    const { port, displays } = form({ actions: [step("choose"), step("automatic", { filename: "ignored.pdf" }), step("submit", { filename: "ignored.pdf" })], choices: [exact] });
+    const { port, displays } = form({ actions: [step("choose"), step("choose", { filename: "ignored.pdf" }), step("submit", { filename: "ignored.pdf" })], choices: [exact, automatic] });
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), [{ code: "output-exists", message: "That exact target is occupied." }]), false);
     assert.equal(displays.at(-1).label, "Preview");
@@ -92,17 +92,17 @@ test("drafts with extra fields require a new preview", () => {
     const { sameDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["sameDraft"]);
     assert.equal(sameDraft({ mode: "combined" }, { mode: "combined", quality: 82 }), false);
 });
-
 function nativeAdapter(responses) {
     const { inspectModule } = require("../ports/inspect-module.cjs");
     const { openDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["openDraft"]);
     const written = [];
-    const property = (key) => {
+    const property = (key, label = key) => {
         let current = "";
-        return Object.defineProperty({}, key, { get: () => current, set: (value) => { current = value; written.push([key, value]); } });
+        return Object.defineProperty({}, key, { get: () => current, set: (value) => { current = value; written.push([label, value]); } });
     };
     const details = property("string");
     const primary = property("title");
+    const destinationControl = property("title", "destinationTitle");
     let shown = null;
     let unchangedEdit = false;
     let committed = defaultAnswers();
@@ -112,7 +112,7 @@ function nativeAdapter(responses) {
     const fakeModal = (unused, spec) => {
         shown = spec;
         return { built: { details: { documentView: details } },
-            alert: { buttons: { objectAtIndex: (index) => { assert.equal(index, 0); return primary; } } },
+            alert: { buttons: { objectAtIndex: (index) => [primary, {}, destinationControl][index] } },
             run(changed) {
                 const response = responses.shift();
                 if (unchangedEdit) { changed({ ...defaultAnswers(), quality: "082" }); }
@@ -129,58 +129,63 @@ function nativeAdapter(responses) {
     const ns = Object.assign((value) => value, {
         NSOpenPanel: { openPanel: { runModal: 1, URL: { path: "/case" } } }, NSModalResponseOK: 1
     });
-    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, { rows: [{ key: "quality" }] }, fakeModal);
-    return { native, shown, details, primary, written, highlighting, reads, visibility,
+    const app = { displayDialog: () => ({ buttonReturned: "Save to…" }) };
+    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, { rows: [{ key: "quality" }] }, app, fakeModal);
+    return { native, shown, details, primary, destinationControl, written, highlighting, reads, visibility,
         setCommitted(answers) { committed = answers; }, enableUnchangedEdit() { unchangedEdit = true; } };
 }
 
 test("the native form adapter keeps footer actions, preview text and mode invalidation on one alert", () => {
-    const { native, shown, details, primary, visibility } = nativeAdapter([1000, 1002, 1003, 1001, 2000, -1001]);
+    const { native, shown, details, primary, destinationControl, visibility } = nativeAdapter([1000, 1002, 1001, 2000, -1001]);
     assert.deepEqual(native.choose(DEFAULT_SETTINGS, automatic), { kind: "file", folder: "/case" });
-    assert.deepEqual(shown.buttons, ["Preview", "Cancel", "Save to…", "Beside Sources"]);
+    assert.deepEqual(shown.buttons, ["Preview", "Cancel", "✓ Beside Sources"]);
     assert.deepEqual(shown.rows, [
         { key: "quality" },
         { key: "filename", kind: "text", label: "PDF filename:", value: "Images.pdf", hint: "Include .pdf." }
     ]);
     assert.equal(shown.detail, "Choose the settings and destination, then preview.");
-    const unchanged = native.show("Engine checked the exact path", "Create", undefined, { filenameVisible: true });
+    const unchanged = native.show("Engine checked the exact path", "Create", undefined, { filenameVisible: true, destinationKind: "file" });
+    assert.equal(destinationControl.title, "✓ Selected PDF");
     assert.deepEqual(visibility, [["filename", true]]);
     assert.equal(unchanged.action, "submit");
     assert.equal(unchanged.modeChanged, false);
     assert.equal(unchanged.edited, false);
     assert.equal(details.string, "Engine checked the exact path");
-    assert.equal(primary.title, "Create");
+    assert.deepEqual([primary.title, primary.enabled], ["Create", true]);
     const observed = [];
     assert.deepEqual(native.show("Review", "Create", (answers, invalidated) => {
         observed.push([answers.mode, invalidated]);
-        return { note: "The draft changed.", label: "Preview" };
-    }), { action: "choose", primary: "Preview", answers: defaultAnswers(), modeChanged: true, edited: true });
+        return { note: "The draft changed.", label: "Preview", destinationKind: "beside-sources" };
+    }, { destinationKind: "file" }), { action: "choose", primary: "Preview", answers: defaultAnswers(), modeChanged: true, edited: true });
     assert.deepEqual(observed, [["separate", true], ["combined", true]]);
     assert.equal(details.string, "The draft changed.");
-    assert.equal(native.show("", "Preview").action, "automatic");
+    assert.equal(destinationControl.title, "✓ Beside Sources");
     assert.throws(() => native.show("", "Preview"), /Stopped\./u);
     assert.throws(() => native.show("", "Preview"), /Stopped\./u);
     assert.equal(native.show("", "Preview"), null);
 });
 
 test("the native adapter forwards initial and live errors and detects a committed edit without notification", () => {
-    const { native, highlighting, reads, setCommitted } = nativeAdapter([1002, 1000]);
-    const prior = [{ field: "quality", message: "Initial quality issue." }];
+    const { native, highlighting, reads, primary, destinationControl, setCommitted } = nativeAdapter([1002, 1000]);
+    const prior = [{ key: "quality", message: "Initial quality issue." }, { code: "output-exists", message: "General issue." }];
     const current = [{ field: "mode", message: "Live mode issue." }];
-    const first = native.show("Review", "Preview", () => ({ label: "Preview", note: "Live", problems: current }),
+    const first = native.show("Review", "Preview", () => {
+        assert.equal(primary.enabled, false);
+        return { label: "Preview", note: "Live", problems: current, destinationKind: "beside-sources" };
+    },
         { problems: prior, focusInvalid: true });
     assert.equal(first.edited, true);
+    assert.equal(primary.enabled, false);
     assert.deepEqual(highlighting, [
         { problems: prior, focusInvalid: true },
         { problems: current, focusInvalid: undefined },
         { problems: current, focusInvalid: undefined }
     ]);
     setCommitted({ ...defaultAnswers(), quality: "082" });
-    const committed = native.show("Review", "Create");
+    const committed = native.show("Review", "Create", undefined, { destinationKind: "directory" });
     assert.deepEqual(reads, [false, true, false, true]);
-    assert.equal(committed.edited, true);
+    assert.deepEqual([committed.edited, destinationControl.title], [true, "✓ Selected folder"]);
 });
-
 test("feedback focuses on an invalid submit and leaves focus alone after an invalid chooser action", () => {
     const { port, feedback, choosers } = form({ actions: [
         step("choose", { quality: "900" }), step("submit", { quality: "900" }), step("submit")
@@ -193,7 +198,6 @@ test("feedback focuses on an invalid submit and leaves focus alone after an inva
     assert.deepEqual(feedback[2].problems, feedback[1].problems);
     assert.deepEqual(choosers, []);
 });
-
 test("a chooser dismissal keeps issues until the underlying draft changes", () => {
     for (const edited of [false, true]) {
         const draft = edited ? { quality: "40" } : {};
@@ -211,23 +215,23 @@ test("a chooser dismissal keeps issues until the underlying draft changes", () =
         assert.equal(displays.at(-1).note.includes(issues[0].message), !edited);
     }
 });
-
 test("a same-mode edit that preserves preview text and action does not redraw the native details", () => {
-    const { native, written, enableUnchangedEdit } = nativeAdapter([1000]);
+    const { native, primary, written, enableUnchangedEdit } = nativeAdapter([1000]);
     enableUnchangedEdit();
     const same = native.show("No change", "Create", (answers, invalidated) => {
         assert.equal(answers.quality, "082");
+        assert.equal(primary.enabled, true);
         assert.equal(invalidated, false);
-        return { note: "No change", label: "Create" };
-    });
+        return { note: "No change", label: "Create", destinationKind: "beside-sources" };
+    }, { problems: [{ code: "output-exists", message: "General issue." }] });
     assert.equal(same.modeChanged, false);
     assert.equal(same.edited, true);
-    assert.deepEqual(written, [["string", "No change"], ["title", "Create"]]);
+    assert.deepEqual(written, [["string", "No change"], ["title", "Create"], ["destinationTitle", "✓ Beside Sources"]]);
 });
 
 test("live edits invalidate preview even when settings normalize to the same value", () => {
     const first = (onEdit) => {
-        assert.deepEqual(onEdit({ ...defaultAnswers(), quality: "17" }, false, true), { label: "Preview", note: "Destination: Beside Sources", problems: undefined });
+        assert.deepEqual(onEdit({ ...defaultAnswers(), quality: "17" }, false, true), { label: "Preview", note: "Destination: Beside Sources", problems: undefined, destinationKind: "beside-sources" });
     };
     const observe = (onEdit) => {
         const check = (quality, edited = true) => onEdit({ ...defaultAnswers(), quality }, false, edited);

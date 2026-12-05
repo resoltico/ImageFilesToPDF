@@ -14,6 +14,11 @@ const { defaultAnswers } = require("./settings-model.js");
 const { encode, recallSettings } = require("./preferences.js");
 const { createMemory } = require("./preferences.js");
 
+const PREFERENCE_NOTICE = {
+    older: "settingsPreferenceOlder", unreadable: "settingsPreferenceUnreadable",
+    refused: "settingsPreferenceRefused"
+};
+
 function defaultMemory() {
     return createMemory(globalThis.ObjC, globalThis.$);
 }
@@ -119,8 +124,9 @@ function chooseSettings(app, context, injected = {}) {
     const memory = openMemory();
     try {
         const preference = recallSettings(memory);
-        if (preference.state === "unreadable" || preference.state === "refused") {
-            const summary = message("settingsPreferenceRefused");
+        const notice = PREFERENCE_NOTICE[preference.state];
+        if (notice) {
+            const summary = message(notice);
             const response = showDetails(app, { title: APP_NAME, summary, detail: "", fallbackDetail: summary, buttons: [ACTIONS.useDefaults, ACTIONS.cancel] }, bridge);
             if (response !== 0) { throw new UserCanceled(); }
         }

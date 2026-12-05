@@ -29,8 +29,16 @@ function nativeDestination(bridge, separate, draft) {
     return separate ? { kind: "directory", path } : { kind: "file", folder: path };
 }
 
+function nameDestination(app, draft, destination) {
+    const answer = app.displayDialog(message("destinationFileRequired"), {
+        withTitle: APP_NAME, defaultAnswer: draft?.filename ?? "Images.pdf", buttons: [ACTIONS.continue, ACTIONS.cancel],
+        defaultButton: ACTIONS.continue, cancelButton: ACTIONS.cancel
+    });
+    return { ...destination, filename: answer.textReturned };
+}
+
 function chooseDestination(app, settings, draft,
-    bridge = appkitBridge(globalThis.ObjC, globalThis.$)) {
+    { bridge = appkitBridge(globalThis.ObjC, globalThis.$), inlineFilename = false } = {}) {
     for (;;) {
         const buttons = [ACTIONS.besideSources, ...(bridge ? [ACTIONS.saveTo] : []), ACTIONS.cancel];
         const separate = isSeparateMode(settings);
@@ -40,14 +48,7 @@ function chooseDestination(app, settings, draft,
         if (response.buttonReturned === ACTIONS.besideSources) { return besideSources(settings.mode); }
         if (response.buttonReturned !== ACTIONS.saveTo || !bridge) { throw new UserCanceled(); }
         const destination = nativeDestination(bridge, separate, draft);
-        if (destination && !separate) {
-            const answer = app.displayDialog(message("destinationFileRequired"), {
-                withTitle: APP_NAME, defaultAnswer: draft?.filename ?? "Images.pdf", buttons: [ACTIONS.continue, ACTIONS.cancel],
-                defaultButton: ACTIONS.continue, cancelButton: ACTIONS.cancel
-            });
-            return { ...destination, filename: answer.textReturned };
-        }
-        if (destination) { return destination; }
+        if (destination) { return separate || inlineFilename ? destination : nameDestination(app, draft, destination); }
     }
 }
 
@@ -77,4 +78,4 @@ function confirmPreview(app, plan, issues, { selection, diagnostics, locale } = 
     throw new UserCanceled();
 }
 
-module.exports = { chooseDestination, confirmPreview, nativeDestination, previewText, previewIssues };
+module.exports = { chooseDestination, confirmPreview, previewText, previewIssues };

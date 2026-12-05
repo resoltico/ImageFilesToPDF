@@ -104,8 +104,8 @@ Use it
 
 Select images or folders in Finder and run Image Files to PDF. Review any items
 that cannot be included, then choose the page settings in the conversion
-form. Use Beside Sources for automatic placement or Save to… to choose an
-existing folder. In combined mode, enter the complete PDF filename in the form. Review the
+form. Open the destination control and choose Beside Sources for automatic
+placement or Save to… to choose an existing folder. In combined mode, enter the complete PDF filename in the form. Review the
 engine preview in the form, then click Create. Changes to the draft switch
 the action back to Preview. The preview and completion show repeated and
 skipped entries. An explicit filename refuses occupation. Generated names can receive numbers. The originals stay
@@ -140,8 +140,10 @@ Remove it
        defaults delete com.resoltico.ImageFilesToPDF
 
 A message that the domain does not exist means there is nothing to remove.
-Working files are normally cleaned up. Inspect any recovery or workspace location a run reported before
-removing it. Your images and their PDFs stay until you remove them.
+3. Inspect ~/Library/Application Support/Image Files to PDF. It may contain
+   workspaces, retained PDFs and cached engines from earlier versions. Copy
+   any PDFs you want to keep before deleting this folder. Your source images
+   and PDFs saved to other locations stay until you remove them.
 
 vips and pdfcpu may be used by other software. If nothing needs them, follow
 your installation method's removal instructions.

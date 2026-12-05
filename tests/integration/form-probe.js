@@ -88,10 +88,16 @@ function writePreview(alert, path) {
 }
 
 function snapshot(folder, scenario, appearance) {
-    const built = scenario.detail ? { alert: detailsAlert($, scenario) } : nativeForm(scenario);
+    const described = Object.hasOwn(scenario, "detail");
+    const built = described ? detailsAlert($, scenario) : nativeForm(scenario);
     const { alert } = built;
     alert.window.appearance = $.NSAppearance.appearanceNamed(appearance);
-    layoutDetails($, alert, [built.details ?? alert.accessoryView]);
+    const emptyDetails = described && !scenario.detail;
+    layoutDetails($, alert, built.scrolls ?? [built.details]);
+    if (emptyDetails) {
+        const detailView = alert.accessoryView;
+        requireNative(!detailView || detailView.isNil(), "An empty details view was shown.");
+    }
     const path = `${folder}/${scenario.name}-${appearance}.png`;
     const height = Number(alert.window.frame.size.height);
     try {
@@ -127,6 +133,8 @@ function scenariosFor(longPath) {
         { ...common, name: "corrections", answers: invalid, problems },
         { ...common, name: "deep-path-errors", answers: invalid, problems, context: preview(12, [longPath]) },
         { ...common, name: "many-destinations", context: preview(12, Array.from({ length: 12 }, (ignored, index) => `/Volumes/Photos${index}/`)) },
+        { name: "older-settings", title: "Image Files to PDF", summary: "Settings saved by an earlier version can't be used.",
+            detail: "", buttons: ["Use Defaults", "Cancel"] },
         ...["setup", "confirmation", "rejection", "completion"].map((name) => ({ name, title: "Image Files to PDF", summary: "Review full details.",
             detail: Array.from({ length: 100 }, (ignored, index) => `${index}: ${longPath}`).join("\n"), buttons: ["Continue", "Cancel"] }))
     ];
@@ -151,7 +159,7 @@ const SCROLL_TOLERANCE = 0.001;
 
 function checkModalScroll(appearance, initialize) {
     const restore = allowWindows($);
-    const alert = detailsAlert($, { title: "Native modal scroll check", summary: "Read full details.",
+    const { alert } = detailsAlert($, { title: "Native modal scroll check", summary: "Read full details.",
         detail: Array.from({ length: 40 }, (ignored, index) => `${index}: Generated native modal details.`).join("\n"), buttons: ["OK"] });
     alert.window.appearance = $.NSAppearance.appearanceNamed(appearance);
     const scroll = alert.accessoryView;
@@ -244,7 +252,8 @@ function checkConversionForm() {
     });
     const timer = $.NSTimer.timerWithTimeIntervalRepeatsBlock(MODAL_SCROLL_DELAY, true, callback);
     $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode);
-    const editor = conversionForm(null);
+    const selections = ["Save to…", "Cancel"];
+    const editor = conversionForm({ displayDialog: () => ({ buttonReturned: selections.shift() }) });
     try {
         const submitted = editor.present(bridge, formSpec());
         requireNative(submitted.destination.kind === "beside-sources", "Cancel changed the destination.");
@@ -263,7 +272,7 @@ function checkPreviewCopy() {
     const intended = "/case/été.pdf";
     const mixed = "/case/دفتر-אב.png";
     const detail = previewText({ settings: DEFAULT_SETTINGS, documents: [{ target: { kind: "automatic", path: intended, occupancy: "available" }, sources: [mixed] }] });
-    const alert = detailsAlert($, { title: "Preview", summary: "Review", detail, buttons: ["OK"] });
+    const { alert } = detailsAlert($, { title: "Preview", summary: "Review", detail, buttons: ["OK"] });
     const text = alert.accessoryView.documentView;
     const pasteboard = $.NSPasteboard.pasteboardWithUniqueName;
     try {
@@ -288,6 +297,7 @@ function run(input) {
     for (const mode of ["combined", "separate"]) { checkChooserCancellation(mode, String(input[0])); }
     checkConversionForm();
     checkLiveDraft(requireNative, MODAL_SCROLL_DELAY);
+    console.log("Native Preview stayed disabled for invalid fields and Return used fresh preview consent.");
     checkPreviewCopy();
     const scenarios = scenariosFor(String(input[1]));
     for (const appearance of ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"]) {

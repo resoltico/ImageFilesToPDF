@@ -70,7 +70,7 @@ test("setup failure closes every progress surface before presenting its structur
     assert.equal((await run([["/source.png"],{}])),undefined);
     const [alert]=state.alerts;
     assert.deepEqual([alert.messageText,alert.informativeText],["Image Files to PDF","Setup failed."]);
-    assert.deepEqual(alert.buttons,["OK", "Details"]);
+    assert.deepEqual(alert.buttons,["OK", "Show in Finder", "Details"]);
     assert.match(alert.accessoryView.documentView.string,/A required tool was unavailable/u);
     assert.deepEqual(events, ["closed", "result"]);
     assert.doesNotMatch(alert.accessoryView.documentView.string,/diagnostic|stack/u);
@@ -82,8 +82,8 @@ test("the production controller reviews refusals before asking settings",async (
     assert.equal((await context.run([["/source.png","/notes.txt"],{}])),undefined);
     assert.deepEqual(context.state.alerts[0].buttons,["Continue","Cancel"]);
     assert.match(context.state.alerts[0].accessoryView.documentView.string,/notes\.txt/u);
-    assert.equal(context.state.alerts[0].informativeText,"1 item in your selection cannot be included.");
-    assert.doesNotMatch(context.state.alerts[0].accessoryView.documentView.string,/in your selection cannot be included/u);
+    assert.equal(context.state.alerts[0].informativeText,"Continue with 1 image?");
+    assert.doesNotMatch(context.state.alerts[0].accessoryView.documentView.string,/Continue with/u);
     assert.equal(context.state.alerts[1].messageText,"Image Files to PDF");
     assert.ok(!context.events.includes("converted"));
 });
@@ -118,7 +118,7 @@ test("Quick Action consent precedes settings and cancellation starts no conversi
     const accepted = fixture();
     assert.equal((await accepted.run([["/source.png", "/notes.txt"], {}])), undefined);
     assert.equal(accepted.state.alerts.length, 3);
-    assert.equal(accepted.state.alerts[0].informativeText, "1 item in your selection cannot be included.");
+    assert.equal(accepted.state.alerts[0].informativeText, "Continue with 1 image?");
     assert.equal(accepted.state.alerts[1].informativeText, "Choose the page settings, then Create.");
     assert.equal(accepted.state.alerts[2].informativeText, "Created 1 PDF.");
     const canceled = fixture();

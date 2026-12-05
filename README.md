@@ -91,14 +91,14 @@ installing and removing the action.
    shortcut receives no files, it uses the current Finder selection.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder; choose **Continue** or **Cancel**.
-3. In the conversion form, choose the settings and use **Save to…** or
-   **Beside Sources**. **Save to…** opens the native folder picker. In combined
+3. In the conversion form, choose the settings and open the destination control.
+   Choose **Beside Sources** or **Save to…**, which opens the native folder picker. In combined
    mode, enter the complete PDF filename in the form. A mode change clears an
    explicit destination.
 4. Review the engine's proposed PDFs, page order, and metadata policy in the
    form. **Preview** checks the current draft. **Create** saves a draft the
    engine has previewed. Changing the draft switches the action back to
-   **Preview**. Field errors update as you edit. The preview identifies exact
+   **Preview**. Invalid fields are marked as you edit and disable Preview until corrected. The preview identifies exact
    filenames, estimated names in a selected directory, and automatic names
    that conversion can number. It also shows observed occupancy. A confirmed
    exact-name conflict requires correction. Conversion checks the final names

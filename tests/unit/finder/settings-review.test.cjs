@@ -23,9 +23,7 @@ test("selection problems are reviewed separately before any conversion", () => {
     assert.deepEqual(app.dialogs, []);
     reviewSelection(app, CONTEXT);
     assert.equal(app.dialogs[0].message,
-        "1 item in your selection cannot be included.\n\n" +
-        "Not included:\n" +
-        "locked: unreadable folder\n\nContinue with 2 images?");
+        "Continue with 2 images?\n\n1 item in your selection cannot be included.\n\nlocked: unreadable folder");
     assert.deepEqual(app.dialogs[0].options.buttons, ["Cancel", "Continue"]);
     assert.equal(app.dialogs[0].options.cancelButton, "Cancel");
     assert.deepEqual(app.commands, [], "review does not touch files");
@@ -66,9 +64,10 @@ test("each refusal names the item, its reason and the folder it is in", () => {
         { path: "", name: "https://example.com/a.png", reason: "Remote URLs are not supported." }
     ] });
     assert.equal(app.dialogs[0].message, [
+        "Continue with 1 image?",
+        "",
         "3 items in your selection cannot be included.",
         "",
-        "Not included:",
         "clip.gif: This file is not a supported format.",
         "in /Users/me/Pictures/",
         "",
@@ -76,8 +75,6 @@ test("each refusal names the item, its reason and the folder it is in", () => {
         "in /Users/me/",
         "",
         "https://example.com/a.png: Remote URLs are not supported.",
-        "",
-        "Continue with 1 image?"
     ].join("\n"));
 });
 

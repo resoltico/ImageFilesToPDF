@@ -135,5 +135,5 @@ test("the stored preference rejects duplicate grouping fields and all per-run pa
         assert.deepEqual(recallSettings({ recall: () => JSON.stringify(rejected) }), { state: "refused" });
     }
     const before = { recall: (key) => key === "lastSettings.v2" ? JSON.stringify({ ...settings, mode }) : undefined };
-    assert.deepEqual(recallSettings(before), { state: "refused" });
+    assert.deepEqual(recallSettings(before), { state: "older" });
 });

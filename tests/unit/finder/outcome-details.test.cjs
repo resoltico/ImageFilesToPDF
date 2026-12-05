@@ -257,3 +257,19 @@ test("the details text says what it is to assistive technology", () => {
     };
     showDetails({}, { title: "Details", detail: "text", buttons: ["OK"] }, bridge);
 });
+
+test("an alert with an explanation and no details has no accessory scroll view", () => {
+    const { detailsAlert } = require("../../../src/finder/quick-action/details-dialog.js");
+    const alert = { addButtonWithTitle: (title) => ({ title }) };
+    const spec = { title: "Image Files to PDF", summary: "Settings saved by an earlier version can't be used.",
+        detail: "", buttons: ["Use Defaults", "Cancel"] };
+    for (const detail of [undefined, "", "  "]) {
+        const made = detailsAlert({ NSAlert: { alloc: { init: alert } } }, { ...spec, detail });
+        assert.equal(made.alert.informativeText, "Settings saved by an earlier version can't be used.");
+        assert.equal(Object.hasOwn(made.alert, "accessoryView"), false);
+        assert.deepEqual(made.scrolls, []);
+    }
+    const app = createFakeApp();
+    assert.equal(showDetails(app, spec, null), 0);
+    assert.equal(app.dialogs[0].message, spec.summary);
+});
