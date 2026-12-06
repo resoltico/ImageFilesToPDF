@@ -125,4 +125,45 @@ test("publication cannot be journaled before a workspace is selected", async (co
     const { store, directory } = await fixture(context);
     assert.equal(store.removeWorkspace(directory).state, "removed");
     assert.throws(() => store.rememberClaim("result.pdf"), /workspace.*ownership/iu);
+    assert.throws(() => store.write(`${directory}/retain`, "{}"), /workspace.*ownership/iu);
+});
+
+test("adoption leaves a replacement untouched if it appears before recovery starts", async (context) => {
+    const { store, root, retain } = await fixture(context);
+    retain();
+    const displaced = `${root}/moved`;
+    const { lstatSync } = fs;
+    let interrupted = false;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        const observed = lstatSync(file, ...args);
+        if (!interrupted && path.basename(file).startsWith("adopt-")) {
+            interrupted = true;
+            fs.renameSync(file, displaced);
+            fs.mkdirSync(file, { mode: 0o700 });
+            fs.writeFileSync(`${file}/command-in-flight`, "new owner");
+        }
+        return observed;
+    });
+    assert.deepEqual(await store.reclaim(() => assert.fail("A replacement workspace cannot be recovered.")), []);
+    assert.ok(fs.existsSync(`${displaced}/retain`));
+    const replacement = fs.readdirSync(root).find((name) => name.startsWith("adopt-"));
+    assert.equal(fs.readFileSync(`${root}/${replacement}/command-in-flight`, "utf8"), "new owner");
+});
+
+test("a removed journal between listing and opening does not run the recovery callback", async (context) => {
+    const { store, directory, retain } = await fixture(context);
+    retain();
+    const marker = `${directory}/retain`;
+    const { readdirSync } = fs;
+    let removed = false;
+    context.mock.method(fs, "readdirSync", (file, ...args) => {
+        const names = readdirSync(file, ...args);
+        if (file === directory && !removed) {
+            removed = true;
+            fs.unlinkSync(marker);
+        }
+        return names;
+    });
+    assert.deepEqual(await store.reclaim(() => assert.fail("A removed journal cannot be recovered.")), []);
+    assert.ok(!fs.existsSync(directory));
 });

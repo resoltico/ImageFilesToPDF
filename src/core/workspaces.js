@@ -3,6 +3,14 @@ const WORKSPACE_RETENTION = "retain";
 const WORKSPACE_PREFIX = "run-";
 const WORKSPACE_SUFFIX = /^[A-Za-z0-9]{6}$/u;
 
+function retentionMarker(file) {
+    return file === "staged-0.pdf" ? WORKSPACE_RETENTION : `${WORKSPACE_RETENTION}-${file}`;
+}
+
+function isRetentionMarker(name) {
+    return name === WORKSPACE_RETENTION || /^retain-staged-\d+\.pdf$/u.test(name);
+}
+
 function isWorkspaceName(name) { return name.startsWith(WORKSPACE_PREFIX) && WORKSPACE_SUFFIX.test(name.slice(WORKSPACE_PREFIX.length)); }
 
 function validWorkspaceOwner(owner) {
@@ -10,4 +18,4 @@ function validWorkspaceOwner(owner) {
         typeof owner.started === "string" && owner.started.trim().length > 0;
 }
 
-module.exports = { WORKSPACE_RETENTION, WORKSPACE_PREFIX, isWorkspaceName, validWorkspaceOwner };
+module.exports = { WORKSPACE_RETENTION, WORKSPACE_PREFIX, retentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner };

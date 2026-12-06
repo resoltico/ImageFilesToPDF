@@ -167,9 +167,14 @@ test("a native stop after the claim is acknowledged only after commit and before
 
 test("destination staging cleanup is observed without unmaking a saved output",async ()=>{
     const {job,app}=fixture({faults: { closeStaging: new UserCanceled() }});
+    const confirmed = [];
+    job.storage.rememberPublished = (path) => confirmed.push(path);
     let calls=0;const {link} = job.publication;
     job.publication.link=(from,to)=>{calls+=1;return calls===1?{state:"cross-device"}:link(from,to);};
     assert.equal((await publishPdf(job,staged,target)).path,target);assert.ok(app.files.has(target));
+    assert.deepEqual(confirmed, [target]);
+    assert.ok(app.files.has(staged));
+    assert.equal(job.artifacts.get(staged).state, "validated");
     assert.equal(job.cleanupIssues[0].code,"canceled");
     assert.throws(()=>job.progress.phase("Next document"),/Stopped\./u);
 });

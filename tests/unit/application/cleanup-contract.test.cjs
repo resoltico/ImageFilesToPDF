@@ -79,13 +79,14 @@ test("owned cleanup combines duplicate reports while keeping unrelated issues", 
     const external = { ...cleanup, source: "/another/workspace/input-0" };
     const fault = { code: "fault", source: file, message: "Runtime failure." };
     const documents = [{ issues: [cleanup, external] }];
-    const issues = [cleanup, fault];
+    const another = { ...cleanup, source: `${job.workspace}/input-1` };
+    const issues = [cleanup, fault, another];
     job.progress.diagnostics.push(cleanup);
     aggregateWorkspaceCleanup(job, documents, issues);
     assert.deepEqual(documents[0].issues, [external]);
     assert.deepEqual(issues, [fault]);
     assert.deepEqual(job.progress.diagnostics, [{
         kind: "workspace-cleanup", message: "Some workspace files could not be removed.",
-        problems: [{ path: file, message: cleanup.message }]
+        problems: [{ path: file, message: cleanup.message }, { path: another.source, message: cleanup.message }]
     }]);
 });

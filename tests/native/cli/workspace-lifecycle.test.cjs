@@ -142,3 +142,26 @@ test("a confirmed earlier save resumes staging cleanup without publishing a dupl
     assert.deepEqual(fs.readdirSync(workspaces), []);
     assert.ok(!fs.existsSync(staging));
 });
+
+test("an interrupted workspace can hold and recover multiple verified PDFs independently", { skip: !POSIX }, (context) => {
+    const { root, downloads, workspaces, run } = fixture(context);
+    const album = path.join(root, "photos");
+    fs.mkdirSync(album);
+    fs.rmdirSync(downloads);
+    for (const name of ["first.jpg", "second.jpg"]) { fs.copyFileSync(image, path.join(album, name)); }
+    const before = run(["--beside-sources", "--mode", "separate", album], {
+        fault: "refuse-destination", final: `${album}/`
+    });
+    assert.equal(before.status, 1, before.stdout + before.stderr);
+    const [prior] = fs.readdirSync(workspaces);
+    assert.ok(prior);
+    for (const file of ["staged-0.pdf", "staged-1.pdf"]) {
+        execFileSync("qpdf", ["--check", path.join(workspaces, prior, file)], { stdio: "pipe" });
+    }
+    fs.mkdirSync(downloads);
+    const next = run(["--output", path.join(root, "new.pdf"), image]);
+    assert.equal(next.status, 0, next.stdout + next.stderr);
+    assert.deepEqual(fs.readdirSync(downloads).sort(), ["first.pdf", "second.pdf"]);
+    assert.equal(next.stdout.split("Recovered from an interrupted earlier run").length, 3);
+    assert.deepEqual(fs.readdirSync(workspaces), []);
+});

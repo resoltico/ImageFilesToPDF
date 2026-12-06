@@ -5,7 +5,7 @@ const { keep } = require("../../../src/application/recovery.js");
 const { requireOriginal, confirmClaim } = require("../../../src/application/publication-name.js");
 const { OperationError } = require("../../../src/core/errors.js");
 
-const staged = "/private/staged.pdf";
+const staged = "/private/staged-0.pdf";
 const destination = "/output/photo.pdf";
 const download = "/downloads/photo.pdf";
 const original = { identity: "device:inode", size: 128 };
@@ -226,6 +226,8 @@ test("cross-volume recovery preserves a confirmed Downloads path and includes st
     assert.equal(result.recovery, download);
     assert.deepEqual(result.issues, [publicationIssue, issue]);
     assert.equal(cleanups, 1);
+    assert.equal(job.artifacts.get(staged).state, "validated");
+    assert.ok(files.has(staged));
 });
 
 

@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { destinationOperations } = require("../../../src/engine/publication.js");
+const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { readJournal, rememberStaging, updateJournal, writeNew } = require("../../../src/engine/workspace-journal.js");
 
 function fixture(directory) {
@@ -18,12 +20,12 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const directory = scratch.path;
     const file = path.join(directory, "retain");
     const valid = fixture(directory);
-    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc"), owned: "1:50" };
+    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), owned: "1:50" };
     assert.equal(readJournal(directory), null);
     for (const change of [
         null, { version: 2 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
-        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { staging: undefined }, { staging: [null] },
+        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { recoveryClaim: "relative.pdf" }, { staging: undefined }, { staging: [null] },
         { staging: [{ directory: "relative", owned: "1:50" }] },
         { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50" }] },
         { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] }
@@ -33,7 +35,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     }
     fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
     assert.throws(() => readJournal(directory), /recovery record/u);
-    const saved = { ...valid, claim: valid.intended, staging: [{ ...staging, fileIdentity: "1:51" }] };
+    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, staging: [{ ...staging, fileIdentity: "1:51" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));
@@ -66,8 +68,15 @@ test("recovery records never accept a linked marker and a failed replacement lea
         assert.deepEqual(readJournal(directory), valid);
         assert.deepEqual(fs.readdirSync(directory), ["retain"]);
     } finally { restore.mock.restore(); }
-    const area = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc"), owned: "" };
+    const area = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), owned: "" };
     updateJournal(directory, (record) => rememberStaging(record, area));
     updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50" }));
     assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50" }]);
+});
+
+test("a recorded staging directory that was already removed needs no cleanup", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
+    assert.deepEqual(operations.recoverStaging(area), []);
 });

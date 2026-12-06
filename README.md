@@ -212,10 +212,10 @@ When a save fails, the engine attempts verified recovery in Downloads under the
 intended name. If that name is taken, the engine adds a number and shortens the
 stem if needed to fit. If Downloads is unavailable, the
 verified PDF can stay in the private workspace. Stop before a claim and
-unconfirmed publication can also keep private files. When a later conversion
-recovers a PDF from an interrupted run, completion names the recovered file
-and any possible earlier public copy. Completion shows the real
-recovery location or explains what could not be confirmed. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
+unconfirmed publication can also keep private files. Completion shows the
+recovery location or explains what could not be confirmed. When a later
+conversion recovers an interrupted PDF, completion also names any possible
+earlier public copy. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
 

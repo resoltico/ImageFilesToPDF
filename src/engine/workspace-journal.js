@@ -5,7 +5,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
-const { WORKSPACE_RETENTION } = require("../core/workspaces.js");
+const { WORKSPACE_RETENTION, retentionMarker } = require("../core/workspaces.js");
 const { basename } = require("../core/paths.js");
 const { BIGINT } = require("./path-observation.js");
 
@@ -26,21 +26,24 @@ function parseJournal(text) {
     catch (error) { throw new OperationError(message("workspaceJournalUnreadable"), { cause: error }); }
 }
 
-function readJournal(directory) {
-    const file = `${directory}/${WORKSPACE_RETENTION}`;
+function validJournal(value, marker) {
+    return !(value?.version !== 1 || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
+        !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
+        !(value.claim === null || absolute(value.claim)) ||
+        (value.published !== undefined && !absolute(value.published)) ||
+        (value.recoveryClaim !== undefined && !absolute(value.recoveryClaim)) ||
+        !Array.isArray(value.staging) || !value.staging.every(validStaging));
+}
+
+function readJournal(directory, marker = WORKSPACE_RETENTION) {
+    const file = `${directory}/${marker}`;
     const stat = fs.lstatSync(file, { ...BIGINT, throwIfNoEntry: false });
     if (!stat) { return null; }
     if (!stat.isFile() || stat.nlink !== SINGLE_LINK || stat.size > JOURNAL_LIMIT) {
         throw new OperationError(message("workspaceJournalUnreadable"));
     }
     const value = parseJournal(fs.readFileSync(file, "utf8"));
-    if (value?.version !== 1 || typeof value.file !== "string" || !PDF_NAME.test(value.file) ||
-        !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
-        !(value.claim === null || absolute(value.claim)) ||
-        (value.published !== undefined && !absolute(value.published)) ||
-        !Array.isArray(value.staging) || !value.staging.every(validStaging)) {
-        throw new OperationError(message("workspaceJournalUnreadable"));
-    }
+    if (!validJournal(value, marker)) { throw new OperationError(message("workspaceJournalUnreadable")); }
     return value;
 }
 
@@ -50,12 +53,12 @@ function writeNew(file, text) {
     finally { fs.closeSync(fd); }
 }
 
-function updateJournal(directory, change) {
+function updateJournal(directory, change, marker = WORKSPACE_RETENTION) {
     if (!directory) { throw new OperationError(message("workspaceOwnershipUnknown")); }
-    const record = readJournal(directory);
+    const record = readJournal(directory, marker);
     if (!record) { throw new OperationError(message("workspaceJournalUnreadable")); }
     const next = JSON.stringify(change(record));
-    const file = `${directory}/${WORKSPACE_RETENTION}`;
+    const file = `${directory}/${marker}`;
     const pending = `${file}.${randomUUID()}`;
     writeNew(pending, next);
     try { fs.renameSync(pending, file); }

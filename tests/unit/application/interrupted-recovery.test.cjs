@@ -17,9 +17,9 @@ const journal = { file: "staged-0.pdf", intended: target, pages: 2, claim: targe
 
 function fixture(error) {
     const files = new Map([[staged, facts]]);
-    const claims = [];
+    const claims = [], publications = [];
     const storage = {
-        downloads: () => "/downloads/", rememberPublished: () => undefined, entries: () => ["retain"], remove: () => undefined,
+        downloads: () => "/downloads/", rememberPublished: (path) => publications.push(path), entries: () => ["retain"], remove: () => undefined,
         rememberClaim(path, recovery) { claims.push([path, recovery]); }
     };
     const job = {
@@ -39,21 +39,22 @@ function fixture(error) {
         },
         storage
     };
-    return { job, claims, files };
+    return { job, claims, files, publications };
 }
 
 test("a revalidated interrupted candidate uses the Downloads claim and keeps possible publication information", async () => {
-    const { job, claims, files } = fixture();
+    const { job, claims, files, publications } = fixture();
     const recovery = await recoverInterrupted(job, workspace, journal);
     assert.deepEqual(recovery, { release: true,
         diagnostics: [{ kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: target }] });
     assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
+    assert.deepEqual(publications, ["/downloads/out.pdf"]);
     assert.equal(files.has(staged), false);
     assert.equal(files.get("/downloads/out.pdf"), facts);
-    const text = reportSections(runOutcome([], [], [], recovery.diagnostics))
+    const text = reportSections(runOutcome([], [], [], [...recovery.diagnostics, { kind: "workspace-cleanup", path: "/debug" }]))
         .map(({ text: value }) => value).join("\n");
-    assert.match(text, /Recovered from an interrupted earlier run: \/downloads\/out\.pdf/u);
-    assert.match(text, /An earlier publication may also have left a copy at \/photos\/out\.pdf\./u);
+    assert.match(text, /Recovered from an interrupted earlier run: \/downloads\/out\.pdf\nAn earlier publication may also have left a copy at \/photos\/out\.pdf\./u);
+    assert.doesNotMatch(text, /\/debug/u);
 });
 
 test("interrupted recovery distinguishes an unknown name, failed cleanup and unavailable Downloads", async () => {
@@ -75,7 +76,7 @@ test("interrupted recovery distinguishes an unknown name, failed cleanup and una
 test("interrupted recovery discards invalid bytes, but retains unverified candidates after Stop or faults", async () => {
     assert.deepEqual(await recoverInterrupted(fixture(new OperationError("Invalid PDF.")).job, workspace, journal),
         { release: true, diagnostics: [] });
-    const timeout = new OperationError("Timed out.", { issues: [{ code: "native-timeout" }] });
+    const timeout = new OperationError("Timed out.", { issues: [{ code: "native-timeout" }, { code: "cleanup" }] });
     for (const error of [new UserCanceled(), new TypeError("Validator fault."), timeout]) {
         await assert.rejects(() => recoverInterrupted(fixture(error).job, workspace, journal), error);
     }
@@ -98,4 +99,23 @@ test("conversion passes storage recovery the same page validator before opening 
     }));
     assert.equal(invoked, true);
     assert.equal(outcome.state, "complete");
+});
+
+test("recovery keeps an independent native claim-close fault in the adopted diagnostics", async () => {
+    const { job } = fixture();
+    const { link } = job.publication;
+    job.publication.link = (from, to) => ({
+        ...link(from, to), close() { throw new OperationError("Could not close the verified claim."); }
+    });
+    const recovery = await recoverInterrupted(job, workspace, journal);
+    assert.deepEqual(recovery.diagnostics.map(({ kind, message }) => [kind, message]),
+        [["interrupted-recovery", undefined], [undefined, "Could not close the verified claim."]]);
+});
+
+test("an interrupted fallback save reports its possible public claim when there is no original claim", async () => {
+    const { job } = fixture();
+    const result = await recoverInterrupted(job, workspace, { ...journal, claim: null, recoveryClaim: "/downloads/earlier.pdf" });
+    assert.deepEqual(result.diagnostics, [{
+        kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: "/downloads/earlier.pdf"
+    }]);
 });

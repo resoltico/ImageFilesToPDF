@@ -115,11 +115,22 @@ function pauseAdoption() {
     };
 }
 
+function refuseDestination() {
+    const { linkSync } = fs;
+    fs.linkSync = (from, to) => {
+        if (to.startsWith(process.env.IFTP_TEST_FINAL)) {
+            throw Object.assign(new Error("Blocked output folder."), { code: "EACCES" });
+        }
+        return linkSync(from, to);
+    };
+}
+
 const FAULTS = {
     "stop-before-writer": stopBeforeWriter,
     "crash-after-destination-staging": crashAfterDestinationStaging,
     "pause-adoption": pauseAdoption,
     "staging-cleanup-fails": failStagingCleanup,
+    "refuse-destination": refuseDestination,
     "link-unsupported": unsupportedLinks,
     "exclusive-rename-unsupported": unsupportedRename,
     "executable-stat-fails"() {

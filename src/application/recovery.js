@@ -96,10 +96,12 @@ async function recoverInterrupted(job, workspace, journal) {
     const artifacts = new Map([[staged, { path: staged, state: "validated", verified }]]);
     const adopted = { ...job, workspace, artifacts, cleanupIssues: [] };
     const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified });
-    if (recovery.path === staged) { return { release: false, diagnostics: recovery.issues }; }
+    const diagnostics = [...recovery.issues, ...adopted.cleanupIssues];
+    if (recovery.path === staged) { return { release: false, diagnostics }; }
+    const possibleCopy = journal.claim ?? journal.recoveryClaim;
     const diagnostic = { kind: "interrupted-recovery", path: recovery.path,
-        ...(journal.claim ? { possibleCopy: journal.claim } : {}) };
-    return { release: true, diagnostics: [diagnostic, ...recovery.issues] };
+        ...(possibleCopy ? { possibleCopy } : {}) };
+    return { release: true, diagnostics: [diagnostic, ...diagnostics] };
 }
 
 module.exports = { keep, recoverInterrupted };

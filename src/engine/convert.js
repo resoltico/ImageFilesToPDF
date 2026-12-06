@@ -27,7 +27,7 @@ async function closePdf(handle, error) {
     catch (cause) {
         const issue = issueMessage(ISSUE.writer, "writing", "pdfCloseUnconfirmed");
         const issues = [...(error ? issuesOf(error, "writing") : []), { ...issue, diagnostic: { message: cause.message } }];
-        throw new IssueError(issue.message, { cause, issues });
+        throw Object.assign(new IssueError(issue.message, { cause, issues }), { settlement: "uncertain" });
     }
     return { error };
 }
