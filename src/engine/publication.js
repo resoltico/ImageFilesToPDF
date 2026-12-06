@@ -29,6 +29,18 @@ function facts(file) {
     catch (error) { if (error.code === "ENOENT" || error.code === "ENOTDIR") { return UNKNOWN_FILE; } throw error; }
 }
 
+function recoveryFacts(file) {
+    try { return pdfFacts(file); }
+    catch (error) {
+        const problem = nativePathProblem(error);
+        if (problem === PATH_PROBLEM.missing) { return null; }
+        if (!problem) { throw error; }
+        throw new OperationError(message("interruptedValidationDeferred"), {
+            cause: error, diagnostic: { path: file, code: error.code, message: error.message }
+        });
+    }
+}
+
 function cleanupIssue(error, path) {
     return { ...issueMessage(ISSUE.cleanup, "cleanup", "stagingCleanupFailed"), diagnostic: { path, message: error.message } };
 }
@@ -211,7 +223,7 @@ function destinationOperations(files, mac, windows) {
         parents.set(file, { directory, held });
     }) : macClaim(files, mac, parents);
     return {
-        publication: { facts, link, actualPath, exclusiveCreate: exclusiveCreateClaim(files.directoryIdentity, actualPath), ...(windows || mac ? { rename: exclusiveRename } : {}) },
+        publication: { facts, recoveryFacts, link, actualPath, exclusiveCreate: exclusiveCreateClaim(files.directoryIdentity, actualPath), ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: { stagingArea, openStaging, closeStaging, recoverStaging,
             async copyBeside(...args) {
                 try { return await copyPrivate(...args); }

@@ -98,3 +98,25 @@ test("unavailable staging observations report cleanup without concealing an unex
     fault = new TypeError("Invalid filesystem call.");
     assert.throws(() => operations.recoverStaging(area), fault);
 });
+
+test("private recovery lookup distinguishes absence, operational failure and an unexpected fault", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const { publication } = destinationOperations(localFilesystem());
+    const candidate = path.join(scratch.path, "staged-0.pdf");
+    assert.equal(publication.recoveryFacts(candidate), null);
+    fs.writeFileSync(candidate, "PDF fixture");
+    assert.equal(publication.recoveryFacts(candidate).size, 11);
+    const { lstatSync } = fs;
+    let fault = Object.assign(new Error("Cannot read the candidate entry."), { code: "EIO" });
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (file === candidate) { throw fault; }
+        return lstatSync(file, ...args);
+    });
+    assert.throws(() => publication.recoveryFacts(candidate), (error) => {
+        assert.equal(error.message, "An interrupted PDF could not be verified and remains in private storage.");
+        assert.deepEqual(error.diagnostic, { path: candidate, code: "EIO", message: fault.message });
+        return true;
+    });
+    fault = new TypeError("Invalid candidate lookup.");
+    assert.throws(() => publication.recoveryFacts(candidate), (error) => error === fault);
+});

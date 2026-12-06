@@ -23,11 +23,9 @@ async function verifyEveryPageArrived(job, stagedPath, expected) {
     }
 }
 
-function requireCandidate(job, staged, expected) {
-    try {
-        if (matchesArtifact(job.publication.facts(staged), expected)) { return; }
-    } catch (error) { throw new Error(message("pdfCandidateChanged"), { cause: error }); }
-    throw new Error(message("pdfCandidateChanged"));
+function observeStagedPdf(publication, staged) {
+    try { return publication.facts(staged); }
+    catch (error) { throw new Error(message("pdfCandidateChanged"), { cause: error }); }
 }
 
 async function inspectWithoutChange(inspect, confirm) {
@@ -35,7 +33,8 @@ async function inspectWithoutChange(inspect, confirm) {
     catch (error) {
         try { confirm(); }
         catch (failure) {
-            throw new IssueError(failure.message, { cause: error,
+            const Failure = failure instanceof OperationError ? OperationError : IssueError;
+            throw new Failure(failure.message, { cause: error,
                 issues: [...issuesOf(failure, "validation"), ...issuesOf(error, "validation")] });
         }
         throw error;
@@ -43,11 +42,12 @@ async function inspectWithoutChange(inspect, confirm) {
     confirm();
 }
 
-async function validatePdf(job, stagedPath, expected) {
-    job.operations.verifyFile(stagedPath, message("artifactPartialPdf"));
-    const verified = { ...job.publication.facts(stagedPath) };
+async function validateObservedPdf(job, stagedPath, expected, { observed, observe }) {
+    const verified = { ...observed };
     if (!matchesArtifact(verified, verified)) { throw new Error(message("pdfCandidateChanged")); }
-    const confirm = () => requireCandidate(job, stagedPath, verified);
+    const confirm = () => {
+        if (!matchesArtifact(observe(), verified)) { throw new Error(message("pdfCandidateChanged")); }
+    };
     await inspectWithoutChange(() => verifyEveryPageArrived(job, stagedPath, expected), confirm);
     job.progress.phase("progressValidatingPdf");
     confirm();
@@ -55,4 +55,10 @@ async function validatePdf(job, stagedPath, expected) {
     return verified;
 }
 
-module.exports = { validatePdf };
+async function validatePdf(job, stagedPath, expected) {
+    job.operations.verifyFile(stagedPath, message("artifactPartialPdf"));
+    return await validateObservedPdf(job, stagedPath, expected, { observed: job.publication.facts(stagedPath),
+        observe: () => observeStagedPdf(job.publication, stagedPath) });
+}
+
+module.exports = { validatePdf, validateObservedPdf };

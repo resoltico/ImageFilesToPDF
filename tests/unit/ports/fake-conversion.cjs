@@ -185,7 +185,7 @@ function createConversionFixture(options = {}) {
         files.set(to, files.get(from));
         return { state: "created" };
     }
-    const publication = { facts, actualPath: (path) => path, link, rename(from, to) {
+    const publication = { facts, recoveryFacts: (path) => files.get(path) ?? null, actualPath: (path) => path, link, rename(from, to) {
             const result = link(from, to);
             if (result.state === "created") { files.delete(from); }
             return result;

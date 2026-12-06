@@ -25,7 +25,7 @@
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
 - Save PDFs on writable FAT32 and exFAT volumes, including when staging creation or writing is refused. Plans distinguish read-only volumes from permission failures.
 - Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers. Stop before a claim keeps a private PDF. Late Stop keeps the Finder receipt.
-- Recover verified PDFs despite unresolved staging cleanup. Discard conclusively invalid PDFs and retain candidates after operational verification failures.
+- Recover verified PDFs despite unresolved staging cleanup. Drop missing or corrupt candidates, and keep unreadable candidates for retry while new conversions continue.
 - Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.

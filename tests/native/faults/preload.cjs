@@ -143,6 +143,17 @@ function refuseOldStageInspection() {
     };
 }
 
+function refusePrivateCandidateLookup() {
+    const { lstatSync } = fs;
+    fs.lstatSync = (file, ...args) => {
+        if (typeof file === "string" && /\/adopt-[^/]+\/staged-0\.pdf$/u.test(file)) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+            throw Object.assign(new Error("Injected private candidate lookup I/O error."), { code: "EIO" });
+        }
+        return lstatSync(file, ...args);
+    };
+}
+
 function failStagingCleanup() {
     const { linkSync, rmdirSync } = fs;
     fs.linkSync = (from, to) => {
@@ -192,6 +203,7 @@ const FAULTS = {
     "deny-staging-open": () => denyStagingCopy(false),
     "deny-staging-write": () => denyStagingCopy(true),
     "refuse-old-stage-inspection": refuseOldStageInspection,
+    "refuse-private-candidate-lookup": refusePrivateCandidateLookup,
     "pause-adoption": pauseAdoption,
     "staging-cleanup-fails": failStagingCleanup,
     "refuse-destination": refuseDestination,

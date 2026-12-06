@@ -218,8 +218,8 @@ unconfirmed publication can also keep private files. Completion shows the
 recovery location or explains what could not be confirmed. When a later
 conversion recovers an interrupted PDF, completion names any possible earlier
 public copy and reports staging entries that could not be safely removed. It
-discards a conclusively invalid private PDF and keeps a PDF it cannot verify for
-a later retry. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
+discards a conclusively invalid private PDF. If a private PDF cannot be read or
+verified, recovery defers it and the new conversion continues. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
 

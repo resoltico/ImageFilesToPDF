@@ -8,7 +8,7 @@ const { ISSUE, issuesOf, failureIssues, hasFatalIssue } = require("../core/outco
 const { IssueError, OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { recoveryDestination } = require("../core/artifacts.js");
 const { claimAvailable } = require("./destination.js");
-const { validatePdf } = require("./staging.js");
+const { validateObservedPdf } = require("./staging.js");
 const { INVALID_PDF } = require("../core/pdf-validation.js");
 
 // Remove the private staging copy and its directory after a settled claim.
@@ -80,9 +80,11 @@ async function keep(job, paths, outcome) {
 
 async function inspectInterrupted(job, staged, pages) {
     try {
-        const observed = job.publication.facts(staged);
+        const observe = () => job.publication.recoveryFacts(staged);
+        const observed = observe();
+        if (observed === null) { return { kind: "absent" }; }
         if (observed.identity && observed.size === 0) { return { kind: "invalid" }; }
-        return { kind: "valid", verified: await validatePdf(job, staged, pages) };
+        return { verified: await validateObservedPdf(job, staged, pages, { observed, observe }) };
     } catch (error) {
         if (!(error instanceof OperationError) || isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
         if (error.evidence === INVALID_PDF) { return { kind: "invalid" }; }
@@ -105,13 +107,13 @@ async function recoverInterrupted(job, workspace, journal) {
     if (journal.published) { return { release: !retainJournal, diagnostics }; }
     const staged = `${workspace}/${journal.file}`;
     if (journal.discarded) { return discardCandidate(job, staged, diagnostics, retainJournal); }
-    const candidate = await inspectInterrupted(job, staged, journal.pages);
-    if (candidate.kind === "deferred") { return { release: false, diagnostics: [...diagnostics, candidate.diagnostic] }; }
-    if (candidate.kind === "invalid") {
+    const { kind, diagnostic: deferred, verified } = await inspectInterrupted(job, staged, journal.pages);
+    if (kind === "absent") { return { release: !retainJournal, diagnostics }; }
+    if (kind === "deferred") { return { release: false, diagnostics: [...diagnostics, deferred] }; }
+    if (kind === "invalid") {
         job.storage.rememberDiscarded();
         return discardCandidate(job, staged, diagnostics, retainJournal);
     }
-    const { verified } = candidate;
     const artifacts = new Map([[staged, { path: staged, state: "validated", verified }]]);
     const adopted = { ...job, workspace, artifacts, cleanupIssues: [] };
     const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified }, retainJournal);

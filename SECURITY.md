@@ -118,8 +118,9 @@ can proceed when staging ownership or removal cannot be confirmed. The engine
 preserves those entries and records confirmed recovery before releasing its
 private copy. The journal records conclusive invalidity before the private file
 is discarded, so a later run can retry cleanup without revalidating it. A
-validator that cannot complete leaves the private file eligible for retry.
-Recovery preserves any possible public copy.
+lookup or validation failure leaves the private file eligible for retry while
+new conversions continue. Confirmed absence retires the record once its staging
+entries are clear. Recovery preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts

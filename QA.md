@@ -374,8 +374,10 @@ identity. Native controls cancel before dispatch and kill the engine after
 destination staging opens, including before its identity is recorded. Tests verify
 that an unverified stage remains intact, a valid PDF reaches Downloads once, and
 cleanup status is reported, including after a staging lookup I/O error. Tests
-check that a conclusively invalid PDF is discarded once and that a valid PDF
-is retained after an operational validator failure. Recovery tests distinguish one adopter from
+check a broken PDF header and page tree, a missing candidate with pending
+staging, and a valid candidate deferred after an operational lookup or validator
+failure. The lookup control verifies that new PDFs are saved during the fault
+and the earlier PDF is recovered once after the fault clears. Recovery tests distinguish one adopter from
 concurrent conversions and verify that each retained PDF has its own record. Native tests verify recovery after a late
 exact-file collision with free and occupied at-limit Downloads names, including
 a multibyte boundary. The engine keeps verified private work when Downloads is absent.

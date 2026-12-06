@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { recoverInterrupted } = require("../../../src/application/recovery.js");
 const { invalidPdf } = require("../../../src/core/pdf-validation.js");
-const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
+const { IssueError, OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { runOutcome } = require("../../../src/core/outcomes.js");
 const { reportSections } = require("../../../src/core/run-report.js");
 const { execute } = require("../../../src/application/workflow.js");
@@ -26,7 +26,7 @@ function fixture(error) {
     };
     const job = {
         operations: {
-            recoverStaging: () => [{ code: "cleanup" }], verifyFile: () => undefined, checkpoint: () => undefined,
+            recoverStaging: () => [{ code: "cleanup" }], checkpoint: () => undefined,
             removeFile(path) { files.delete(path); return { state: "removed" }; }
         },
         progress: { phase: () => undefined },
@@ -35,7 +35,7 @@ function fixture(error) {
             validate() { if (error) { throw error; } }
         },
         publication: {
-            facts: (path) => files.get(path) ?? {},
+            facts: (path) => files.get(path) ?? {}, recoveryFacts: (path) => files.get(path) ?? null,
             link(from, to) { files.set(to, files.get(from)); return { state: "created" }; },
             actualPath: (path) => path
         },
@@ -75,7 +75,8 @@ test("interrupted recovery discards invalid bytes, but retains unverified candid
     assert.deepEqual(await recoverInterrupted(fixture(invalidPdf("pdfStructureInvalid")).job, workspace, journal),
         { release: true, diagnostics: [] });
     const timeout = new OperationError("Timed out.", { issues: [{ code: "native-timeout" }, { code: "cleanup" }] });
-    for (const error of [new UserCanceled(), new TypeError("Validator fault."), timeout]) {
+    const unexpected = new IssueError("Unexpected error with a nonfatal issue.", { issues: [{ code: "operation" }] });
+    for (const error of [new UserCanceled(), new TypeError("Validator fault."), timeout, unexpected]) {
         await assert.rejects(() => recoverInterrupted(fixture(error).job, workspace, journal), error);
     }
 });
@@ -83,6 +84,7 @@ test("interrupted recovery discards invalid bytes, but retains unverified candid
 test("conversion passes storage recovery the same page validator before opening its new workspace", async () => {
     const { app, caps, operations } = exactFixture();
     let invoked = false;
+    app.files.set(staged, { identity: "prior-pdf", size: 12, pages: 2 });
     const outcome = await execute({
         settings, inputItems: ["/page2.png"], destination: { kind: "file", path: "/output/exact.pdf" }
     }, workflowOptions(app, {
@@ -90,8 +92,10 @@ test("conversion passes storage recovery the same page validator before opening 
         async reclaim(storage, recover) {
             assert.equal(storage, app.storage);
             const result = await recover(workspace, journal);
-            assert.equal(result.release, false);
-            assert.equal(result.diagnostics[0].kind, "interrupted-validation-deferred");
+            assert.equal(result.release, true);
+            assert.equal(result.diagnostics[0].kind, "interrupted-recovery");
+            assert.deepEqual(app.commands.filter(([, verb]) => ["info", "validate"].includes(verb)).map(([, verb]) => verb),
+                ["info", "validate"]);
             invoked = true;
             return [];
         }
@@ -170,8 +174,8 @@ test("operational validator failures retain the candidate for retry and render a
     const result = await recoverInterrupted(job, workspace, journal);
     assert.equal(result.release, false);
     assert.deepEqual([files.has(staged), discarded, claims], [true, [], []]);
-    assert.deepEqual(result.diagnostics.map(({ kind, issues }) => [kind, issues[0].diagnostic.message]),
-        [["interrupted-validation-deferred", "private I/O detail"]]);
+    assert.deepEqual(result.diagnostics.map(({ kind, issues }) => [kind, issues[0].stage, issues[0].diagnostic.message]),
+        [["interrupted-validation-deferred", "recovery", "private I/O detail"]]);
     const sections = reportSections(runOutcome([], [], [], result.diagnostics));
     assert.equal(sections.at(-1).text, "An interrupted PDF could not be verified and remains in private storage.");
     job.conversion.validate = () => undefined;
@@ -199,4 +203,30 @@ test("an observed empty PDF is conclusively invalid", async () => {
     assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: true, diagnostics: [] });
     assert.equal(files.has(staged), false);
     assert.deepEqual(discarded, [true]);
+});
+
+test("a missing candidate needs no validation or removal and retains only unresolved staging", async () => {
+    const { job, files, discarded, claims } = fixture();
+    files.delete(staged);
+    job.conversion.pageCount = () => assert.fail("An absent candidate must not be validated.");
+    job.operations.removeFile = () => assert.fail("There is no candidate to remove.");
+    assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, staging: [{}] }), {
+        release: false, diagnostics: [{ kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] }]
+    });
+    assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: true, diagnostics: [] });
+    assert.deepEqual([discarded, claims], [[], []]);
+});
+
+test("an operational recheck failure cannot authorize discard even when the parser rejects the PDF", async () => {
+    const { job, files, discarded, claims } = fixture();
+    const unavailable = new OperationError("Candidate lookup failed.", { diagnostic: { message: "I/O error" } });
+    job.conversion.pageCount = () => {
+        job.publication.recoveryFacts = () => { throw unavailable; };
+        throw invalidPdf("pdfStructureInvalid");
+    };
+    const result = await recoverInterrupted(job, workspace, journal);
+    assert.equal(result.release, false);
+    assert.deepEqual(result.diagnostics.map(({ kind, issues }) => [kind, issues.map(({ message }) => message)]),
+        [["interrupted-validation-deferred", ["Candidate lookup failed.", "The private PDF has invalid structure."]]]);
+    assert.deepEqual([files.has(staged), discarded, claims], [true, [], []]);
 });

@@ -38,6 +38,11 @@ test("pdfcpu parser refusals identify invalid bytes while operational failures r
     const cases = [
         [1, "info: prepare PDF context: read context: xref table: no header version available", "invalid-pdf"],
         [1, "validate /private/previous.pdf: read context: root version: missing root dict", "invalid-pdf"],
+        [1, "info: prepare PDF context: validation error (obj#:2): catalog: pages: page tree root: cannot dereference page node", "invalid-pdf"],
+        [1, "validate /private/previous.pdf: validation error (obj#:12) (try --mode=relaxed): catalog: pages: page tree root: cannot dereference page node", "invalid-pdf"],
+        [1, "info: prepare PDF context: validation error (obj#:2): input/output error", undefined],
+        [1, "info: prepare PDF context: validation error (obj#:2): catalog: pages: page tree root: cannot dereference page node: input/output error", undefined],
+        [1, "info: prepare PDF context: read context: xref table: no header version available: input/output error", undefined],
         [1, "info: open private PDF: input/output error", undefined],
         [1, "unrelated prepare PDF context: read context: xref table: no header version available", undefined],
         [undefined, "info: prepare PDF context: read context: xref table: no header version available", undefined]
@@ -53,6 +58,8 @@ test("pdfcpu parser refusals identify invalid bytes while operational failures r
             return true;
         });
     }
+    const failure = new OperationError("Tool startup failed without a diagnostic.");
+    await assert.rejects(() => checkPdfcpu({ run() { throw failure; } }, ["pdfcpu"], "reading", 100), (error) => error === failure);
     const fault = Object.assign(new TypeError("Unexpected fault."), {
         diagnostic: { status: 1, message: cases[0][1] }
     });
