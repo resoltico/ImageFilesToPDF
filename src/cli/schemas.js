@@ -1,10 +1,11 @@
 "use strict";
 
+const { FAILURES } = require("../core/filesystem-failure.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { DESTINATIONS } = require("../core/conversion-request.js");
 const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT } = require("../core/outcomes.js");
-const { TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
+const { TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
 
 const REQUEST_VERSION = 2;
 const REQUEST_CONTRACT = "image-files-to-pdf/request/destination";
@@ -55,7 +56,7 @@ const request = {
 };
 
 const issue = record({
-    code: text, stage: text, params: { type: "object" }, message: text,
+    code: text, stage: text, params: { type: "object", properties: { filesystem: { enum: Object.keys(FAILURES) } } }, message: text,
     field: text, source: text, diagnostic: {}
 }, ["code", "stage", "params", "message"]);
 const refusal = record({ code: text, stage: text, path: text, name: text, reason: text, diagnostic: {} },
@@ -65,7 +66,9 @@ const confirmedStates = Object.keys(DOCUMENT_OUTPUT);
 
 // Destination-specific constraints fix the required target kind.
 const target = record({ kind: {}, path });
-const planTarget = record({ ...target.properties, occupancy: { enum: Object.values(TARGET_OCCUPANCY) } });
+const planTarget = record({
+    ...target.properties, occupancy: { enum: Object.values(TARGET_OCCUPANCY) }, claimHint: { enum: Object.keys(CLAIM_HINTS) }
+}, ["kind", "path", "occupancy"]);
 
 const document = {
     ...record({

@@ -333,7 +333,13 @@ directory stays fixed while
 each PDF uses the sanitized image stem and retries with a number after a verified
 collision. Automatic placement uses the same numbering rule. The filesystem
 determines which names collide. Exclusive publication determines whether the
-verified parent permits saving. Confirmed paths use the observed stored spelling.
+verified parent permits saving. Plans check the target folders without creating
+probe files. The advisory `claimHint` reports `exclusive-create-expected` for
+macOS FAT32 and exFAT, and `unknown` when the strategy cannot be predicted.
+Writable FAT32 and exFAT volumes support exclusive create when an atomic claim
+is unavailable. The new file can be visible during copying. Confirmed paths
+use the observed stored spelling. Machine document diagnostics record the
+claim strategy for a confirmed save.
 
 When an ordinary save fails, the engine tries to recover the verified PDF to
 Downloads under the intended name. When adding a number, it shortens the stem

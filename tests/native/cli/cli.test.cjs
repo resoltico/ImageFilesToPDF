@@ -45,6 +45,39 @@ async function refusal(file, status, options) {
     return receipt.issues[0];
 }
 
+test("exclusive create publishes after the native atomic claims report unsupported", async (context) => {
+    const { folder, file } = requestFile(context);
+    const home = path.join(folder, "home");
+    const local = path.join(home, "local");
+    fs.mkdirSync(local, { recursive: true });
+    fs.mkdirSync(path.join(home, "Downloads"));
+    const output = path.join(folder, "output");
+    fs.mkdirSync(output);
+    const source = path.join(folder, "photo.png");
+    fs.writeFileSync(source, require("../../integration/lib/png-fixtures.cjs").pngFixtures().still);
+    const occupied = path.join(output, "photo.pdf");
+    fs.writeFileSync(occupied, "preexisting file");
+    fs.writeFileSync(file, JSON.stringify({
+        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source],
+        destination: { kind: "directory", path: output }
+    }));
+    const result = await run(["machine", "convert", "--request", file], {
+        entry: process.env.IFTP_TEST_CLI ?? CLI,
+        fault: process.platform === "linux" ? "link-unsupported" : "exclusive-rename-unsupported",
+        env: { HOME: home, USERPROFILE: home, LOCALAPPDATA: local, XDG_DATA_HOME: local, XDG_STATE_HOME: local, XDG_CONFIG_HOME: local }, timeout: 60000
+    });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.state, "complete");
+    const [document] = receipt.documents;
+    assert.equal(document.state, "saved");
+    assert.deepEqual(document.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
+    assert.equal(path.basename(document.output), "photo 2.pdf");
+    assert.equal(fs.readFileSync(occupied, "utf8"), "preexisting file");
+    assert.deepEqual(fs.readdirSync(output).sort(), ["photo 2.pdf", "photo.pdf"]);
+    execFileSync("qpdf", ["--check", document.output], { stdio: "pipe" });
+});
+
 test("help that cannot be written ends with a failure status", async () => {
     assert.equal((await run(["--help"], { closeOutput: true })).status, 1);
     assert.equal((await run(["--version"])).status, 0);

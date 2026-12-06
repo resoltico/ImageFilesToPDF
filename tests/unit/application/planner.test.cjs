@@ -67,7 +67,7 @@ test("permission and read-only errors refuse explicit destinations before probin
         const refusals = [
             ["EACCES", "destination-unreadable", "planning", /could not be read/u],
             ["EPERM", "destination-unreadable", "planning", /could not be read/u],
-            ["EROFS", "destination-denied", "planning", /permission to save/u],
+            ["EROFS", "destination-read-only", "planning", /read-only volume/u],
             ["ENOENT", "destination-missing", "request", /does not exist/u]
         ];
         for (const [code, outcome, stage, wording] of refusals) {
@@ -155,8 +155,9 @@ test("advisory candidates use the selected placement", () => {
         { originalName: "other.jpg", path: "/a/other.jpg", folder: "/a/" },
         { originalName: "other.png", path: "/a/other.png", folder: "/a/" }
     ];
+    const checked = [];
     const ports = { outputName: outputNameForSeparate, destinationNames: {
-        inspectParent(directory) { assert.equal(directory, "/out/"); return "folder"; }, occupied: () => false
+        inspectParent(directory) { checked.push(directory); return "folder"; }, occupied: () => false
     } };
     const automatic = planDocuments(settings, { images: records }, {
         destination: { kind: "beside-sources" }, timestamp, advisory: true
@@ -168,6 +169,7 @@ test("advisory candidates use the selected placement", () => {
     }, ports);
     assert.deepEqual(exact.documents.map(({ target }) => target.path),
         ["/out/photo.pdf", "/out/photo.pdf", "/out/other.pdf", "/out/other.pdf"]);
+    assert.deepEqual(checked, ["/a/", "/b/", "/out/"]);
 });
 
 test("case and Unicode spellings remain unchanged at planning", () => {
@@ -228,11 +230,11 @@ test("a destination inspection refusal stays a planning issue even without a nat
 });
 
 
-test("automatic plans report known occupation without exact-target refusal or parent checks", () => {
+test("automatic plans check the target folder and report occupation without an exact-target refusal", () => {
     const destination = { kind: "beside-sources" };
     const probes = [];
     const destinationNames = {
-        inspectParent: () => assert.fail("Automatic names do not verify an exact parent."),
+        inspectParent(path) { probes.push(path); return "folder"; },
         occupied(path) { probes.push(path); return true; }
     };
     const ports = { outputName: () => "photo.pdf", destinationNames };
@@ -243,5 +245,21 @@ test("automatic plans report known occupation without exact-target refusal or pa
     assert.deepEqual(preview.issues, []);
     const execution = plan(false);
     assert.deepEqual(execution.issues, []);
-    assert.deepEqual(probes, ["/a/photo.pdf"]);
+    assert.deepEqual(probes, ["/a/", "/a/photo.pdf"]);
+});
+
+test("an automatic plan refuses a read-only target folder before looking up output names", () => {
+    const refusal = new PathRefusal(PATH_PROBLEM.readOnly);
+    const destinationNames = {
+        inspectParent() { throw refusal; },
+        occupied() { assert.fail("A read-only target cannot be probed."); }
+    };
+    assert.throws(() => planDocuments(settings, { images }, {
+        destination: { kind: "beside-sources" }, timestamp, advisory: true
+    }, { destinationNames, outputName: () => "photo.pdf" }), (error) => {
+        assert.equal(error.issues[0].code, "destination-read-only");
+        assert.match(error.message, /read-only volume/u);
+        assert.equal(error.cause, refusal);
+        return true;
+    });
 });

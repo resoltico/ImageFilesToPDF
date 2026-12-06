@@ -180,14 +180,16 @@ test("original replacement after Downloads confirmation preserves the confirmed 
 });
 
 
-test("the human recovery report keeps creation/name uncertainty and the native lookup cause", async () => {
+test("the human recovery report keeps creation/name uncertainty and confines the native lookup cause to diagnostics", async () => {
     const { runOutcome } = require("../../../src/core/outcomes.js");
     const { reportText } = require("../../../src/core/run-report.js");
     const { job } = fixture();
     job.publication.actualPath = () => { throw new OperationError("Canonical name lookup failed."); };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
         const outcome = runOutcome([{ state: "recovered", sources: ["/photo.jpg"], pages: 1, recovery: error.recovery, issues: error.issues }]);
-        assert.ok(reportText(outcome).includes(`Saved elsewhere:\n${staged}\nA finished copy was created, but its stored filename could not be verified. The validated original was retained. Canonical name lookup failed.`));
+        assert.ok(reportText(outcome).includes(`Saved elsewhere:\n${staged}\nA finished copy was created, but its stored filename could not be verified. The validated original was retained.`));
+        assert.doesNotMatch(reportText(outcome), /Canonical name lookup failed/u);
+        assert.match(error.issues[0].diagnostic.message, /Canonical name lookup failed/u);
         assert.ok(error.cause); return true;
     });
 });

@@ -30,14 +30,16 @@ test("preflight refuses a changed or unidentified destination", () => {
     assert.throws(() => unverified.inspectParent(route), /could not be verified/iu);
 });
 
-test("preflight distinguishes a denied write probe from an I/O fault", (context) => {
+test("preflight distinguishes read-only and denied destinations from an I/O fault", (context) => {
     using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
     const base = fs.realpathSync.native(area.path).replaceAll("\\", "/");
     const { accessSync, constants } = fs;
     const { destinationNames } = destinationOperations(localFilesystem());
-    const denied = Object.assign(new Error("read-only volume"), { code: "EROFS" });
+    const readOnly = Object.assign(new Error("read-only volume"), { code: "EROFS" });
+    const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
     const fault = Object.assign(new Error("lost volume"), { code: "EIO" });
-    for (const [error, expected] of [[denied, { problem: "not-writable", cause: denied }], [fault, fault]]) {
+    for (const [error, expected] of [[denied, { problem: "not-writable", cause: denied }],
+        [readOnly, { problem: "read-only", cause: readOnly }], [fault, fault]]) {
         const probe = context.mock.method(fs, "accessSync", (target, mode) => {
             if (target === base && mode === constants.W_OK) { throw error; }
             return accessSync(target, mode);

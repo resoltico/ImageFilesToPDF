@@ -110,3 +110,46 @@ test("the native rename has its own Stop checkpoint and verifies the source afte
         assert.ok(!host.files.has(target));
     }
 });
+
+test("the verified direct claim publishes from the workspace after unsupported atomic claims", async () => {
+    for (const withRename of [true, false]) {
+        const { host, job } = crossDevice();
+        const target = "/card/CAFE.pdf";
+        const actual = "/card/cafe.pdf";
+        job.publication.link = () => ({ state: "unsupported" });
+        job.publication.rename = withRename ? () => ({ state: "unsupported" }) : undefined;
+        job.publication.exclusiveCreate = (from, to, { expected, checkpoint, expectedParent }) => {
+            assert.equal(from, STAGED);
+            assert.equal(to, target);
+            assert.equal(expectedParent, null);
+            checkpoint();
+            assert.ok(!host.files.has("/card/.ImageFilesToPDF-test/ready.pdf"));
+            const claimed = { ...expected, identity: "claimed by exclusive create" };
+            host.files.set(actual, claimed);
+            return { state: "created", strategy: "exclusive-create", claimed, actual };
+        };
+        const outcome = await publishPdf(job, STAGED, target);
+        assert.equal(outcome.path, actual);
+        assert.deepEqual(outcome.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
+        assert.equal(host.events.filter(([event]) => event === "copyBeside").length, Number(withRename));
+    }
+});
+
+test("filesystem failure wording stays separate from a raw claim diagnostic", async () => {
+    const { host, job } = crossDevice();
+    const target = "/card/out.pdf";
+    const { link } = host.publication;
+    job.publication.link = (from, to) => to.startsWith("/card/") ? { state: "unsupported" } : link(from, to);
+    job.publication.rename = undefined;
+    job.publication.exclusiveCreate = () => ({
+        state: "denied", filesystem: "no-space", diagnostic: { code: "ENOSPC", message: "Raw native ENOSPC." }
+    });
+    await assert.rejects(() => publishPdf(job, STAGED, target), (error) => {
+        const [issue] = error.issues;
+        assert.equal(issue.code, "publication");
+        assert.deepEqual(issue.params, { filesystem: "no-space" });
+        assert.equal(issue.message, "The destination volume has insufficient free space.");
+        assert.deepEqual(issue.diagnostic, { code: "ENOSPC", message: "Raw native ENOSPC.", state: "denied" });
+        return true;
+    });
+});

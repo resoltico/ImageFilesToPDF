@@ -11,13 +11,8 @@ const {destinationOperations}=require("../../src/engine/publication.js");
 const {localFilesystem}=require("../../src/engine/filesystem.js");
 const native=destinationOperations(localFilesystem(null,null),null,null);
 
-const {probeExclusiveRename}=require("./lib/exclusive-rename.cjs");
-const {recoveryInventory,assertRecoveredPdf,removeRecovery}=require("./lib/recovered-pdf.cjs");
 const [artifact,work,volume,label,expected]=process.argv.slice(2);
 const root=path.join(volume,"naming-contract");fs.mkdirSync(root);
-const capability = ["fat32", "exfat"].includes(label)
-    ? probeExclusiveRename(path.join(work, "rename.jxa"), root)
-    : { supported: true, code: 0 };
 const settings=path.join(root,"settings.json");
 fs.writeFileSync(settings,JSON.stringify({mode:"separate",paperSize:"A4",orientation:"Portrait",resolutionLimit:300,quality:92,background:"#FFFFFF",timestamp:"20261030_010203"}));
 const hash=(file)=>crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -72,27 +67,19 @@ function invoke(operands) {
 }
 function convert(records,wanted,protectedFile=null) {
     const before=records.map(record=>hash(record.path));
-    const inventory=capability.supported?null:recoveryInventory();
-    const recoveries=[];
     const protectedHash=protectedFile?hash(protectedFile):null;
     const result = invoke(records.map((record) => record.path));
-    assert.ifError(result.error);assert.equal(result.status,capability.supported?0:1,`${result.stderr}\n${result.stdout}`);
+    assert.ifError(result.error);assert.equal(result.status,0,`${result.stderr}\n${result.stdout}`);
     const receipt=parseReceipt(result.stdout);
-    assert.equal(receipt.state,capability.supported?"complete":"incomplete");
+    assert.equal(receipt.state,"complete");
     assert.deepEqual(receipt.rejected,[]);assert.deepEqual(receipt.issues,[]);assert.equal(receipt.documents.length,2);
     for(const document of receipt.documents) {
         const index=document.sources[0].endsWith(".jpg")?0:1;
-        if(capability.supported) {
-            assertSavedPdf(document, typeof wanted[index] === "string" ? wanted[index] : wanted[index][receipt.documents.indexOf(document)]);
-        } else {
-            recoveries.push(assertRecoveredPdf(document,records[index].observedPath ?? records[index].path,capability,inventory));
-            assert.equal(fs.existsSync(path.join(records[index].folder,Array.isArray(wanted[index]) ? wanted[index][receipt.documents.indexOf(document)] : wanted[index])),false,"no partial output on the unsupported volume");
-        }
+        assertSavedPdf(document, typeof wanted[index] === "string" ? wanted[index] : wanted[index][receipt.documents.indexOf(document)]);
     }
     assert.deepEqual(records.map(record=>hash(record.path)),before,"source bytes unchanged");
     if(protectedFile) {assert.equal(hash(protectedFile),protectedHash,"occupied name preserved");}
-    recoveries.forEach(removeRecovery);
-    return receipt.documents.map(document=>path.basename(document.output??document.recovery));
+    return receipt.documents.map(document=>path.basename(document.output));
 }
 
 function pair(index,left,right,options={}) {
@@ -101,12 +88,12 @@ function pair(index,left,right,options={}) {
     const leftName=options.bareLeft??left,rightName=options.bareRight??right;
     const same=alias(oracle,`${leftName}.pdf`,`${rightName}.pdf`);
     let outputs=[],publication="namespace-only";
-    if(label!=="exfat"&&options.production) {
+    if(options.production) {
         const wanted = [`${leftName}.pdf`, `${rightName}.pdf`];
         const occupied=path.join(folder,wanted[0]);fs.writeFileSync(occupied,"keep this existing entry",{flag:"wx"});
         const numbered = same ? [leftName, rightName].map((stem) => [`${stem} 2.pdf`, `${stem} 3.pdf`]) : [`${leftName} 2.pdf`, wanted[1]];
         outputs=convert(records,numbered,occupied);
-        publication=capability.supported?"saved":"recovered";
+        publication="saved";
     }
     // Diagnostic output records the independently observed namespace oracle.
     console.log(JSON.stringify({volume:label,left,right,alias:same,publication,outputs}));
@@ -119,14 +106,14 @@ function folderAliases() {
     const records=sources(path.join(parent,"images"),"photo","other");
     if(same) {
         fs.copyFileSync(path.join(work,"photo.png"),path.join(parent,"images","photo.png"));
-        records[1]={path:path.join(root,"folder/images/photo.png"),observedPath:path.join(parent,"images/photo.png"),originalName:"photo.png",folder:`${root}/folder/images/`};
+        records[1]={path:path.join(root,"folder/images/photo.png"),originalName:"photo.png",folder:`${root}/folder/images/`};
     } else {
         const lower=path.join(root,"folder/images");fs.mkdirSync(lower);
         fs.copyFileSync(path.join(work,"photo.png"),path.join(lower,"photo.png"));
         records[1]={path:path.join(lower,"photo.png"),originalName:"photo.png",folder:`${lower}/`};
     }
 
-    if(label!=="exfat") {convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);}
+    convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);
 }
 
 function normalizedFolders() {
@@ -136,8 +123,7 @@ function normalizedFolders() {
     const records=[{path:path.join(parent,"photo.jpg"),folder:`${parent}/`,originalName:"photo.jpg"},
         {path:path.join(other,"photo.png"),folder:`${other}/`,originalName:"photo.png"}];
     records.forEach((record,index)=>fs.copyFileSync(path.join(work,index===0?"photo.jpg":"photo.png"),record.path));
-    if(same) {records[1].observedPath=path.join(parent,"photo.png");}
-    if(label!=="exfat") {convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);}
+    convert(records,same?[["photo.pdf","photo 2.pdf"],["photo.pdf","photo 2.pdf"]]:["photo.pdf","photo.pdf"]);
 }
 
 function hardLinks() {

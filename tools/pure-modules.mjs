@@ -11,6 +11,7 @@ const DECLARED_FILES = [
     "src/cli/schemas.js",
     "src/engine/executables.js",
     "src/engine/file-copy.js",
+    "src/engine/filesystem-failure.js",
     "src/engine/path-syntax.js",
     "src/engine/platform/linux-paths.js",
     "src/engine/platform/helper-codec.js",

@@ -58,7 +58,7 @@ function configure(commands, verifiedPathText) {
     let storage = null;
     const writer = (run) => storage.command([], run);
     const destination = destinationOperations(files,
-        mac && { request: (request) => writer(() => mac.request(request)) },
+        mac && { request: (request) => request.type === "filesystem" ? mac.request(request) : writer(() => mac.request(request)) },
         windows && { move: (from, to) => writer(() => windows.move(from, to)) });
 
     return {

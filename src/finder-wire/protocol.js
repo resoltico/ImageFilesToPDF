@@ -7,7 +7,8 @@ const { PDF_MODE, validateSettings } = require("../core/settings.js");
 const { validDestination } = require("../core/conversion-request.js");
 const { isPhase } = require("../core/progress.js");
 const { TOOL_NAMES } = require("../core/executable-search.js");
-const { TARGET_KIND, TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
+const { FAILURES } = require("../core/filesystem-failure.js");
+const { TARGET_KIND, TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
 
 const text = (value) => typeof value === "string";
 const path = (value) => text(value) && value.length > 0;
@@ -27,8 +28,9 @@ function fields(value, { required = {}, optional = {} }) {
         Object.entries(optional).every(([name, validate]) => !Object.hasOwn(value, name) || validate(value[name]));
 }
 
+const issueParams = (value) => record(value) && (!Object.hasOwn(value, "filesystem") || Object.keys(FAILURES).includes(value.filesystem));
 const issue = (value) => fields(value, {
-    required: { code: text, stage: text, params: record, message: text },
+    required: { code: text, stage: text, params: issueParams, message: text },
     optional: { source: text, field: text, diagnostic: anything, messageId: text, messageParams: record }
 });
 const issues = (value) => Array.isArray(value) && value.every(issue);
@@ -100,7 +102,7 @@ function progressDetail(value) {
 const target = (value) => fields(value, { required: { path,
     kind: targetKind,
     occupancy: (occupancy) => Object.values(TARGET_OCCUPANCY).includes(occupancy)
-} });
+}, optional: { claimHint: (hint) => Object.keys(CLAIM_HINTS).includes(hint) } });
 const plan = (description) => fields(description, {
     required: { settings: effectiveSettings, destination: (value) => validDestination(value),
         documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: paths, target } })) }

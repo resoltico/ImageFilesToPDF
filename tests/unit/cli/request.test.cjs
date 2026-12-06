@@ -150,7 +150,7 @@ test("the destination boundary maps declared path refusals and propagates an ada
 test("path observation evidence has stable kinds and retains the native cause", () => {
     assert.deepEqual(PATH_PROBLEM, {
         syntax: "syntax", missing: "missing", unreadable: "unreadable", link: "link", unexaminable: "unexaminable",
-        notDirectory: "not-a-folder", invalidCharacters: "invalid-path-characters", notWritable: "not-writable"
+        notDirectory: "not-a-folder", invalidCharacters: "invalid-path-characters", notWritable: "not-writable", readOnly: "read-only"
     });
     const native = new Error("Permission denied.");
     const problem = new PathRefusal("unreadable", native);

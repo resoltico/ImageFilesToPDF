@@ -9,10 +9,12 @@ const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
 const { basename, dirname } = require("../core/paths.js");
 const { copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
+const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
+const { exclusiveCreateClaim } = require("./exclusive-create.js");
 const DELIVERABLE_MODE = 0o666;
 
 const CLAIM_ERRORS = {
-    EEXIST: "exists", EXDEV: "cross-device", ENOTSUP: "unsupported", ENOSYS: "unsupported",
+    EEXIST: "exists", EXDEV: "cross-device", ENOTSUP: "unsupported", ENOSYS: "unsupported", EOPNOTSUPP: "unsupported",
     EACCES: "denied", EPERM: "denied", EROFS: "denied", ENOENT: "denied", ENOTDIR: "denied", ENOSPC: "denied"
 };
 
@@ -30,7 +32,11 @@ function cleanupIssue(error, path) {
     return { ...issue, code: ISSUE.cleanup, diagnostic: { path, message: error.message } };
 }
 
-const MAC_RENAME_ERRORS = { 1: "denied", 13: "denied", 17: "exists", 18: "cross-device", 30: "denied", 45: "unsupported", 66: "exists", 78: "unsupported" };
+const MAC_RENAME_ERRORS = {
+    1: ["denied", "denied"], 2: ["denied", "missing"], 13: ["denied", "denied"],
+    17: ["exists"], 18: ["cross-device"], 28: ["denied", "no-space"], 30: ["denied", "read-only"],
+    45: ["unsupported", "unsupported"], 66: ["exists"], 78: ["unsupported", "unsupported"]
+};
 
 function windowsLinkRefusal(from, to) {
     const target = fs.lstatSync(to, { throwIfNoEntry: false, bigint: true });
@@ -61,9 +67,10 @@ function linkClaim(files, windows, parents) {
             linking = true;
             fs.linkSync(from, to);
             parents.set(to, { directory });
-            return { state: "created" };
+            return { state: "created", strategy: "hard-link" };
         } catch (error) {
             let state = CLAIM_ERRORS[error.code] ?? "unknown";
+            if (linking && error.code === "EPERM") { state = "unsupported"; }
             if (state === "exists") {
                 try { if (!fs.lstatSync(to, { throwIfNoEntry: false })) { state = "unknown"; } }
                 catch { state = "unknown"; }
@@ -74,7 +81,7 @@ function linkClaim(files, windows, parents) {
                     state = windowsLinkRefusal(from, to);
                 } catch { state = "unknown"; }
             }
-            return { state, diagnostic: { code: error.code, message: error.message } };
+            return { state, diagnostic: { code: error.code, message: error.message }, filesystem: filesystemFailure(error) };
         }
     };
 }
@@ -91,7 +98,8 @@ function inspectParent(files, directory) {
     fs.accessSync(directory, fs.constants.R_OK | fs.constants.X_OK);
     try { fs.accessSync(directory, fs.constants.W_OK); }
     catch (error) {
-        if (["EACCES", "EPERM", "EROFS"].includes(error.code)) { throw new PathRefusal(PATH_PROBLEM.notWritable, error); }
+        if (filesystemFailure(error) === "read-only") { throw new PathRefusal(PATH_PROBLEM.readOnly, error); }
+        if (filesystemFailure(error) === "denied") { throw new PathRefusal(PATH_PROBLEM.notWritable, error); }
         throw error;
     }
     return found.identity;
@@ -103,12 +111,12 @@ function observeMacClaim({ from, to, original, directory }, reported, files, par
     const target = facts(to);
     if (!fs.lstatSync(from, { throwIfNoEntry: false }) && same(target, original)) {
         parents.set(to, { directory });
-        return { state: "created" };
+        return { state: "created", strategy: "exclusive-rename" };
     }
     if (!same(remaining, original)) { return { state: "unknown", diagnostic: reported }; }
-    const state = reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] ?? "unknown" : "unknown";
+    const [state = "unknown", filesystem] = (reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] : null) ?? [];
     if (state === "exists" && !fs.lstatSync(to, { throwIfNoEntry: false })) { return { state: "unknown", diagnostic: reported }; }
-    return { state, diagnostic: reported };
+    return { state, diagnostic: reported, ...(filesystem ? { filesystem } : {}) };
 }
 
 function macClaim(files, mac, parents) {
@@ -130,14 +138,20 @@ function matchingNames(entries, requested) {
     return names.length === entries.length ? names.filter((name) => name.normalize("NFC") === requested.normalize("NFC")) : [];
 }
 
+async function claimHint(directory, mac) {
+    if (!mac) { return "unknown"; }
+    const filesystem = await mac.request({ type: "filesystem", path: directory });
+    return ["msdos", "exfat"].includes(filesystem) ? "exclusive-create-expected" : "unknown";
+}
+
 function destinationOperations(files, mac, windows) {
     const parents = new Map();
     const link = linkClaim(files, windows, parents);
 
-    function actualPath(file, expected) {
+    function actualPath(file, expected, verifiedParent) {
         const folder = dirname(file), requested = basename(file);
         const claim = parents.get(file);
-        const directory = claim?.directory ?? files.directoryIdentity(folder);
+        const directory = verifiedParent ?? claim?.directory ?? files.directoryIdentity(folder);
         if (directory !== files.directoryIdentity(folder) || !same(facts(file), expected)) {
             throw new OperationError(message("publishedPdfIdentityUnverified"));
         }
@@ -156,7 +170,8 @@ function destinationOperations(files, mac, windows) {
     }
 
     function openStaging(area) {
-        fs.mkdirSync(area.directory, { mode: 0o700 });
+        try { fs.mkdirSync(area.directory, { mode: 0o700 }); }
+        catch (error) { throw classifyPublicationError(error); }
         area.owned = identity(fs.lstatSync(area.directory, BIGINT));
         if (!area.owned) { throw new OperationError(message("stagingDirectoryUnverified")); }
     }
@@ -181,12 +196,16 @@ function destinationOperations(files, mac, windows) {
         parents.set(file, { directory, held });
     }) : macClaim(files, mac, parents);
     return {
-        publication: { facts, link, actualPath, ...(windows || mac ? { rename: exclusiveRename } : {}) },
+        publication: { facts, link, actualPath, exclusiveCreate: exclusiveCreateClaim(files.directoryIdentity, actualPath), ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: { stagingArea, openStaging, closeStaging,
-            copyBeside: copyPrivate },
+            async copyBeside(...args) {
+                try { return await copyPrivate(...args); }
+                catch (error) { throw classifyPublicationError(error); }
+            } },
         destinationNames: {
             directoryIdentity: files.directoryIdentity,
             inspectParent: (directory) => inspectParent(files, directory),
+            claimHint: (directory) => claimHint(directory, mac),
             occupied
         }
     };

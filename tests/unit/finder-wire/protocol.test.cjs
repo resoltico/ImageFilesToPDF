@@ -172,15 +172,18 @@ test("Finder preview validates exact destination drafts and ordered engine inten
         assert.throws(() => loaded.encodeMessage("client", { ...submission, destination }), /fields/u);
     }
     const plan = { settings: DEFAULT_SETTINGS, destination: { kind: "file", path: "/out/annex.pdf" },
-        documents: [{ sources: ["/in/b.png", "/in/a.png"], target: { kind: "exact-file", path: "/out/annex.pdf", occupancy: "available" } }] };
+        documents: [{ sources: ["/in/b.png", "/in/a.png"], target: { kind: "exact-file", path: "/out/annex.pdf", occupancy: "available", claimHint: "exclusive-create-expected" } }] };
     const preview = { type: "preview", previewId: 1, plan, issues: [] };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", preview)), preview);
     const warning = { ...preview, diagnostics: [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/annex.pdf" }, message: "Occupied." }] };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", warning)), warning);
+    const failure = { code: "publication", stage: "publication", params: { filesystem: "read-only" }, message: "Read-only volume." };
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", { ...preview, issues: [failure] })).issues, [failure]);
+    assert.throws(() => loaded.encodeMessage("engine", { ...preview, issues: [{ ...failure, params: { filesystem: "fake" } }] }), /fields/u);
     assert.throws(() => loaded.encodeMessage("engine", { ...preview, diagnostics: [{}] }), /fields/u);
     assert.throws(() => loaded.encodeMessage("engine", { ...preview, plan: { ...plan, documents: [{}] } }), /fields/u);
     const [entry] = plan.documents;
-    for (const change of [{ kind: "automatic" }, { path: "/out/misleading.pdf" }, { occupancy: "observed" }]) {
+    for (const change of [{ kind: "automatic" }, { path: "/out/misleading.pdf" }, { occupancy: "observed" }, { claimHint: "atomic" }]) {
         assert.throws(() => loaded.encodeMessage("engine", { ...preview, plan: { ...plan,
             documents: [{ ...entry, target: { ...entry.target, ...change } }] } }), /fields/u);
     }

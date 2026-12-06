@@ -31,6 +31,16 @@ test("the ordered writer closes before independent validation and publication", 
     assert.equal(sample.owned.size, 0);
 });
 
+test("confirmed documents carry their publication diagnostics", async () => {
+    const sample = fixture(1);
+    const { publish } = sample.ports;
+    const diagnostics = [{ kind: "publication-strategy", strategy: "exclusive-create" }];
+    sample.ports.publish = (file, path, options) => ({ ...publish(file, path, options), diagnostics });
+    const [record] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "saved");
+    assert.deepEqual(record.diagnostics, diagnostics);
+});
+
 test("a combined source failure cannot publish a surviving subset", async () => {
     const sample = fixture(3, { fail: 1 });
     const [result] = (await executeDocuments(sample.ports, sample.plans));

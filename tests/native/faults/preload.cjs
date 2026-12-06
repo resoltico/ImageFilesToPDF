@@ -9,7 +9,48 @@
 const fs = require("node:fs");
 const { setImmediate } = require("node:timers");
 
+const childProcess = require("node:child_process");
+const { Buffer } = require("node:buffer");
+const { gzipSync, gunzipSync } = require("node:zlib");
+
+function unsupportedLinks() {
+    fs.linkSync = () => {
+        const code = process.platform === "linux" ? "EPERM" : "ENOTSUP";
+        throw Object.assign(new Error("Injected unsupported hard link."), { code });
+    };
+}
+
+function unsupportedRename() {
+    unsupportedLinks();
+    const { spawn } = childProcess;
+    childProcess.spawn = (executable, args, options) => {
+        const changes = [...args];
+        if (process.platform === "darwin") {
+            const index = changes.findIndex((value) => value.includes("$.renamex_np(request.from"));
+            if (index >= 0) {
+                changes[index] = changes[index].replace("Number($.renamex_np(request.from, request.to, 4))", "-1")
+                    .replace("Number($.__error()[0])", "45");
+            }
+        }
+        if (process.platform === "win32" && changes.includes("-EncodedCommand")) {
+            const index = changes.indexOf("-EncodedCommand") + 1;
+            const launch = Buffer.from(changes[index], "base64").toString("utf16le");
+            const embedded = /FromBase64String\('(?<script>[\w+/=]+)'\)/u.exec(launch)?.groups.script;
+            if (embedded) {
+                const script = gunzipSync(Buffer.from(embedded, "base64")).toString("utf8");
+                const changed = script.replace("[ImageFilesToPDFNative]::MoveExclusive($request.from, $request.to); return $true",
+                    "throw [ComponentModel.Win32Exception]::new(50)")
+                    .replace("{ return Read-Downloads }", "{ return [IO.Path]::Combine($env:HOME, 'Downloads') }");
+                changes[index] = Buffer.from(launch.replace(embedded, gzipSync(changed).toString("base64")), "utf16le").toString("base64");
+            }
+        }
+        return spawn(executable, changes, options);
+    };
+}
+
 const FAULTS = {
+    "link-unsupported": unsupportedLinks,
+    "exclusive-rename-unsupported": unsupportedRename,
     "executable-stat-fails"() {
         const { statSync } = fs;
         fs.statSync = (file, ...args) => {

@@ -39,6 +39,7 @@ const DESTINATION_PATH_ISSUES = {
     [PATH_PROBLEM.missing]: ["destination-missing", "request", "destinationComponentMissing"],
     [PATH_PROBLEM.notDirectory]: ["destination-not-folder", "request", "destinationNotDirectory"],
     [PATH_PROBLEM.unreadable]: ["destination-unreadable", "planning", "destinationComponentUnreadable"],
+    [PATH_PROBLEM.readOnly]: ["destination-read-only", "planning", "destinationReadOnly"],
     [PATH_PROBLEM.notWritable]: ["destination-denied", "planning", "destinationDenied"],
     [PATH_PROBLEM.link]: ["destination-path", "request", "destinationComponentUnverified"],
     [PATH_PROBLEM.unexaminable]: ["destination-unavailable", "planning", "destinationUnavailable"]

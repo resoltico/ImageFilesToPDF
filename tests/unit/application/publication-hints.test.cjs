@@ -1,0 +1,27 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { execute } = require("../../../src/application/workflow.js");
+const { reportSections } = require("../../../src/core/run-report.js");
+const { settings, exactFixture, workflowOptions } = require("../ports/fake-workflow.cjs");
+
+const run = (app, invocation, options) => execute(invocation, workflowOptions(app, options));
+
+test("a read-only plan queries a publication hint once per target folder", async () => {
+    const { app, caps, operations } = exactFixture();
+    const inspected = [];
+    caps.destinationNames.claimHint = (directory) => {
+        inspected.push(directory);
+        return Promise.resolve("exclusive-create-expected");
+    };
+    const plan = await run(app, {
+        operation: "plan", settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
+        destination: { kind: "directory", path: "/output/" }
+    }, { capabilities: caps, operations, interaction: { kind: "unattended" } });
+    assert.equal(plan.state, "complete");
+    assert.deepEqual(inspected, ["/output/"]);
+    assert.deepEqual(plan.plan.documents.map(({ target }) => target.claimHint), ["exclusive-create-expected", "exclusive-create-expected"]);
+    assert.match(reportSections(plan, { operation: "plan" })[0].text, /An exclusive-create save is expected on this volume/u);
+    assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
+});

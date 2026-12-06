@@ -55,10 +55,7 @@ function countsLine(summary, evidence, tell) {
 }
 
 function recoveryReason(cause) {
-    const diagnostic = cause?.diagnostic;
-    const reason = [diagnostic?.message, ...(Array.isArray(diagnostic) ? diagnostic : []), cause?.message]
-        .find((value) => typeof value === "string" && value.trim());
-    return reason ? visibleText(reason).replace(/\s+/gu, " ").trim() : message("destinationUnused");
+    return cause?.message ? visibleText(cause.message).replace(/\s+/gu, " ").trim() : message("destinationUnused");
 }
 
 const resultSection = (text) => ({ channel: "result", text });
