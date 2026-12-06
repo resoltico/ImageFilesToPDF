@@ -53,7 +53,7 @@ test("a missing directory for the capability sample identifies its environment v
         if (previous === undefined) { delete process.env[variable]; }
         else { process.env[variable] = previous; }
     });
-    const commands = { checkpoint() {}, request([, verb]) {
+    const commands = { checkpoint: () => undefined, request([, verb]) {
         return { status: 0, stdout: verb === "version" ? "version: 0.16.4" : "vips-8.16.1" };
     } };
     await assert.rejects(checkTools(commands, undefined, "conversion"), ({ issues: [issue] }) => {
@@ -73,7 +73,7 @@ test("the setup error can name a system temporary directory when the environment
     for (const name of variables) { delete process.env[name]; }
     context.after(() => Object.assign(process.env, previous));
     context.mock.method(os, "tmpdir", () => missing);
-    const commands = { checkpoint() {}, request([, verb]) {
+    const commands = { checkpoint: () => undefined, request([, verb]) {
         return { status: 0, stdout: verb === "version" ? "version: 0.16.4" : "vips-8.16.1" };
     } };
     await assert.rejects(checkTools(commands, undefined, "conversion"), ({ issues: [issue] }) =>
