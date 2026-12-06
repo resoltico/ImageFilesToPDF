@@ -160,3 +160,17 @@ test("exclusive create removes its claim if the validated workspace PDF no longe
         assert.equal(fs.existsSync(to), false);
     }
 });
+
+test("Windows unsupported rename leaves an occupied name eligible for exclusive-create collision handling", async () => {
+    using work = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-claim-"));
+    const base = fs.realpathSync.native(work.path).replaceAll("\\", "/");
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/out.pdf`;
+    fs.writeFileSync(from, "validated data");
+    fs.writeFileSync(to, "unrelated replacement");
+    const diagnostic = { ok: false, code: 50 };
+    const { publication } = destinationOperations(localFilesystem(), null, { move: () => Promise.resolve(diagnostic) });
+    assert.deepEqual(await publication.rename(from, to), { state: "unsupported", filesystem: "unsupported", diagnostic });
+    assert.equal((await publication.exclusiveCreate(from, to, { expected: publication.facts(from), checkpoint })).state, "exists");
+    assert.equal(fs.readFileSync(to, "utf8"), "unrelated replacement");
+});

@@ -19,8 +19,8 @@ function saved({ job, paths, claimed, facts, area, strategy }, issueStart) {
     }
 }
 
-function publicationDiagnostic(context, error) {
-    const diagnostic = context.diagnostic ?? failureIssues(error)[0].diagnostic;
+function publicationDiagnostic(error) {
+    const [{ diagnostic }] = failureIssues(error);
     const detail = typeof diagnostic?.message === "string" && diagnostic.message.trim() ? diagnostic.message : diagnosticText(error);
     return { ...diagnostic, message: detail };
 }
@@ -44,7 +44,7 @@ async function recoverAfterFailure(context, error) {
     const issue = refusal.code === ISSUE.outputExists ? refusal : {
         ...(refusal.code === ISSUE.publication ? refusal :
             issueMessage(refusal.code === ISSUE.operation ? ISSUE.publication : refusal.code, "publication", "publicationDestinationFailed")),
-        diagnostic: publicationDiagnostic(context, error)
+        diagnostic: publicationDiagnostic(error)
     };
     const issues = [issue, ...additional, ...failure.issues.slice(1)];
     throw new IssueError(failure.message, { cause: failure, recovery: failure.recovery, issues });

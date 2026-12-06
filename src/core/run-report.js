@@ -55,7 +55,7 @@ function countsLine(summary, evidence, tell) {
 }
 
 function recoveryReason(cause) {
-    return cause?.message ? visibleText(cause.message).replace(/\s+/gu, " ").trim() : message("destinationUnused");
+    return cause?.message ? visibleText(cause.message) : message("destinationUnused");
 }
 
 const resultSection = (text) => ({ channel: "result", text });

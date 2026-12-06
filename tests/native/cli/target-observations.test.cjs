@@ -48,7 +48,7 @@ test("the built CLI reports an automatic collision before it publishes under the
     fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "beside-sources", mode: "combined" } }));
     const preview = cli(env, "machine", "plan", "--request", request);
     assert.equal(preview.status, 0, preview.stderr);
-    assert.deepEqual(JSON.parse(preview.stdout).plan.documents[0].target, { kind: "automatic", path: held, occupancy: "occupied" });
+    assert.deepEqual(JSON.parse(preview.stdout).plan.documents[0].target, { kind: "automatic", path: held, occupancy: "occupied", claimHint: "unknown" });
     assert.ok(!fs.existsSync(numbered));
     const converted = cli(env, "machine", "convert", "--request", request);
     assert.equal(converted.status, 0, converted.stdout + converted.stderr);
@@ -97,7 +97,7 @@ test("valid replacement-character names round-trip through directory, file URL a
         const run = cli(env, "machine", "plan", "--request", request);
         assert.equal(run.status, 0, run.stdout + run.stderr);
         assert.deepEqual(JSON.parse(run.stdout).plan.documents[0], {
-            sources: [source], target: { kind: "exact-file", path: destination, occupancy: "available" }
+            sources: [source], target: { kind: "exact-file", path: destination, occupancy: "available", claimHint: "unknown" }
         });
     }
     const ambiguous = cli(env, "plan", "--beside-sources", source);

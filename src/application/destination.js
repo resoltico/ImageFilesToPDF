@@ -84,7 +84,6 @@ async function claim(context, checkpoint, copyCheckpoint) {
         }
     }
     if (outcome.state === "unsupported") {
-        requireExactParent(context);
         requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: null });
         if (context.area) {
             job.cleanupIssues.push(...job.operations.closeStaging(context.area));
@@ -124,7 +123,7 @@ async function claimAvailable(context, destination, checkpoint, copyCheckpoint =
                 path: context.paths.final, claimed: context.claimed, diagnostic: outcome.diagnostic });
         }
         if (outcome.state !== "exists") {
-            const problem = outcome.filesystem ?? (outcome.state === "unsupported" ? "unsupported" : undefined);
+            const problem = outcome.filesystem;
             const issue = issueMessage(ISSUE.publication, "publication", FAILURES[problem] ?? "publicationDestinationFailed",
                 problem === undefined ? {} : { filesystem: problem });
             throw new OperationError(issue.message, { issues: [{ ...issue, diagnostic: context.diagnostic }] });

@@ -25,7 +25,7 @@ function refusal(reported, to) {
     const present = fs.lstatSync(to, noEntry);
     const [state, filesystem] = MOVE_ERRORS[reported.code] ?? [];
     if (state === "exists" && present) { return { state: "exists" }; }
-    if ((state === "denied" || state === "unsupported") && !present) { return { state, filesystem, diagnostic: reported }; }
+    if (state === "unsupported" || (state === "denied" && !present)) { return { state, filesystem, diagnostic: reported }; }
     return { state: "unknown", diagnostic: reported };
 }
 

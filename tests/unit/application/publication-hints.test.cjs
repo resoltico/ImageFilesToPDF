@@ -11,17 +11,21 @@ const run = (app, invocation, options) => execute(invocation, workflowOptions(ap
 test("a read-only plan queries a publication hint once per target folder", async () => {
     const { app, caps, operations } = exactFixture();
     const inspected = [];
+    let hint = "exclusive-create-expected";
     caps.destinationNames.claimHint = (directory) => {
         inspected.push(directory);
-        return Promise.resolve("exclusive-create-expected");
+        return Promise.resolve(hint);
     };
-    const plan = await run(app, {
+    const invoke = () => run(app, {
         operation: "plan", settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
         destination: { kind: "directory", path: "/output/" }
     }, { capabilities: caps, operations, interaction: { kind: "unattended" } });
+    const plan = await invoke();
     assert.equal(plan.state, "complete");
     assert.deepEqual(inspected, ["/output/"]);
     assert.deepEqual(plan.plan.documents.map(({ target }) => target.claimHint), ["exclusive-create-expected", "exclusive-create-expected"]);
     assert.match(reportSections(plan, { operation: "plan" })[0].text, /An exclusive-create save is expected on this volume/u);
+    hint = "unknown";
+    assert.match(reportSections(await invoke(), { operation: "plan" })[0].text, /The available claim strategy will be checked/u);
     assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
 });
