@@ -2,25 +2,39 @@
 const { stdin, stdout, stderr, versions } = require("node:process");
 const { VERSION } = require("../core/product.js");
 const { conversation } = require("../finder-wire/session.js");
-const { decodeMessage } = require("../finder-wire/protocol.js");
-const { failedRun, runOutcome } = require("../core/outcomes.js");
+const { decodeMessage, PROTOCOL_FAILURE_STATUS } = require("../finder-wire/protocol.js");
+const { failedRun, runOutcome, protocolFailure, ISSUE } = require("../core/outcomes.js");
 const { commandSession } = require("../engine/processes.js");
 const { convert } = require("../engine/convert.js");
-const { dialogue } = require("./dialogue.js");
+const { ClientProtocolError, dialogue } = require("./dialogue.js");
 const { utf8Lines, lineWriter } = require("./stdio.js");
 const { message, issueMessage } = require("../core/messages.js");
 const IDENTITY = globalThis.iftpWireIdentity ?? "source";
 const { interactions } = require("./interactions.js");
 
+function decodeClient(line) {
+    try { return decodeMessage("client", line); }
+    catch (error) { throw new ClientProtocolError(error); }
+}
+
+function receiveClient(queue, answer) {
+    try { queue.receive(answer); }
+    catch (error) { throw new ClientProtocolError(error); }
+}
+
 async function relayClient(queue, messages, inputFailed) {
     try {
         for await (const line of messages) {
-            const answer = decodeMessage("client", line);
+            const answer = decodeClient(line);
             if (answer.type === "stop") { queue.stop(); }
-            else { queue.receive(answer); }
+            else { receiveClient(queue, answer); }
         }
         inputFailed(new Error(message("engineSessionFailed")));
-    } finally { queue.stop(); }
+    } catch (error) {
+        inputFailed(error);
+        if (error instanceof ClientProtocolError) { queue.abort(error); return; }
+    }
+    queue.stop();
 }
 
 async function runConversion({ inputItems, toolPaths }, read, send, { convertRun, protocol }) {
@@ -43,8 +57,8 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
             return reply;
         });
         receipt = await convertRun({ inputItems, order: "natural", recursive: true }, commands, { session, toolPaths });
-        if (fault) {
-            const issue = { ...issueMessage("protocol", "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
+        if (fault && !(fault instanceof ClientProtocolError)) {
+            const issue = { ...issueMessage(ISSUE.protocol, "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
             receipt = { ...receipt, ...runOutcome(receipt.documents, receipt.rejected, [...receipt.issues, issue], receipt.diagnostics) };
         }
     } finally {
@@ -55,7 +69,16 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
         try { await commands.close(); }
         catch (error) { receipt = failedRun(error, receipt); }
     }
-    return receipt;
+    return { receipt: fault instanceof ClientProtocolError ? protocolFailure(fault, receipt) : receipt,
+        protocolFault: fault instanceof ClientProtocolError };
+}
+
+async function reportProtocolFault(protocol, send, error) {
+    protocol.accept({ type: "protocol-refusal" });
+    const outcome = { type: "outcome", receipt: protocolFailure(error) };
+    protocol.accept(outcome);
+    await send(outcome);
+    return PROTOCOL_FAILURE_STATUS;
 }
 
 async function exchange(send, read, errors, convertRun) {
@@ -67,16 +90,18 @@ async function exchange(send, read, errors, convertRun) {
         if (!await send(hello)) { return 1; }
         const first = await messages.next();
         if (first.done && !protocol.eof()) { throw new Error(message("engineSessionFailed")); }
-        const request = decodeMessage("client", first.value);
-        if (request.type !== "start") { throw new Error(message("engineMessageOrder")); }
+        const request = decodeClient(first.value);
+        if (request.type !== "start") { throw new ClientProtocolError(new Error(message("engineMessageOrder"))); }
         protocol.accept(request);
         // Continue from the same iterator so queued lines stay in order.
         const rest = { [Symbol.asyncIterator]: () => messages, close: () => read.close() };
-        const receipt = await runConversion(request, rest, send, { convertRun, protocol });
+        const { receipt, protocolFault } = await runConversion(request, rest, send, { convertRun, protocol });
         const outcome = { type: "outcome", receipt };
         protocol.accept(outcome);
-        return await send(outcome) ? 0 : 1;
+        if (!await send(outcome)) { return 1; }
+        return protocolFault ? PROTOCOL_FAILURE_STATUS : 0;
     } catch (error) {
+        if (error instanceof ClientProtocolError) { return reportProtocolFault(protocol, send, error); }
         errors.write(`${error.message}\n`);
         return 1;
     }

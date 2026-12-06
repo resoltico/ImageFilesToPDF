@@ -147,29 +147,69 @@ test("Stop during active work is latched until the next safe checkpoint", { time
     await pipe.close();
 });
 
+test("a protocol refusal preserves completed PDFs and removes cancellation records", { timeout: 3000 }, async () => {
+    const native = Promise.withResolvers();
+    const canceled = { code: "canceled", stage: "preparation", params: {}, message: "Stopped." };
+    const otherIssue = { code: "protocol", stage: "transport", params: {}, message: "Earlier transport issue." };
+    const cleanup = { code: "cleanup", stage: "cleanup", params: {}, message: "An earlier cleanup failed." };
+    const documents = [saved, { sources: ["/fixture/other.png"], target: { kind: "automatic", path: "/fixture/other.pdf" },
+        state: "canceled", pages: 0, embeddedSourceMetadata: 0, issues: [canceled] }];
+    const pipe = connect(async (request, commands, { session }) => {
+        await session.settings(context);
+        await session.preview(plan, []);
+        session.acceptSettings(DEFAULT_SETTINGS);
+        session.sink.report({ done: 0, images: 1, phase: "progressPreparing" });
+        await native.promise;
+        assert.throws(() => commands.checkpoint(), UserCanceled);
+        return { ...runOutcome(documents, [], [canceled, otherIssue, cleanup]), destination: besideSources(), settings: DEFAULT_SETTINGS,
+            duplicates: [], skipped: [] };
+    });
+    await pipe.next("hello");
+    pipe.send(start);
+    await pipe.next("settings-needed");
+    pipe.send(settings);
+    const { previewId } = await pipe.next("preview");
+    pipe.send({ type: "create", previewId });
+    await pipe.next("settings-accepted");
+    await pipe.next("progress");
+    pipe.send({ type: "continue" });
+    await setImmediate();
+    native.resolve();
+    const { receipt } = await pipe.next("outcome");
+    assert.equal(receipt.state, "incomplete");
+    assert.deepEqual(receipt.issues.map(({ code }) => code), ["cleanup", "protocol"]);
+    assert.deepEqual(receipt.documents.map(({ state, output, issues }) => [state, output, issues]), [
+        ["saved", "/fixture/photo.pdf", []], ["failed", undefined, []]
+    ]);
+    await pipe.close(1);
+});
+
 test("invalid bytes and out-of-order messages fail visibly", { timeout: 3000 }, async () => {
     const bytes = connect(() => { throw new Error("Conversion must not start."); });
     await bytes.next("hello");
     bytes.sendBytes(Buffer.from([0xff, 0x0a]));
-    assert.match(await bytes.close(1), /invalid UTF-8/u);
+    assert.deepEqual((await bytes.next("outcome")).receipt.issues.map(({ code }) => code), ["protocol"]);
+    assert.equal(await bytes.close(1), "");
     const partial = connect(() => assert.fail("Conversion must not start without a line ending."));
     await partial.next("hello");
     partial.sendBytes(JSON.stringify(start));
     partial.eof();
-    assert.match(await partial.close(1), /incomplete/u);
+    assert.equal((await partial.next("outcome")).receipt.state, "incomplete");
+    assert.equal(await partial.close(1), "");
     const early = connect(() => { throw new Error("Conversion must not start."); });
     await early.next("hello");
     early.send(settings);
-    assert.match(await early.close(1), /out of order/u);
+    assert.deepEqual((await early.next("outcome")).receipt.issues.map(({ code }) => code), ["protocol"]);
+    assert.equal(await early.close(1), "");
     const extra = connect(conversion(context));
     await extra.next("hello");
     extra.send(start);
     await extra.next("settings-needed");
     extra.send({ type: "continue" });
     const { receipt } = await extra.next("outcome");
-    assert.equal(receipt.state, "canceled");
-    assert.ok(receipt.issues.some(({ diagnostic }) => /out of order/u.test(diagnostic?.message)));
-    await extra.close();
+    assert.equal(receipt.state, "incomplete");
+    assert.deepEqual(receipt.issues.map(({ code }) => code), ["protocol"]);
+    await extra.close(1);
 });
 
 

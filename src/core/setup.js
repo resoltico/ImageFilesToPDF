@@ -1,7 +1,7 @@
 "use strict";
 const { formatList } = require("./formatting.js");
 const { OperationError } = require("./errors.js");
-const { issueMessage, issueMessages } = require("./messages.js");
+const { message, issueMessage, issueMessages } = require("./messages.js");
 const { FINDER_EXECUTABLES } = require("./executable-search.js");
 const { RUN_OUTCOME } = require("./outcomes.js");
 const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("./installation-guide.js");
@@ -17,19 +17,39 @@ function chosenExecutableIssue(name, path) {
     return setupIssue("chosen-executable-invalid", "chosenExecutableInvalid", { name, path });
 }
 
-function setupToolProblem(code, name, override) {
-    if (override && Object.hasOwn(override, "path")) { return chosenExecutableIssue(name, override.path); }
-    if (override && code === "override-invalid") {
-        const params = { variable: override.variable, value: override.value, name };
-        return setupIssue(code, "toolOverrideInvalidName", params, { ...params, value: JSON.stringify(params.value) });
+const TOOL_CHECK_CAUSES = Object.freeze({
+    missing: "toolMissing",
+    "not-executable": "toolNotExecutable",
+    "timed-out": "toolCheckTimedOut",
+    "unrecognized-output": "toolCheckUnrecognized",
+    "too-old": "toolVersionTooOld",
+    failed: "toolCheckFailed"
+});
+
+const DIRECTORY_FAILURES = Object.freeze({
+    missing: "setupDirectoryMissing", denied: "setupDirectoryDenied", "read-only": "setupDirectoryReadOnly",
+    "no-space": "setupDirectoryNoSpace", unsupported: "setupDirectoryUnsupported"
+});
+
+function setupDirectoryProblem(variable, path, filesystem) {
+    const params = { variable, path, ...(filesystem ? { filesystem } : {}) };
+    return setupIssue("setup-directory", DIRECTORY_FAILURES[filesystem] ?? "setupDirectoryUnusable", params);
+}
+
+function setupToolProblem(code, name, override, failure) {
+    const { cause } = failure;
+    const params = { name, ...failure };
+    const id = TOOL_CHECK_CAUSES[cause];
+    const detail = message(id, params);
+    if (override && Object.hasOwn(override, "path")) {
+        const chosen = { ...params, path: override.path };
+        return setupIssue("chosen-executable-invalid", "chosenExecutableProblem", chosen, { ...chosen, detail });
     }
-    if (code === "tool-missing") { return setupIssue(code, "toolMissing", { name }); }
-    const minimum = name === "pdfcpu" ? MINIMUM_PDFCPU_VERSION : MINIMUM_VIPS_VERSION;
     if (override) {
-        const params = { variable: override.variable, value: override.value, name, minimum };
-        return setupIssue(code, "toolOverrideUnusableName", params, { ...params, value: JSON.stringify(params.value) });
+        const located = { ...params, variable: override.variable, value: override.value };
+        return setupIssue(code, "toolOverrideProblem", located, { ...located, value: JSON.stringify(located.value), detail });
     }
-    return setupIssue(code, "toolUnusable", { name, minimum });
+    return setupIssue(code, id, params);
 }
 
 /** Platforms without their own section use the overview of every installation route. */
@@ -45,7 +65,7 @@ function installHint(automatic, platform) {
 
 function setupFailure(problems, platform) {
     const automatic = problems.filter(({ code, params }) =>
-        code !== "chosen-executable-invalid" && !Object.hasOwn(params, "variable"));
+        code !== "chosen-executable-invalid" && !Object.hasOwn(params, "variable") && ["missing", "too-old"].includes(params.cause));
     const issues = automatic.length > 0 ? [...problems, installHint(automatic, platform)] : problems;
     return new OperationError(issueMessages(issues), { issues });
 }
@@ -63,4 +83,4 @@ function executableChoices({ state, issues }) {
     return FINDER_EXECUTABLES.filter((name) => offered.has(name));
 }
 
-module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, setupToolProblem, setupFailure, chosenExecutableIssue, executableChoices };
+module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, TOOL_CHECK_CAUSES, setupToolProblem, setupDirectoryProblem, setupFailure, chosenExecutableIssue, executableChoices };

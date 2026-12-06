@@ -2,7 +2,8 @@
 const { setImmediate } = require("node:timers");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { dialogue } = require("../../../src/serve/dialogue.js");
+const loaded = {};
+test.before(() => { Object.assign(loaded, require("../../../src/serve/dialogue.js")); });
 const { interactions } = require("../../../src/serve/interactions.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { conversation } = require("../../../src/finder-wire/session.js");
@@ -23,7 +24,7 @@ function settled(promise) {
 
 test("the message dialogue admits exactly one matching answer and latches Stop", async () => {
     let stopped = false;
-    const queue = dialogue({
+    const queue = loaded.dialogue({
         checkpoint() { if (stopped) { throw new UserCanceled(); } },
         requestStop() { stopped = true; }
     }, started());
@@ -66,7 +67,7 @@ test("a stop that rejects an unawaited question leaves no unhandled rejection", 
     const listener = (reason) => unhandled.push(reason);
     process.on("unhandledRejection", listener);
     try {
-        const exchange = dialogue({ checkpoint: () => undefined, requestStop: () => undefined }, started());
+        const exchange = loaded.dialogue({ checkpoint: () => undefined, requestStop: () => undefined }, started());
         exchange.expect({ type: "review" });
         exchange.stop();
         await new Promise((resolve) => { setImmediate(resolve); });
@@ -96,7 +97,28 @@ test("a Stop after work closed does not stop receipt delivery", () => {
     const state = started();
     state.accept({ type: "work-closed" });
     const commands = { requestStop() { assert.fail("reporting must continue"); } };
-    dialogue(commands, state).stop();
+    loaded.dialogue(commands, state).stop();
     assert.equal(state.workClosed, true);
+    assert.doesNotThrow(() => state.accept({ type: "outcome" }));
+});
+
+test("a protocol refusal stops executable work and rejects the pending question with the original fault", async () => {
+    const cause = new Error("An invalid message was received.");
+    const failure = new loaded.ClientProtocolError(cause);
+    const [issue] = failure.issues;
+    assert.equal(failure.cause, cause);
+    assert.deepEqual([issue.code, issue.stage, issue.message, issue.diagnostic.message], [
+        "protocol", "transport", "The Finder session ended because it received an invalid message.", cause.message
+    ]);
+    const state = started();
+    let stops = 0;
+    const queue = loaded.dialogue({ checkpoint: () => undefined, requestStop() { stops += 1; } }, state);
+    const answer = queue.expect({ type: "review" });
+    queue.abort(failure);
+    await assert.rejects(settled(answer), (error) => error === failure);
+    queue.abort(failure);
+    state.accept({ type: "work-closed" });
+    queue.abort(failure);
+    assert.equal(stops, 2);
     assert.doesNotThrow(() => state.accept({ type: "outcome" }));
 });

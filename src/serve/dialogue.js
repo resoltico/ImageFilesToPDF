@@ -1,6 +1,16 @@
 "use strict";
 
-const { UserCanceled } = require("../core/errors.js");
+const { OperationError, UserCanceled } = require("../core/errors.js");
+
+const { ISSUE } = require("../core/outcomes.js");
+const { issueMessage } = require("../core/messages.js");
+
+class ClientProtocolError extends OperationError {
+    constructor(cause) {
+        const issue = issueMessage(ISSUE.protocol, "transport", "clientProtocolRefused");
+        super(issue.message, { cause, issues: [{ ...issue, diagnostic: { message: cause.message } }] });
+    }
+}
 
 function dialogue(commands, session) {
     let pending = null;
@@ -25,8 +35,15 @@ function dialogue(commands, session) {
             commands.requestStop();
             pending?.reject(new UserCanceled());
             pending = null;
+        },
+        abort(failure) {
+            if (session.workClosed) { return; }
+            session.accept({ type: "protocol-refusal" });
+            commands.requestStop();
+            pending?.reject(failure);
+            pending = null;
         }
     };
 }
 
-module.exports = { dialogue };
+module.exports = { ClientProtocolError, dialogue };

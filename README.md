@@ -31,6 +31,9 @@ The Finder floor comes from the [Node.js platform requirements](https://github.c
 Finder execution on macOS 13.5–14 has not been tested.
 The action is a single JavaScript for Automation (JXA) file with the embedded
 conversion engine. Setup checks all three backend commands before inspecting images.
+Setup reports a missing or unrunnable executable, a timed-out check, unrecognized
+output, a below-minimum version or another failed check. A remembered executable
+is identified by path.
 
 ## Installing the tools
 

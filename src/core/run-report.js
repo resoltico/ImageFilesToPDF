@@ -100,7 +100,7 @@ function describePlan(plan, { tell, renderPath, locale }) {
     const settings = Object.entries(EFFECTIVE_SETTINGS).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];
         const value = [displayed, unit].filter(Boolean).join(" ");
-        const hint = kind === "integer" && description ? ` (${description})` : "";
+        const hint = description ? ` (${description})` : "";
         return `  ${name} — ${visibleText(value)}${hint}`;
     });
     return [tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,

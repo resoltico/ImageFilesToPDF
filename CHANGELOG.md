@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Report specific executable, setup-directory and destination errors. Finder protocol failures produce an incomplete receipt with a protocol issue.
+
 - Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
 - Stop interrupts native commands. Refuse non-raster content before decoding, inspect repeated files once, and accept JPEG trailers without embedding them.
 - Give Windows native tools their full execution budget after job registration, including the first inspection of a run.

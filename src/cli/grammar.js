@@ -63,7 +63,9 @@ function humanArgs(args) {
 function parseArgs(args) {
     const [verb, ...rest] = args;
     if (args.length === 1 && ["--help", "-h", "help"].includes(verb)) { return { kind: "help" }; }
-    if (args.length === 1 && verb === "--version") { return { kind: "version" }; }
+    if (verb === "--version") {
+        return rest.length === 0 ? { kind: "version" } : { problem: message("cliStandaloneOption", { option: verb }) };
+    }
     if (verb === "machine") { return machineArgs(rest); }
     if (OPERATIONS.has(verb)) {
         if (rest.length === 1 && ["--help", "-h"].includes(rest[0])) { return { kind: "help" }; }

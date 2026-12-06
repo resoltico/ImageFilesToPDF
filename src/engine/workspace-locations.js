@@ -10,6 +10,7 @@ const { absoluteOr } = require("./platform/linux-paths.js");
 const { linuxDownloads } = require("./platform/linux.js");
 const { DATA_FOLDER, STATE_FOLDER } = require("../core/data-locations.js");
 
+const { setupEnvironmentError } = require("./filesystem-failure.js");
 const { isDriveAbsolute } = require("./path-syntax.js");
 function workspaceRoot(home) {
     if (platform === "win32") {
@@ -38,9 +39,21 @@ async function downloadsDirectory(files, windows, home) {
     }
 }
 
+function checkedHome(home) {
+    try { return fs.realpathSync.native(home); }
+    catch (error) { throw setupEnvironmentError(error, "HOME", home); }
+}
+
+function workspaceVariable() {
+    if (platform === "win32") { return "LOCALAPPDATA"; }
+    return platform === "linux" && path.posix.isAbsolute(env.XDG_STATE_HOME ?? "") ? "XDG_STATE_HOME" : "HOME";
+}
+
 function locations(files, windows) {
-    const home = platform === "darwin" ? fs.realpathSync.native(os.homedir()) : os.homedir();
-    return { root: workspaceRoot(home), downloads: () => downloadsDirectory(files, windows, home) };
+    const home = platform === "win32" ? os.homedir() : checkedHome(os.homedir());
+    const variable = workspaceVariable();
+    return { root: workspaceRoot(home), variable, value: env[variable] ?? home,
+        downloads: () => downloadsDirectory(files, windows, home) };
 }
 
 module.exports = { locations };

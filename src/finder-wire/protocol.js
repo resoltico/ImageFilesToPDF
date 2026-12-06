@@ -8,8 +8,11 @@ const { validDestination } = require("../core/conversion-request.js");
 const { isPhase } = require("../core/progress.js");
 const { TOOL_NAMES } = require("../core/executable-search.js");
 const { REFUSAL_CODES } = require("../core/refusal-codes.js");
+const { TOOL_CHECK_CAUSES } = require("../core/setup.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { TARGET_KIND, TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
+
+const PROTOCOL_FAILURE_STATUS = 1;
 
 const text = (value) => typeof value === "string";
 const path = (value) => text(value) && value.length > 0;
@@ -29,7 +32,9 @@ function fields(value, { required = {}, optional = {} }) {
         Object.entries(optional).every(([name, validate]) => !Object.hasOwn(value, name) || validate(value[name]));
 }
 
-const issueParams = (value) => record(value) && (!Object.hasOwn(value, "filesystem") || Object.keys(FAILURES).includes(value.filesystem));
+const issueParams = (value) => record(value) &&
+    (!Object.hasOwn(value, "filesystem") || Object.keys(FAILURES).includes(value.filesystem)) &&
+    (!Object.hasOwn(value, "cause") || Object.keys(TOOL_CHECK_CAUSES).includes(value.cause));
 const issue = (value) => fields(value, {
     required: { code: text, stage: text, params: issueParams, message: text },
     optional: { source: text, field: text, diagnostic: anything, messageId: text, messageParams: record }
@@ -163,5 +168,5 @@ function requireHello(event, version, identity) {
     if (event?.type !== "hello" || event.version !== version || event.identity !== identity || !supportsNode(event.runtime)) { throw new Error(message("engineVersionMismatch")); }
 }
 
-module.exports = { encodeMessage, decodeMessage, requireHello, validateMessage,
+module.exports = { PROTOCOL_FAILURE_STATUS, encodeMessage, decodeMessage, requireHello, validateMessage,
     isOutcomePacket: (type) => Object.hasOwn(OUTCOME_PACKETS, type) };

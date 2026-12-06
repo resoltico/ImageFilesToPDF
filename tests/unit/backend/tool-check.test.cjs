@@ -47,7 +47,7 @@ test("missing setup tools are reported together with the selected platform hint"
             assert.equal(outcome.state, "setup-failed");
             assert.deepEqual(outcome.issues.map(({ code }) => code), ["tool-missing", "tool-missing", "tool-missing", "install-hint"]);
             assert.deepEqual(outcome.issues.slice(0, 3).map(({ params }) => params.name), ["vips", "vipsheader", "pdfcpu"]);
-            assert.deepEqual(outcome.issues.slice(0, 3).map(({ params }) => params), [{ name: "vips" }, { name: "vipsheader" }, { name: "pdfcpu" }]);
+            assert.deepEqual(outcome.issues.slice(0, 3).map(({ params }) => params), [{ name: "vips", cause: "missing" }, { name: "vipsheader", cause: "missing" }, { name: "pdfcpu", cause: "missing" }]);
             assert.deepEqual(outcome.issues[3].params, { platform, packages: ["libvips", "pdfcpu"] });
             assert.equal(outcome.issues[3].message,
                 `Install libvips and pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#${section}).`);
@@ -68,7 +68,7 @@ test("explicit overrides do not fall back and native stderr stays diagnostic", a
         assert.match(error.issues[0].message, /IMAGE_FILES_TO_PDF_VIPS="\/overrides\/vips"/u);
         assert.equal(error.issues[0].params.value, "/overrides/vips");
         assert.equal(error.issues[1].diagnostic.message, "native diagnostic");
-        assert.match(error.issues[2].message, /Version 0\.16\.4 or later is required/u);
+        assert.equal(error.issues[2].params.cause, "failed");
         assert.doesNotMatch(error.message, /native diagnostic|installation guide/u);
         return true;
     });
@@ -80,8 +80,8 @@ test("zero status without the required capability gives a setup problem for each
         sample: { input: "/form/test.png", output: "/form/output.png", outputExists: () => false }
     });
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
-        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "tool-unusable", "tool-unusable", "install-hint"]);
-        assert.match(issues[2].message, /0\.16\.4/u);
+        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "tool-unusable", "tool-unusable"]);
+        assert.deepEqual(issues.map(({ params }) => params.cause), ["unrecognized-output", "unrecognized-output", "failed"]);
         return true;
     });
 });
@@ -109,18 +109,18 @@ test("a platform without its own installation section points to the overview", a
 
 test("setup requires status, native error and feature evidence independently", async () => {
     const cases = [
-        [{ status: 1, stdout: "1" }, "vipsheader"],
-        [{ status: 0, error: "spawn reported an error", stdout: "1" }, "vipsheader"],
-        [{ status: 0, stdout: "16" }, "vipsheader"],
-        [{ status: 1, stdout: "version: v0.16.4" }, "pdfcpu"]
+        [{ status: 1, stdout: "1" }, "vipsheader", "failed"],
+        [{ status: 0, error: "spawn reported an error", stdout: "1" }, "vipsheader", "failed"],
+        [{ status: 0, stdout: "16" }, "vipsheader", "unrecognized-output"],
+        [{ status: 1, stdout: "version: v0.16.4" }, "pdfcpu", "failed"],
+        [{ status: null, cause: "timeout" }, "pdfcpu", "timed-out"]
     ];
-    for (const [failed, tool] of cases) {
+    for (const [failed, tool, cause] of cases) {
         const { result } = fixture({
             run: (args) => args[1] !== "--version" && args[0].endsWith(`/${tool}`) ? failed : standardProbe(args)
         });
         await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
-            issues.length === 2 && issues[0].code === "tool-unusable" && issues[0].params.name === tool &&
-            issues[1].code === "install-hint" && issues[1].params.packages[0] === (tool === "pdfcpu" ? "pdfcpu" : "libvips"));
+            issues.length === 1 && issues[0].code === "tool-unusable" && issues[0].params.name === tool && issues[0].params.cause === cause);
     }
 });
 
@@ -134,7 +134,7 @@ test("one missing automatic tool gives one hint for precisely that package", asy
     const { result } = fixture({ locate: (name) => ({ file: name === "pdfcpu" ? null : `/tools/${name}` }) });
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
         assert.deepEqual(issues, [
-            { code: "tool-missing", stage: "setup", params: { name: "pdfcpu" }, message: "pdfcpu could not be found.", messageId: "toolMissing" },
+            { code: "tool-missing", stage: "setup", params: { name: "pdfcpu", cause: "missing" }, message: "pdfcpu could not be found.", messageId: "toolMissing" },
             { code: "install-hint", stage: "setup", params: { platform: "darwin", packages: ["pdfcpu"] },
                 message: "Install pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#macos).", messageId: "toolInstall",
                 messageParams: { packages: "pdfcpu", guide: "https://github.com/resoltico/ImageFilesToPDF#macos" } }

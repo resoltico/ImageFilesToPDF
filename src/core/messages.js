@@ -1,4 +1,5 @@
 "use strict";
+const { DIAGNOSTIC_MESSAGES } = require("./diagnostic-messages.js");
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
 const { RECOVERY_MESSAGES } = require("./recovery-messages.js");
 const { INSPECTION_MESSAGES } = require("./inspection-messages.js");
@@ -15,9 +16,8 @@ const ACTIONS = Object.freeze({
 const MESSAGES = Object.freeze({
     destinationIntentRequired: "Choose an exact PDF, an existing folder for separate PDFs, or a PDF mode beside sources.",
     destinationFileRequired: "Choose a complete PDF filename ending in .pdf.",
-    destinationModeInferred: "Choose a PDF mode only when saving beside sources. An explicit destination determines the mode.",
+    ...DIAGNOSTIC_MESSAGES,
     destinationModeMismatch: "Choose a PDF file for combined mode or an existing directory for separate mode.",
-    destinationTimestampMismatch: "A timestamp is only available for combined PDFs saved beside the sources.",
     destinationComponentMissing: "The destination folder does not exist: {path}.",
     destinationComponentUnreadable: "The destination folder could not be read: {path}.",
     destinationComponentUnverified: "A directory component of the destination could not be verified: {path}.",
@@ -182,7 +182,6 @@ const MESSAGES = Object.freeze({
     runtimeUnsupported: "Node.js {minimum} or later is required. Found Node.js {found}. See the installation guide ({guide}).",
     toolOverrideInvalid: "{override} is not an absolute regular executable file.",
     toolMissing: "{name} could not be found.",
-    toolUnusable: "{name} failed its capability check. Version {minimum} or later is required.",
     timestampInvalid: "The timestamp must be a valid date-time in {form} form.",
     metadataDuplicateField: "Duplicate image metadata field: {field}",
     metadataAmbiguousBlocks: "Image metadata blocks are ambiguous or out of order.",
@@ -192,8 +191,6 @@ const MESSAGES = Object.freeze({
     pdfCandidateChanged: "The private PDF changed while its contents were being verified.",
     validationUnconfirmed: "Validation was not confirmed; the candidate PDF remains here:\n{path}",
     toolInstall: "Install {packages}. See the installation guide ({guide}).",
-    toolOverrideInvalidName: "{variable}={value} is not an absolute regular executable file.",
-    toolOverrideUnusableName: "{variable}={value} failed the {name} capability check. Version {minimum} or later is required.",
     chosenExecutableInvalid: "The chosen location {path} did not pass the {name} setup check.",
     chooseExecutableButton: "Choose…",
     chooseExecutableSetup: "Choose a location for {name}.",
@@ -359,7 +356,6 @@ Examples
     finderInvalidValue: "Invalid value. Correct this setting.",
     finderCurrentDestination: "Destination: {destination}",
     finderBackgroundValue: "Page background: {background}.",
-    jsonTooLarge: "JSON input exceeds {maximum} bytes.",
     jsonNotRegular: "The JSON input must be a regular file: {path}.",
     jsonFileMissing: "The JSON file does not exist: {path}.",
     jsonFileUnreadable: "The JSON file could not be read: {path}.",

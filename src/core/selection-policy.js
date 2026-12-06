@@ -16,6 +16,7 @@ const SELECTION_REASONS = Object.freeze({
     "ambiguous-path": "selectionAmbiguousPath",
     "unrepresentable-name": "selectionUnrepresentableName",
     "remote-url": "selectionRemoteUrl",
+    "file-url-qualifier": "fileUrlQualifier",
     "not-a-folder": "selectionNotDirectory",
     package: "selectionPackage",
     link: "selectionLink",

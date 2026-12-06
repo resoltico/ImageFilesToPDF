@@ -16,6 +16,9 @@ cannot verify. Explicitly selected hidden images are assessed individually.
 
 The Quick Action inspects the selection before showing settings. The CLI
 validates its request and settings before tool setup, reclamation or conversion.
+Invalid Finder client messages close the session with a protocol issue and
+preserve any results already confirmed. Native error and tool output are
+recorded in diagnostics.
 Both re-inspect and render private captured bytes. The Node adapter opens a
 regular source by handle, checks its identity, size and version against the
 named path before and after the copy, and writes an exclusively created private

@@ -17,7 +17,7 @@ const SETTINGS_SCHEMA = Object.freeze({
     orientation: { kind: "choice", name: message("settingOrientation"), default: "Portrait", choices: ["Portrait", "Landscape"].map((value) => ({ value, label: value })) },
     resolutionLimit: { kind: "integer", name: message("settingResolution"), default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi" },
     quality: { kind: "integer", name: message("settingQuality"), default: 82, minimum: MINIMUM_QUALITY, maximum: MAXIMUM_QUALITY, description: message("settingQualityScope") },
-    background: { kind: "color", name: message("settingBackground"), default: "#FFFFFF", formHint: message("settingsColorFormHint"), description: message("settingsColor", { subject: message("settingBackground") }), choices: [
+    background: { kind: "color", name: message("settingBackground"), default: "#FFFFFF", formHint: message("settingsColorFormHint"), choices: [
         { name: message("colorWhite"), value: "#FFFFFF" }, { name: message("colorBlack"), value: "#000000" },
         { name: message("colorPurple"), value: "#8E79E0" }, { name: message("colorDarkBlue"), value: "#204486" }
     ] }

@@ -424,6 +424,13 @@ and conventional directories, remembered paths, failed capability probes, and
 reselection. The Finder probe checks below-minimum runtimes when their paths are supplied
 through `IFTP_REJECTED_NODE`.
 
+Check missing, unrunnable, timed-out, unrecognized, below-minimum and failed
+tool probes separately. For unavailable setup directories, check the selected
+environment variable and filesystem class. Native Finder tests verify malformed
+UTF-8, an unterminated frame and messages out of turn each give exit 1 and
+one protocol issue. Check matching destination fields across CLI arguments and
+JSON requests, and keep numeric help examples usable across locales.
+
 ## npm distribution
 
 `tools/npm-package.mjs` reproduces the committed distribution before deriving

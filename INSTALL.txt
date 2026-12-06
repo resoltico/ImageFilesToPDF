@@ -44,7 +44,8 @@ Finder reads absolute directories from /etc/paths and then the files in
 both names have one. It appends /opt/homebrew/bin, /usr/local/bin and
 /opt/local/bin, keeping each directory's first occurrence. If setup fails,
 use Choose… to select each missing or unusable executable. Finder remembers
-and checks a chosen path first on every run.
+and checks a chosen path first on every run. Setup reports why the path or its
+capability check failed. A release below the minimum is identified by its version.
 
 Linux and Windows
 -----------------

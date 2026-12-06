@@ -37,7 +37,7 @@ test("every declared run outcome has an exchange value, CLI status and Finder he
 });
 
 test("the installation hint is a separate setup issue in the exchange and Finder completion", () => {
-    const missing = setupToolProblem("tool-missing", "pdfcpu");
+    const missing = setupToolProblem("tool-missing", "pdfcpu", undefined, { cause: "missing" });
     const { issues } = setupFailure([missing], "darwin");
     const receipt = runOutcome([], [], issues);
     assertReceipt(JSON.parse(resultText("convert", receipt, displayPath)));

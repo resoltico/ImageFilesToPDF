@@ -8,6 +8,7 @@ const { message } = require("../core/messages.js");
 const { encodeMessage } = require("../finder-wire/protocol.js");
 const { FRAME_BYTES, frameError, engineFrames } = require("../finder-wire/frames.js");
 const { outcomePackets } = require("../finder-wire/outcome.js");
+const { ClientProtocolError } = require("./dialogue.js");
 const { isPhase } = require("../core/progress.js");
 
 const PENDING_CONTROLS = 3;
@@ -73,7 +74,7 @@ function utf8Lines(input) {
     let bytes = 0;
     function collect(chunk) {
         bytes += chunk.length;
-        if (bytes > FRAME_BYTES) { throw frameError(); }
+        if (bytes > FRAME_BYTES) { throw new ClientProtocolError(frameError()); }
         if (chunk.length > 0) { chunks.push(chunk); }
     }
     function decode() {
@@ -81,7 +82,7 @@ function utf8Lines(input) {
         chunks.length = 0;
         bytes = 0;
         try { return decoder.decode(frame); }
-        catch { throw new Error(message("engineInvalidUtf8")); }
+        catch { throw new ClientProtocolError(new Error(message("engineInvalidUtf8"))); }
     }
     function lines(chunk, stream) {
         let start = 0;
@@ -99,7 +100,7 @@ function utf8Lines(input) {
             catch (error) { next(error); }
         },
         flush(next) {
-            next(bytes ? new Error(message("engineMessageIncomplete")) : undefined);
+            next(bytes ? new ClientProtocolError(new Error(message("engineMessageIncomplete"))) : undefined);
         }
     });
     const inputError = (error) => decoded.destroy(error);

@@ -53,7 +53,7 @@ test("machine request reports field errors collectively where validated together
     const original = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg"], destination };
     for (const [override, code] of [[{ inputs: [] }, "request-inputs"], [{ order: "unknown" }, "request-order"],
         [{ recursive: "false" }, "request-type"], [{ settings: null }, "object"], [{ destination: { ...destination, timestamp: "20260230_010203" } }, "timestamp"],
-        [{ destination: { ...destination, path: "out.pdf" } }, "request-destination"]]) {
+        [{ destination: { ...destination, path: "out.pdf" } }, "request-field"]]) {
         fs.writeFileSync(file, JSON.stringify({ ...original, ...override }));
         await assert.rejects(() => read(["machine", "plan", "--request", file]), (error) => error.issues[0].code === code);
     }
@@ -63,7 +63,7 @@ test("usage shows the supported settings and defaults", () => {
     const { usage } = require("../../../src/cli/request.js");
     assert.equal(usage().split("\n").filter((line) => line.startsWith("  --mode ")).length, 1);
     assert.match(usage(), /--image-metadata preserve\|strip \(default strip\)/u);
-    assert.match(usage(), /--resolution-limit 72–1,017 \(default 300\)/u);
+    assert.match(usage(), /--resolution-limit 72–1017 \(default 300\)/u);
     assert.match(usage(), /--output .*--order given -- front.jpg -rear.jpg/u);
     assert.throws(() => read(["--wrong"]), /Run image-files-to-pdf --help/u);
 });
@@ -99,7 +99,7 @@ test("explicit PDF basenames accept the UTF-8 limit and remain exactly as reques
 test("timestamp requires combined automatic placement and a valid civil date", () => {
     const { requireDestination } = require("../../../src/core/conversion-request.js");
     assert.throws(() => requireDestination({ ...destination, mode: "separate", timestamp: "20261130_010203" }),
-        ({ issues: [issue] }) => issue.code === "request-destination");
+        ({ issues: [issue] }) => issue.code === "destination-timestamp");
     assert.throws(() => requireDestination({ ...destination, timestamp: "20260230_080000" }),
         ({ issues: [issue] }) => issue.code === "timestamp" && issue.stage === "request" && issue.field === "destination.timestamp");
 });
@@ -150,7 +150,7 @@ test("the destination boundary maps declared path refusals and propagates an ada
 test("path observation evidence has stable kinds and retains the native cause", () => {
     assert.deepEqual(PATH_PROBLEM, {
         syntax: "syntax", missing: "missing", unreadable: "unreadable", link: "link", unexaminable: "unexaminable",
-        notDirectory: "not-a-folder", invalidCharacters: "invalid-path-characters", notWritable: "not-writable", readOnly: "read-only"
+        notDirectory: "not-a-folder", fileUrlQualifier: "file-url-qualifier", invalidCharacters: "invalid-path-characters", notWritable: "not-writable", readOnly: "read-only"
     });
     const native = new Error("Permission denied.");
     const problem = new PathRefusal("unreadable", native);
@@ -171,7 +171,7 @@ test("the destination boundary distinguishes raw filename text from a valid mach
     }
     for (const input of ["", 9, null, undefined]) {
         assert.throws(() => requireDestination({ kind: "file", path: input }), (error) =>
-            error.issues[0].code === "request-destination" && error.issues[0].field === "destination");
+            error.issues[0].code === "destination-path" && error.issues[0].field === "destination.path");
     }
     await assert.rejects(() => resolvedDestination(file("/out", ""), (value) => value, true),
         (error) => error.issues[0].code === "destination-filename" && error.issues[0].field === "filename");
@@ -187,7 +187,7 @@ test("help and an attached flag value use the CLI grammar's own instructions", (
     assert.equal(parseArgs(["plan", "--output=x.pdf", "photo.png"]).problem,
         "Write --output and its value as separate arguments.");
     assert.doesNotMatch(usage(), /also accepted in settings/u);
-    assert.match(usage(), /Page background must be six hexadecimal digits, for example #C7DAE8\. The # is optional, and transparency is not supported\./u);
+    assert.match(usage(), /--background RRGGBB or #RRGGBB \(default #FFFFFF\)/u);
 });
 
 test("settings parse errors identify their file in the catalog", async (context) => {

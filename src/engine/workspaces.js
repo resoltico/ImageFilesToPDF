@@ -10,6 +10,7 @@ const { basename, dirname } = require("../core/paths.js");
 const { standardize, nativePathProblem } = require("./paths.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
+const { setupEnvironmentError } = require("./filesystem-failure.js");
 const { MAC_PS } = require("./executables.js");
 const { readJournal, writeNew, updateJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
@@ -204,9 +205,18 @@ function writeWorkspaceFile(current, file, text) {
     if (marker) { current.marker = marker; }
 }
 
+async function openWorkspaceRoot(files, windows) {
+    const { root, downloads, variable, value } = locations(files, windows);
+    try { await createPrivateRoot(files, windows, root); }
+    catch (error) {
+        if (error instanceof OperationError) { throw error; }
+        throw setupEnvironmentError(error, variable, value);
+    }
+    return { root, downloads };
+}
+
 async function workspaceStore(files, commands, windows) {
-    const { root, downloads } = locations(files, windows);
-    await createPrivateRoot(files, windows, root);
+    const { root, downloads } = await openWorkspaceRoot(files, windows);
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;
     const pdf = { path: null };

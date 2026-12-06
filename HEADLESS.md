@@ -79,7 +79,8 @@ Every run needs one destination.
 
 Relative paths, including paths inside a JSON request, resolve from the
 invocation's working directory. Local file URLs support an empty or
-`localhost` authority. Windows accepts ordinary relative paths and paths
+`localhost` authority. A file URL cannot include a raw query or fragment. Encode
+literal `?` and `#` in a filename as `%3F` and `%23`. Windows accepts ordinary relative paths and paths
 such as `C:\Photos\a.jpg`. Results use native Windows path separators.
 Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
@@ -245,7 +246,12 @@ separator. The runtime resolves the destination and checks the decoded
 basename, byte limit, local URL authority, platform path rules and filesystem.
 A structurally valid platform-specific path or file URL can therefore be
 refused. The runtime also validates calendar dates. A request has no effect on
-Finder preferences.
+Finder preferences. Destination validation names the offending field. Setup
+issues can carry the environment variable, path and filesystem class, or the
+executable and its check cause. Check causes distinguish `missing`,
+`not-executable`, `timed-out`, `unrecognized-output`, `too-old` and `failed`.
+The `too-old` cause includes the detected and minimum releases. Raw native
+messages and tool output appear in diagnostics.
 
 Each handled machine operation writes one newline-terminated JSON result with
 `schemaVersion: 3`, `contract: "image-files-to-pdf/result/destination"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays. A plan includes destination intent and effective page settings. A conversion receipt reports destination and effective page settings together once execution starts. Before execution, both fields may be null. The result names the parsed `operation` as `plan` or `convert`. Usage errors without a recognized operation use `operation: null` and omit plan and conversion fields.

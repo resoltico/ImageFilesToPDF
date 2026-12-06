@@ -152,7 +152,7 @@ async function checkExactTarget(machine, { request, source, target, output }) {
     await raceTarget(machine, request, target);
     const original = fs.readFileSync(target);
     const occupied = await machine("convert", request);
-    assert.equal(occupied.status, 1);
+    assert.equal(occupied.status, 1, JSON.stringify(occupied.receipt.issues));
     assert.equal(occupied.receipt.issues[0].code, "output-exists");
     assert.deepEqual(occupied.receipt.documents, []);
     assert.deepEqual(fs.readFileSync(target), original);

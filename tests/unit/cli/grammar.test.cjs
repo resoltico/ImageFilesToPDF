@@ -59,8 +59,9 @@ test("human argument errors identify the offending option and how to fix it", ()
 test("help and version are recognized only as complete commands", () => {
     for (const args of [["-h", "extra"], ["--version", "extra"], ["plan", "--help", "photo.png"]]) {
         assert.equal(parseArgs(args).kind, undefined, args.join(" "));
-        assert.match(parseArgs(args).problem, /Choose convert|Unknown option/u);
+        assert.match(parseArgs(args).problem, /Choose convert|Unknown option|does not take arguments/u);
     }
+    assert.equal(parseArgs(["--version", "extra"]).problem, "The option --version does not take arguments.");
     assert.equal(parseArgs(["unrecognized"]).problem, "Choose convert, plan or machine.");
 });
 

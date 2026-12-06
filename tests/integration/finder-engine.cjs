@@ -278,7 +278,7 @@ async function verifyChosenDiscovery(folder, fixture) {
         const retry = invoke(probe, fixture, { ...options, choices: { vips: replacement } });
         verifyConversion(retry);
         assert.deepEqual(retry.offers.map(({ name }) => name), ["vips"]);
-        assert.deepEqual(retry.offers[0].issues[0].params, { name: "vips", path: choices.vips });
+        assert.deepEqual(retry.offers[0].issues[0].params, { name: "vips", cause: "unrecognized-output", path: choices.vips });
         assert.equal(retry.offers[0].issues[0].code, "chosen-executable-invalid");
     } finally {
         removePreferenceDomain(domain);

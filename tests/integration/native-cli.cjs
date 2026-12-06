@@ -51,7 +51,7 @@ async function verifySetup(folder, photo) {
     const all = parseReceipt(await cli(settingsFile, [photo], folder, { expected: 3, env: withPath(withoutTools) }));
     assert.equal(all.state, "setup-failed");
     assert.deepEqual(all.issues.slice(0, 3).map(({ code, params }) => [code, params]), [
-        ["tool-missing", { name: "vips" }], ["tool-missing", { name: "vipsheader" }], ["tool-missing", { name: "pdfcpu" }]
+        ["tool-missing", { name: "vips", cause: "missing" }], ["tool-missing", { name: "vipsheader", cause: "missing" }], ["tool-missing", { name: "pdfcpu", cause: "missing" }]
     ]);
     const [hint] = all.issues.slice(3);
     assert.equal(all.issues.length, 4);
@@ -67,7 +67,7 @@ async function verifySetup(folder, photo) {
         }
         const missing = parseReceipt(await cli(settingsFile, [photo], folder, { expected: 3, env: withPath(`${tools}:/usr/bin:/bin`) }));
         assert.deepEqual(missing.issues.map(({ code, params }) => [code, params]), [
-            ["tool-missing", { name: "pdfcpu" }], ["install-hint", { platform: "darwin", packages: ["pdfcpu"] }]
+            ["tool-missing", { name: "pdfcpu", cause: "missing" }], ["install-hint", { platform: "darwin", packages: ["pdfcpu"] }]
         ]);
         assert.match(missing.issues[1].message, /Install pdfcpu\. See the installation guide .*#macos/u);
     }

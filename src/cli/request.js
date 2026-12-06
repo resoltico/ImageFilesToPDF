@@ -1,7 +1,7 @@
 "use strict";
 
 const { APP_NAME, VERSION } = require("../core/product.js");
-const { DEFAULT_SETTINGS, SETTINGS_SCHEMA, validatePageSettings, presentSettingIssue, settingIssue } = require("../core/settings.js");
+const { DEFAULT_SETTINGS, SETTINGS_SCHEMA, validatePageSettings, presentSettingIssue } = require("../core/settings.js");
 const { message: wording, renderDiagnostic } = require("../core/messages.js");
 const { displayPath, visibleText } = require("../core/display-path.js");
 const { OperationError } = require("../core/errors.js");
@@ -17,7 +17,8 @@ function settingsHelp(locale) {
     return Object.entries(SETTING_FLAGS).map(([flag, field]) => {
         const rule = SETTINGS_SCHEMA[field];
         const choices = rule.choices?.map(({ value }) => value).join("|");
-        const values = rule.kind === "integer" ? wording("settingsRange", rule, undefined, locale) : { color: "RRGGBB", choice: choices }[rule.kind];
+        const range = { minimum: String(rule.minimum), maximum: String(rule.maximum) };
+        const values = rule.kind === "integer" ? wording("settingsRange", range, undefined, locale) : { color: "RRGGBB or #RRGGBB", choice: choices }[rule.kind];
         const defaultValue = DEFAULT_SETTINGS[field];
         return wording("cliSettingHelp", { flag, values, defaultValue, hint: rule.description ? ` · ${rule.description}` : "" });
     }).join("\n");
@@ -43,7 +44,7 @@ function jsonPath(value, field) {
             throw invalidRequest([{ code: "request-unreadable", stage: "request", field, params,
                 messageId: id, message: wording(id, params) }]);
         }
-        throw requestError("request-path", field, wording("cliJsonPath"));
+        throw requestError("request-path", field, wording(error.problem === PATH_PROBLEM.fileUrlQualifier ? "fileUrlQualifier" : "cliJsonPath"));
     }
 }
 
@@ -92,21 +93,11 @@ function readSettings(fileSettings, argvSettings, file) {
     const fromFile = validatePageSettings(fileSettings, true);
     const fromFlags = validatePageSettings(argvSettings, true);
     const issues = [
-        ...fromFile.issues.map((issue) => settingsFileIssue(presentSettingIssue(issue, `\`${issue.field}\``, true), file)),
+        ...fromFile.issues.map((issue) => settingsFileIssue(presentSettingIssue(issue, JSON.stringify(issue.field), true), file)),
         ...fromFlags.issues.map((issue) => presentSettingIssue(issue, FLAGS_BY_FIELD[issue.field]))
     ];
     if (issues.length > 0) { throw invalidRequest(issues); }
     return { ...pageSettings(DEFAULT_SETTINGS), ...fromFile.settings, ...fromFlags.settings };
-}
-
-function readMode(kind, option) {
-    if (option === undefined) { return DEFAULT_SETTINGS.mode; }
-    if (kind !== BESIDE_SOURCES) {
-        throw invalidRequest([{ code: "destination-mode", stage: "request", field: "mode", params: {}, message: wording("destinationModeInferred") }]);
-    }
-    const issue = settingIssue("mode", option);
-    if (issue) { throw invalidRequest([presentSettingIssue(issue, "--mode")]); }
-    return option;
 }
 
 async function machineInvocation(command, signal) {
@@ -131,14 +122,13 @@ async function humanInvocation(command, signal) {
     const settings = file === undefined ? {} : await settingsFrom(file, signal);
     const kind = DESTINATION_FLAGS[command.destination];
     const resolved = readSettings(settings, flagSettings(flags), file);
-    const mode = readMode(kind, flags.get("--mode"));
+    const mode = flags.get("--mode");
     const timestamp = flags.get("--timestamp");
-    if (timestamp !== undefined && (kind !== BESIDE_SOURCES || mode !== DESTINATIONS[BESIDE_SOURCES].timestampMode)) {
-        throw invalidRequest([{ code: "destination-timestamp", stage: "request", field: "destination.timestamp", params: {}, message: wording("destinationTimestampMismatch") }]);
-    }
+    const destination = kind === BESIDE_SOURCES ? besideSources(mode ?? DEFAULT_SETTINGS.mode, timestamp)
+        : { kind, path: flags.get(command.destination), ...(mode === undefined ? {} : { mode }), ...(timestamp === undefined ? {} : { timestamp }) };
     return invocation(command.operation, {
         inputs: command.inputItems, settings: resolved,
-        destination: kind === BESIDE_SOURCES ? besideSources(mode, timestamp) : { kind, path: flags.get(command.destination) },
+        destination,
         order: flags.get("--order"), recursive: flags.has("--recursive"), allowPartial: flags.has("--allow-partial")
     });
 }

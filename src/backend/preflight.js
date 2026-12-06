@@ -21,29 +21,26 @@ function buildPdfcpuProbeArgv(pdfcpuPath) {
     return [pdfcpuPath, "version"];
 }
 
-function meetsMinimum(match, floor) {
-    if (!match) {
-        return false;
-    }
-
-    const actual = match.groups.version.split(".").map(Number);
+function meetsMinimum(version, floor) {
+    const actual = version.split(".").map(Number);
     const minimum = floor.split(".").map(Number);
-
     for (const [index, part] of minimum.entries()) {
         if (actual[index] > part) { return true; }
         if (actual[index] < part) { return false; }
     }
-
     return true;
 }
 
 /* Stable pdfcpu releases only; an unrecognized or prerelease version fails closed. */
-function isPdfcpuUsable(probeOutput) {
-    return meetsMinimum(/^version: v?(?<version>\d+\.\d+\.\d+)[ \t]*$/mu.exec(String(probeOutput)), MINIMUM_PDFCPU_VERSION);
-}
-
-function isVipsVersionUsable(probeOutput) {
-    return meetsMinimum(/^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(String(probeOutput).trim()), MINIMUM_VIPS_VERSION);
+function versionProblem(name, output) {
+    const pdfcpu = name === "pdfcpu";
+    const text = String(output);
+    const match = pdfcpu ? /^version: v?(?<version>\d+\.\d+\.\d+)[ \t]*$/mu.exec(text)
+        : /^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(text.trim());
+    if (!match) { return { cause: "unrecognized-output" }; }
+    const { version: found } = match.groups;
+    const minimum = pdfcpu ? MINIMUM_PDFCPU_VERSION : MINIMUM_VIPS_VERSION;
+    return meetsMinimum(found, minimum) ? null : { cause: "too-old", found, minimum };
 }
 
 module.exports = {
@@ -51,7 +48,6 @@ module.exports = {
     buildVipsheaderProbeArgv,
     VIPSHEADER_PROBE_IMAGE,
     isVipsheaderUsable,
-    isVipsVersionUsable,
     buildPdfcpuProbeArgv,
-    isPdfcpuUsable
+    versionProblem
 };

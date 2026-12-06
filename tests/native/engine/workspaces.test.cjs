@@ -19,13 +19,13 @@ const { commandSession } = require("../../../src/engine/processes.js");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { message } = require("../../../src/core/messages.js");
+const { setupRefusal } = require("../../integration/lib/setup-refusal.cjs");
 
 const WORKSPACES = require.resolve("../../../src/engine/workspaces.js");
 const { processStart, createParent } = inspectModule(WORKSPACES, ["processStart", "createParent"]);
 const POSIX = process.platform !== "win32";
 const UNPRIVILEGED = POSIX && process.getuid?.() !== 0;
 const isMessage = (id) => (error) => error.message === message(id);
-
 function home(context) {
     const made = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-home-")));
     const saved = { HOME: process.env.HOME, XDG_STATE_HOME: process.env.XDG_STATE_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA };
@@ -115,7 +115,7 @@ test("workspace storage rechecks a parent created at the same time and leaves a 
                 assert.equal(workspaces.removeWorkspace(made).state, "removed");
             } else {
                 await assert.rejects(store(context, { files }), (error) =>
-                    error.code === "ENOTDIR" || isMessage("workspaceParentUnverified")(error));
+                    isMessage("workspaceParentUnverified")(error) || setupRefusal("missing", "ENOTDIR")(error));
                 assert.equal(fs.readFileSync(parent, "utf8"), "concurrent owner");
             }
         } finally { race.mock.restore(); }
@@ -269,7 +269,7 @@ test("a root that is not private, or cannot be made, is refused", { skip: !UNPRI
     fs.mkdirSync(blocked, { mode: 0o500 });
     process.env.HOME = blocked;
     process.env.XDG_STATE_HOME = path.join(blocked, "state");
-    await assert.rejects(store(context), { code: "EACCES" });
+    await assert.rejects(store(context), setupRefusal("denied", "EACCES"));
     fs.writeFileSync(`${made}/file`, "");
     assert.throws(() => createParent(localFilesystem(null, null), `${made}/file/child/`), isMessage("workspaceParentUnverified"));
 });
@@ -394,6 +394,6 @@ test("a root whose folder cannot be written in is refused", { skip: !UNPRIVILEGE
     const root = rootOf(await first.create());
     fs.rmSync(root, { recursive: true });
     fs.chmodSync(path.dirname(root), 0o500);
-    try { await assert.rejects(store(context), { code: "EACCES" }); }
+    try { await assert.rejects(store(context), setupRefusal("denied", "EACCES")); }
     finally { fs.chmodSync(path.dirname(root), 0o700); }
 });
