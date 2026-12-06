@@ -16,11 +16,11 @@ const recovered = { state: "recovered", sources: ["/photos/b.jpg"], pages: 1, em
 
 test("saved, recovered and failed report sections are literal shared text", () => {
     assert.equal(loaded.reportText({ ...runOutcome([saved]), elapsedMs: 1000 }),
-        "Created 1 PDF.\n\n1 PDF saved.\n\nSaved to:\n/photos/\na.pdf\n\nElapsed: 1 second");
+        "Created 1 PDF.\n\nSaved to:\n/photos/\na.pdf\n\nElapsed: 1 second");
     assert.equal(loaded.reportText(runOutcome([recovered])),
-        "Finished with issues.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
+        "Finished with issues.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
     assert.equal(loaded.reportText(runOutcome([recovered, { ...recovered, recovery: "/Downloads/c.pdf" }])),
-        "Finished with issues.\n2 PDFs could not be saved where they were meant to go and were kept elsewhere; the location is below.\n\n2 PDFs recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.\n\n/Downloads/c.pdf\nThe requested destination was not used.");
+        "Finished with issues.\n2 PDFs could not be saved where they were meant to go and were kept elsewhere; the location is below.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.\n\n/Downloads/c.pdf\nThe requested destination was not used.");
     assert.equal(loaded.reportText(runOutcome([{ state: "failed", sources: ["/bad.jpg"], pages: 0, issues: [{ code: "damaged", message: "This image is damaged or incomplete." }] }])),
         "Finished with issues.\nNo PDF was created.\n\n1 PDF failed.\n\nCould not convert:\n/bad.jpg: This image is damaged or incomplete.");
 });
@@ -30,8 +30,8 @@ test("counts, folders and stop wording retain exact layout", () => {
         { state: "not-started", sources: ["/unstarted.jpg"], pages: 0, issues: [] },
         { state: "canceled", sources: ["/stopped.jpg"], pages: 0, issues: [] }]);
     assert.equal(loaded.reportText(result),
-        "Stopped.\nCreated 3 PDFs.\n\n3 PDFs saved; 2 PDFs not created.\n\nSaved to:\n/photos/\na.pdf\nc.pdf\n\n/other/\nd.pdf");
-    assert.equal(loaded.reportText(runOutcome([saved]), false), "1 PDF saved.\n\nSaved to:\n/photos/\na.pdf");
+        "Stopped.\nCreated 3 PDFs.\n\n2 PDFs not created.\n\nSaved to:\n/photos/\na.pdf\nc.pdf\n\n/other/\nd.pdf");
+    assert.equal(loaded.reportText(runOutcome([saved]), false), "Saved to:\n/photos/\na.pdf");
 });
 
 test("no-image and refusal wording covers both selection shapes", () => {
@@ -66,7 +66,7 @@ test("a stop with no output has one headline and no duplicate not-created senten
     const result = runOutcome([stopped, { ...stopped, state: "not-started" }]);
     assert.equal(loaded.reportText(result), "Stopped. No PDF was created.\n\n2 PDFs not created.");
     const kept = runOutcome([recovered], [], [{ code: "canceled", stage: "publication" }]);
-    assert.equal(loaded.reportText(kept), "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
+    assert.equal(loaded.reportText(kept), "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\nSaved elsewhere:\n/Downloads/b.pdf\nThe requested destination was not used.");
 });
 
 test("recovered paths have one plain cause and failed-only headings preserve other issues", () => {
@@ -96,7 +96,7 @@ test("recovery prefers the actual publication failure and keeps every other issu
     assert.equal(summarizeRun(result).recoveries[0].cause, publication);
     assert.deepEqual(summarizeRun(result).failures, []);
     assert.equal(loaded.reportText({ ...result, elapsedMs: 2000 }),
-        "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nGeneric publication failure.\n\nOther issues:\n/cleanup/owned.v: Earlier cleanup failed.\n/photos/b.jpg: Later cleanup failed.\nRun-level problem.\n\nElapsed: 2 seconds");
+        "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\nSaved elsewhere:\n/Downloads/b.pdf\nGeneric publication failure.\n\nOther issues:\n/cleanup/owned.v: Earlier cleanup failed.\n/photos/b.jpg: Later cleanup failed.\nRun-level problem.\n\nElapsed: 2 seconds");
     const stopped = runOutcome([{ ...recovered, issues: [cleanup, canceled, trailing] }]);
     assert.equal(summarizeRun(stopped).recoveries[0].cause, canceled);
     assert.ok(loaded.reportText(stopped).includes("Saved elsewhere:\n/Downloads/b.pdf\nStopped before publication."));
@@ -141,7 +141,7 @@ test("the result sections share the reviewed exclusion count and keep diagnostic
     const report = loaded.reportSections({ ...result, reviewed: true }, { fullPaths: true });
     assert.deepEqual(report, [
         { channel: "result", text: "Created 2 PDFs." },
-        { channel: "result", text: "2 PDFs saved; 1 image not included." },
+        { channel: "result", text: "1 image not included." },
         { channel: "result", text: "Saved to:\n/photos/a.pdf\n/photos/again.pdf" },
         { channel: "diagnostic", text: "Not included from your selection:\n/bad.jpg: Unsupported." }
     ]);
@@ -151,12 +151,12 @@ test("plans publish settings and copyable paths separately from their refusals",
     const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
     const refused = [{ name: "broken.jpg", path: "/broken.jpg", reason: "Damaged." }];
     const view = { operation: "plan", locale: "en-US" };
-    const plan = { settings: { ...DEFAULT_SETTINGS, resolutionLimit: 1017 }, documents: [{ sources: ["/photo.jpg"],
+    const plan = { settings: { ...DEFAULT_SETTINGS, resolutionLimit: 1017 }, destination: { kind: "file", path: "/result.pdf" }, documents: [{ sources: ["/photo.jpg"],
         target: { kind: "exact-file", path: "/result.pdf", occupancy: "available" } }] };
     assert.deepEqual(loaded.reportSections({ plan, issues: [], rejected: refused }, view), [
-        { channel: "result", text: ["Plan includes 1 PDF.", "Effective page settings", "  PDF files — combined",
+        { channel: "result", text: ["Plan includes 1 PDF.", "Effective page settings",
             "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait", "  Maximum resolution — 1,017 ppi",
-            "  JPEG quality — 82 (JPEG re-encoding only)", "  Page background — #FFFFFF", "Exact PDF destination: /result.pdf",
+            "  JPEG quality — 82 (JPEG re-encoding only)", "  Page background — #FFFFFF", "Destination", "  PDF files — combined", "Exact PDF destination: /result.pdf",
             "  /photo.jpg"].join("\n") },
         { channel: "diagnostic", text: "Not included from your selection:\n/broken.jpg: Damaged." }
     ]);
@@ -171,4 +171,56 @@ test("the shared result names saved and recovered PDFs with source metadata", ()
         "Source image metadata was kept on 1 page of /photos/a.pdf.",
         "Source image metadata was kept on 2 pages of /Downloads/b.pdf."
     ].join("\n") });
+});
+
+test("separate human results pair source and PDF and count hidden entries once", () => {
+    const outcome = { ...runOutcome([saved]), settings: { mode: "separate" },
+        skipped: [{ path: "/photos/.DS_Store", code: "hidden" }, { path: "/photos/._a.jpg", code: "hidden" }] };
+    assert.deepEqual(loaded.reportSections(outcome, { fullPaths: true }), [
+        { channel: "result", text: "Created 1 PDF." },
+        { channel: "result", text: "Saved to:\n/photos/a.jpg → /photos/a.pdf" },
+        { channel: "result", text: "2 hidden items skipped." }
+    ]);
+    assert.equal(outcome.skipped.length, 2);
+});
+
+test("a destination refusal before any PDF work gives the reason in the result headline", () => {
+    const issue = { code: "output-exists", stage: "publication", message: "A folder already exists at /out.pdf." };
+    assert.deepEqual(loaded.reportSections(runOutcome([], [], [issue])), [
+        { channel: "result", text: "No PDF was created. A folder already exists at /out.pdf." }
+    ]);
+});
+
+test("operational destination refusals become the headline and leave independent problems in details", () => {
+    const other = { code: "fault", stage: "cleanup", message: "An independent cleanup failed." };
+    for (const code of ["destination-changed", "destination-unreadable", "destination-read-only", "destination-denied", "destination-unavailable"]) {
+        const result = runOutcome([], [], [{ code, stage: "planning", message: "The destination cannot be used." }, other]);
+        assert.deepEqual(loaded.reportSections(result), [
+            { channel: "result", text: "No PDF was created. The destination cannot be used." },
+            { channel: "diagnostic", text: "Other issues:\nAn independent cleanup failed." }
+        ]);
+    }
+});
+
+test("an unconfirmed report still counts each known PDF and pairs a recovered separate PDF with its source", () => {
+    const result = { ...runOutcome([saved, recovered], [], [{
+        code: "outcome-unconfirmed", message: "The receipt ended early."
+    }]), settings: { mode: "separate" } };
+    const text = loaded.reportText(result);
+    assert.match(text, /^The final PDF results could not be confirmed\./u);
+    assert.match(text, /^1 PDF saved; 1 PDF recovered\.$/mu);
+    assert.match(text, /^\/photos\/a\.jpg → a\.pdf$/mu);
+    assert.match(text, /^\/photos\/b\.jpg → \/Downloads\/b\.pdf$/mu);
+});
+
+test("human CLI reports an observed missing destination and preserves stderr-only syntax refusals", () => {
+    const view = { operation: "convert", requestHeadline: false, fullPaths: true };
+    for (const [code, reason] of [["destination-missing", "The destination folder does not exist: /out."],
+        ["destination-not-folder", "The destination is not a folder: /out."]]) {
+        const outcome = runOutcome([], [], [{ code, stage: "request", message: reason }]);
+        assert.deepEqual(loaded.reportSections(outcome, view), [{ channel: "result", text: `No PDF was created. ${reason}` }]);
+    }
+    const invalid = runOutcome([], [], [{ code: "destination-filename", stage: "request", message: "Choose a PDF filename." }]);
+    assert.deepEqual(loaded.reportSections({ ...invalid, elapsedMs: 2000 }, view),
+        [{ channel: "diagnostic", text: "Choose a PDF filename." }]);
 });

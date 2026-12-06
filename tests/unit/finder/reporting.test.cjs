@@ -43,7 +43,7 @@ test("preview, successful completion and no-images presentation use the same omi
     reportNoImages(app, selection);
     for (const detail of [preview, ...app.dialogs.map(({ message }) => message)]) {
         assert.match(detail, /Duplicate \/album\/b\.png \(using \/album\/a\.png\)\./u);
-        assert.match(detail, /Skipped \/album\/\.quiet\.png — This item is hidden\./u);
+        assert.match(detail, /1 hidden item skipped\./u);
     }
     assert.deepEqual(app.dialogs[0].options.buttons, ["Show in Finder", "OK"]);
 });

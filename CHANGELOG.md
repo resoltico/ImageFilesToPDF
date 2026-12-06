@@ -12,10 +12,10 @@
 - Machine usage errors can have a null operation. Unreadable requests exit 2. Receipts count pages embedding source metadata, and human reports show a notice.
 - Admit `.jfif`, `.jpe` and `.hif`. Refuse unsupported JPEG coding and identify animated AVIF during review. Report changed, missing and unreadable sources distinctly.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
-- Finder shows the active destination on its control, disables Preview for invalid settings, and keeps the review question visible while the refusal list scrolls.
-- Finder keeps OK, Show in Finder and Details in fixed positions and disables actions that are unavailable for the current result.
+- Finder puts Destination in the settings form, counts captured images and shows completion actions when available.
+- Human reports pair separate PDFs with sources, count hidden skips and explain blocked destinations. Elapsed time includes setup and inspection.
 - Finder explains unusable saved settings without an empty details box. Saving current settings removes obsolete preference records.
-- Fix PNG and TIFF alpha mattes and PDF margin colors. Lossless output preserves normalized 16-bit samples. Very thin images retain their physical proportions.
+- Fix transparency mattes and PDF margin colors. Lossless output preserves normalized 16-bit samples and keeps grayscale on neutral mattes. Very thin images retain their physical proportions.
 - Refuse sources estimated to exceed 1 GiB decoded. Stream one prepared page at a time and verify the completed PDF before publication.
 - Finder defaults to stripping JPEG metadata. Choose Use Defaults for older settings or Cancel to keep them. Choose Keep again to preserve eligible JPEGs.
 - Generated names in selected folders and beside sources number on verified collision. An occupied explicit file is refused. Long stems keep whole graphemes.

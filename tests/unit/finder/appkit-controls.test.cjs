@@ -152,3 +152,31 @@ test("the inline filename control can be shown and hidden without losing its edi
     assert.equal(modal.built.controls.filename.hidden, false);
     assert.equal(modal.answers().filename, "Exact.PDF");
 });
+
+test("the destination row configures its button and activation leaves draft values untouched", () => {
+    const scenario = {};
+    const closedWith = [];
+    const bridge = createFakeObjC({ duringModal() {
+        const { controller, controls } = scenario.modal.built;
+        const { destination } = controls;
+        assert.equal(destination.target, controller);
+        assert.equal(destination.action, "sel:activateRow:");
+        assert.equal(destination.title, "Beside Sources…");
+        assert.equal(destination.tag, 1002);
+        assert.equal(destination.bezelStyle, 1);
+        assert.equal(destination.accessibilityLabel, "Destination:");
+        assert.equal(destination.accessibilityHelp, "Choose where to save the PDF.");
+        assert.deepEqual(destination.rect, { left: 150, bottom: 6, width: 320, height: 24 });
+        controller.activateRow(destination);
+    } });
+    bridge.ns.NSApplication.sharedApplication.stopModalWithCode = (code) => closedWith.push(code);
+    const spec = formSpec();
+    spec.rows.push({ key: "destination", kind: "action", label: "Destination:", value: "Beside Sources…",
+        response: 1002, hint: "Choose where to save the PDF." });
+    scenario.modal = settingsModal(bridge, spec);
+    scenario.modal.alert.buttons.objectAtIndex = () => scenario.modal.alert.buttonControls[0];
+    scenario.modal.run(() => assert.fail("Selecting a destination is a separate action."));
+    assert.deepEqual(closedWith, [1002]);
+    assert.deepEqual(Object.keys(scenario.modal.answers()), spec.rows.slice(0, -1).map(({ key }) => key));
+    assert.deepEqual(bridge.state.registrations[0].methods["activateRow:"].types, ["void", ["id"]]);
+});

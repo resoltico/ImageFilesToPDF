@@ -10,6 +10,9 @@ const FIXED_SUMMARIES = new Map([
     [RUN_OUTCOME.setupFailed, "setup"]
 ]);
 
+const DESTINATION_REFUSALS = new Set([ISSUE.outputExists, "destination-changed", "destination-unreadable",
+    "destination-read-only", "destination-denied", "destination-unavailable", "destination-missing", "destination-not-folder"]);
+
 function summaryKind(outcome, counts) {
     if (outcome.issues.some(({ code }) => code === ISSUE.unconfirmedOutcome)) { return "unconfirmed"; }
     const kind = FIXED_SUMMARIES.get(outcome.state);
@@ -53,10 +56,12 @@ function summarizeRun(outcome) {
         into.push(...document.issues.filter((issue) => issue.code !== "canceled" && issue !== cause)
             .map((issue) => summaryProblem(issue, issue.source ?? document.sources[0])));
     }
-    problems.push(...outcome.issues.filter((issue) => issue.code !== "canceled" && issue.code !== "no-images")
+    const destinationRefusal = outcome.documents.length === 0 && [RUN_OUTCOME.incomplete, RUN_OUTCOME.invalidRequest].includes(outcome.state)
+        ? outcome.issues.find(({ code }) => DESTINATION_REFUSALS.has(code)) : undefined;
+    problems.push(...outcome.issues.filter((issue) => issue !== destinationRefusal && issue.code !== "canceled" && issue.code !== "no-images")
         .map((issue) => summaryProblem(issue, issue.source ?? "")));
     return { kind: summaryKind(outcome, counts), counts,
-        saved: Array.from(folders, ([folder, outputs]) => ({ folder, outputs })), failures, recoveries, problems,
+        saved: Array.from(folders, ([folder, outputs]) => ({ folder, outputs })), failures, recoveries, problems, destinationRefusal,
         notStarted: counts["not-started"], refusals: outcome.rejected };
 }
 module.exports = { summarizeRun };

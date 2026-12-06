@@ -11,7 +11,8 @@ const { displayPath } = require("../../core/display-path.js");
 const { hostError } = require("../cancellation.js");
 
 const FIRST_BUTTON = 1000;
-const DESTINATION_BUTTON_INDEX = 2;
+const DESTINATION_RESPONSE = 1002;
+const DESTINATION_FIELD = "destination";
 const FORM_ACTIONS = ["submit", "cancel", "choose"];
 const [FOLDER_FIELD, FILENAME_FIELD] = DESTINATIONS.file.form;
 const STALE_PREVIEW = message("finderStalePreview");
@@ -42,12 +43,15 @@ function chooseDraft(app, bridge, settings, draft) {
 function openDraft(bridge, spec, app, createModal = settingsModal) {
     const modal = createModal(bridge, {
         ...spec, detail: message("finderChoosePreview"),
-        rows: [...spec.rows, { key: FILENAME_FIELD, kind: "text", label: `${message("destinationFilenameLabel")}:`, value: "Images.pdf", hint: message("destinationFilenameHint") }],
-        buttons: [ACTIONS.preview, ACTIONS.cancel, destinationTitle(AUTOMATIC_DESTINATION.kind)]
+        rows: [...spec.rows,
+            { key: DESTINATION_FIELD, kind: "action", label: `${message("planDestination")}:`, value: destinationTitle(AUTOMATIC_DESTINATION.kind),
+                response: DESTINATION_RESPONSE, hint: message("finderChooseCombinedDestination") },
+            { key: FILENAME_FIELD, kind: "text", label: `${message("destinationFilenameLabel")}:`, value: "Images.pdf", hint: message("destinationFilenameHint") }],
+        buttons: [ACTIONS.preview, ACTIONS.cancel]
     });
     const details = modal.built.details.documentView;
     const primary = modal.alert.buttons.objectAtIndex(0);
-    const destinationButton = modal.alert.buttons.objectAtIndex(DESTINATION_BUTTON_INDEX);
+    const destinationButton = modal.built.controls[DESTINATION_FIELD];
     return {
         show(note, label, onEdit, { problems, focusInvalid, filenameVisible, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
             modal.setRowVisible(FILENAME_FIELD, filenameVisible);

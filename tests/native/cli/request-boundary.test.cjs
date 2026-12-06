@@ -187,3 +187,11 @@ test("usage refusals name the parsed operation and omit operation-specific field
     assert.equal(convert.status, 2);
     assert.equal(parseReceipt(convert.stdout).operation, "convert");
 });
+
+test("a strict plan with zero admitted images only suggests correcting the inputs", (context) => {
+    const { cwd, run } = fixture(context);
+    const result = run(["plan", "--output", path.join(cwd, "report.pdf"), path.join(cwd, "missing.png")]);
+    assert.equal(result.status, 1, result.stderr + result.stdout);
+    assert.match(result.stderr, /Correct the inputs so at least one image can be included\./u);
+    assert.doesNotMatch(result.stderr, /partial conversion/u);
+});

@@ -36,7 +36,7 @@ test("conversion refuses an exact destination with a timestamp before opening st
 test("an occupancy fault reports planning and a successful conversion has no advisory plan", async () => {
     const destination = { kind: "file", path: "/out/result.pdf" };
     const request = { settings, inputItems: ["/page2.png"], destination };
-    const stalled = exactFixture({ occupied() { throw new TypeError("The occupancy adapter failed."); } });
+    const stalled = exactFixture({ occupant() { throw new TypeError("The occupancy adapter failed."); } });
     const error = await execute(request, workflowOptions(stalled.app, { interaction: unattended,
         capabilities: stalled.caps, operations: stalled.operations }));
     assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["fault", "planning"]]);
@@ -53,7 +53,7 @@ test("an empty conversion stops before requesting a planning timestamp", async (
         now() { assert.fail("An empty conversion entered planning."); } });
     const result = await execute({ settings, inputItems: [] }, options);
     assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["no-images", "selection"]]);
-    assert.equal(result.elapsedMs, undefined);
+    assert.equal(result.elapsedMs, 0);
 });
 
 test("the Finder preview reports an estimate before consent", async () => {
@@ -177,4 +177,16 @@ test("the engine refuses a non-PDF filename before looking at the selection", as
         conversion: () => assert.fail("An invalid exact destination cannot reach selection.") });
     const result = await execute({ inputItems: ["/source.png"], settings, destination: { kind: "file", path: "/out/result.png" } }, options);
     assert.equal(result.issues[0].code, "destination-filename");
+});
+
+test("a strict plan only suggests partial conversion when it admitted an image", async () => {
+    for (const [inputItems, expected] of [
+        [["/notes.txt"], "Correct the inputs so at least one image can be included."],
+        [["/source.png", "/notes.txt"], "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion."]
+    ]) {
+        const { app, caps } = fixture();
+        const result = await execute({ inputItems, settings, operation: "plan" },
+            workflowOptions(app, { interaction: unattended, capabilities: caps }));
+        assert.equal(result.issues.find(({ code }) => code === "input-refused")?.message, expected);
+    }
 });

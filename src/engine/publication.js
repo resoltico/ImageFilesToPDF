@@ -1,4 +1,5 @@
 "use strict";
+const { TARGET_OCCUPANT } = require("../core/plan-diagnostics.js");
 const { message } = require("../core/messages.js");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
@@ -86,8 +87,10 @@ function linkClaim(files, windows, parents) {
     };
 }
 
-function occupied(path) {
-    return Boolean(fs.lstatSync(path, { throwIfNoEntry: false, bigint: true }));
+function occupant(path) {
+    const stats = fs.lstatSync(path, { throwIfNoEntry: false, bigint: true });
+    if (!stats) { return null; }
+    return stats.isDirectory() ? TARGET_OCCUPANT.directory : TARGET_OCCUPANT.entry;
 }
 
 function inspectParent(files, directory) {
@@ -193,7 +196,7 @@ function destinationOperations(files, mac, windows) {
     }
 
     function recoverStaging(area) {
-        if (!occupied(area.directory)) { return []; }
+        if (!occupant(area.directory)) { return []; }
         return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
     }
 
@@ -211,7 +214,7 @@ function destinationOperations(files, mac, windows) {
             directoryIdentity: files.directoryIdentity,
             inspectParent: (directory) => inspectParent(files, directory),
             claimHint: (directory) => claimHint(directory, mac),
-            occupied
+            occupant
         }
     };
 }

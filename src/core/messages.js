@@ -1,4 +1,5 @@
 "use strict";
+const { REPORT_MESSAGES } = require("./report-messages.js");
 const { DIAGNOSTIC_MESSAGES } = require("./diagnostic-messages.js");
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
 const { RECOVERY_MESSAGES } = require("./recovery-messages.js");
@@ -106,7 +107,7 @@ const MESSAGES = Object.freeze({
     reportCountRefused: Object.freeze({ one: "{count} refused input", other: "{count} refused inputs" }),
     reportCountExcluded: Object.freeze({ one: "{count} image not included", other: "{count} images not included" }),
     reportCountDuplicates: Object.freeze({ one: "{count} duplicate", other: "{count} duplicates" }),
-    reportCountSkips: Object.freeze({ one: "{count} skip", other: "{count} skips" }),
+    ...REPORT_MESSAGES,
     inspectionIncomplete: "Image inspection did not account for every source.",
     filesystemCapabilitiesMissing: "Required filesystem capabilities are unavailable.",
     publicationIntentMissing: "Publication intent is required for recovery.",
@@ -217,7 +218,7 @@ const MESSAGES = Object.freeze({
     engineLaunchFailed: "The conversion engine could not be started.",
     settingsPreferenceOlder: "Settings saved by an earlier version can't be used.",
     settingsPreferenceUnreadable: "The saved PDF settings could not be read.",
-    finderDestinationControl: "✓ {destination}",
+    finderDestinationControl: "{destination}…",
     finderSelectedPdf: "Selected PDF",
     finderSelectedFolder: "Selected folder",
     settingsPreferenceRefused: "The saved PDF settings could not be used. Use the current defaults?",

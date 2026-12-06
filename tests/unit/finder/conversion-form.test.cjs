@@ -1,5 +1,4 @@
 "use strict";
-
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { conversionForm } = require("../../../src/finder/quick-action/conversion-form.js");
@@ -111,8 +110,8 @@ function nativeAdapter(responses) {
     const reads = [];
     const fakeModal = (unused, spec) => {
         shown = spec;
-        return { built: { details: { documentView: details } },
-            alert: { buttons: { objectAtIndex: (index) => [primary, {}, destinationControl][index] } },
+        return { built: { details: { documentView: details }, controls: { destination: destinationControl } },
+            alert: { buttons: { objectAtIndex: (index) => [primary, {}][index] } },
             run(changed) {
                 const response = responses.shift();
                 if (unchangedEdit) { changed({ ...defaultAnswers(), quality: "082" }); }
@@ -135,17 +134,18 @@ function nativeAdapter(responses) {
         setCommitted(answers) { committed = answers; }, enableUnchangedEdit() { unchangedEdit = true; } };
 }
 
-test("the native form adapter keeps footer actions, preview text and mode invalidation on one alert", () => {
+test("the native form adapter puts destination in the labelled settings row", () => {
     const { native, shown, details, primary, destinationControl, visibility } = nativeAdapter([1000, 1002, 1001, 2000, -1001]);
     assert.deepEqual(native.choose(DEFAULT_SETTINGS, automatic), { kind: "file", folder: "/case" });
-    assert.deepEqual(shown.buttons, ["Preview", "Cancel", "✓ Beside Sources"]);
+    assert.deepEqual(shown.buttons, ["Preview", "Cancel"]);
     assert.deepEqual(shown.rows, [
         { key: "quality" },
+        { key: "destination", kind: "action", label: "Destination:", value: "Beside Sources…", response: 1002, hint: "Choose where to save the combined PDF." },
         { key: "filename", kind: "text", label: "PDF filename:", value: "Images.pdf", hint: "Include .pdf." }
     ]);
     assert.equal(shown.detail, "Choose the settings and destination, then preview.");
     const unchanged = native.show("Engine checked the exact path", "Create", undefined, { filenameVisible: true, destinationKind: "file" });
-    assert.equal(destinationControl.title, "✓ Selected PDF");
+    assert.equal(destinationControl.title, "Selected PDF…");
     assert.deepEqual(visibility, [["filename", true]]);
     assert.equal(unchanged.action, "submit");
     assert.equal(unchanged.modeChanged, false);
@@ -159,7 +159,7 @@ test("the native form adapter keeps footer actions, preview text and mode invali
     }, { destinationKind: "file" }), { action: "choose", primary: "Preview", answers: defaultAnswers(), modeChanged: true, edited: true });
     assert.deepEqual(observed, [["separate", true], ["combined", true]]);
     assert.equal(details.string, "The draft changed.");
-    assert.equal(destinationControl.title, "✓ Beside Sources");
+    assert.equal(destinationControl.title, "Beside Sources…");
     assert.throws(() => native.show("", "Preview"), /Stopped\./u);
     assert.throws(() => native.show("", "Preview"), /Stopped\./u);
     assert.equal(native.show("", "Preview"), null);
@@ -184,7 +184,7 @@ test("the native adapter forwards initial and live errors and detects a committe
     setCommitted({ ...defaultAnswers(), quality: "082" });
     const committed = native.show("Review", "Create", undefined, { destinationKind: "directory" });
     assert.deepEqual(reads, [false, true, false, true]);
-    assert.deepEqual([committed.edited, destinationControl.title], [true, "✓ Selected folder"]);
+    assert.deepEqual([committed.edited, destinationControl.title], [true, "Selected folder…"]);
 });
 test("feedback focuses on an invalid submit and leaves focus alone after an invalid chooser action", () => {
     const { port, feedback, choosers } = form({ actions: [
@@ -226,7 +226,7 @@ test("a same-mode edit that preserves preview text and action does not redraw th
     }, { problems: [{ code: "output-exists", message: "General issue." }] });
     assert.equal(same.modeChanged, false);
     assert.equal(same.edited, true);
-    assert.deepEqual(written, [["string", "No change"], ["title", "Create"], ["destinationTitle", "✓ Beside Sources"]]);
+    assert.deepEqual(written, [["string", "No change"], ["title", "Create"], ["destinationTitle", "Beside Sources…"]]);
 });
 
 test("live edits invalidate preview even when settings normalize to the same value", () => {

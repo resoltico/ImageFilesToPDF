@@ -13,9 +13,9 @@ function renderingBudget({ width = 0, height = 0 } = {}) {
 const GRAY_ALPHA_BANDS = 2;
 const RGB_ALPHA_BANDS = 4;
 
-function backgroundVector(background, scale = 1) {
+function backgroundVector(background, scale = 1, grayscale = false) {
     const { red, green, blue } = rgbOf(background);
-    return [red, green, blue].map((channel) => channel * scale).join(" ");
+    return (grayscale ? [red] : [red, green, blue]).map((channel) => channel * scale).join(" ");
 }
 
 function hasAlphaBand(bandCount, interpretation) {
@@ -24,19 +24,19 @@ function hasAlphaBand(bandCount, interpretation) {
 }
 
 function buildThumbnailArgv(vipsPath, inputPath, outputPath, options) {
-    const { placement, source, background, quality, intermediate } = options;
+    const { placement, source, background, quality, intermediate, grayscale } = options;
     const saver = intermediate ? outputPath : `${outputPath}[keep=none${outputPath.endsWith(".jpg") ? `,Q=${quality},background=${backgroundVector(background)}` : ""}]`;
     const argv = [vipsPath, "thumbnail", inputPath, saver, String(placement.widthPixels), `--height=${placement.heightPixels}`, "--size=down", FAIL_ON_DAMAGE];
-    if (source.bands !== 1 || source.icc) { argv.push("--export-profile=srgb"); }
+    if (source.bands !== 1 && !grayscale || source.icc) { argv.push("--export-profile=srgb"); }
     return argv;
 }
 
 const USHORT_MATTE_SCALE = 257;
 const USHORT_ALPHA_MAX = 65535;
 
-function buildFlattenArgv(vipsPath, inputPath, outputPath, { background, highPrecision = false }) {
+function buildFlattenArgv(vipsPath, inputPath, outputPath, { background, highPrecision = false, grayscale = false }) {
     return [vipsPath, "flatten", inputPath, outputPath.endsWith(".png") ? `${outputPath}[keep=none]` : outputPath,
-        `--background=${backgroundVector(background, highPrecision ? USHORT_MATTE_SCALE : 1)}`,
+        `--background=${backgroundVector(background, highPrecision ? USHORT_MATTE_SCALE : 1, grayscale)}`,
         ...(highPrecision ? [`--max-alpha=${USHORT_ALPHA_MAX}`] : [])];
 }
 function buildDecodeArgv(vipsPath, inputPath) { return [vipsPath, "avg", `${inputPath}[fail-on=${DAMAGE_THRESHOLD}]`]; }

@@ -5,7 +5,8 @@ const { supportedFormatList } = require("./formats.js");
 const { describeOmissions } = require("./selection-policy.js");
 const { DEFAULT_LOCALE, message, renderDiagnostic, renderingLocale } = require("./messages.js");
 const { displayPath, visibleText } = require("./display-path.js");
-const { EFFECTIVE_SETTINGS } = require("./settings.js");
+const { EFFECTIVE_SETTINGS, SETTINGS_SCHEMA, PDF_MODE } = require("./settings.js");
+const { modeFor } = require("./conversion-request.js");
 const { targetLine } = require("./plan-diagnostics.js");
 
 function diagnosticText(entry, renderPath, locale) {
@@ -30,9 +31,10 @@ function madeSentence(counts, tell) {
     return [saved, recovered].filter(Boolean).join(" ") || tell("noPdfCreated");
 }
 
-function headline(summary, locale = DEFAULT_LOCALE) {
-    const tell = (id, params) => message(id, params, displayPath, locale);
+function headline(summary, locale = DEFAULT_LOCALE, renderPath = displayPath) {
+    const tell = (id, params) => message(id, params, renderPath, locale);
     if (summary.kind === "unconfirmed") { return tell("engineOutcomeUnconfirmed"); }
+    if (summary.destinationRefusal) { return tell("reportDestinationRefused", { reason: diagnosticText(summary.destinationRefusal, renderPath, locale) }); }
     const made = madeSentence(summary.counts, tell);
     if (summary.kind === "setup") { return tell("setupFailed"); }
     if (summary.kind === "invalid") { return tell("invalidRequest"); }
@@ -46,10 +48,12 @@ function headline(summary, locale = DEFAULT_LOCALE) {
 
 // Only the counts that happened, so a run that saved one PDF does not also report zeros.
 function countsLine(summary, evidence, tell) {
-    const parts = [[summary.counts.saved, "reportCountSaved"], [summary.counts.recovered, "reportCountRecovered"],
+    const countsWithoutHeadline = summary.kind === "unconfirmed"
+        ? [[summary.counts.saved, "reportCountSaved"], [summary.counts.recovered, "reportCountRecovered"]] : [];
+    const parts = [...countsWithoutHeadline,
         [summary.counts.failed, "reportCountFailed"], [summary.counts.canceled + summary.notStarted, "reportCountNotCreated"],
         [summary.refusals.length, evidence.reviewed ? "reportCountExcluded" : "reportCountRefused"],
-        [evidence.duplicates?.length, "reportCountDuplicates"], [evidence.skipped?.length, "reportCountSkips"]]
+        [evidence.duplicates?.length, "reportCountDuplicates"]]
         .filter(([count]) => count > 0).map(([count, key]) => tell(key, { count }));
     return parts.length > 0 ? `${parts.join("; ")}.` : "";
 }
@@ -76,15 +80,20 @@ function embeddedMetadata(result, tell) {
 
 function conversionReport(summary, result, view) {
     const { includeHeadline, renderPath, locale, tell, fullPaths } = view;
-    const heading = includeHeadline ? headline(summary, locale) : "";
-    if (summary.kind === "invalid" || summary.kind === "setup") {
+    const heading = includeHeadline ? headline(summary, locale, renderPath) : "";
+    if (summary.kind === "setup" || summary.kind === "invalid" && !summary.destinationRefusal) {
         return [diagnosticSection(heading), diagnosticSection(describeProblems(summary.problems, view))];
     }
-    const saved = summary.saved.map(({ folder, outputs }) => fullPaths
-        ? outputs.map(({ path }) => renderPath(path)).join("\n")
-        : `${renderPath(folder)}\n${outputs.map(({ name }) => renderPath(name)).join("\n")}`);
-    const recovered = summary.recoveries.map(({ location, cause }) =>
-        `${renderPath(location)}\n${recoveryReason(cause)}`);
+    const separate = result.settings?.mode === PDF_MODE.separate;
+    const pair = (source, output) => tell("reportSourceToPdf", { source: renderPath(source), output: renderPath(output) });
+    const outputLine = ({ path, name, sources }) => {
+        const output = fullPaths ? path : name;
+        return separate ? pair(sources[0], output) : renderPath(output);
+    };
+    const saved = summary.saved.map(({ folder, outputs }) =>
+        [...(fullPaths ? [] : [renderPath(folder)]), ...outputs.map(outputLine)].join("\n"));
+    const recovered = summary.recoveries.map(({ location, sources, cause }) =>
+        [separate ? pair(sources[0], location) : renderPath(location), recoveryReason(cause)].join("\n"));
     return [resultSection(heading), resultSection(countsLine(summary, result, tell)),
         resultSection(saved.length > 0 ? `${tell("reportSaved")}\n${saved.join("\n\n")}` : ""),
         diagnosticSection(summary.failures.length > 0 ? `${tell("reportFailures")}\n${describeProblems(summary.failures, view)}` : ""),
@@ -97,13 +106,14 @@ function conversionReport(summary, result, view) {
 function describePlan(plan, { tell, renderPath, locale }) {
     if (!plan) { return ""; }
     const number = new Intl.NumberFormat(renderingLocale(locale));
-    const settings = Object.entries(EFFECTIVE_SETTINGS).map(([field, { name, unit, description, kind }]) => {
+    const settings = Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];
         const value = [displayed, unit].filter(Boolean).join(" ");
         const hint = description ? ` (${description})` : "";
         return `  ${name} — ${visibleText(value)}${hint}`;
     });
     return [tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,
+        tell("planDestination"), `  ${EFFECTIVE_SETTINGS.mode.name} — ${modeFor(plan.destination)}`,
         ...plan.documents.flatMap(({ target, sources }) => [targetLine(target, renderPath, locale), ...sources.map((source) => `  ${renderPath(source)}`)])
     ].join("\n");
 }
@@ -115,10 +125,14 @@ function planReport(result, view) {
         diagnosticSection(result.rejected.length ? describeRejections(result.rejected, undefined, renderPath, locale) : "")];
 }
 
-function reportSections(result, { operation, includeHeadline = true, fullPaths = false, renderPath = displayPath, locale = DEFAULT_LOCALE } = {}) {
+function reportSections(result, viewOptions = {}) {
+    const { operation, includeHeadline = true, requestHeadline = true, fullPaths = false, renderPath = displayPath, locale = DEFAULT_LOCALE } = viewOptions;
     const tell = (id, params) => message(id, params, renderPath, locale);
-    const view = { includeHeadline, renderPath, locale, tell, fullPaths };
-    const sections = operation === "plan" ? planReport(result, view) : conversionReport(summarizeRun(result), result, view);
+    const summary = operation === "plan" ? null : summarizeRun(result);
+    const requestOnly = !requestHeadline && summary?.kind === "invalid" && !summary.destinationRefusal;
+    const view = { includeHeadline: includeHeadline && !requestOnly, renderPath, locale, tell, fullPaths };
+    const sections = summary ? conversionReport(summary, result, view) : planReport(result, view);
+    if (requestOnly) { return sections.filter(({ text }) => text); }
     const recovered = result.diagnostics?.filter(({ kind }) => kind === "interrupted-recovery").map(({ path, possibleCopy }) =>
         [tell("interruptedRecovery", { path }), possibleCopy ? tell("interruptedPossibleCopy", { path: possibleCopy }) : ""].filter(Boolean).join("\n")) ?? [];
     const elapsed = result.elapsedMs === undefined ? "" : tell("reportElapsed", { time: formatDuration(result.elapsedMs, locale) });

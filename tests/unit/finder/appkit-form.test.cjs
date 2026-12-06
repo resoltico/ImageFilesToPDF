@@ -120,7 +120,7 @@ test("the form is as tall as it has rows, plus its margins", () => {
 
     assert.equal(
         view.rect.height,
-        spec.rows.length * ROW_HEIGHT + PADDING * 2 + 150
+        spec.rows.length * ROW_HEIGHT + PADDING * 2 + 210
     );
     assert.equal(view.rect.width, FORM_WIDTH);
 });

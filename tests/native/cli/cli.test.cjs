@@ -285,3 +285,21 @@ test("an unexpected command teardown failure is carried in the machine receipt",
     assert.equal(receipt.state, "invalid-request");
     assert.ok(receipt.issues.some((issue) => /command teardown failed/u.test(issue.message)));
 });
+
+test("neutral mattes embed one grayscale channel at the source depth and colored mattes embed RGB", async (context) => {
+    const { grayAlphaPng } = require("../../integration/lib/png-fixtures.cjs");
+    const { folder } = requestFile(context);
+    const env = { HOME: folder, USERPROFILE: folder, LOCALAPPDATA: folder, XDG_STATE_HOME: folder };
+    for (const depth of [8, 16]) {
+        const source = path.join(folder, `gray-${depth}.png`);
+        fs.writeFileSync(source, grayAlphaPng(depth));
+        for (const [matte, space] of [["FFFFFF", "/DeviceGray"], ["808080", "/DeviceGray"], ["4080C0", "/DeviceRGB"]]) {
+            const target = path.join(folder, `gray-${depth}-${matte}.pdf`);
+            const response = await run(["convert", "--output", target, "--background", matte, source], { env, timeout: 60000 });
+            assert.equal(response.status, 0, response.stderr + response.stdout);
+            const { qpdf } = JSON.parse(execFileSync("qpdf", ["--json", "--json-key=qpdf", target], { encoding: "utf8" }));
+            const raster = Object.values(qpdf[1]).map((object) => object.stream?.dict).filter((entry) => entry?.["/Subtype"] === "/Image");
+            assert.deepEqual(raster.map((entry) => [entry["/ColorSpace"], entry["/BitsPerComponent"]]), [[space, depth]], matte);
+        }
+    }
+});

@@ -94,7 +94,7 @@ installing and removing the action.
    shortcut receives no files, it uses the current Finder selection.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder; choose **Continue** or **Cancel**.
-3. In the conversion form, choose the settings and open the destination control.
+3. In the conversion form, choose the settings and open the **Destination** row.
    Choose **Beside Sources** or **Save to…**, which opens the native folder picker. In combined
    mode, enter the complete PDF filename in the form. A mode change clears an
    explicit destination.
@@ -106,13 +106,12 @@ installing and removing the action.
    that conversion can number. It also shows observed occupancy. A confirmed
    exact-name conflict requires correction. Conversion checks the final names
    again.
-5. Progress shows the current image during preparation and the PDF phase during
+5. Progress shows how many images have been captured and checked, the current image during preparation, and the PDF phase during
    writing, validation and saving. **Stop** interrupts a running native command
    and keeps every PDF already saved.
-6. Completion lists what was saved, where, and anything that failed.
+6. Completion pairs separate PDFs with their source images and summarizes hidden skips as a count.
    **Show in Finder** reveals every saved or recovered PDF; **Details** shows
-   technical diagnostics when available, and **Back** returns to the summary.
-   A plain Stop does not offer empty Details.
+   technical diagnostics when available, and **Back** returns to the summary. The dialog offers each action only when it can be used.
 
 Confirmed settings and chosen executable locations are remembered for the next
 run in the preferences domain `com.resoltico.ImageFilesToPDF`, shared by every
@@ -187,7 +186,7 @@ larger than the maximum resolution allows is embedded unchanged with `preserve`.
 converted from their color profile to sRGB (untagged grayscale stays grayscale),
 flattened onto the page background where transparent, and downsampled where
 needed. PNG and TIFF are then stored losslessly at their normalized 8- or 16-bit depth; JPEG, HEIC/HEIF, WebP and AVIF
-are re-encoded as JPEG at the JPEG quality setting. A combined PDF is saved only
+are re-encoded as JPEG at the JPEG quality setting. Transparent grayscale PNG and TIFF keep their normalized sample depth and grayscale when flattened onto white or another neutral gray. A combined PDF is saved only
 if every image converts. In separate mode, ordinary conversion failures affect
 only their image; Stop, software faults and mandatory cleanup failures end the
 remaining work.

@@ -123,7 +123,7 @@ function verifyProgress(events, names) {
     const encoding = events.filter(([phase, done]) => phase === "Preparing" && done < names.length);
     assert.deepEqual(encoding, names.map((name, index) => ["Preparing", index, `${index + 1} of 3 — ${name}`]));
     const capturing = events.filter(([phase]) => phase === "Capturing and checking images");
-    assert.ok(capturing.length > 0 && capturing.every(([, , detail]) => detail === ""), JSON.stringify(capturing));
+    assert.ok(capturing.length > 0 && capturing.every(([, done, detail]) => detail === `${done} of 3`), JSON.stringify(capturing));
     const pdfPhases = new Set(["Creating PDF", "Validating PDF", "Saving PDF"]);
     assert.ok(!events.some(([phase]) => phase === "Assembling PDF"), "A sole part requires no merge.");
     const pdfEvents = events.filter(([phase]) => pdfPhases.has(phase));

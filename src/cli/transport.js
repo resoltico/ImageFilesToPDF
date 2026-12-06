@@ -2,7 +2,7 @@
 
 const { Buffer } = require("node:buffer");
 const { stdout, stderr, env } = require("node:process");
-const { failedRun, RUN_OUTCOME } = require("../core/outcomes.js");
+const { failedRun } = require("../core/outcomes.js");
 const { errorMessage } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { progressText } = require("../core/progress.js");
@@ -34,9 +34,8 @@ async function report({ operation, machine, locale }, result, output = stdout, e
         await write(errors, `${message("stdoutIncomplete")}\n`);
         return 1;
     }
-    const invalid = result.state === RUN_OUTCOME.invalidRequest;
-    const sections = reportSections(result, { operation, includeHeadline: !invalid, fullPaths: true, renderPath: humanPath, locale });
-    const text = invalid ? "" : sections.filter(({ channel }) => channel === "result").map(({ text: section }) => section).join("\n");
+    const sections = reportSections(result, { operation, requestHeadline: false, fullPaths: true, renderPath: humanPath, locale });
+    const text = sections.filter(({ channel }) => channel === "result").map(({ text: section }) => section).join("\n");
     const diagnostics = sections.filter(({ channel }) => channel === "diagnostic").map(({ text: section }) => section).join("\n");
     const sent = !text || await write(output, `${text}\n`);
     const reported = !diagnostics || await write(errors, `${diagnostics}\n`);

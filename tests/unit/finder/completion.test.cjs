@@ -134,36 +134,35 @@ test("technical details keep what explains a fault, drop stacks and blanks, and 
         { code: "canceled", stage: "run", note: "   " },
         { code: "canceled", note: "kept" },
         { code: "bare", stage: "run" },
+        { stack: "at y" },
         { code: "observer-fault", message: "a\rb\r\nc", stack: "at x", blank: " " }
     );
-    assert.equal(technicalDetails(result), "code: canceled\nnote: kept\ncode: bare\nstage: run\ncode: observer-fault\nmessage: a\\u{d}b\\u{d}\\u{a}c\n" +
+    assert.equal(technicalDetails(result), "code: canceled\nnote: kept\n\ncode: bare\nstage: run\n\ncode: observer-fault\nmessage: a\\u{d}b\\u{d}\\u{a}c\n\n" +
         "code: observer-fault\nstage: observer\nmessage: draw failed");
 });
 
 test("the technical details are headed as such in the native alert", () => {
     const { createFakeObjC } = require("../ports/fake-objc.cjs");
-    const bridge = createFakeObjC({ responses: [1002, 1000, 1000] });
+    const bridge = createFakeObjC({ responses: [1001, 1000, 1000] });
     const host = { ObjC: globalThis.ObjC, $: globalThis.$ };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
     try { loaded.showCompletion({}, runOutcome([failed]), () => undefined); }
     finally { Object.assign(globalThis, host); }
-    assert.deepEqual(bridge.state.alerts[0].buttonControls.map(({ enabled }) => enabled), [true, false, true]);
+    assert.deepEqual(bridge.state.alerts[0].buttonControls.map(({ enabled }) => enabled), [true, true]);
     assert.equal(bridge.state.alerts[1].informativeText, "Technical details (selectable and copyable)");
 });
 
-test("saved and stopped alerts have the same slots with actions enabled only when available", () => {
+test("saved and stopped alerts include only available actions", () => {
     const { createFakeObjC } = require("../ports/fake-objc.cjs");
-    const bridge = createFakeObjC({ responses: [1000, 1001] });
+    const bridge = createFakeObjC({ responses: [1000, 1000] });
     const host = { ObjC: globalThis.ObjC, $: globalThis.$ };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
     try {
         loaded.showCompletion({}, runOutcome([saved]));
         loaded.showCompletion({}, runOutcome([], [], [{ code: "canceled", stage: "execution" }]),
-            () => assert.fail("A disabled action cannot reveal paths."));
+            () => assert.fail("A stopped result cannot reveal paths."));
     } finally { Object.assign(globalThis, host); }
     const [savedAlert, stoppedAlert] = bridge.state.alerts;
-    assert.deepEqual(savedAlert.buttons, ["OK", "Show in Finder", "Details"]);
-    assert.deepEqual(stoppedAlert.buttons, savedAlert.buttons);
-    assert.deepEqual(savedAlert.buttonControls.map(({ enabled }) => enabled), [true, true, false]);
-    assert.deepEqual(stoppedAlert.buttonControls.map(({ enabled }) => enabled), [true, false, false]);
+    assert.deepEqual(savedAlert.buttons, ["OK", "Show in Finder"]);
+    assert.deepEqual(stoppedAlert.buttons, ["OK"]);
 });

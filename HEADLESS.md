@@ -85,6 +85,10 @@ such as `C:\Photos\a.jpg`. Results use native Windows path separators.
 Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
 
+The human plan displays PDF grouping under Destination. The conversion report
+pairs separate PDFs with their source paths, counts hidden skips, and gives
+the reason when a destination blocks the save before conversion starts.
+
 Folder inputs scan one level by default. Use `--recursive` to include
 descendants. Walks skip dot-hidden names, macOS hidden items and Windows
 entries with the Hidden attribute, as well as links, packages and files with
@@ -283,7 +287,9 @@ the prior `provisionalNames` flag. A conversion's
 `settings` is null until execution starts and then preserves the complete
 normalized settings passed to execution. Confirmed saved and recovered
 documents always have settings. Conversions also carry ordered document
-outcomes and monotonic integer `elapsedMs` when timed. Each document identifies its
+outcomes and monotonic integer `elapsedMs` when timed. It measures from the start
+of the conversion operation, including setup and source inspection. Finder
+reports also include time spent reviewing the selection and settings. Each document identifies its
 sources, prepared pages and `target` with `kind` and `path`. Use `output`
 for a confirmed saved path and `recovery` for a verified recovered PDF. A saved
 or recovered PDF has at least one prepared page. Failed and canceled work can
@@ -311,7 +317,7 @@ stable code, stage, optional field and parameters. A handled reporting or
 shutdown fault is included in the machine result when possible. A broken
 result stream or abrupt termination can prevent a complete JSON result.
 
-For the human CLI, readable results and full saved paths go to stdout.
+For the human CLI, readable results and full saved paths go to stdout. A destination that blocks conversion is described in the first stdout line.
 Diagnostics and terminal progress go to stderr. Invalid invocations and
 settings leave stdout empty. An interactive terminal updates one status line.
 With `TERM=dumb`, stderr shows one line per phase change. Redirected

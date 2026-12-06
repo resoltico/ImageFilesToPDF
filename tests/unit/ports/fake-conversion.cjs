@@ -197,6 +197,6 @@ function createConversionFixture(options = {}) {
         verifyCaptured: () => undefined,
         prefix: () => fixturePrefix(fixture), pictures: (unused, image) => pictureFixture(fixture, image), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
     };
-    return Object.assign(fixture, { operations, storage: workspaceStorage(files, put), publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupied } });
+    return Object.assign(fixture, { operations, storage: workspaceStorage(files, put), publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupant: (path) => directories.has(path) ? "directory" : (occupied(path) && "entry") || null } });
 }
 module.exports = { createConversionFixture };

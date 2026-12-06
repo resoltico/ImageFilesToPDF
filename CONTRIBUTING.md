@@ -128,12 +128,12 @@ one set of interface conventions and one document layout. When coordinating a vo
   `Continue with <N images>?`.
 - Completion: `Created …` or `No … was created.`, prefixed `Finished with issues.`
   or `Stopped.`; PDFs saved elsewhere are counted in the headline, and refusals
-  agreed to in the review do not add `Finished with issues.`. The detail lists the
-  non-zero counts, `Saved to:`, failed-only `Could not convert:`, `Saved elsewhere:`
+  agreed to in the review do not add `Finished with issues.`. The detail lists the counts the headline has yet to report, `Saved to:`, failed-only `Could not convert:`, `Saved elsewhere:`
   with one-line causes, `Other issues:`, `Not started`,
   `Not included from your selection:`, `Elapsed:` and, in the dialog only, the
-  version. Presentation takes an explicit rendering locale and defaults to en-US for invalid or unsupported locales. `Show in Finder` reveals every saved or recovered PDF; `Details` shows
-  `key: value` lines and `Back` returns to the summary.
+  version. Hidden skips are summarized in human views and preserved in machine results.
+  Presentation takes an explicit rendering locale and defaults to en-US for invalid or unsupported locales. `Show in Finder` reveals every saved or recovered PDF. `Details` shows
+  `key: value` lines with blank lines between records. `Back` returns to the summary.
 - Command line uses separate human and machine transports. Human results go
   to stdout and diagnostics to stderr, with escaped control characters.
   Machine plan and convert emit one schema-versioned result without stack

@@ -52,7 +52,7 @@ function documentPorts(job) {
     return {
         allocate: (index) => registerArtifact(job.artifacts, stagedPdfPath(job.workspace, index)),
         beginning: (source, index, documentIndex) => job.progress.beginning(documentIndex + index + 1, source.originalName),
-        capturing: () => job.progress.phase("progressCapturing"),
+        capturing: (done) => job.progress.capturing(done),
         parallelism: job.operations.preparationConcurrency,
         capture(source, index) {
             job.operations.checkpoint();

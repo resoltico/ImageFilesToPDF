@@ -121,7 +121,7 @@ const beforeExecution = {
     not: has("elapsedMs")
 };
 const convertResult = {
-    ...record({ ...convertFields, elapsedMs: count }, Object.keys(convertFields)),
+    ...record({ ...convertFields, elapsedMs: { ...count, description: "Monotonic milliseconds since conversion started, including setup, selection and review." } }, Object.keys(convertFields)),
     anyOf: [properties(conversionDetails), beforeExecution],
     allOf: [
         complete({ documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) }),

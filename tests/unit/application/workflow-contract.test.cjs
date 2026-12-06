@@ -74,7 +74,7 @@ test("setup phases and the no-images branch close progress before a result can b
     assert.deepEqual(events,["progressCheckingTools","progressFindingImages","closed"]);
 });
 
-test("elapsed excludes settings time and survives a backward wall-clock jump", async (context) => {
+test("elapsed includes review time and survives a backward wall-clock jump", async (context) => {
     context.mock.timers.enable({ apis: ["Date"], now: 0 });
     let duration = 0;
     const { app, caps } = fixture({ faults: { run([, operation]) {
@@ -84,7 +84,7 @@ test("elapsed excludes settings time and survives a backward wall-clock jump", a
     const interaction = { kind: "interactive", settings() { context.mock.timers.tick(120000); duration += 120000; return settings; } };
     const result = await run(app, invocation, { interaction, capabilities: caps, duration: () => duration });
     assert.equal(result.state, "complete");
-    assert.equal(result.elapsedMs, 1000);
+    assert.equal(result.elapsedMs, 121000);
     assert.equal(Date.now(), 30000);
 });
 test("progress is told the units of work and the image count before the job runs", async () => {
@@ -200,7 +200,7 @@ test("workflow reports unexpected refusals at the stage that failed", async () =
         if (stage === "execution") { app.operations.createWorkspace = fail; }
         const result = await run(app, invocation, { interaction, progress, capabilities: caps,
             ...(stage === "setup" ? { conversion: fail } : {}) });
-        assert.equal(result.elapsedMs, undefined);
+        assert.equal(result.elapsedMs, 0);
         assert.deepEqual(result.documents, []);
         assert.deepEqual(result.rejected, []);
         assert.deepEqual(result.issues.map(({ stage: boundary, code, message }) => [boundary, code, message]),
@@ -226,7 +226,7 @@ test("inspection refusals replace admission candidates in an empty outcome", asy
     assert.deepEqual(result.documents, []);
     assert.equal(result.issues[0].code, "no-images");
     assert.deepEqual(result.rejected.map(({ path, stage }) => [path, stage]), [["/source.png", "inspection"]]);
-    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+    assert.equal(result.elapsedMs, 0);
 });
 
 test("an exact plan and conversion share settings, order and destination before any workspace is opened", async () => {
@@ -245,7 +245,7 @@ test("an exact plan and conversion share settings, order and destination before 
 });
 
 test("the directory plan reports occupancy and actual claims number generated PDFs", async () => {
-    const { app, caps, operations } = exactFixture({ occupied: (file) => file === "/output/page10.pdf" });
+    const { app, caps, operations } = exactFixture({ occupant: (file) => file === "/output/page10.pdf" ? "entry" : null });
     app.files.set("/output/page10.pdf", { identity: "existing", size: 1 });
     const invocation = { settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
         destination: { kind: "directory", path: "/output/" } };
@@ -312,7 +312,7 @@ test("conversion opens the durable store and plans can run with its opening unav
 });
 
 test("a fault in Finder planning ends the run without asking for a correction", async () => {
-    const { app, caps, operations } = exactFixture({ occupied() { throw new TypeError("Occupancy port fault."); } });
+    const { app, caps, operations } = exactFixture({ occupant() { throw new TypeError("Occupancy port fault."); } });
     let asks = 0;
     const interaction = {
         kind: "interactive",
@@ -338,7 +338,7 @@ test("advisory runs retain empty, partial and occupied plans without authorizing
             documents: [{ target: { kind: "exact-file", path: "/out/result.pdf", occupancy: "occupied" }, sources: ["/page2.png"] }] }
     ];
     for (const [index, sample] of cases.entries()) {
-        const { app, caps, operations } = exactFixture({ occupied: () => index === 2 });
+        const { app, caps, operations } = exactFixture({ occupant: () => index === 2 ? "entry" : null });
         const result = await run(app, {
             settings, inputItems: sample.inputItems, operation: "plan", allowPartial: true,
             destination: { kind: "file", path: "/out/result.pdf" }
@@ -354,7 +354,7 @@ test("advisory runs retain empty, partial and occupied plans without authorizing
 });
 
 test("Finder requires an issue-free preview even if an adapter accepts a conflict", async () => {
-    const { app, caps, operations } = exactFixture({ occupied: (file) => file.endsWith("/held.pdf") });
+    const { app, caps, operations } = exactFixture({ occupant: (file) => file.endsWith("/held.pdf") ? "entry" : null });
     const drafts = ["/out/held.pdf", "/out/fresh.pdf"];
     const notices = [];
     const selected = [];
