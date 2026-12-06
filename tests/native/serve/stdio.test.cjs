@@ -37,8 +37,8 @@ test("the Finder engine refuses over-budget input before EOF", async () => {
     assert.deepEqual([result.status, result.signal], [1, null]);
     const frames = result.stdout.trimEnd().split("\n").map((line) => JSON.parse(line));
     assert.deepEqual(frames.map(({ type }) => type), ["hello", "outcome-start", "outcome-entry", "outcome-end"]);
-    assert.equal(frames[1].state, "incomplete");
-    const { entry } = frames[2];
+    const [, opening, { entry }] = frames;
+    assert.equal(opening.state, "incomplete");
     assert.equal(entry.field, "issues");
     assert.deepEqual([entry.value.code, entry.value.stage], ["protocol", "transport"]);
     assert.match(entry.value.diagnostic.message, /transport limit/u);
