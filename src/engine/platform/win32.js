@@ -15,7 +15,7 @@ function windowsNative(commands) {
     const volumes = new Map();
     let native = null;
 
-    async function ask(type, values = {}, options) {
+    async function ask(type, values, options) {
         try {
             native ??= helperSession(executable, windowsHelperArgs(), { detached: false, validate: windowsReply });
             return await native.request({ type, ...values }, options);

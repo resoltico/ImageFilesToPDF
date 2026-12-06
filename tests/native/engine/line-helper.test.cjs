@@ -11,7 +11,7 @@ const childProcess = require("node:child_process");
 const { EventEmitter, once } = require("node:events");
 const path = require("node:path");
 const test = require("node:test");
-const { setImmediate } = require("node:timers");
+const { clearImmediate, setImmediate } = require("node:timers");
 const { helperSession } = require("../../../src/engine/line-helper.js");
 const { NATIVE_FRAME_BYTES } = require("../../../src/engine/platform/helper-codec.js");
 const modulePath = require.resolve("../../../src/engine/line-helper.js");
@@ -196,13 +196,10 @@ test("a short request deadline stops an unresponsive helper and rejects queued r
     await Promise.resolve();
     try {
         context.mock.timers.tick(60000);
-        const guard = new Error("custom deadline did not settle the requests");
-        let watchdog;
-        const stalled = new Promise((unused, reject) => {
-            watchdog = setImmediate(() => reject(guard));
-        });
+        const stalled = Promise.withResolvers();
+        const watchdog = setImmediate(() => stalled.reject(new Error("custom deadline did not settle the requests")));
         try {
-            const results = await Promise.race([requests, stalled]);
+            const results = await Promise.race([requests, stalled.promise]);
             assert.deepEqual(results.map(({ status }) => status), ["rejected", "rejected"]);
             assert.match(results[0].reason.message, /before its deadline/u);
             assert.equal(results[1].reason, results[0].reason);
