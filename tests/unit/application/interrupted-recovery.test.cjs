@@ -17,9 +17,10 @@ const journal = { file: "staged-0.pdf", intended: target, pages: 2, claim: targe
 
 function fixture(error) {
     const files = new Map([[staged, facts]]);
-    const claims = [], publications = [];
+    const claims = [], publications = [], removedMarkers = [];
     const storage = {
-        downloads: () => "/downloads/", rememberPublished: (path) => publications.push(path), entries: () => ["retain"], remove: () => undefined,
+        downloads: () => "/downloads/", rememberPublished: (path) => publications.push(path), entries: () => ["retain"],
+        remove: (marker) => removedMarkers.push(marker),
         rememberClaim(path, recovery) { claims.push([path, recovery]); }
     };
     const job = {
@@ -39,7 +40,7 @@ function fixture(error) {
         },
         storage
     };
-    return { job, claims, files, publications };
+    return { job, claims, files, publications, removedMarkers };
 }
 
 test("a revalidated interrupted candidate uses the Downloads claim and keeps possible publication information", async () => {
@@ -51,10 +52,9 @@ test("a revalidated interrupted candidate uses the Downloads claim and keeps pos
     assert.deepEqual(publications, ["/downloads/out.pdf"]);
     assert.equal(files.has(staged), false);
     assert.equal(files.get("/downloads/out.pdf"), facts);
-    const text = reportSections(runOutcome([], [], [], [...recovery.diagnostics, { kind: "workspace-cleanup", path: "/debug" }]))
-        .map(({ text: value }) => value).join("\n");
-    assert.match(text, /Recovered from an interrupted earlier run: \/downloads\/out\.pdf\nAn earlier publication may also have left a copy at \/photos\/out\.pdf\./u);
-    assert.doesNotMatch(text, /\/debug/u);
+    const sections = reportSections(runOutcome([], [], [], [...recovery.diagnostics, { kind: "workspace-cleanup", path: "/debug" }]));
+    assert.equal(sections.at(-1).text,
+        "Recovered from an interrupted earlier run: /downloads/out.pdf\nAn earlier publication may also have left a copy at /photos/out.pdf.");
 });
 
 test("interrupted recovery distinguishes an unknown name, failed cleanup and unavailable Downloads", async () => {
@@ -119,7 +119,7 @@ test("an interrupted fallback save reports its possible public claim when there 
 
 
 test("failure to clean earlier staging does not prevent recovering the private PDF", async () => {
-    const { job, claims, files, publications } = fixture();
+    const { job, claims, files, publications, removedMarkers } = fixture();
     const pending = { ...journal, staging: [{ directory: "/photos/.ImageFilesToPDF-test", owned: "" }] };
     const retained = { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] };
     const result = await recoverInterrupted(job, workspace, pending);
@@ -132,6 +132,7 @@ test("failure to clean earlier staging does not prevent recovering the private P
         release: false, diagnostics: [retained]
     });
     assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
+    assert.deepEqual(removedMarkers, [], "Keep the confirmed-publication journal while staging remains unresolved.");
     const text = reportSections(runOutcome([], [], [], result.diagnostics)).map((section) => section.text).join("\n");
     assert.match(text, /Staging entries from an interrupted run could not be safely removed\./u);
 });
