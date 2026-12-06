@@ -36,9 +36,11 @@ test("job carries validated settings, exact geometry, ownership and explicit pro
 for(const mode of ["combined","separate"]) {
     test(`${mode} source positions, completion events, and output paths follow the plan`,async ()=>{
         const {job,app,events}=(await jobFixture(mode));
+        job.operations.preparationConcurrency = 1;
         const result=(await runJob(job,[imageOf("/a/1.png"),imageOf("/a/2.png")]));
         assert.equal(result.state,"complete");
         assert.deepEqual(events.filter((event)=>event[0]==="source").map((event)=>event.slice(1)),[[1,"1.png"],[2,"2.png"]]);
+        assert.deepEqual(events.filter(([, phase]) => phase === "Capturing and checking images").map((event) => event[2]), ["0 of 2", "1 of 2"]);
         assert.equal(events.at(-1)[0],mode==="combined"?3:2);
         assert.equal(events.at(-1)[1],"Saved");
         assert.deepEqual(result.documents.map((document)=>document.output),mode==="combined"?["/a/Images 2026-10-29 at 07.00.00.pdf"]:["/a/1.pdf","/a/2.pdf"]);
@@ -155,7 +157,7 @@ test("capture and ordered encoding each have a Stop checkpoint and truthful prog
     const result = await runJob(job, [imageOf("/a/1.png")]);
     assert.equal(result.state, "complete");
     assert.deepEqual(events.slice(1, 7), [
-        [0, "Capturing and checking images", ""],
+        [0, "Capturing and checking images", "0 of 2"],
         ["checkpoint"],
         ["capture", "/a/1.png"],
         ["source", 1, "1.png"],

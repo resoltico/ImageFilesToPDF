@@ -16,7 +16,7 @@ const { createFakeObjC }=require("../ports/fake-objc.cjs");
 const { createFakeApp }=require("../ports/fake-app.cjs");
 
 function assertOutcomeText(message) {
-    assert.match(message,/1 PDF saved; 1 PDF recovered/u);
+    assert.match(message,/Created 1 PDF\. 1 PDF could not be saved/u);
     assert.match(message,/\/recovery\/b\.pdf/u);
     assert.match(message,/1 PDF not created/u);
     assert.doesNotMatch(message,/backend command/u);
@@ -34,7 +34,7 @@ test("recovery and prepared pages cannot be mistaken for publication",()=>{
     const message=loaded.completionMessage(result);
     assertOutcomeText(message);
     assert.match(message,/Not included from your selection:/u);
-    assert.match(message,/^1 PDF saved; 1 PDF recovered; 1 PDF failed; 1 PDF not created; 1 refused input; 1 duplicate; 2 skips\.$/mu);
+    assert.match(message,/^1 PDF failed; 1 PDF not created; 1 refused input; 1 duplicate\.$/mu);
     assert.match(message,/Elapsed: 3 seconds\n\nImage Files to PDF \S+$/u, "the dialog ends with elapsed time, then the version");
 });
 

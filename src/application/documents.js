@@ -61,7 +61,7 @@ async function prepareCaptured(ports, context, group, { writer, slots, results }
 
 async function prepareGroup(ports, context, writer, group) {
     const slots = [];
-    ports.capturing();
+    ports.capturing(context.documentIndex + group[0][0]);
     const results = await Promise.allSettled(group.map(async ([index, source], offset) => {
         const slot = ports.capture(source, index);
         slots[offset] = slot;

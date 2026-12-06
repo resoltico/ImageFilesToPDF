@@ -73,6 +73,8 @@ function reporting(state, say, requiredStop) {
             headline("progressPreparing", { index, total: state.images, name });
         },
 
+        capturing(done) { headline("progressCapturing", { done, total: state.images }); },
+
         phase: headline,
 
         preparedPage() { state.done += 1; },

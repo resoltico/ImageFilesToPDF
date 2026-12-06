@@ -48,7 +48,7 @@ test("interactive Create produces no return value or stray text output",async ()
     const [,completion]=state.alerts;
     assert.equal(completion.informativeText,"Created 1 PDF.");
     assert.doesNotMatch(completion.accessoryView.documentView.string,/Created 1 PDF\./u);
-    assert.match(completion.accessoryView.documentView.string,/^1 PDF saved\.$/mu);
+    assert.match(completion.accessoryView.documentView.string,/^Saved to:$/mu);
 });
 
 test("interactive errors are presented and cancellation stays silent",async ()=>{
@@ -70,7 +70,7 @@ test("setup failure closes every progress surface before presenting its structur
     assert.equal((await run([["/source.png"],{}])),undefined);
     const [alert]=state.alerts;
     assert.deepEqual([alert.messageText,alert.informativeText],["Image Files to PDF","Setup failed."]);
-    assert.deepEqual(alert.buttons,["OK", "Show in Finder", "Details"]);
+    assert.deepEqual(alert.buttons,["OK", "Details"]);
     assert.match(alert.accessoryView.documentView.string,/A required tool was unavailable/u);
     assert.deepEqual(events, ["closed", "result"]);
     assert.doesNotMatch(alert.accessoryView.documentView.string,/diagnostic|stack/u);

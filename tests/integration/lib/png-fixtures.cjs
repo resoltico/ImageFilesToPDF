@@ -1,6 +1,6 @@
 "use strict";
 const { Buffer } = require("node:buffer");
-const { crc32 } = require("node:zlib");
+const { crc32, deflateSync } = require("node:zlib");
 
 const signature = Buffer.from("89504e470d0a1a0a", "hex");
 const header = Buffer.from("00000001000000010802000000", "hex");
@@ -42,4 +42,11 @@ function pngFixtures() {
     };
 }
 
-module.exports = { pngFixtures };
+// Both depths store an opaque and a transparent grayscale pixel.
+function grayAlphaPng(depth) {
+    const grayHeader = Buffer.concat([word(2), word(1), Buffer.from([depth, 4, 0, 0, 0])]);
+    const samples = depth === 16 ? [0, 0xc8, 0xc8, 0xff, 0xff, 0x64, 0x64, 0, 0] : [0, 0xc8, 0xff, 0x64, 0];
+    return Buffer.concat([signature, chunk("IHDR", grayHeader), chunk("IDAT", deflateSync(Buffer.from(samples))), chunk("IEND")]);
+}
+
+module.exports = { pngFixtures, grayAlphaPng };

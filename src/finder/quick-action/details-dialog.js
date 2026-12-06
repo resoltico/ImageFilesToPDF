@@ -3,7 +3,7 @@ const { ACTIONS, message } = require("../../core/messages.js");
 const { appkitBridge, MODAL_UNAVAILABLE } = require("./objc-bridge.js");
 const { FIRST_STRONG_ISOLATE, POP_DIRECTIONAL_ISOLATE } = require("../../core/display-path.js");
 
-const DETAIL_HEIGHT = 140;
+const DETAIL_HEIGHT = 200;
 const DETAIL_WIDTH = 470;
 const FIRST_BUTTON = 1000;
 const TEXT_HEIGHT = 1000000;
@@ -65,10 +65,10 @@ function detailPages(text) {
 
 function showDetailPages(app, spec) {
     const pages = detailPages(spec.fallbackDetail ?? (spec.detail || spec.summary));
-    const enabled = spec.buttons.filter((button) => !spec.disabledButtons?.includes(button));
+    const { buttons: available } = spec;
     for (const [index, page] of pages.entries()) {
-        const action = index === pages.length - 1 ? enabled[0] : ACTIONS.next;
-        const optional = index === pages.length - 1 ? enabled.slice(1) : enabled.slice(-1).filter((button) => button !== enabled[0]);
+        const action = index === pages.length - 1 ? available[0] : ACTIONS.next;
+        const optional = index === pages.length - 1 ? available.slice(1) : available.slice(-1).filter((button) => button !== available[0]);
         const buttons = [...optional, action];
         const response = app.displayDialog(page, { withTitle: spec.title, buttons,
             defaultButton: action, ...(buttons.includes(ACTIONS.cancel) ? { cancelButton: ACTIONS.cancel } : {}) });
@@ -87,10 +87,7 @@ function detailsAlert(ns, spec) {
         alert.accessoryView = view;
         scrolls.push(view);
     }
-    for (const button of spec.buttons) {
-        const control = alert.addButtonWithTitle(button);
-        if (spec.disabledButtons?.includes(button)) { control.enabled = false; }
-    }
+    for (const button of spec.buttons) { alert.addButtonWithTitle(button); }
     return { alert, scrolls };
 }
 

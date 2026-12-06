@@ -33,6 +33,9 @@ test("machine schema validates an actual result and rejects missing or contradic
         assert.throws(() => assertReceipt({ ...receipt, settings: { ...receipt.settings, background } }));
     }
     assert.equal(receipt.elapsedMs, 50);
+    const [, conversion] = JSON.parse(schemaText("result")).oneOf;
+    assert.equal(conversion.properties.elapsedMs.description, "Monotonic milliseconds since conversion started, including setup, selection and review.");
+    for (const elapsedMs of [-1, "50", 1.5]) { assert.throws(() => assertReceipt({ ...receipt, elapsedMs })); }
     for (const change of [
         (record) => { delete record.output; },
         (record) => { delete record.target; },

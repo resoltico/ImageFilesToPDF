@@ -86,8 +86,9 @@ function linkClaim(files, windows, parents) {
     };
 }
 
-function occupied(path) {
-    return Boolean(fs.lstatSync(path, { throwIfNoEntry: false, bigint: true }));
+function occupant(path) {
+    const stats = fs.lstatSync(path, { throwIfNoEntry: false, bigint: true });
+    return stats ? { directory: stats.isDirectory() } : null;
 }
 
 function inspectParent(files, directory) {
@@ -193,7 +194,7 @@ function destinationOperations(files, mac, windows) {
     }
 
     function recoverStaging(area) {
-        if (!occupied(area.directory)) { return []; }
+        if (!occupant(area.directory)) { return []; }
         return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
     }
 
@@ -211,7 +212,7 @@ function destinationOperations(files, mac, windows) {
             directoryIdentity: files.directoryIdentity,
             inspectParent: (directory) => inspectParent(files, directory),
             claimHint: (directory) => claimHint(directory, mac),
-            occupied
+            occupant
         }
     };
 }

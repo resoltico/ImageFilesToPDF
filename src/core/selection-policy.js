@@ -29,7 +29,6 @@ const SELECTION_REASONS = Object.freeze({
 });
 
 const SKIP_REASONS = Object.freeze({
-    hidden: "skipHidden",
     link: "selectionLink",
     package: "selectionPackage",
     "unsupported-format": "selectionUnsupportedFormat",
@@ -37,17 +36,19 @@ const SKIP_REASONS = Object.freeze({
 });
 const DUPLICATE_KIND = Object.freeze({ folder: "folder", image: "image" });
 const SELECTION_REFUSAL_CODES = Object.freeze(Object.keys(SELECTION_REASONS));
-const SKIP_CODES = Object.freeze(Object.keys(SKIP_REASONS));
+const SKIP_CODES = Object.freeze(["hidden", ...Object.keys(SKIP_REASONS)]);
 
 function selectionEvidence() { return { duplicates: [], skipped: [], rejected: [] }; }
 
 function describeOmissions({ duplicates = [], skipped = [] }, renderPath, locale) {
+    const hidden = skipped.filter(({ code }) => code === "hidden").length;
     return [
+        ...(hidden > 0 ? [message("reportHiddenSkips", { count: hidden }, renderPath, locale)] : []),
         ...duplicates.map(({ path, admitted, kind }) => message(
             kind === DUPLICATE_KIND.folder ? "selectionRepeatedFolder" : "selectionDuplicate",
             { path, admitted }, renderPath, locale
         )),
-        ...skipped.map(({ path, code }) => message("selectionSkipped", {
+        ...skipped.filter(({ code }) => code !== "hidden").map(({ path, code }) => message("selectionSkipped", {
             path, reason: message(SKIP_REASONS[code], { formats: supportedFormatList() })
         }, renderPath, locale))
     ].join("\n");

@@ -124,3 +124,60 @@ test("16-bit RGB alpha flattens without conversion through grayscale, and JPEG e
     assert.deepEqual(await run("/w/rgb.png"), ["autorot", "flatten", "copy"]);
     assert.deepEqual(await run("/w/rgb.jpg"), ["thumbnail"]);
 });
+
+test("a neutral matte keeps grayscale alpha images in their existing sample space", async () => {
+    for (const [interpretation, operations, value] of [
+        ["b-w", ["thumbnail", "flatten"], "--background=128"],
+        ["grey16", ["autorot", "flatten", "copy"], "--background=32896"]
+    ]) {
+        const job = pageJob();
+        await conversionOperations(job.operations, job.tools).prepareImage({ captured: { path: "/w/input" },
+            source: { interpretation, bands: 2, width: 10, height: 10 }, page: PAGE, settings: { ...job.settings, background: "#808080" },
+            remove: job.operations.removeFile });
+        assert.deepEqual(job.ran.map((argv) => argv[1]), operations);
+        assert.ok(job.ran[1].includes(value));
+        assert.ok(!job.ran[0].includes("--export-profile=srgb"));
+    }
+});
+
+test("grayscale profile conversion retains the alpha band in the original sample space for a neutral matte", async () => {
+    for (const [interpretation, operations] of [
+        ["b-w", ["thumbnail", "colourspace", "flatten"]],
+        ["grey16", ["autorot", "icc_transform", "colourspace", "flatten", "copy"]]
+    ]) {
+        const job = pageJob();
+        await conversionOperations(job.operations, job.tools).prepareImage({ captured: { path: "/w/input" },
+            source: { interpretation, bands: 2, width: 10, height: 10, icc: true }, page: PAGE, settings: job.settings,
+            remove: job.operations.removeFile });
+        assert.deepEqual(job.ran.map((argv) => argv[1]), operations);
+        const [, convert, flatten] = job.ran.slice(operations.indexOf("colourspace") - 1);
+        assert.equal(convert.at(-1), interpretation);
+        assert.equal(flatten[2], convert[3]);
+        assert.ok(job.removed.includes(convert[3]));
+        if (interpretation === "b-w") {
+            assert.equal(convert[3], "/w/page-0.png-gray.v");
+            assert.equal(job.traits[1].timeoutMs, 30250);
+        }
+    }
+});
+
+test("gray alpha must retain RGB for each non-neutral matte even when two components match", async () => {
+    for (const background of ["#8080FF", "#FF8080"]) {
+        const job = pageJob();
+        await conversionOperations(job.operations, job.tools).prepareImage({ captured: { path: "/w/input" },
+            source: { interpretation: "grey16", bands: 2, width: 10, height: 10 }, page: PAGE, settings: { ...job.settings, background },
+            remove: job.operations.removeFile });
+        assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "colourspace", "flatten", "copy"]);
+        assert.equal(job.ran[1].at(-1), "rgb16");
+    }
+});
+
+test("an RGB image with alpha keeps the color transform and all matte channels on white", async () => {
+    const job = pageJob();
+    await conversionOperations(job.operations, job.tools).prepareImage({ captured: { path: "/w/input" },
+        source: { interpretation: "srgb", bands: 4, width: 10, height: 10 }, page: PAGE, settings: job.settings,
+        remove: job.operations.removeFile });
+    const [thumbnail, flatten] = job.ran;
+    assert.ok(thumbnail.includes("--export-profile=srgb"));
+    assert.ok(flatten.includes("--background=255 255 255"));
+});

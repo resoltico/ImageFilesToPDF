@@ -70,7 +70,9 @@ function checkDetailWidths(view) {
         requireNative(Math.abs(document.frame.size.width - view.contentSize.width) < 1, "Details do not track the clip width; leading characters can be clipped.");
         requireNative(Number(document.visibleRect.origin.x) === 0, "Details are horizontally scrolled.");
         requireNative(Number(document.visibleRect.origin.y) === 0, "Details do not start at the first line.");
-        requireNative(Number(view.verticalScroller.doubleValue) === 0, "Details scroller does not start at zero.");
+        if (document.frame.size.height > view.contentSize.height) {
+            requireNative(Number(view.verticalScroller.doubleValue) === 0, "Details scroller does not start at zero.");
+        }
     }
     const children = view.subviews;
     for (let index = 0; index < Number(children.count); index += 1) { checkDetailWidths(children.objectAtIndex(index)); }
@@ -237,6 +239,17 @@ function checkChooserCancellation(mode, directory) {
     }
 }
 
+function destinationControl(view) {
+    if (view.isKindOfClass($.NSButton) && Number(view.tag) === 1002 &&
+        ObjC.unwrap(view.accessibilityLabel) === "Destination:") { return view; }
+    const { subviews } = view;
+    for (let index = 0; index < Number(subviews.count); index += 1) {
+        const found = destinationControl(subviews.objectAtIndex(index));
+        if (found) { return found; }
+    }
+    return null;
+}
+
 function checkConversionForm() {
     const bridge = appkitBridge(ObjC, $);
     const application = $.NSApplication.sharedApplication;
@@ -248,7 +261,12 @@ function checkConversionForm() {
         if (!window || window.isNil() || !window.visible) { return; }
         windows.push(window);
         focus.push(window.initialFirstResponder);
-        application.stopModalWithCode(actions.shift());
+        const action = actions.shift();
+        if (action === 1002) {
+            const control = destinationControl(window.contentView);
+            requireNative(control, "The labelled destination button is missing from the settings form.");
+            control.performClick(control);
+        } else { application.stopModalWithCode(action); }
     });
     const timer = $.NSTimer.timerWithTimeIntervalRepeatsBlock(MODAL_SCROLL_DELAY, true, callback);
     $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode);

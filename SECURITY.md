@@ -19,7 +19,7 @@ validates its request and settings before tool setup, reclamation or conversion.
 Invalid Finder client messages close the session with a protocol issue and
 preserve any results already confirmed. Native error and tool output are
 recorded in diagnostics.
-Both re-inspect and render private captured bytes. The Node adapter opens a
+Both re-inspect and render private captured bytes. Finder shows the capture count during this second check. The Node adapter opens a
 regular source by handle, checks its identity, size and version against the
 named path before and after the copy, and writes an exclusively created private
 file. POSIX opens use no-follow and nonblocking flags where available. On Windows the engine uses `lstat` along the path and compares the open handle
@@ -104,7 +104,9 @@ still pass when libvips does not report its decoder warning.
 
 The Node engine passes native arguments directly to the installed executable.
 Commands run in POSIX process groups or Windows Job Objects that bound their
-lifetime to the engine. Stop and command deadlines end the group or job.
+lifetime to the engine. Stop and command deadlines end the group or job. On POSIX,
+Stop gives the command host time to reap its writer and acknowledge drained pipes
+before the engine releases the group. A lost acknowledgement keeps the writer guard.
 On Windows, job registration has a separate helper deadline. The tool's
 execution deadline starts when the protected launcher receives its arguments.
 The engine retains private files when it cannot confirm that a writer settled.

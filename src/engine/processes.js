@@ -47,20 +47,26 @@ function terminateTree(child, windows, fail) {
     }
 }
 
+function stopNative(child, windows, cause, hardStop) {
+    // A live POSIX host can reap the direct writer and acknowledge drained pipes.
+    if (cause === "canceled" && !windows) {
+        child.send("stop", (failure) => { if (failure) { hardStop(); } });
+    } else { hardStop(); }
+}
+
 function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     let deadline = null, drain = null;
     let error = "";
-    let forced = false;
+    let stopping = false, uncertain = false;
     let cause = null;
-    let output = null;
-    let abortListener = null;
+    let abortListener = null, output = null;
     let released = false, reported = null;
     function recordError(failure) { error ||= failure.message; }
     function release() {
         if (released) { return; }
         released = true;
         terminateTree(child, windows, (failure) => {
-            forced = true;
+            uncertain = true;
             recordError(failure);
         });
     }
@@ -70,24 +76,25 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         stop.removeEventListener("abort", abortListener);
         const outcome = reported ?? { status, signal };
         resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
-            settlement: forced ? "uncertain" : "settled", ...output(),
+            settlement: uncertain ? "uncertain" : "settled", ...output(),
             ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {
-        forced = true;
+        uncertain = true;
         error ||= reason;
         child.stdout.destroy();
         child.stderr.destroy();
         child.unref();
         complete(child.exitCode, child.signalCode);
     }
+    function hardStop() { uncertain = true; release(); }
     function terminate(reason, failure = null) {
-        if (forced) { return; }
-        forced = true;
+        if (stopping) { return; }
+        stopping = true;
         error ||= reason;
         cause = failure;
-        release();
-        drain ??= setTimeout(() => abandonOutput(reason), DRAIN_LIMIT_MS);
+        stopNative(child, windows, cause, hardStop);
+        drain ??= setTimeout(() => { hardStop(); abandonOutput(reason); }, DRAIN_LIMIT_MS);
     }
     function exited() {
         clearTimeout(deadline);
@@ -109,7 +116,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     });
     child.once("exit", () => {
         if (!released && child.pid) {
-            forced = true;
+            uncertain = true;
             release();
         }
         exited();
@@ -119,7 +126,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     return {
         terminate,
         start(argv) {
-            if (forced || !child.connected) { return; }
+            if (stopping || !child.connected) { return; }
             // Windows registration can initialize the platform helper before the tool can run.
             if (windows) { startDeadline(); }
             child.send(argv);

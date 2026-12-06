@@ -116,7 +116,7 @@ async function interactiveRequest(selection, options, ports, run) {
 
 async function executePlan(request, environment, options, { run, planned }) {
     const { destination, settings } = request;
-    const { operations, duration, progress } = options;
+    const { operations, progress } = options;
     run.stage = "setup";
     const storage = environment.storage ?? await options.openStorage();
     const recoveryJob = { ...environment, operations, storage, progress };
@@ -124,16 +124,15 @@ async function executePlan(request, environment, options, { run, planned }) {
     Object.assign(run, { stage: "execution", settings, destination });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });
-    const started = duration();
     const job = await createJob(operations, settings, { ...environment, progress, storage }, planned.documents);
-    Object.assign(run, { started });
+    Object.assign(run, { timed: true });
     await runJob(job, run);
 }
 
 function recordInputConsent(selection, invocation, interactive, run) {
     if (interactive || selection.rejected.length === 0) { return; }
     if (invocation.allowPartial) { run.reviewed = true; }
-    else { run.issues.push(issueMessage("input-refused", "selection", "strictInputRefusal")); }
+    else { run.issues.push(issueMessage("input-refused", "selection", selection.images.length > 0 ? "strictInputRefusal" : "strictInputRefusalNoneAdmitted")); }
 }
 
 async function processRequest(invocation, options, run) {
@@ -164,7 +163,7 @@ async function processRequest(invocation, options, run) {
 }
 
 async function finish(run, { duration, progress, close }) {
-    try { if (run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started)); } }
+    try { if (run.timed && run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started)); } }
     catch (error) { run.issues.push(...issuesOf(error, "execution")); }
     try { progress.close(); }
     catch (error) { run.issues.push(...issuesOf(error, "cleanup")); }
@@ -174,7 +173,10 @@ async function finish(run, { duration, progress, close }) {
 
 async function execute(invocation, options) {
     const run = { stage: "setup", documents: [], selection: selectionEvidence(), settings: null, issues: [] };
-    try { await processRequest(invocation, options, run); }
+    try {
+        if (invocation.operation !== "plan") { run.started = options.duration?.(); }
+        await processRequest(invocation, options, run);
+    }
     catch (error) { run.issues.push(...issuesOf(error, run.stage)); }
     finally { await finish(run, options); }
     const outcome = runOutcome(run.documents, run.selection.rejected, run.issues, options.progress.diagnostics);

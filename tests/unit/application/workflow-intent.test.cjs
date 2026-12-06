@@ -36,7 +36,7 @@ test("conversion refuses an exact destination with a timestamp before opening st
 test("an occupancy fault reports planning and a successful conversion has no advisory plan", async () => {
     const destination = { kind: "file", path: "/out/result.pdf" };
     const request = { settings, inputItems: ["/page2.png"], destination };
-    const stalled = exactFixture({ occupied() { throw new TypeError("The occupancy adapter failed."); } });
+    const stalled = exactFixture({ occupant() { throw new TypeError("The occupancy adapter failed."); } });
     const error = await execute(request, workflowOptions(stalled.app, { interaction: unattended,
         capabilities: stalled.caps, operations: stalled.operations }));
     assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["fault", "planning"]]);
@@ -177,4 +177,33 @@ test("the engine refuses a non-PDF filename before looking at the selection", as
         conversion: () => assert.fail("An invalid exact destination cannot reach selection.") });
     const result = await execute({ inputItems: ["/source.png"], settings, destination: { kind: "file", path: "/out/result.png" } }, options);
     assert.equal(result.issues[0].code, "destination-filename");
+});
+
+test("a strict plan only suggests partial conversion when it admitted an image", async () => {
+    for (const [inputItems, expected] of [
+        [["/notes.txt"], "Correct the inputs so at least one image can be included."],
+        [["/source.png", "/notes.txt"], "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion."]
+    ]) {
+        const { app, caps } = fixture();
+        const result = await execute({ inputItems, settings, operation: "plan" },
+            workflowOptions(app, { interaction: unattended, capabilities: caps }));
+        assert.equal(result.issues.find(({ code }) => code === "input-refused")?.message, expected);
+    }
+});
+
+test("advisory planning neither reads the elapsed clock nor includes elapsedMs", async () => {
+    const { app, caps } = fixture();
+    const result = await execute({ settings, inputItems: ["/source.png"], operation: "plan" },
+        workflowOptions(app, { interaction: unattended, capabilities: caps, duration() { assert.fail("A plan is untimed."); } }));
+    assert.equal(result.state, "complete");
+    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+});
+
+test("an untimed conversion still completes with confirmed output and omits the elapsed field", async () => {
+    const { app, caps } = fixture();
+    const result = await execute({ settings, inputItems: ["/source.png"], operation: "convert" },
+        workflowOptions(app, { interaction: unattended, capabilities: caps, duration: undefined }));
+    assert.equal(result.state, "complete");
+    assert.equal(result.documents[0].output, "/source.pdf");
+    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
 });

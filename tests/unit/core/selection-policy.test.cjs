@@ -53,9 +53,10 @@ test("classified skip details use the catalog's reason for each code", () => {
     const { describeOmissions } = require("../../../src/core/selection-policy.js");
     const { supportedFormatList } = require("../../../src/core/formats.js");
     const { message } = require("../../../src/core/messages.js");
-    const skipped = [["hidden", "skipHidden"], ["link", "selectionLink"], ["package", "selectionPackage"],
+    const skipped = [["link", "selectionLink"], ["package", "selectionPackage"],
         ["unsupported-format", "selectionUnsupportedFormat"], ["recursion-disabled", "skipRecursionDisabled"]];
-    const detail = describeOmissions({ skipped: skipped.map(([code]) => ({ path: `/selection/${code}`, code })) });
-    assert.deepEqual(detail.split("\n"), skipped.map(([code, wording]) =>
-        `Skipped /selection/${code} — ${message(wording, { formats: supportedFormatList() })}`));
+    const detail = describeOmissions({ skipped: [{ path: "/selection/hidden", code: "hidden" },
+        ...skipped.map(([code]) => ({ path: `/selection/${code}`, code }))] });
+    assert.deepEqual(detail.split("\n"), ["1 hidden item skipped.", ...skipped.map(([code, wording]) =>
+        `Skipped /selection/${code} — ${message(wording, { formats: supportedFormatList() })}`)]);
 });

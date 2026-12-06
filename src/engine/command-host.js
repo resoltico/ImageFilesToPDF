@@ -24,8 +24,14 @@ function reportDrained() {
 process.once("disconnect", discardGroup);
 process.stdout.on("error", discardGroup);
 process.stderr.on("error", discardGroup);
-process.once("message", ([file, ...args]) => {
-    const command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+let command;
+process.on("message", (request) => {
+    if (request === "stop") {
+        command?.kill("SIGKILL");
+        return;
+    }
+    const [file, ...args] = request;
+    command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     command.stdout.pipe(process.stdout, { end: false });
     command.stderr.pipe(process.stderr, { end: false });
     command.once("exit", (status, signal) => report({ outcome: { status, signal } }));

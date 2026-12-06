@@ -580,6 +580,23 @@ the release preparation record. Include the hosted run link or the local
 command, log, or witnessed steps, with outcomes and skips. Identify the base
 commit and tested snapshot for uncommitted inputs.
 
+A native Stop test keeps an active POSIX writer alive until the Stop request, then
+checks that its host acknowledges settlement. A lost acknowledgement still retains
+private work.
+
+## Findings and reports
+
+Check that the machine receipt keeps every skipped entry and that the human
+report counts hidden skips. Check source-to-PDF pairs for separate output,
+destination and page settings in plans, the first line for a blocked exact
+save, and elapsed time including source inspection. Native PDF checks measure
+the embedded channel count and sample depth of 8-bit and 16-bit grayscale
+images on white, neutral gray and colored mattes.
+
+In Finder, check the Destination row, the capture counter after Create, and
+the completion buttons for saved, stopped and failed runs. Technical Details
+separates diagnostic records with a blank line.
+
 ## Foundations acceptance
 
 Check strict and partial CLI requests and the paired Finder consent workflow with

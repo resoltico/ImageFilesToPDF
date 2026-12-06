@@ -59,9 +59,9 @@ test("human plan lists effective settings, directory targets, duplicates and ski
     const firstTarget = path.join(output, "photo2.pdf");
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.equal(run.stdout, [
-        "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
+        "Plan includes 2 PDFs.", "Effective page settings", "  Image metadata — strip",
         "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
-        "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
+        "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030", "Destination", "  PDF files — separate",
         `Estimated PDF in the selected folder: ${firstTarget}\nThe available claim strategy will be checked when saving.\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${escaped}`,
         `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}\nThe available claim strategy will be checked when saving.\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${second}`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
@@ -173,6 +173,10 @@ test("a missing destination is refused without producing a plan", (context) => {
     assert.equal(result.status, 2, result.stderr);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /^The destination folder does not exist:/u);
+    const conversion = cli(env, "convert", "--output", target, source);
+    assert.equal(conversion.status, 2, conversion.stderr + conversion.stdout);
+    assert.equal(conversion.stderr, "");
+    assert.match(conversion.stdout, /^No PDF was created\. The destination folder does not exist:/u);
     assert.deepEqual(fs.readdirSync(root), ["image.png"]);
 });
 
@@ -182,8 +186,8 @@ test("the saved Unicode path can be copied from redirected human output", (conte
     const target = path.join(root, "été.pdf");
     const run = cli(env, "convert", "--output", target, source);
     assert.equal(run.status, 0, run.stderr);
-    const [headline, counts, heading, saved, elapsed, trailing] = run.stdout.split("\n");
-    assert.deepEqual([headline, counts, heading], ["Created 1 PDF.", "1 PDF saved.", "Saved to:"]);
+    const [headline, heading, saved, elapsed, trailing] = run.stdout.split("\n");
+    assert.deepEqual([headline, heading], ["Created 1 PDF.", "Saved to:"]);
     assert.equal(saved, target);
     assert.match(elapsed, /^Elapsed: \d/u);
     assert.equal(trailing, "");
@@ -244,7 +248,7 @@ test("human conversion reports its recovery without reporting a foreign workspac
     assert.equal(run.status, 1, run.stdout + run.stderr);
     const lines = run.stdout.split("\n");
     assert.equal(lines[0], "Finished with issues.");
-    assert.ok(lines.includes("1 PDF recovered."));
+    assert.doesNotMatch(run.stdout, /^1 PDF recovered\.$/mu);
     const recovery = lines[lines.indexOf("Saved elsewhere:") + 1];
     assert.equal(path.dirname(path.dirname(recovery)), state);
     assert.match(lines.at(-2), /^Elapsed: \d/u);
@@ -379,4 +383,16 @@ test("human reporting escapes a diagnostic without template parameters", async (
         issues: [{ code: "fault", stage: "setup", message: "Invalid\u001b[0m output." }] };
     await report({ operation: "plan", machine: false, locale: "en-US" }, outcome, output, output);
     assert.match(chunks.join(""), /Invalid\\u\{1b\}\[0m output\./u);
+});
+
+test("an existing folder at the PDF path is named as the reason no PDF was created", (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "image.png");
+    const target = path.join(root, "report.pdf");
+    fs.mkdirSync(target);
+    const result = cli(env, "convert", "--output", target, source);
+    assert.equal(result.status, 1, result.stderr + result.stdout);
+    assert.equal(result.stdout.split("\n")[0], `No PDF was created. A folder already exists at ${target}.`);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(fs.readdirSync(target), []);
 });

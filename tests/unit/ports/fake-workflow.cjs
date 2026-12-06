@@ -43,7 +43,7 @@ function exactFixture(options = {}) {
     const names = {
         directoryIdentity: () => "directory",
         inspectParent: () => "directory",
-        occupied: () => false,
+        occupant: () => null,
         ...options
     };
     return { app, caps: { ...caps, destinationNames: names }, operations: { ...app.operations, resolvePath: (value) => value } };

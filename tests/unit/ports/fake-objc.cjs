@@ -54,7 +54,11 @@ function installClasses(ns, state, application) {
             },
             removeObserver(token) { state.observers = state.observers.filter((entry) => entry !== token); state.removedObservers.push(token); }
         } },
-        NSButton: { alloc: { initWithFrame: (rect) => ({...makeView(rect), state: 0, setButtonType(type) {this.buttonType=type;}}) } },
+        NSButton: { alloc: { initWithFrame: (rect) => ({
+            ...makeView(rect), state: 0, setButtonType(type) { this.buttonType = type; },
+            setAccessibilityLabel(label) { this.accessibilityLabel = label; },
+            setAccessibilityHelp(help) { this.accessibilityHelp = help; }
+        }) } },
         NSView: { alloc: { initWithFrame: makeView } },
         NSBoxCustom: 4, NSNoBorder: 0, NSNoTitle: 0, NSWindowAbove: 1,
         NSScrollView: { alloc: { initWithFrame: (rect) => {

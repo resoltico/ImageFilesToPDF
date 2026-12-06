@@ -43,18 +43,27 @@ function requirePlanParent(names, destination, expected) {
 }
 
 function observeOccupancy(names, path) {
-    try { return names.occupied(path) ? TARGET_OCCUPANCY.occupied : TARGET_OCCUPANCY.available; }
+    try {
+        const occupant = names.occupant(path);
+        return { occupant, occupancy: occupant ? TARGET_OCCUPANCY.occupied : TARGET_OCCUPANCY.available };
+    }
     catch (error) {
         if (!["EACCES", "EPERM", "ENOTDIR", "ENAMETOOLONG", "EIO"].includes(error?.code)) { throw error; }
-        return TARGET_OCCUPANCY.unknown;
+        return { occupancy: TARGET_OCCUPANCY.unknown };
     }
 }
 
 function advise(names, kind, documents) {
-    const targets = documents.map(({ target }) => ({ ...target, occupancy: observeOccupancy(names, target.path) }));
-    const fixed = kind === TARGET_KIND.file;
-    const issues = fixed ? targets.filter(({ occupancy }) => occupancy === TARGET_OCCUPANCY.occupied)
-        .map(({ path }) => issueMessage(ISSUE.outputExists, "publication", "outputExists", { path })) : [];
+    const issues = [];
+    const targets = documents.map(({ target }) => {
+        const { path } = target;
+        const { occupancy, occupant } = observeOccupancy(names, path);
+        if (kind === TARGET_KIND.file && occupancy === TARGET_OCCUPANCY.occupied) {
+            const wording = occupant.directory ? "destinationFolderExists" : "outputExists";
+            issues.push(issueMessage(ISSUE.outputExists, "publication", wording, { path }));
+        }
+        return { ...target, occupancy };
+    });
     return { documents, targets, issues };
 }
 
