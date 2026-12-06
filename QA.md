@@ -264,7 +264,7 @@ relative to `tests/integration/`.
 | `selection.sh` | Folder traversal, overlap, identity, links, packages, explicit selections and refusal codes |
 | `publication.sh` | Occupied entries, permissions, ownership and recoverable failures |
 | `volumes.sh` | CLI across APFS and HFS+ in both modes |
-| `cards.sh` | Independent FAT32 and exFAT rename probes, occupied-name protection, and publication or validated recovery in both modes |
+| `cards.sh` | Required FAT32 and exFAT publication in both modes with occupied-name protection and valid PDFs |
 | `damaged.sh` | Damaged-source refusal, JPEG entropy warnings in pass-through/re-encode, and combined/separate behavior |
 | `form.sh` | Native AppKit layout and accessibility, live draft edits and Return, exact Unicode path copying, modal scrolling, Stop feedback, invalid-control rendering in both appearances |
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
@@ -371,14 +371,15 @@ destination kind when available. Native tests verify recovery after a late
 exact-file collision with free and occupied at-limit Downloads names, including
 a multibyte boundary. The engine keeps verified private work when Downloads is absent.
 
-Linux uses hard links for exclusive claims. macOS and Windows can also use
-exclusive rename from an owned staging copy. The native FAT32 and exFAT probes
-compare the engine result with the observed driver capability and confirm
-recovery when the driver refuses an exclusive rename. Windows uses a
-no-replace, same-volume move. On FAT32 and exFAT
-the native move changes the stored file ID, so the engine checks that an open
-handle to the staging file identifies the entry at the destination. The card
-suite exercises an occupied name and a same-byte replacement.
+Linux first tries an exclusive hard link. macOS and Windows can also use
+exclusive rename from an owned staging copy. If the atomic primitives report
+unsupported, the engine writes through an exclusive-create file handle and
+verifies the resulting name and file. Native fault injection exercises that
+route on all three platforms. The macOS card tests require publication on real
+FAT32 and exFAT volumes, including when FSKit declines both atomic primitives.
+Windows also tests both filesystems through its no-replace same-volume move.
+The engine compares the final file to the held descriptor because the FAT file
+ID can change during a move or after the first write.
 
 The Windows artifact job creates dehydrated PNG and JPEG placeholders through
 the Cloud Files API and hydrates them through a local test provider. It checks

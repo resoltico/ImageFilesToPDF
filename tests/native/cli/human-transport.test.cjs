@@ -62,8 +62,8 @@ test("human plan lists effective settings, directory targets, duplicates and ski
         "Plan includes 2 PDFs.", "Effective page settings", "  PDF files — separate", "  Image metadata — strip",
         "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030",
-        `Estimated PDF in the selected folder: ${firstTarget}\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${escaped}`,
-        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${second}`,
+        `Estimated PDF in the selected folder: ${firstTarget}\nThe available claim strategy will be checked when saving.\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${escaped}`,
+        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}\nThe available claim strategy will be checked when saving.\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${second}`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
     ].join("\n"));
     assert.equal(run.stderr, [
@@ -112,7 +112,7 @@ test("human planning distinguishes a control from literal escape spelling while 
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1);
     const receipt = JSON.parse(machine.stdout);
-    assert.deepEqual(receipt.plan.documents, [{ target: { kind: "exact-file", path: target, occupancy: "occupied" }, sources: [control, literal, mixed] }]);
+    assert.deepEqual(receipt.plan.documents, [{ target: { kind: "exact-file", path: target, occupancy: "occupied", claimHint: "unknown" }, sources: [control, literal, mixed] }]);
     assert.equal(receipt.issues[0].params.path, target);
 });
 
@@ -131,12 +131,12 @@ test("observed directory occupation is advisory and conversion numbers the occup
     const warning = JSON.parse(after.stdout);
     assert.deepEqual([after.status, warning.schemaVersion, warning.state, warning.issues], [0, 3, "complete", []]);
     assert.deepEqual(warning.plan.documents.map((document) => document.target), [
-        { kind: "exact-directory", path: target, occupancy: "occupied" },
-        { kind: "exact-directory", path: path.join(output, "rear.pdf"), occupancy: "available" }
+        { kind: "exact-directory", path: target, occupancy: "occupied", claimHint: "unknown" },
+        { kind: "exact-directory", path: path.join(output, "rear.pdf"), occupancy: "available", claimHint: "unknown" }
     ]);
     const human = cli(env, "plan", "--output-dir", output, ...inputs);
     assert.equal(human.status, 0);
-    assert.match(human.stdout, /This path is currently occupied[.]\nExisting names may get a number[.]/u);
+    assert.match(human.stdout, /This path is currently occupied[.]\nThe available claim strategy will be checked when saving[.]\nExisting names may get a number[.]/u);
     assert.equal(human.stderr, "");
     const converted = cli(env, "machine", "convert", "--request", request);
     assert.equal(converted.status, 0, converted.stdout + converted.stderr);

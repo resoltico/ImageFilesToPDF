@@ -4,6 +4,7 @@ const { requireOriginal, unconfirmedClaim, confirmClaim } = require("./publicati
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { OperationError } = require("../core/errors.js");
 const { dirname } = require("../core/paths.js");
+const { FAILURES } = require("../core/filesystem-failure.js");
 const { collisionPath, MAXIMUM_SUFFIX } = require("../core/naming.js");
 const needsStaging = (state) => ["cross-device", "unsupported"].includes(state);
 
@@ -69,7 +70,7 @@ async function claim(context, checkpoint, copyCheckpoint) {
     const { job, paths } = context;
     context.diagnostic = null;
     let outcome = link(context, checkpoint);
-    if (needsStaging(outcome.state)) {
+    if (outcome.state === "cross-device" || (outcome.state === "unsupported" && job.publication.rename)) {
         if (!context.area) {
             requireExactParent(context);
             await destinationCopy(context, copyCheckpoint);
@@ -82,8 +83,29 @@ async function claim(context, checkpoint, copyCheckpoint) {
             outcome = await job.publication.rename(context.from, paths.final);
         }
     }
+    if (outcome.state === "unsupported") {
+        requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: null });
+        if (context.area) {
+            job.cleanupIssues.push(...job.operations.closeStaging(context.area));
+            Object.assign(context, { area: null, from: paths.staged, claimed: context.facts });
+        }
+        outcome = await job.publication.exclusiveCreate(paths.staged, paths.final, { expected: context.facts,
+            checkpoint: copyCheckpoint, expectedParent: context.exactParent });
+    }
     Object.assign(context, { diagnostic: { ...outcome.diagnostic, state: outcome.state } });
     return outcome;
+}
+
+function confirmOutcome(context, outcome) {
+    if (outcome.claimed) { Object.assign(context, { claimed: outcome.claimed }); }
+    try {
+        if (outcome.actual) { context.paths.final = outcome.actual; }
+        else { confirmClaim(context); }
+        context.strategy = outcome.strategy;
+    } finally {
+        try { outcome.close?.(); }
+        catch (error) { context.job.cleanupIssues.push(...issuesOf(error, "cleanup")); }
+    }
 }
 
 /** Atomic claims share collision policy; callers own confirmation, release and checkpoints. */
@@ -93,19 +115,19 @@ async function claimAvailable(context, destination, checkpoint, copyCheckpoint =
         context.attempted = false;
         const outcome = await claim(context, checkpoint, copyCheckpoint);
         if (outcome.state === "created") {
-            if (outcome.claimed) { Object.assign(context, { claimed: outcome.claimed }); }
-            try { confirmClaim(context); }
-            finally {
-                try { outcome.close?.(); }
-                catch (error) { context.job.cleanupIssues.push(...issuesOf(error, "cleanup")); }
-            }
+            confirmOutcome(context, outcome);
             return;
         }
         if (outcome.state === "unknown") {
             throw unconfirmedClaim(context.job.publication, { staged: context.paths.staged, original: context.facts,
                 path: context.paths.final, claimed: context.claimed, diagnostic: outcome.diagnostic });
         }
-        if (outcome.state !== "exists") { throw new OperationError(message("publicationDestinationFailed")); }
+        if (outcome.state !== "exists") {
+            const problem = outcome.filesystem;
+            const issue = issueMessage(ISSUE.publication, "publication", FAILURES[problem] ?? "publicationDestinationFailed",
+                problem === undefined ? {} : { filesystem: problem });
+            throw new OperationError(issue.message, { issues: [{ ...issue, diagnostic: context.diagnostic }] });
+        }
         if (context.exactFile) {
             const issue = issueMessage(ISSUE.outputExists, "publication", "outputExists", { path: destination });
             throw new OperationError(issue.message, { issues: [issue] });

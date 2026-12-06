@@ -1,4 +1,5 @@
 "use strict";
+const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
 
 const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
 
@@ -19,6 +20,8 @@ const MESSAGES = Object.freeze({
     destinationComponentUnreadable: "The destination folder could not be read: {path}.",
     destinationComponentUnverified: "A directory component of the destination could not be verified: {path}.",
     destinationNotLocal: "The destination must be an unambiguous local path or file URL.",
+    destinationReadOnly: "The destination {path} is on a read-only volume.",
+    ...FILESYSTEM_MESSAGES,
     destinationDenied: "You don't have permission to save in {path}.",
     destinationNotDirectory: "The destination is not a folder: {path}.",
     destinationInvalidCharacters: "The destination path contains characters a file or folder name can't have.",

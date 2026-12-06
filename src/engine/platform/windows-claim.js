@@ -4,7 +4,11 @@ const { dirname } = require("../../core/paths.js");
 const { BIGINT, identity, UNKNOWN_FILE } = require("../filesystem.js");
 
 // Win32 error codes returned by MoveFileExW.
-const MOVE_ERRORS = { 1: "denied", 5: "denied", 17: "denied", 19: "denied", 50: "denied", 80: "exists", 112: "denied", 183: "exists" };
+const MOVE_ERRORS = {
+    1: ["unsupported", "unsupported"], 2: ["denied", "missing"], 3: ["denied", "missing"],
+    5: ["denied", "denied"], 17: ["denied", "denied"], 19: ["denied", "read-only"],
+    50: ["unsupported", "unsupported"], 80: ["exists"], 112: ["denied", "no-space"], 183: ["exists"]
+};
 const noEntry = { throwIfNoEntry: false };
 
 function same(actual, expected) {
@@ -19,9 +23,9 @@ function heldFacts(fd) {
 
 function refusal(reported, to) {
     const present = fs.lstatSync(to, noEntry);
-    const state = MOVE_ERRORS[reported.code];
+    const [state, filesystem] = MOVE_ERRORS[reported.code] ?? [];
     if (state === "exists" && present) { return { state: "exists" }; }
-    if (state === "denied" && !present) { return { state: "denied", diagnostic: reported }; }
+    if (state === "unsupported" || (state === "denied" && !present)) { return { state, filesystem, diagnostic: reported }; }
     return { state: "unknown", diagnostic: reported };
 }
 
@@ -46,7 +50,7 @@ function windowsClaim(windows, directoryIdentity, facts, remember) {
                 if (claimed.size === original.size && same(facts(to), claimed)) {
                     remember(to, targetParent, held);
                     handedOff = true;
-                    return { state: "created", claimed, close: () => fs.closeSync(fd) };
+                    return { state: "created", strategy: "exclusive-rename", claimed, close: () => fs.closeSync(fd) };
                 }
             }
             return { state: "unknown", diagnostic: reported };

@@ -84,6 +84,16 @@ async function copyPrivate(file, destination, checkpoint) {
     return result.output;
 }
 
+async function copyForPublication(file, output, expected, checkpoint) {
+    await withVerifiedFile(file, privateFacts, "publication", async (input, opened) => {
+        if (opened.identity !== expected.identity || Number(opened.size) !== expected.size) {
+            throw new OperationError(message("publicationOriginalUnknown"));
+        }
+        await copyHandle(input, output, expected.size, checkpoint);
+        await output.sync();
+    });
+}
+
 function confirmCopy(destination, expected) {
     const actual = privateFacts(destination);
     if (actual.identity !== expected.identity || Number(actual.size) !== expected.size) {
@@ -379,4 +389,4 @@ function pdfFacts(file) {
     const size = Number(stats.size);
     return stats.isFile() && Number.isSafeInteger(size) ? { identity: identity(stats), size, version: String(stats.mtimeNs) } : UNKNOWN_FILE;
 }
-module.exports = { localFilesystem, copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };
+module.exports = { localFilesystem, copyPrivate, copyForPublication, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };

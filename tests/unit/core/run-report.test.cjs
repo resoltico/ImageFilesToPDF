@@ -75,12 +75,12 @@ test("recovered paths have one plain cause and failed-only headings preserve oth
     const kept = { ...recovered, recovery: "/Downloads/a  b.pdf", issues: [primary, cleanup] };
     const fault = { code: "fault", stage: "execution", message: "Run cleanup failed." };
     const text = loaded.reportText(runOutcome([kept, { ...saved, issues: [cleanup] }], [], [fault]));
-    assert.ok(text.includes("Saved elsewhere:\n/Downloads/a  b.pdf\nPermission denied.\\u{a}Read only."));
+    assert.ok(text.includes("Saved elsewhere:\n/Downloads/a  b.pdf\nCould not use the target."));
     assert.doesNotMatch(text, /Could not convert:/u);
     assert.match(text, /Other issues:/u);
     assert.match(text, /Temporary work was retained/u); assert.match(text, /Run cleanup failed/u);
     const reasons = { ...recovered, issues: [{ code: "publication", stage: "publication", message: "Generic.", diagnostic: [" ", "Cross-device\nrename is unavailable."] }] };
-    assert.match(loaded.reportText(runOutcome([reasons])), /Cross-device\\u\{a\}rename is unavailable\./u);
+    assert.match(loaded.reportText(runOutcome([reasons])), /Saved elsewhere:[\s\S]*Generic\./u);
     const stopped = { ...recovered, issues: [{ code: "canceled", stage: "publication", message: "Stopped before saving." }, cleanup] };
     assert.match(loaded.reportText(runOutcome([stopped])), /Saved elsewhere:[\s\S]*Stopped before saving\./u);
     assert.match(loaded.reportText(runOutcome([stopped])), /Other issues:[\s\S]*Temporary work was retained/u);
@@ -96,7 +96,7 @@ test("recovery prefers the actual publication failure and keeps every other issu
     assert.equal(summarizeRun(result).recoveries[0].cause, publication);
     assert.deepEqual(summarizeRun(result).failures, []);
     assert.equal(loaded.reportText({ ...result, elapsedMs: 2000 }),
-        "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nPermission denied.\\u{a}Cannot create output.\n\nOther issues:\n/cleanup/owned.v: Earlier cleanup failed.\n/photos/b.jpg: Later cleanup failed.\nRun-level problem.\n\nElapsed: 2 seconds");
+        "Stopped.\n1 PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.\n\n1 PDF recovered.\n\nSaved elsewhere:\n/Downloads/b.pdf\nGeneric publication failure.\n\nOther issues:\n/cleanup/owned.v: Earlier cleanup failed.\n/photos/b.jpg: Later cleanup failed.\nRun-level problem.\n\nElapsed: 2 seconds");
     const stopped = runOutcome([{ ...recovered, issues: [cleanup, canceled, trailing] }]);
     assert.equal(summarizeRun(stopped).recoveries[0].cause, canceled);
     assert.ok(loaded.reportText(stopped).includes("Saved elsewhere:\n/Downloads/b.pdf\nStopped before publication."));

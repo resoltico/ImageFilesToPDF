@@ -8,18 +8,19 @@ const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 const { IssueError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { claimAvailable } = require("./destination.js");
 
-function saved({ job, paths, claimed, facts, area }, issueStart) {
+function saved({ job, paths, claimed, facts, area, strategy }, issueStart) {
     try {
         settleSaved(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size, staging: area });
     } catch (error) { job.cleanupIssues.push(...issuesOf(error, "cleanup")); }
-    try { return { state: "saved", path: paths.final, issues: job.cleanupIssues.slice(issueStart) }; }
+    try { return { state: "saved", path: paths.final, issues: job.cleanupIssues.slice(issueStart),
+        ...(strategy ? { diagnostics: [{ kind: "publication-strategy", strategy }] } : {}) }; }
     catch (error) {
         return { state: "saved", path: paths.final, issues: issuesOf(error, "cleanup") };
     }
 }
 
-function publicationDiagnostic(context, error) {
-    const diagnostic = context.diagnostic ?? failureIssues(error)[0].diagnostic;
+function publicationDiagnostic(error) {
+    const [{ diagnostic }] = failureIssues(error);
     const detail = typeof diagnostic?.message === "string" && diagnostic.message.trim() ? diagnostic.message : diagnosticText(error);
     return { ...diagnostic, message: detail };
 }
@@ -41,8 +42,9 @@ async function recoverAfterFailure(context, error) {
     const [refusal, ...additional] = failureIssues(error);
     const failure = await keep(job, paths, { reasons: [diagnosticText(error)], staging: area });
     const issue = refusal.code === ISSUE.outputExists ? refusal : {
-        ...issueMessage(refusal.code === ISSUE.operation ? ISSUE.publication : refusal.code, "publication", "publicationDestinationFailed"),
-        diagnostic: publicationDiagnostic(context, error)
+        ...(refusal.code === ISSUE.publication ? refusal :
+            issueMessage(refusal.code === ISSUE.operation ? ISSUE.publication : refusal.code, "publication", "publicationDestinationFailed")),
+        diagnostic: publicationDiagnostic(error)
     };
     const issues = [issue, ...additional, ...failure.issues.slice(1)];
     throw new IssueError(failure.message, { cause: failure, recovery: failure.recovery, issues });

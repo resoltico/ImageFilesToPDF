@@ -1,4 +1,5 @@
 "use strict";
+const { dirname } = require("../core/paths.js");
 
 const { message, issueMessage } = require("../core/messages.js");
 const { OperationError, UserCanceled } = require("../core/errors.js");
@@ -42,10 +43,21 @@ function describePlan(settings, destination, planned) {
     };
 }
 
-function requestPlan(invocation, selection, ports, advisory) {
+async function observeClaimHints(planned, destinationNames) {
+    if (!destinationNames.claimHint) { return; }
+    const hints = new Map();
+    for (const target of planned.targets) {
+        const directory = dirname(target.path);
+        if (!hints.has(directory)) { hints.set(directory, await destinationNames.claimHint(directory)); }
+        Object.assign(target, { claimHint: hints.get(directory) });
+    }
+}
+
+async function requestPlan(invocation, selection, ports, advisory) {
     const { settings, destination, previewParent } = invocation;
     const { timestamp } = destination;
     const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
+    if (advisory) { await observeClaimHints(planned, ports.destinationNames); }
     return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
 }
 
@@ -60,7 +72,7 @@ async function normalizeIntent(request, operations, draft = false) {
 async function previewDraft({ settings, destination }, selection, options, ports) {
     try {
         const request = await normalizeIntent({ settings, destination }, options.operations, true);
-        const preview = options.interaction.preview ? requestPlan(request, selection, ports, true) : null;
+        const preview = options.interaction.preview ? await requestPlan(request, selection, ports, true) : null;
         return { request, preview };
     } catch (error) {
         const issues = issuesOf(error, "planning");
@@ -138,7 +150,7 @@ async function processRequest(invocation, options, run) {
     const request = interactive ? await interactiveRequest(selection, options, ports, run) : unattended;
     Object.assign(run, { stage: "planning" });
     recordInputConsent(selection, invocation, interactive, run);
-    const planned = requestPlan(request, selection, ports, advisory);
+    const planned = await requestPlan(request, selection, ports, advisory);
     run.issues.push(...planned.issues);
     if (advisory) {
         run.plan = planned.description;

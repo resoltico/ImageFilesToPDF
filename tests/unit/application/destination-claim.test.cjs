@@ -8,7 +8,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { claimAvailable } = require("../../../src/application/destination.js");
-const { UserCanceled } = require("../../../src/core/errors.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { publishPdf } = require("../../../src/application/publish.js");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { makeJob } = require("../ports/fake-job.cjs");
@@ -109,4 +109,63 @@ test("the native rename has its own Stop checkpoint and verifies the source afte
         assert.equal(host.files.get(STAGED), facts);
         assert.ok(!host.files.has(target));
     }
+});
+
+test("the verified direct claim publishes from the workspace after unsupported atomic claims", async () => {
+    for (const withRename of [true, false]) {
+        const { host, job } = crossDevice();
+        const target = "/card/CAFE.pdf";
+        const actual = "/card/cafe.pdf";
+        job.publication.link = () => ({ state: "unsupported" });
+        job.publication.rename = withRename ? () => ({ state: "unsupported" }) : undefined;
+        const names = [];
+        job.publication.exclusiveCreate = (from, to, { expected, checkpoint, expectedParent }) => {
+            assert.equal(from, STAGED);
+            names.push(to);
+            assert.equal(expectedParent, null);
+            checkpoint();
+            assert.ok(!host.files.has("/card/.ImageFilesToPDF-test/ready.pdf"));
+            if (names.length === 1) { return { state: "exists" }; }
+            const claimed = { ...expected, identity: "claimed by exclusive create" };
+            host.files.set(actual, claimed);
+            return { state: "created", strategy: "exclusive-create", claimed, actual };
+        };
+        const outcome = await publishPdf(job, STAGED, target);
+        assert.equal(outcome.path, actual);
+        assert.deepEqual(names, [target, "/card/CAFE 2.pdf"]);
+        assert.deepEqual(outcome.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
+        assert.equal(host.events.filter(([event]) => event === "copyBeside").length, withRename ? 2 : 0);
+    }
+});
+
+test("filesystem failure wording stays separate from a raw claim diagnostic", async () => {
+    const { host, job } = crossDevice();
+    const target = "/card/out.pdf";
+    const { link } = host.publication;
+    job.publication.link = (from, to) => to.startsWith("/card/") ? { state: "unsupported" } : link(from, to);
+    job.publication.rename = undefined;
+    job.publication.exclusiveCreate = () => ({
+        state: "denied", filesystem: "no-space", diagnostic: { code: "ENOSPC", message: "Raw native ENOSPC." }
+    });
+    await assert.rejects(() => publishPdf(job, STAGED, target), (error) => {
+        const [issue] = error.issues;
+        assert.equal(issue.code, "publication");
+        assert.deepEqual(issue.params, { filesystem: "no-space" });
+        assert.equal(issue.message, "The destination volume has insufficient free space.");
+        assert.deepEqual(issue.diagnostic, { code: "ENOSPC", message: "Raw native ENOSPC.", state: "denied" });
+        return true;
+    });
+});
+
+test("ordinary staging operation failures retain publication classification", async () => {
+    const target = "/a/out.pdf";
+    const failure = new OperationError("Cannot copy into the destination.");
+    const { job } = crossDevice({
+        faults: { copyBeside: (from, to) => to.startsWith("/a/") ? failure : undefined }
+    });
+    await assert.rejects(() => publishPdf(job, STAGED, target), (error) => {
+        assert.equal(error.issues[0].code, "publication");
+        assert.equal(error.issues[0].message, "The PDF could not be saved to its requested destination.");
+        return true;
+    });
 });

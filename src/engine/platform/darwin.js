@@ -17,8 +17,16 @@ function facts(path) {
     const property = (key) => ObjC.unwrap(values.objectForKey(key));
     return { package: property($.NSURLIsPackageKey), alias: property($.NSURLIsAliasFileKey), hidden: property($.NSURLIsHiddenKey) };
 }
+function filesystem(path) {
+    ObjC.import("AppKit");
+    const type = Ref();
+    const found = $.NSWorkspace.sharedWorkspace.getFileSystemInfoForPathIsRemovableIsWritableIsUnmountableDescriptionType(
+        $(path), null, null, null, null, type);
+    return found ? ObjC.unwrap(type[0]) : null;
+}
 function answer(request) {
     if (request.type === "packages") return request.paths.map(facts);
+    if (request.type === "filesystem") return filesystem(request.path);
     if (request.type === "renameExclusive") {
         const status = Number($.renamex_np(request.from, request.to, 4));
         const errno = status === 0 ? 0 : Number($.__error()[0]);
@@ -46,6 +54,7 @@ const PACKAGE_BATCH = 128;
 
 function validate(reply, request) {
     if (request.type === "packages" && Array.isArray(reply) && reply.length === request.paths.length) { return reply; }
+    if (request.type === "filesystem" && (reply === null || typeof reply === "string")) { return reply; }
     if (request.type === "renameExclusive" && [0, -1].includes(reply?.status) && Number.isInteger(reply.errno)) { return reply; }
     throw new Error("The macOS helper returned an incomplete or invalid response.");
 }

@@ -94,7 +94,9 @@ Retention and release follow the artifact rules in `src/core/artifacts.js`.
 Published and recovered paths become authoritative after exclusive claim
 and verification of identity, size and stored basename.
 
-Only an exclusive claim in the actual destination namespace allocates a name. Source capture verifies the handle and the named path before and
+Only an exclusive claim in the actual destination namespace allocates a name.
+A hard link or exclusive move is preferred. If unsupported, an exclusively
+created final file is copied, flushed and verified using its descriptor. Source capture verifies the handle and the named path before and
 after copying. Inspection and rendering work from the same private bytes.
 See [SECURITY.md](SECURITY.md) for the file-safety boundary.
 

@@ -30,14 +30,16 @@ test("preflight refuses a changed or unidentified destination", () => {
     assert.throws(() => unverified.inspectParent(route), /could not be verified/iu);
 });
 
-test("preflight distinguishes a denied write probe from an I/O fault", (context) => {
+test("preflight distinguishes read-only and denied destinations from an I/O fault", (context) => {
     using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
     const base = fs.realpathSync.native(area.path).replaceAll("\\", "/");
     const { accessSync, constants } = fs;
     const { destinationNames } = destinationOperations(localFilesystem());
-    const denied = Object.assign(new Error("read-only volume"), { code: "EROFS" });
+    const readOnly = Object.assign(new Error("read-only volume"), { code: "EROFS" });
+    const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
     const fault = Object.assign(new Error("lost volume"), { code: "EIO" });
-    for (const [error, expected] of [[denied, { problem: "not-writable", cause: denied }], [fault, fault]]) {
+    for (const [error, expected] of [[denied, { problem: "not-writable", cause: denied }],
+        [readOnly, { problem: "read-only", cause: readOnly }], [fault, fault]]) {
         const probe = context.mock.method(fs, "accessSync", (target, mode) => {
             if (target === base && mode === constants.W_OK) { throw error; }
             return accessSync(target, mode);
@@ -65,4 +67,23 @@ test("a named pipe cannot act as a destination folder", { skip: process.platform
     execFileSync("mkfifo", [pipe]);
     const { destinationNames } = destinationOperations(localFilesystem());
     assert.throws(() => destinationNames.inspectParent(pipe), { problem: "not-a-folder" });
+});
+
+test("failure to create a staging directory reports the filesystem cause without a native path in the message", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(`${base}/output.pdf`);
+    const { mkdirSync } = fs;
+    const fault = Object.assign(new Error(`Native ENOSPC for ${area.directory}`), { code: "ENOSPC" });
+    context.mock.method(fs, "mkdirSync", (directory, options) => {
+        if (directory === area.directory) { throw fault; }
+        return mkdirSync(directory, options);
+    });
+    assert.throws(() => operations.openStaging(area), (error) => {
+        assert.equal(error.message, "The destination volume has insufficient free space.");
+        assert.deepEqual(error.issues[0].diagnostic, { code: "ENOSPC", message: fault.message });
+        return true;
+    });
+    assert.equal(fs.existsSync(area.directory), false);
 });

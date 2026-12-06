@@ -114,6 +114,7 @@ async function finishDocument(ports, plan, context) {
     const output = saved.state === "saved" ? { output: saved.path, embeddedSourceMetadata: context.metadataPages } : {};
     Object.assign(context.record, { state: saved.state, ...output });
     context.record.issues.push(...saved.issues);
+    if (saved.diagnostics) { context.record.diagnostics = saved.diagnostics; }
     markFatal(context.record);
 }
 

@@ -51,7 +51,7 @@ async function downloadsRecovery(job, paths) {
         requireOriginal(job.publication, { staged: paths.staged, expected: paths.original, cause: error, candidate: context?.area ? { folder: context.area.directory } : null });
         const cleanup = context?.area ? job.operations.closeStaging(context.area) : [];
         const [issue, ...additional] = failureIssues(error);
-        return { path: paths.staged, issues: [{ code: issue.code === ISSUE.operation ? ISSUE.recovery : issue.code, stage: "recovery", params: {},
+        return { path: paths.staged, issues: [{ code: [ISSUE.operation, ISSUE.publication].includes(issue.code) ? ISSUE.recovery : issue.code, stage: "recovery", params: {},
             message: message("downloadsRecoveryFailed"), diagnostic: { message: diagnosticText(error), path: context?.paths.final, detail: context?.diagnostic } }, ...additional, ...cleanup] };
     }
     return recoveredDownloads(context);

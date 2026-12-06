@@ -139,7 +139,7 @@ async function checkExactTarget(machine, { request, source, target, output }) {
     const planned = await machine("plan", request);
     assert.equal(planned.status, 0);
     assert.deepEqual(planned.receipt.plan.destination, { kind: "file", path: target });
-    assert.deepEqual(planned.receipt.plan.documents, [{ sources: [source], target: { kind: "exact-file", path: target, occupancy: "available" } }]);
+    assert.deepEqual(planned.receipt.plan.documents, [{ sources: [source], target: { kind: "exact-file", path: target, occupancy: "available", claimHint: "unknown" } }]);
     assert.deepEqual(fs.readdirSync(output), []);
     // Exercise publication after the private workspace has been initialized.
     const initialized = await machine("convert", request);

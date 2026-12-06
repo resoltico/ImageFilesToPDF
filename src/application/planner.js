@@ -16,7 +16,7 @@ function directoryOf(destination) {
 function parentOf(names, path) {
     try { return names.inspectParent(path); }
     catch (error) {
-        const native = { EACCES: PATH_PROBLEM.unreadable, EPERM: PATH_PROBLEM.unreadable, EROFS: PATH_PROBLEM.notWritable,
+        const native = { EACCES: PATH_PROBLEM.unreadable, EPERM: PATH_PROBLEM.unreadable, EROFS: PATH_PROBLEM.readOnly,
             ENOENT: PATH_PROBLEM.missing, ENOTDIR: PATH_PROBLEM.notDirectory, ENAMETOOLONG: PATH_PROBLEM.unexaminable,
             ELOOP: PATH_PROBLEM.unexaminable, EIO: PATH_PROBLEM.unreadable };
         let problem = native[error?.code];
@@ -70,6 +70,9 @@ function planDocuments(settings, selection, { destination, timestamp, advisory, 
         sources, target: { kind, path }, exactParent, exactFile: destination.kind === "file"
     }));
     if (!advisory) { requirePlanParent(names, destination, exactParent); }
+    if (advisory && !exact) {
+        for (const directory of new Set(documents.map(({ target }) => dirname(target.path)))) { parentOf(names, directory); }
+    }
     if (advisory || destination.kind === "file") {
         return { ...advise(names, kind, documents), exactParent };
     }

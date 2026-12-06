@@ -1,0 +1,41 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { classifyPublicationError, filesystemFailure } = require("../../../src/engine/filesystem-failure.js");
+
+test("filesystem failures classify by system code with product wording and native diagnostics", () => {
+    const cases = [
+        ["ENOSPC", "no-space", "The destination volume has insufficient free space."],
+        ["EDQUOT", "no-space", "The destination volume has insufficient free space."],
+        ["EROFS", "read-only", "The destination is on a read-only volume."],
+        ["ENOTSUP", "unsupported", "The destination filesystem does not support a safe save."],
+        ["EOPNOTSUPP", "unsupported", "The destination filesystem does not support a safe save."],
+        ["ENOSYS", "unsupported", "The destination filesystem does not support a safe save."],
+        ["EACCES", "denied", "Permission to save to the destination was denied."],
+        ["EPERM", "denied", "Permission to save to the destination was denied."],
+        ["ENOENT", "missing", "The destination folder no longer exists."],
+        ["ENOTDIR", "missing", "The destination folder no longer exists."]
+    ];
+    for (const [code, filesystem, wording] of cases) {
+        const error = Object.assign(new Error("Native text for diagnostics."), { code });
+        assert.equal(filesystemFailure(error), filesystem);
+        const adapted = classifyPublicationError(error);
+        assert.equal(adapted.message, wording);
+        assert.equal(adapted.cause, error);
+        const [{ diagnostic, code: kind, stage, params }] = adapted.issues;
+        assert.equal(kind, "publication");
+        assert.equal(stage, "publication");
+        assert.deepEqual(params, { filesystem });
+        assert.deepEqual(diagnostic, { code, message: error.message });
+    }
+});
+
+test("unknown tool failures keep their original error", () => {
+    for (const code of [undefined, "EIO", "toString"]) {
+        const error = Object.assign(new Error("Unexpected native fault."), { code });
+        assert.equal(filesystemFailure(error), undefined);
+        assert.equal(classifyPublicationError(error), error);
+    }
+    assert.equal(filesystemFailure(undefined), undefined);
+});

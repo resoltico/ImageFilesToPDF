@@ -50,6 +50,20 @@ test("machine schema validates an actual result and rejects missing or contradic
     assertReceipt(JSON.parse(resultText("plan", runOutcome())));
 });
 
+test("plans declare an advisory claim strategy and validate filesystem diagnoses", () => {
+    const plan = { settings: SETTINGS, destination: DESTINATION, documents: [{
+        sources: ["/photo.png"],
+        target: { kind: "exact-file", path: "/photo.pdf", occupancy: "available", claimHint: "exclusive-create-expected" }
+    }] };
+    const issue = { code: "publication", stage: "publication", params: { filesystem: "read-only" }, message: "Read-only volume." };
+    const receipt = { ...ENVELOPE, state: "incomplete", operation: "plan", plan, issues: [issue] };
+    assertReceipt(receipt);
+    assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "fake" } }] }));
+    const [document] = plan.documents;
+    assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
+        target: { ...document.target, claimHint: "guaranteed" } }] } }));
+});
+
 test("request schema requires the version, explicit destination and ordered inputs", () => {
     const validate = new Ajv({ allErrors: true }).compile(JSON.parse(schemaText("request")));
     const good = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg", "two.jpg"], destination: { kind: "file", path: "out.pdf" }, settings: { quality: 92 } };

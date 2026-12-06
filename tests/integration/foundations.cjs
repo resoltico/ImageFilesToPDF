@@ -56,7 +56,7 @@ test("advisory paths resolve in order, keep original spelling and leave storage 
     const uri = pathToFileURL(root).href;
     const plan = machine("plan", { inputs: ["directory/../page١٠.png", first], destination: { ...placed, path: "directory/../new.pdf" } }, 0, { LC_ALL: "C" });
     assert.deepEqual(plan.plan.documents[0].sources, [first, second]);
-    assert.deepEqual(plan.plan.documents[0].target, { kind: "exact-file", path: placed.path, occupancy: "available" });
+    assert.deepEqual(plan.plan.documents[0].target, { kind: "exact-file", path: placed.path, occupancy: "available", claimHint: "unknown" });
     const localized = machine("plan", { inputs: [first, second], destination: placed }, 0, { LC_ALL: "ar_EG.UTF-8" });
     assert.deepEqual(localized, plan);
     const refused = machine("plan", { inputs: ["missing/../page٢.png", `${uri}/missing/%2e%2e/page١٠.png`] }, 1);

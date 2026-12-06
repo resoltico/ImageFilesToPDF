@@ -37,13 +37,18 @@ reserving names. A private staging directory can remain after abrupt termination
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
+If the atomic primitives are unsupported, the engine exclusively creates the
+final name, copies and flushes the validated PDF through that handle, and checks
+its identity, size and stored basename. On failure it removes the claimed entry
+only when the held handle still identifies it. A newly claimed file can be
+visible while this copy runs.
 Generated names retry only an observed existing entry. An occupied explicit
 filename reports `output-exists` and keeps the existing entry. A collision
 after preflight sends the validated PDF through Downloads recovery. The requested
 destination folder is checked for read, search and write access without writing a
 probe. The exclusive claim determines whether the save can proceed. The engine
 confirms the stored basename, size and identity in the claimed parent directory.
-Saved and recovered POSIX PDFs receive `0666 & ~umask` before publication. Ordinary saves and
+Saved and recovered POSIX PDFs use `0666 & ~umask`. Ordinary saves and
 Downloads recovery use the same confirmation, and a native claim handle stays
 open through verification. A stored name observed exactly can still be
 confirmed when a sibling is undecodable. When confirmation would require a
