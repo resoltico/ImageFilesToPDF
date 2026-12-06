@@ -29,7 +29,7 @@ test("conversion refuses an exact destination with a timestamp before opening st
     const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations,
         reclaim() { assert.fail("Invalid intent reached storage."); } });
     const result = await execute(request, options);
-    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["request-destination", "request"]]);
+    assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["destination-timestamp", "request"]]);
     assert.deepEqual(result.documents, []);
 });
 

@@ -8,6 +8,7 @@ const { validDestination } = require("../core/conversion-request.js");
 const { isPhase } = require("../core/progress.js");
 const { TOOL_NAMES } = require("../core/executable-search.js");
 const { REFUSAL_CODES } = require("../core/refusal-codes.js");
+const { TOOL_CHECK_CAUSES } = require("../core/setup.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { TARGET_KIND, TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
 
@@ -29,7 +30,9 @@ function fields(value, { required = {}, optional = {} }) {
         Object.entries(optional).every(([name, validate]) => !Object.hasOwn(value, name) || validate(value[name]));
 }
 
-const issueParams = (value) => record(value) && (!Object.hasOwn(value, "filesystem") || Object.keys(FAILURES).includes(value.filesystem));
+const issueParams = (value) => record(value) &&
+    (!Object.hasOwn(value, "filesystem") || Object.keys(FAILURES).includes(value.filesystem)) &&
+    (!Object.hasOwn(value, "cause") || Object.keys(TOOL_CHECK_CAUSES).includes(value.cause));
 const issue = (value) => fields(value, {
     required: { code: text, stage: text, params: issueParams, message: text },
     optional: { source: text, field: text, diagnostic: anything, messageId: text, messageParams: record }

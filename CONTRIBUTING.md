@@ -74,7 +74,9 @@ Finder and the engine exchange bounded UTF-8 JSON lines. Each frame has a
 code units. Final reports stream document outcomes before their remaining
 details. An outcome-start frame signifies that executable work has closed. The report budgets technical diagnostics separately and marks omissions.
 If the connection closes during reporting, Finder preserves every confirmed
-path received and marks the result incomplete.
+path received and marks the result incomplete. Malformed or out-of-turn client
+messages end with an incomplete receipt, a `protocol` issue and exit 1. The
+request parser and Finder destination drafts share the core destination validator.
 
 The macOS helper reads native package and alias properties and performs
 exclusive rename. The Windows helper supplies hidden attributes, drive type,

@@ -268,3 +268,14 @@ test("a single malformed preview target or receipt detail refuses the whole pack
     }
     assert.throws(() => loaded.encodeMessage("engine", { type: "settings-invalid", issues: [] }), /fields are invalid/u);
 });
+
+test("the Finder wire accepts each tool-check cause and rejects an unknown one", () => {
+    const outcome = (cause) => ({ type: "outcome", receipt: {
+        ...receipt, issues: [{ ...issue, params: { name: "vips", cause } }]
+    } });
+    for (const cause of ["missing", "not-executable", "timed-out", "unrecognized-output", "too-old", "failed"]) {
+        const event = outcome(cause);
+        assert.equal(loaded.validateMessage("engine", event), event);
+    }
+    assert.throws(() => loaded.validateMessage("engine", outcome("other")), /message fields are invalid/u);
+});

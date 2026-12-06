@@ -122,22 +122,22 @@ test("Stop during the run ends it with what was done", async (context) => {
     assert.equal(result.received.at(-1).receipt.state, "canceled");
 });
 
-test("a request that is not a start, or not UTF-8, is refused on standard error", async () => {
-    const wrong = await session(["--serve"], [{ type: "continue" }]);
-    assert.equal(wrong.status, 1);
-    assert.match(wrong.stderr, /\S/u);
-    const garbled = await session(["--serve"], [Buffer.from([0xff, 0x0a])]);
-    assert.equal(garbled.status, 1);
-    // A character cut off by the end of input.
-    const truncated = await session(["--serve"], [Buffer.from([0xe2, 0x82]), null]);
-    assert.equal(truncated.status, 1);
-});
-
-test("valid UTF-8 without the closing newline is an incomplete request", async () => {
-    const result = await session(["--serve"], ['{"type":"start","inputItems":[],"toolPaths":{}}', null]);
-    assert.equal(result.status, 1);
-    assert.deepEqual(result.received.map(({ type }) => type), ["hello"]);
-    assert.match(result.stderr, /The engine sent an incomplete message\./u);
+test("malformed opening messages each return one protocol issue", async () => {
+    const cases = [
+        [{ type: "continue" }],
+        [Buffer.from([0xff, 0x0a])],
+        [Buffer.from([0xe2, 0x82]), null],
+        ['{"type":"start","inputItems":[],"toolPaths":{}}', null]
+    ];
+    for (const input of cases) {
+        const result = await session(["--serve"], input);
+        assert.equal(result.status, 1, result.stderr);
+        assert.equal(result.stderr, "");
+        assert.deepEqual(result.received.map(({ type }) => type), ["hello", "outcome"]);
+        const { receipt } = result.received.at(-1);
+        assert.equal(receipt.state, "incomplete");
+        assert.deepEqual(receipt.issues.map(({ code, stage }) => [code, stage]), [["protocol", "transport"]]);
+    }
 });
 
 test("an asynchronous input stream error reaches the session diagnostic", async () => {
@@ -163,9 +163,10 @@ test("a message out of turn during the run preserves selection evidence in the r
         if (event.type === "settings-needed") { return [{ type: "start", inputItems: [], toolPaths: {} }]; }
         return event.type === "outcome" ? null : [];
     });
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 1, result.stderr);
     const { receipt } = result.received.at(-1);
-    assert.ok(receipt.issues.some((issue) => issue.code === "protocol"));
+    assert.equal(receipt.state, "incomplete");
+    assert.deepEqual(receipt.issues.map(({ code }) => code), ["protocol"]);
     assert.deepEqual(receipt.skipped.map(({ path: omitted, code }) => [path.basename(omitted), code]), [[".hidden.png", "hidden"]]);
     assert.deepEqual(receipt.duplicates.map(({ path: duplicate }) => path.basename(duplicate)), ["photo.png"]);
     assert.equal(receipt.settings, null);
@@ -287,9 +288,11 @@ test("the paired engine refuses direct, stale and blocked Create without publish
             }
             return event.type === "outcome" ? null : [];
         });
-        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.status, 1, result.stderr);
         assert.ok(!result.received.some(({ type }) => type === "settings-accepted"), scenario);
         const { receipt } = result.received.at(-1);
+        assert.equal(receipt.state, "incomplete");
+        assert.deepEqual(receipt.issues.map(({ code }) => code), ["protocol"]);
         assert.deepEqual(receipt.documents, []);
         assert.ok(receipt.issues.some(({ stage, diagnostic }) => stage === "transport" && /out of order/u.test(diagnostic.message)), scenario);
         if (scenario === "blocked") { assert.equal(fs.readFileSync(pathToPdf, "utf8"), "keep"); }

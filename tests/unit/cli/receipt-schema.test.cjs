@@ -310,3 +310,13 @@ test("null identifies a usage refusal without a plan or document payload", () =>
         assert.throws(() => assertReceipt({ ...refusal, ...patch }));
     }
 });
+
+test("the machine schema recognizes each tool check cause and rejects an unknown one", () => {
+    const result = (cause) => ({ ...ENVELOPE, state: "incomplete", operation: "plan", plan: null, issues: [{
+        code: "tool-unusable", stage: "setup", params: { name: "vips", cause }, message: "Capability check failed."
+    }] });
+    for (const cause of ["missing", "not-executable", "timed-out", "unrecognized-output", "too-old", "failed"]) {
+        assertReceipt(result(cause));
+    }
+    assert.throws(() => assertReceipt(result("other")));
+});

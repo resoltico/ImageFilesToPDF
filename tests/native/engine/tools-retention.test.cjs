@@ -42,3 +42,41 @@ test("an uncertain native setup writer retains only its own sample directory", a
         assert.equal(fs.readFileSync(path.join(directory, "output.png"), "utf8"), "partial output");
     } finally { commands.close(); }
 });
+
+test("a missing directory for the capability sample identifies its environment variable", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    const variable = process.platform === "win32" ? "TEMP" : "TMPDIR";
+    const previous = process.env[variable];
+    const missing = path.join(scratch.path, "absent");
+    process.env[variable] = missing;
+    context.after(() => {
+        if (previous === undefined) { delete process.env[variable]; }
+        else { process.env[variable] = previous; }
+    });
+    const commands = { checkpoint() {}, request([, verb]) {
+        return { status: 0, stdout: verb === "version" ? "version: 0.16.4" : "vips-8.16.1" };
+    } };
+    await assert.rejects(checkTools(commands, undefined, "conversion"), ({ issues: [issue] }) => {
+        assert.equal(issue.code, "setup-directory");
+        assert.deepEqual(issue.params, { variable, path: missing, filesystem: "missing" });
+        assert.equal(issue.diagnostic.code, "ENOENT");
+        return true;
+    });
+    assert.deepEqual(fs.readdirSync(scratch.path), []);
+});
+
+test("the setup error can name a system temporary directory when the environment defers to it", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    const missing = path.join(scratch.path, "absent");
+    const variables = process.platform === "win32" ? ["TEMP", "TMP"] : ["TMPDIR", "TMP", "TEMP"];
+    const previous = Object.fromEntries(variables.filter((name) => Object.hasOwn(process.env, name)).map((name) => [name, process.env[name]]));
+    for (const name of variables) { delete process.env[name]; }
+    context.after(() => Object.assign(process.env, previous));
+    context.mock.method(os, "tmpdir", () => missing);
+    const commands = { checkpoint() {}, request([, verb]) {
+        return { status: 0, stdout: verb === "version" ? "version: 0.16.4" : "vips-8.16.1" };
+    } };
+    await assert.rejects(checkTools(commands, undefined, "conversion"), ({ issues: [issue] }) =>
+        issue.code === "setup-directory" && issue.params.variable === variables[0] &&
+        issue.params.path === missing && issue.params.filesystem === "missing");
+});

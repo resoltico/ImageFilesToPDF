@@ -7,7 +7,7 @@ const {
     buildVipsheaderProbeArgv,
     isVipsheaderUsable,
     buildPdfcpuProbeArgv,
-    isPdfcpuUsable
+    versionProblem
 } = require("../../../src/backend/preflight.js");
 
 test("the vips probe uses the flags the pipeline depends on", () => {
@@ -27,13 +27,13 @@ test("the pdfcpu version probe does not load user configuration", () => {
 
 test("pdfcpu requires a stable release at or above the release floor", () => {
     for (const version of ["0.16.4", "0.16.5", "0.17.0", "1.0.0"]) {
-        assert.equal(isPdfcpuUsable(`version: v${version}\n commit: Homebrew`), true);
+        assert.equal(versionProblem("pdfcpu", `version: v${version}\n commit: Homebrew`) === null, true);
     }
     for (const version of ["0.16.3", "0.16.1", "0.15.99", "0.12.1", "0.16.4-rc.1", "0.17.0-dev"]) {
-        assert.equal(isPdfcpuUsable(`version: v${version}`), false);
+        assert.equal(versionProblem("pdfcpu", `version: v${version}`) === null, false);
     }
     for (const output of ["", "Segmentation fault", "configuration reset required", "version: v0.16.4junk"]) {
-        assert.equal(isPdfcpuUsable(output), false);
+        assert.equal(versionProblem("pdfcpu", output) === null, false);
     }
 });
 
@@ -46,8 +46,8 @@ test("vipsheader must read the built-in one-pixel PNG, not merely be executable"
 });
 
 test("official pdfcpu version lines need no v prefix", () => {
-    assert.equal(isPdfcpuUsable("version: 0.16.4\n commit: 0f5ac76d"), true);
-    assert.equal(isPdfcpuUsable("version: 0.16.4-rc.1"), false);
+    assert.equal(versionProblem("pdfcpu", "version: 0.16.4\n commit: 0f5ac76d") === null, true);
+    assert.equal(versionProblem("pdfcpu", "version: 0.16.4-rc.1") === null, false);
 });
 
 test("the vipsheader probe image is a one-image PNG", () => {
@@ -61,6 +61,6 @@ test("the vipsheader probe image is a one-image PNG", () => {
 
 test("pdfcpu must be at least the minimum version, part by part", () => {
     const output = (version) => `version: v${version}`;
-    for (const version of ["0.16.4", "0.16.10", "0.17.0", "1.0.0"]) { assert.equal(isPdfcpuUsable(output(version)), true, version); }
-    for (const version of ["0.16.3", "0.15.99", "0.9.9"]) { assert.equal(isPdfcpuUsable(output(version)), false, version); }
+    for (const version of ["0.16.4", "0.16.10", "0.17.0", "1.0.0"]) { assert.equal(versionProblem("pdfcpu", output(version)) === null, true, version); }
+    for (const version of ["0.16.3", "0.15.99", "0.9.9"]) { assert.equal(versionProblem("pdfcpu", output(version)) === null, false, version); }
 });

@@ -1,15 +1,15 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isPdfcpuUsable } = require("../../../src/backend/preflight.js");
+const { versionProblem } = require("../../../src/backend/preflight.js");
 const { failedRun, issuesOf } = require("../../../src/core/outcomes.js");
 
 test("supported stable backend versions accept multi-digit components and refuse older releases", () => {
     for (const version of ["10.0.0", "0.16.20", "0.17.0"]) {
-        assert.equal(isPdfcpuUsable(`version: v${version}`), true);
+        assert.equal(versionProblem("pdfcpu", `version: v${version}`) === null, true);
     }
     for (const text of ["version: v0.15.99", "prefixversion: v1.0.0", "version: v0.16.3"]) {
-        assert.equal(isPdfcpuUsable(text), false);
+        assert.equal(versionProblem("pdfcpu", text) === null, false);
     }
 });
 

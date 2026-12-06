@@ -2,7 +2,7 @@
 const { setImmediate } = require("node:timers");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { dialogue } = require("../../../src/serve/dialogue.js");
+const { ClientProtocolError, dialogue } = require("../../../src/serve/dialogue.js");
 const { interactions } = require("../../../src/serve/interactions.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { conversation } = require("../../../src/finder-wire/session.js");
@@ -98,5 +98,26 @@ test("a Stop after work closed does not stop receipt delivery", () => {
     const commands = { requestStop() { assert.fail("reporting must continue"); } };
     dialogue(commands, state).stop();
     assert.equal(state.workClosed, true);
+    assert.doesNotThrow(() => state.accept({ type: "outcome" }));
+});
+
+test("a protocol refusal stops executable work and rejects the pending question with the original fault", async () => {
+    const cause = new Error("An invalid message was received.");
+    const failure = new ClientProtocolError(cause);
+    const [issue] = failure.issues;
+    assert.equal(failure.cause, cause);
+    assert.deepEqual([issue.code, issue.stage, issue.message, issue.diagnostic.message], [
+        "protocol", "transport", "The Finder session ended because it received an invalid message.", cause.message
+    ]);
+    const state = started();
+    let stops = 0;
+    const queue = dialogue({ checkpoint: () => undefined, requestStop() { stops += 1; } }, state);
+    const answer = queue.expect({ type: "review" });
+    queue.abort(failure);
+    await assert.rejects(settled(answer), (error) => error === failure);
+    queue.abort(failure);
+    state.accept({ type: "work-closed" });
+    queue.abort(failure);
+    assert.equal(stops, 2);
     assert.doesNotThrow(() => state.accept({ type: "outcome" }));
 });

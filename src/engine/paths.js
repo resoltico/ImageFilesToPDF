@@ -57,7 +57,9 @@ function resolveNative(text, directory = false) {
 function resolvedPath(value, verifiedText, kind) {
     const item = classifyInput(value, WINDOWS, verifiedText);
     if (!item.path) {
-        throw new PathRefusal(item.kind === "invalid-path-characters" ? PATH_PROBLEM.invalidCharacters : PATH_PROBLEM.syntax);
+        const problem = { "invalid-path-characters": PATH_PROBLEM.invalidCharacters,
+            "file-url-qualifier": PATH_PROBLEM.fileUrlQualifier }[item.kind] ?? PATH_PROBLEM.syntax;
+        throw new PathRefusal(problem);
     }
     return resolveNative(item.path, kind === "directory");
 }

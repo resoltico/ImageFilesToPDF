@@ -1,34 +1,39 @@
 "use strict";
 const { setupToolProblem, setupFailure } = require("../core/setup.js");
-const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable, isVipsVersionUsable,
-    buildPdfcpuProbeArgv, isPdfcpuUsable } = require("./preflight.js");
+const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable,
+    buildPdfcpuProbeArgv, versionProblem } = require("./preflight.js");
 
 const { TOOL_NAMES } = require("../core/executable-search.js");
 const SETUP_BUDGET = { timeoutMs: 15000 };
 
-function accepted(result, check) {
-    return result.status === 0 && !result.error && check(result.stdout);
+function failedProbe(result) {
+    if (result.cause === "timeout") { return { cause: "timed-out" }; }
+    return result.status === 0 && !result.error ? null : { cause: "failed" };
 }
 
 async function checkedTool(ports, name, found, capability) {
-    if (!found.file) { return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override); }
-    function problem(result) {
-        const issue = setupToolProblem("tool-unusable", name, found.override);
+    if (!found.file) {
+        return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override,
+            { cause: found.cause ?? "missing" });
+    }
+    function problem(result, failure) {
+        const issue = setupToolProblem("tool-unusable", name, found.override, failure);
         return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, message: result.error || result.stderr || result.stdout } };
     }
-    if (name === "pdfcpu") {
-        const version = await ports.run(buildPdfcpuProbeArgv(found.file), SETUP_BUDGET);
-        return accepted(version, isPdfcpuUsable) ? null : problem(version);
-    }
-    const version = await ports.run([found.file, "--version"], SETUP_BUDGET);
-    if (!accepted(version, isVipsVersionUsable)) { return problem(version); }
-    if (capability === "inspection") { return null; }
+    const pdfcpu = name === "pdfcpu";
+    const version = await ports.run(pdfcpu ? buildPdfcpuProbeArgv(found.file) : [found.file, "--version"], SETUP_BUDGET);
+    const versionFailure = failedProbe(version) ?? versionProblem(name, version.stdout);
+    if (versionFailure) { return problem(version, versionFailure); }
+    if (pdfcpu || capability === "inspection") { return null; }
     return ports.withSample(async (sample) => {
         const header = name === "vipsheader";
         const argv = header ? buildVipsheaderProbeArgv(found.file, sample.input) : buildVipsProbeArgv(found.file, sample);
         const result = await ports.run(argv, SETUP_BUDGET);
         if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
-        return accepted(result, header ? isVipsheaderUsable : sample.outputExists) ? null : problem(result);
+        const failure = failedProbe(result);
+        if (failure) { return problem(result, failure); }
+        return (header ? isVipsheaderUsable(result.stdout) : sample.outputExists())
+            ? null : problem(result, { cause: "unrecognized-output" });
     });
 }
 

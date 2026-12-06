@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { classifyPublicationError, filesystemFailure } = require("../../../src/engine/filesystem-failure.js");
+const { classifyPublicationError, filesystemFailure, setupEnvironmentError } = require("../../../src/engine/filesystem-failure.js");
 
 test("filesystem failures classify by system code with product wording and native diagnostics", () => {
     const cases = [
@@ -38,4 +38,26 @@ test("unknown tool failures keep their original error", () => {
         assert.equal(classifyPublicationError(error), error);
     }
     assert.equal(filesystemFailure(undefined), undefined);
+});
+
+test("setup directory failures name the selected variable and keep native details separate", () => {
+    const path = "/run/private-temp";
+    for (const [code, filesystem, wording] of [
+        ["ENOENT", "missing", "The directory for TMPDIR does not exist"],
+        ["EACCES", "denied", "Permission to use the directory for TMPDIR was denied"],
+        ["EROFS", "read-only", "The directory for TMPDIR is on a read-only volume"],
+        ["ENOSPC", "no-space", "The directory for TMPDIR has insufficient free space"],
+        ["ENOTSUP", "unsupported", "The directory for TMPDIR is on an unsupported filesystem"],
+        ["EIO", undefined, "The directory for TMPDIR could not be used"]
+    ]) {
+        const error = Object.assign(new Error("Native setup error."), { code });
+        const failure = setupEnvironmentError(error, "TMPDIR", path);
+        const [issue] = failure.issues;
+        assert.equal(failure.cause, error);
+        assert.equal(failure.message, `${wording}: ${path}.`);
+        assert.equal(issue.code, "setup-directory");
+        assert.equal(issue.stage, "setup");
+        assert.deepEqual(issue.params, { variable: "TMPDIR", path, ...(filesystem ? { filesystem } : {}) });
+        assert.deepEqual(issue.diagnostic, { code, message: error.message });
+    }
 });

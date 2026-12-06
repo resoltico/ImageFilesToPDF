@@ -1,7 +1,7 @@
 "use strict";
 
 const { DEFAULT_SETTINGS, PDF_MODE } = require("./settings.js");
-const { readTimestamp } = require("./timestamps.js");
+const { readTimestamp, TIMESTAMP_FORM } = require("./timestamps.js");
 const { basename } = require("./paths.js");
 const { utf8Length } = require("./utf8.js");
 const { issueMessage, issueMessages } = require("./messages.js");
@@ -35,6 +35,7 @@ function requestIssue(code, field, id, params) {
 
 const DESTINATION_PATH_ISSUES = {
     [PATH_PROBLEM.syntax]: ["destination-path", "request", "destinationNotLocal"],
+    [PATH_PROBLEM.fileUrlQualifier]: ["destination-path", "request", "fileUrlQualifier"],
     [PATH_PROBLEM.invalidCharacters]: ["invalid-path-characters", "request", "destinationInvalidCharacters"],
     [PATH_PROBLEM.missing]: ["destination-missing", "request", "destinationComponentMissing"],
     [PATH_PROBLEM.notDirectory]: ["destination-not-folder", "request", "destinationNotDirectory"],
@@ -63,23 +64,44 @@ function requireTimestamp(timestamp) {
 }
 
 function nonempty(value) { return typeof value === "string" && value !== ""; }
-function exactFields(value, fields) { return Object.keys(value).every((key) => fields.includes(key)); }
-
-function validDestination(value, draft = false) {
-    if (!value || !Object.hasOwn(DESTINATIONS, value.kind)) { return false; }
-    const { modes, timestampMode, form } = DESTINATIONS[value.kind];
-    if (modes) {
-        return exactFields(value, ["kind", "mode", "timestamp"]) && modes.includes(value.mode) &&
-            (!Object.hasOwn(value, "timestamp") || value.mode === timestampMode && nonempty(value.timestamp));
-    }
-    const required = draft ? form : ["path"];
-    return exactFields(value, ["kind", ...required]) && required.every((field) => draft && field === "filename" ? typeof value[field] === "string" : nonempty(value[field]));
+function requiredDestinationFields(value, draft) {
+    return draft ? DESTINATIONS[value.kind].form : ["path"];
 }
 
-function requireDestination(value, draft = false) {
-    if (!validDestination(value, draft)) {
-        throw invalidRequest([requestIssue("request-destination", "destination", "destinationIntentRequired")]);
+function destinationIssue(value, draft) {
+    if (!value || !Object.hasOwn(DESTINATIONS, value.kind)) {
+        return requestIssue("request-destination", "destination", "destinationIntentRequired");
     }
+    const { modes, timestampMode } = DESTINATIONS[value.kind];
+    const fields = modes ? ["mode", "timestamp"] : requiredDestinationFields(value, draft);
+    if (modes ? !modes.includes(value.mode) : Object.hasOwn(value, "mode")) {
+        return requestIssue("destination-mode", "destination.mode", modes ? "destinationModeChoice" : "destinationModeInferred");
+    }
+    if (Object.hasOwn(value, "timestamp")) {
+        if (!modes || value.mode !== timestampMode) {
+            return requestIssue("destination-timestamp", "destination.timestamp", "destinationTimestampMismatch");
+        }
+        if (!nonempty(value.timestamp)) {
+            return requestIssue("timestamp", "destination.timestamp", "timestampInvalid", { form: TIMESTAMP_FORM });
+        }
+    }
+    const unknown = Object.keys(value).find((field) => field !== "kind" && !fields.includes(field));
+    if (unknown !== undefined) {
+        const field = `destination.${unknown}`;
+        return requestIssue("request-field", field, "requestUnknownField", { field: JSON.stringify(field) });
+    }
+    if (!modes) {
+        const missing = fields.find((field) => draft && field === "filename" ? typeof value[field] !== "string" : !nonempty(value[field]));
+        if (missing !== undefined) { return requestIssue("destination-path", `destination.${missing}`, "destinationPathRequired"); }
+    }
+    return null;
+}
+
+function validDestination(value, draft = false) { return destinationIssue(value, draft) === null; }
+
+function requireDestination(value, draft = false) {
+    const issue = destinationIssue(value, draft);
+    if (issue) { throw invalidRequest([issue]); }
     return Object.hasOwn(value, "timestamp")
         ? besideSources(value.mode, requireTimestamp(value.timestamp)) : value;
 }

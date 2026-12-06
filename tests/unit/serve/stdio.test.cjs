@@ -24,7 +24,7 @@ test("Finder input frames count native bytes and decode split characters strictl
         [[Buffer.alloc(FRAME_BYTES, 97), Buffer.from("a")], /transport limit/u]
     ]) {
         const reader = loaded.utf8Lines(Readable.from(parts));
-        await assert.rejects(reader.messages.next(), reason);
+        await assert.rejects(reader.messages.next(), ({ issues }) => issues[0].code === "protocol" && reason.test(issues[0].diagnostic.message));
         reader.close();
     }
 });

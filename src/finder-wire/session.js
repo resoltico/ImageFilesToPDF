@@ -1,10 +1,10 @@
 "use strict";
 const { message } = require("../core/messages.js");
 
-const ACTIVE = { stop: "stopping", "work-closed": "reporting" };
+const ACTIVE = { "protocol-refusal": "stopping", stop: "stopping", "work-closed": "reporting" };
 const NEXT = {
     opening: { hello: "ready" },
-    ready: { start: "running" },
+    ready: { start: "running", "protocol-refusal": "reporting" },
     running: { ...ACTIVE, review: "review", "settings-needed": "asking", progress: "running" },
     review: { ...ACTIVE, continue: "reviewed", cancel: "stopping" },
     reviewed: { ...ACTIVE, "settings-needed": "asking" },

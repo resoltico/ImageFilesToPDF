@@ -14,7 +14,7 @@ test.before(() => {
     Object.assign(loaded, require("../../../src/finder/quick-action/executable-choice.js"));
 });
 
-const receipt = () => runOutcome([], [], [setupToolProblem("tool-missing", "vips")]);
+const receipt = () => runOutcome([], [], [setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" })]);
 
 function app({ button, chosen }) {
     return {

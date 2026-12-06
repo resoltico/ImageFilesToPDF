@@ -7,7 +7,8 @@ const { env, platform } = require("node:process");
 const { checkRequiredTools } = require("../backend/tool-check.js");
 const { VIPSHEADER_PROBE_IMAGE } = require("../backend/preflight.js");
 const { WINDOWS, localPath, nativePathProblem, standardize, toolPath } = require("./paths.js");
-const { PathRefusal } = require("../core/path-refusal.js");
+const { setupEnvironmentError } = require("./filesystem-failure.js");
+const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { isUserCanceled } = require("../core/errors.js");
 const { SYSTEM_PATHS, SYSTEM_FRAGMENTS, searchDirectories } = require("../core/executable-search.js");
 
@@ -17,12 +18,18 @@ function throwUnlessUnavailable(error) {
 
 function executableFile(value) {
     try {
-        if (!path.isAbsolute(value) || WINDOWS && path.extname(value).toLowerCase() !== ".exe") { return null; }
+        if (!path.isAbsolute(value) || WINDOWS && path.extname(value).toLowerCase() !== ".exe") {
+            return { file: null, cause: "not-executable" };
+        }
         const file = localPath(value);
-        if (!fs.statSync(file).isFile()) { return null; }
+        if (!fs.statSync(file).isFile()) { return { file: null, cause: "not-executable" }; }
         if (!WINDOWS) { fs.accessSync(file, fs.constants.X_OK); }
-        return file;
-    } catch (error) { throwUnlessUnavailable(error); return null; }
+        return { file };
+    } catch (error) {
+        throwUnlessUnavailable(error);
+        const missing = error instanceof PathRefusal ? error.problem === PATH_PROBLEM.missing : error.code === "ENOENT";
+        return { file: null, cause: missing ? "missing" : "not-executable" };
+    }
 }
 
 function inheritedSearch() {
@@ -45,23 +52,35 @@ function finderSearch() {
 function locate(name, directories, toolPaths) {
     if (toolPaths && Object.hasOwn(toolPaths, name)) {
         const chosen = toolPaths[name];
-        return { file: executableFile(chosen), override: { path: chosen } };
+        return { ...executableFile(chosen), override: { path: chosen } };
     }
     const variable = `IMAGE_FILES_TO_PDF_${name.toUpperCase()}`;
     if (!toolPaths && Object.hasOwn(env, variable)) {
         const value = env[variable];
-        return { file: executableFile(value), override: { variable, value } };
+        return { ...executableFile(value), override: { variable, value } };
     }
     const filename = WINDOWS ? `${name}.exe` : name;
+    let missing = true;
     for (const directory of directories.filter((entry) => path.isAbsolute(entry))) {
-        const file = executableFile(path.join(directory, filename));
-        if (file) { return { file }; }
+        const found = executableFile(path.join(directory, filename));
+        if (found.file) { return found; }
+        if (found.cause === "not-executable") { missing = false; }
     }
-    return { file: null };
+    return { file: null, cause: missing ? "missing" : "not-executable" };
+}
+
+function sampleDirectory() {
+    const folder = os.tmpdir();
+    try { return fs.mkdtempDisposableSync(path.join(folder, "iftp-check-")); }
+    catch (error) {
+        const available = WINDOWS ? ["TEMP", "TMP"] : ["TMPDIR", "TMP", "TEMP"];
+        const variable = available.find((name) => env[name]) ?? available[0];
+        throw setupEnvironmentError(error, variable, folder);
+    }
 }
 
 async function withSample(inspect) {
-    const directory = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-check-"));
+    const directory = sampleDirectory();
     let retained = false;
     try {
         const input = standardize(path.join(directory.path, "test é.png"));

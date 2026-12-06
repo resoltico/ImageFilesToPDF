@@ -7,7 +7,9 @@ const { stdin } = require("node:process");
 const { UserCanceled, OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 
-const MAX_REQUEST_BYTES = 1048576;
+const MAX_REQUEST_MIB = 1;
+const MEBIBYTE = 1048576;
+const MAX_REQUEST_BYTES = MAX_REQUEST_MIB * MEBIBYTE;
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function inputError({ stage, field }, code, text, params = {}) {
@@ -16,7 +18,7 @@ function inputError({ stage, field }, code, text, params = {}) {
 }
 
 function oversized(field) {
-    return inputError({ stage: "request", field }, "request-too-large", message("jsonTooLarge", { maximum: String(MAX_REQUEST_BYTES) }));
+    return inputError({ stage: "request", field }, "request-too-large", message("jsonTooLarge", { maximum: String(MAX_REQUEST_MIB) }));
 }
 
 async function readFileBytes(path, field, signal) {

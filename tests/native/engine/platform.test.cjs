@@ -57,7 +57,7 @@ test("the Finder's search reads macOS path files, and skips what it cannot read"
 test("a chosen tool is used as given, and one that is not a runnable file is named but not used", { skip: WINDOWS }, () => {
     const vips = execFileSync("sh", ["-c", "command -v vips"], { encoding: "utf8" }).trim();
     assert.deepEqual(locate("vips", [], { vips }), { file: vips, override: { path: vips } });
-    assert.deepEqual(locate("vips", [], { vips: "/no/such/vips" }), { file: null, override: { path: "/no/such/vips" } });
+    assert.deepEqual(locate("vips", [], { vips: "/no/such/vips" }), { file: null, cause: "missing", override: { path: "/no/such/vips" } });
 });
 
 test("a pathname given with a trailing slash keeps it, and the root stays the root", { skip: WINDOWS }, async (context) => {
@@ -135,7 +135,8 @@ test("tool discovery rejects relative overrides, directories, non-executables an
     fs.accessSync(executable, fs.constants.X_OK);
     for (const value of ["relative-vipsheader", area, blocked]) {
         await assert.rejects(checkTools(commands, { vipsheader: value }, "inspection"), (error) =>
-            error.issues[0].code === "chosen-executable-invalid" && error.issues[0].params.path === value);
+            error.issues[0].code === "chosen-executable-invalid" && error.issues[0].params.path === value &&
+            error.issues[0].params.cause === "not-executable");
     }
     assert.equal(locate("vipsheader", [], { vipsheader: `${area}/alias/../executable` }).file, executable);
     environment(context, { [variable]: undefined, PATH: undefined });
@@ -340,10 +341,35 @@ test("a denied parent inspection is reported, and a private-looking root with a 
     await assert.rejects(workspaceStore({ checked: (file) => {
         if (file === parent) { throw denied; }
         return files.checked(file);
-    } }, null, null), (error) => error === denied);
+    } }, null, null), (error) => {
+        assert.equal(error.cause, denied);
+        const [issue] = error.issues;
+        const variable = process.platform === "linux" ? "XDG_STATE_HOME" : "HOME";
+        assert.deepEqual(issue.params, { variable, path: process.env[variable], filesystem: "denied" });
+        assert.equal(issue.diagnostic.message, "denied parent inspection");
+        return true;
+    });
 
     await assert.rejects(workspaceStore({ checked: (file) => {
         const observation = files.checked(file);
         return file === root ? { ...observation, stats: { ...observation.stats, uid: BigInt(process.getuid()) + 1n } } : observation;
     } }, null, null), { message: message("workspaceStorageNotPrivate") });
+});
+
+test("an absent HOME is a setup-directory failure with only native diagnostics", { skip: WINDOWS }, (context) => {
+    const home = path.join(folder(context), "absent");
+    environment(context, { HOME: home });
+    assert.throws(() => locations(localFilesystem(null, null), null), ({ message: text, issues: [issue] }) => {
+        assert.equal(text, `The directory for HOME does not exist: ${home}.`);
+        assert.deepEqual(issue.params, { variable: "HOME", path: home, filesystem: "missing" });
+        assert.equal(issue.diagnostic.code, "ENOENT");
+        return true;
+    });
+});
+
+test("automatic tool discovery reports a file it cannot execute", (context) => {
+    const area = folder(context);
+    const filename = WINDOWS ? "vipsheader.exe" : "vipsheader";
+    fs.mkdirSync(path.join(area, filename));
+    assert.deepEqual(locate("vipsheader", [area], {}), { file: null, cause: "not-executable" });
 });

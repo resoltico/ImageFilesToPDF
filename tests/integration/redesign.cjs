@@ -181,7 +181,7 @@ async function strictTransport({ result, machine }, { inputs, exact, requestFile
         ["\uFEFF{}", "request-encoding"],
         [JSON.stringify({ ...request, schemaVersion: 1 }), "request-version"],
         [JSON.stringify({ ...request, surprise: false }), "request-field"],
-        [JSON.stringify({ ...request, destination: { kind: "file" }, allowPartial: true }), "request-destination"],
+        [JSON.stringify({ ...request, destination: { kind: "file" }, allowPartial: true }), "destination-path"],
         [" ".repeat(1048577), "request-too-large"]
     ];
     for (const [input, issue] of invalid) { assert.equal(machine("convert", input, 2).issues[0].code, issue); }

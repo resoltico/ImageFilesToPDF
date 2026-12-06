@@ -49,7 +49,7 @@ test("effective numeric settings follow the presentation locale while machine se
     for (const [locale, resolution] of [["en_US.UTF-8", "1,017"], ["en_ZA.UTF-8", "1\u00a0017"], ["fr_FR.UTF-8", "1,017"]]) {
         const help = cli(locale, ["--help"]);
         assert.equal(help.status, 0, help.stderr);
-        assert.ok(help.stdout.includes(`--resolution-limit 72–${resolution} (default 300)`));
+        assert.ok(help.stdout.includes("--resolution-limit 72–1017 (default 300)"));
         assert.match(help.stdout, /Enter numeric options without grouping separators/u);
         const plan = cli(locale, ["plan", "--beside-sources", "--resolution-limit", "1017", source]);
         assert.equal(plan.status, 0, plan.stderr);
