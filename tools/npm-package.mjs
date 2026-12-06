@@ -10,13 +10,12 @@
  * Usage: node tools/npm-package.mjs <output-directory>
  * Prints the path of the packed tarball.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { nodeArtifactName } from "./artifact-files.mjs";
 import { isEntryPoint, root } from "./repository.mjs";
 import { checkedArtifacts } from "./release.mjs";
+import { runSelectedNpm } from "./selected-npm.mjs";
 
 const JSON_INDENT = 2;
 const USER_ARGUMENT_START = 2;
@@ -81,32 +80,6 @@ See the [command line guide](docs/HEADLESS.md) and [file safety policy](docs/SEC
     return { manifest, npmVersion: development.packageManager.replace(/^npm@/u, "") };
 }
 
-const NPM_ENTRY = "node_modules/npm/bin/npm-cli.js";
-
-function npmAtGlobalPrefix(directory) {
-    // Node's bundled npm.cmd delegates to npm at the configured global prefix when present.
-    const prefixScript = path.join(path.dirname(path.join(directory, NPM_ENTRY)), "npm-prefix.js");
-    if (!existsSync(prefixScript)) { return null; }
-    const prefix = execFileSync(process.execPath, [prefixScript], { encoding: "utf8" }).trim();
-    return path.isAbsolute(prefix) ? path.join(prefix, NPM_ENTRY) : null;
-}
-
-function windowsNpmEntry(searchPath) {
-    // The Node distribution and npm's local prefix use different shim layouts.
-    const directories = searchPath.split(path.delimiter).map((entry) => entry.replace(/^"(?<directory>.*)"$/u, "$<directory>")).filter(Boolean);
-    const directory = directories.find((entry) => existsSync(path.join(entry, "npm.cmd")));
-    const entry = directory && [npmAtGlobalPrefix(directory), path.resolve(directory, NPM_ENTRY),
-        path.resolve(directory, "../npm/bin/npm-cli.js")].find((candidate) => candidate && existsSync(candidate));
-    if (!entry) { throw new Error("Could not locate npm-cli.js for npm.cmd. Put the pinned npm shim on PATH or set npm_execpath to its npm-cli.js."); }
-    return entry;
-}
-
-function packWithNpm(args, cwd) {
-    const entry = process.env.npm_execpath || (process.platform === "win32" ? windowsNpmEntry(process.env.PATH ?? "") : "");
-    const options = { cwd, encoding: "utf8" };
-    return entry ? execFileSync(process.execPath, [path.resolve(entry), ...args], options) : execFileSync("npm", args, options);
-}
-
 // The release workflow owns the canonical packer. Gzip bytes also depend on its Node runtime and zlib.
 const PACK_REPORT_ERROR = "Unrecognized npm pack report. Run packaging with the pinned npm executable and check npm_execpath.";
 
@@ -127,13 +100,13 @@ export async function packBundle(destination, bundle, { dryRun = false } = {}) {
     const staging = await mkdtemp(path.join(output, ".iftp-npm-package-"));
     try {
         const { manifest, npmVersion } = await stagePackage(staging, bundle);
-        const selected = packWithNpm(["--version"], staging).trim();
+        const selected = runSelectedNpm(["--version"], staging).trim();
         if (selected !== npmVersion) {
             throw new Error(`Packaging requires npm ${npmVersion}. The selected executable reported npm ${selected}. Check npm_execpath and PATH.`);
         }
         const args = ["pack", "--json", "--ignore-scripts", `--pack-destination=${staging}`, ...(dryRun ? ["--dry-run"] : [])];
         // npm 12 (the repository pin) keys the report by package name.
-        const report = packReport(packWithNpm(args, staging), manifest);
+        const report = packReport(runSelectedNpm(args, staging), manifest);
         const tarball = path.join(output, report.filename);
         if (!dryRun) { await rename(path.join(staging, report.filename), tarball); }
         return { report, tarball };

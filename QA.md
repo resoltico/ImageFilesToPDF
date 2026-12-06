@@ -27,6 +27,10 @@ npm run quality
 npm run test:integration:macos
 ```
 
+The unit gate checks the selected npm version against `packageManager` before
+creating scratch space or discovering tests. Select the pinned executable on
+`PATH` or through `npm_execpath`.
+
 `quality` checks syntax, executable registry, host globals, dynamic imports,
 toolchain and metadata consistency, document links and settings tables,
 ShellCheck and actionlint, ESLint, unit and repository tests, unit coverage,

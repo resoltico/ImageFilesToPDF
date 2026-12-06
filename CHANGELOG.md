@@ -37,6 +37,7 @@
 - Windows refuses an oversized directory listing as a single branch and continues checking other selections.
 - Pull requests and tags share a four-job mutation gate that verifies complete results at 100%. Native release checks bind to the candidate bytes, and coverage records identify their producers.
 - Hosted QA uses clean dependency restores and checks artifacts from the same workflow attempt. Rerun the whole workflow to retry a required check.
+- Local unit gates report a mismatched npm version before running tests.
 - Local QA rejects filtered or incomplete runs. Mutation reports identify their inputs and distinguish hit-limit timeouts from other timeouts.
 
 ## [6.0.0] - 2026-12-02

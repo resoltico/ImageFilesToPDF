@@ -16,7 +16,7 @@ const propertyFile = "tests/unit/probe-properties.test.cjs";
 
 function setup(directory) {
     for (const file of [gate, "tools/unit-test-reporter.mjs", "tools/qa-environment.mjs", "tools/pure-modules.mjs",
-        "tools/javascript.mjs", "tools/repository.mjs", "tools/mutation-local.mjs", "tools/mutation-run.mjs",
+        "tools/javascript.mjs", "tools/repository.mjs", "tools/selected-npm.mjs", "tools/mutation-local.mjs", "tools/mutation-run.mjs",
         "tools/mutation-report.mjs", "tests/unit/fast-check-seed.cjs", "tests/unit/fast-check-mutation.cjs",
         ".gitignore", ".node-version", "package.json", "stryker.config.mjs"]) {
         const output = path.join(directory, file);
@@ -197,4 +197,20 @@ test("a runner that emits no new report cannot present stale evidence as its res
     assert.doesNotMatch(result.stdout, /Mutation result:/u);
     assert.equal(fs.readFileSync(stale, "utf8"), '{"stale":"unrelated run"}\n');
     assert.deepEqual(fs.readdirSync(path.join(fixture.path, ".stryker-tmp")), []);
+});
+
+test("the unit gate refuses the selected older npm before creating scratch space or running tests", () => {
+    using directory = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-unit-gate-test-"));
+    const older = path.join(directory.path, "npm-older.cjs");
+    fs.writeFileSync(older, 'if (process.argv[2] !== "--version") { process.exit(2); } console.log("11.9.0");');
+    const wrapperVariable = "npm_execpath";
+    const missingScratch = path.join(directory.path, "missing");
+    const result = spawnSync(process.execPath, [path.join(__dirname, "../../unit-gate.mjs"), "test"], {
+        env: { ...process.env, [wrapperVariable]: older, TMPDIR: missingScratch, TMP: missingScratch, TEMP: missingScratch },
+        encoding: "utf8"
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^The unit gate requires npm \d+\.\d+\.\d+\. The selected npm is 11\.9\.0\. Select the pinned npm on PATH or via npm_execpath\.\r?\n$/u);
+    assert.deepEqual(fs.readdirSync(directory.path), ["npm-older.cjs"]);
 });
