@@ -1,4 +1,5 @@
 "use strict";
+const { recoverInterrupted } = require("./recovery.js");
 const { dirname } = require("../core/paths.js");
 
 const { message, issueMessage } = require("../core/messages.js");
@@ -118,7 +119,8 @@ async function executePlan(request, environment, options, { run, planned }) {
     const { operations, duration, progress } = options;
     run.stage = "setup";
     const storage = environment.storage ?? await options.openStorage();
-    progress.diagnostics.push(...await options.reclaim(storage));
+    const recoveryJob = { ...environment, operations, storage, progress };
+    progress.diagnostics.push(...await options.reclaim(storage, (directory, journal) => recoverInterrupted(recoveryJob, directory, journal)));
     Object.assign(run, { stage: "execution", settings, destination });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });

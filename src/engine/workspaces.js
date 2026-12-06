@@ -1,20 +1,21 @@
 "use strict";
 const { message: wording } = require("../core/messages.js");
 const fs = require("node:fs");
+const { createHash, randomUUID } = require("node:crypto");
 const { getuid, pid, platform, kill } = require("node:process");
 const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { WORKSPACE_PREFIX, isWorkspaceName, validWorkspaceOwner } = require("../core/workspaces.js");
-const { dirname } = require("../core/paths.js");
+const { WORKSPACE_PREFIX, isRetentionMarker, isWorkspaceName, validWorkspaceOwner } = require("../core/workspaces.js");
+const { basename, dirname } = require("../core/paths.js");
 const { standardize, nativePathProblem } = require("./paths.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
 const { MAC_PS } = require("./executables.js");
+const { readJournal, writeNew, updateJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
 const TAG = "image-files-to-pdf-workspace";
 const OWNER = "owner.json";
 const IN_FLIGHT = "command-in-flight";
-const RETAIN = "retain";
 const PDF_IN_FLIGHT = "pdf-in-flight";
 const OWNER_LIMIT = 4096;
 const PROC_NAME_DELIMITER_LENGTH = 2;
@@ -22,7 +23,6 @@ const PROC_START_INDEX = 19;
 const GROUP_AND_OTHER = 0o077n;
 const NO_PERMISSIONS = 0n;
 const SINGLE_LINK = 1n;
-const PRIVATE_FILE_MODE = 0o600;
 
 async function processStart(owner, commands, windows) {
     try {
@@ -76,12 +76,6 @@ async function createPrivateRoot(files, windows, root) {
     return root;
 }
 
-function writeNew(file, text) {
-    const fd = fs.openSync(file, "wx", PRIVATE_FILE_MODE);
-    try { fs.writeFileSync(fd, text, "utf8"); fs.fsyncSync(fd); }
-    finally { fs.closeSync(fd); }
-}
-
 function present(file) { return Boolean(fs.lstatSync(file, { throwIfNoEntry: false })); }
 
 function ownerOfMarker(file) {
@@ -93,45 +87,73 @@ function ownerAt(file) {
     return JSON.parse(ownerOfMarker(file));
 }
 
-function hasRetainedPdf(directory) {
-    if (!present(`${directory}/${RETAIN}`)) { return false; }
-    return fs.readdirSync(directory).some((name) => {
-        if (!name.endsWith(".pdf")) { return false; }
-        const stats = fs.lstatSync(`${directory}/${name}`);
-        return stats.isFile() && stats.size > 0;
-    });
+const ADOPTION = /^adopt-(?<pid>[1-9]\d{0,9})-(?<start>[a-f0-9]{64})-[a-f0-9-]{36}$/u;
+const fingerprint = (started) => createHash("sha256").update(started).digest("hex");
+
+async function canAdopt(directory, owner, { commands, windows }) {
+    const adoption = ADOPTION.exec(basename(directory))?.groups;
+    const ownerPid = adoption ? Number(adoption.pid) : owner.pid;
+    const started = await processStart(ownerPid, commands, windows);
+    if (started === undefined) { return false; }
+    if (started === null) { return true; }
+    return adoption ? fingerprint(started) !== adoption.start : started !== owner.started;
 }
-async function reclaimCandidate(directory, { commands, inspect, windows }, files) {
+
+function readRecovery(directory) {
+    const diagnostics = [], journals = [];
+    for (const marker of fs.readdirSync(directory).filter(isRetentionMarker)) {
+        try {
+            const journal = readJournal(directory, marker);
+            if (journal) { journals.push({ marker, journal }); }
+        } catch (error) {
+            if (!(error instanceof OperationError)) { throw error; }
+            diagnostics.push({ kind: "workspace-journal-unreadable", path: directory, message: error.message });
+        }
+    }
+    return { journals, diagnostics };
+}
+
+async function reclaimCandidate(directory, ports, files) {
+    const { commands, inspect, windows, root } = ports;
     try {
         const stat = inspect(directory);
-        if (windows && files.checked(directory).kind !== "directory") { return; }
+        const id = identity(stat);
+        if (windows && files.checked(directory).kind !== "directory") { return null; }
         const owner = ownerAt(`${directory}/${OWNER}`);
-        if (owner?.format !== TAG || !validWorkspaceOwner(owner) || owner.identity !== identity(stat)) { return; }
-        const started = await processStart(owner.pid, commands, windows);
-        if (started === undefined || started === owner.started) { return; }
-        if (identity(inspect(directory)) === owner.identity && !hasRetainedPdf(directory)) { fs.rmSync(directory, { recursive: true }); }
+        if (owner?.format !== TAG || !validWorkspaceOwner(owner) || owner.identity !== id) { return null; }
+        if (!await canAdopt(directory, owner, ports)) { return null; }
+        const { journals, diagnostics } = readRecovery(directory);
+        if (diagnostics.length > 0 && journals.length === 0) { return { diagnostics }; }
+        const started = await processStart(pid, commands, windows);
+        if (!started || identity(inspect(directory)) !== id) { return null; }
+        // This name makes the new owner visible as part of the one atomic rename.
+        const adopted = `${root}/adopt-${pid}-${fingerprint(started)}-${randomUUID()}`;
+        fs.renameSync(directory, adopted);
+        if (identity(inspect(adopted)) !== id) { return null; }
+        return { directory: adopted, id, journals, diagnostics };
     } catch (error) {
-        // A later run cannot establish ownership from an unreadable workspace.
         if (!(error instanceof OperationError) && !(error instanceof SyntaxError) &&
             !nativePathProblem(error) && !["EBUSY", "ENOTEMPTY", "EROFS"].includes(error?.code)) { throw error; }
+        return null;
     }
 }
 
 function guardWriters(currentWorkspace, marker = IN_FLIGHT) {
-    const state = { writers: 0, unsettled: false };
-    const uncertain = () => { state.unsettled = true; };
+    const states = new WeakMap();
     return async (argv, request) => {
         const current = currentWorkspace();
         if (!current) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
+        const state = states.get(current) ?? { writers: 0, unsettled: false };
+        states.set(current, state);
         const guard = `${current.directory}/${marker}`;
         if (state.writers === 0 && !state.unsettled) { writeNew(guard, "Writer settlement has not been acknowledged.\n"); }
         state.writers += 1;
         try {
             const result = await request(argv);
-            if (result?.settlement === "uncertain") { uncertain(); }
+            if (result?.settlement === "uncertain") { state.unsettled = true; }
             return result;
         } catch (error) {
-            uncertain();
+            if (Object(error).settlement === "uncertain") { state.unsettled = true; }
             throw error;
         } finally {
             state.writers -= 1;
@@ -139,6 +161,47 @@ function guardWriters(currentWorkspace, marker = IN_FLIGHT) {
             if (state.writers === 0 && !state.unsettled) { fs.unlinkSync(guard); }
         }
     };
+}
+
+async function handleAdoption({ directory, id, journals, diagnostics }, { inspect, recover, activateAdoption }) {
+    if (identity(inspect(directory)) !== id) { return diagnostics; }
+    const activation = activateAdoption(directory, id);
+    let release = diagnostics.length === 0;
+    try {
+        if (journals.length > 0) {
+            [IN_FLIGHT, PDF_IN_FLIGHT].forEach((marker) => fs.rmSync(`${directory}/${marker}`, { force: true }));
+        }
+        for (const { marker, journal } of journals) {
+            activation.select(marker);
+            const result = await recover(directory, journal);
+            diagnostics.push(...result.diagnostics);
+            if (identity(inspect(directory)) !== id) { return diagnostics; }
+            if (result.release) { fs.rmSync(`${directory}/${marker}`, { force: true }); }
+            else { release = false; }
+        }
+        if (release) { fs.rmSync(directory, { recursive: true }); }
+        return diagnostics;
+    } finally { activation.restore(); }
+}
+
+async function reclaimWorkspaces(root, files, ports) {
+    const diagnostics = [];
+    const bound = { ...ports, root };
+    for (const name of fs.readdirSync(root).filter((entry) => isWorkspaceName(entry) || ADOPTION.test(entry))) {
+        const candidate = await reclaimCandidate(`${root}/${name}`, bound, files);
+        if (candidate) { diagnostics.push(...await (candidate.directory ? handleAdoption(candidate, ports) : candidate.diagnostics)); }
+    }
+    return diagnostics;
+}
+
+function writeWorkspaceFile(current, file, text) {
+    const marker = isRetentionMarker(basename(file)) ? basename(file) : "";
+    if (marker && dirname(file) !== `${current?.directory}/`) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
+    try { writeNew(file, text); }
+    catch (error) {
+        if (error.code !== "EEXIST" || ownerOfMarker(file) !== text) { throw error; }
+    }
+    if (marker) { current.marker = marker; }
 }
 
 async function workspaceStore(files, commands, windows) {
@@ -158,20 +221,23 @@ async function workspaceStore(files, commands, windows) {
         return stats;
     }
     function release(directory, expected) {
-        if (identity(inspect(directory)) !== expected || (present(`${directory}/${IN_FLIGHT}`) || present(`${directory}/${PDF_IN_FLIGHT}`)) || present(`${directory}/${RETAIN}`)) {
+        if (identity(inspect(directory)) !== expected || (present(`${directory}/${IN_FLIGHT}`) || present(`${directory}/${PDF_IN_FLIGHT}`)) || fs.readdirSync(directory).some(isRetentionMarker)) {
             throw new OperationError(wording("workspaceUnsafeRemoval"));
         }
         fs.rmSync(directory, { recursive: true });
     }
+    const writeJournal = (change) => updateJournal(current?.directory, change, current?.marker);
+
+    function activateAdoption(directory, id) {
+        const previous = current;
+        current = { directory, id };
+        return { select: (marker) => { current.marker = marker; }, restore: () => { current = previous; } };
+    }
+
     return {
         downloads,
         entries: (directory) => fs.readdirSync(directory),
-        write(file, text) {
-            try { writeNew(file, text); }
-            catch (error) {
-                if (error.code !== "EEXIST" || ownerOfMarker(file) !== text) { throw error; }
-            }
-        },
+        write: (file, text) => writeWorkspaceFile(current, file, text),
         remove: (file) => fs.unlinkSync(file),
         async create() {
             const started = await processStart(pid, commands, windows);
@@ -194,13 +260,11 @@ async function workspaceStore(files, commands, windows) {
                 return { state: "failed", issue: { ...issue, code: ISSUE.cleanup, diagnostic: { path: directory, message: error.message } } };
             }
         },
-        async reclaim() {
-            const ports = { commands, inspect, windows };
-            for (const name of fs.readdirSync(root).filter(isWorkspaceName)) {
-                await reclaimCandidate(`${root}/${name}`, ports, files);
-            }
-            return [];
-        },
+        reclaim: (recover) => reclaimWorkspaces(root, files, { commands, inspect, windows, recover, activateAdoption }),
+        rememberClaim(path, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: path })); },
+        rememberPublished(path) { writeJournal((record) => ({ ...record, published: path })); },
+        rememberStaging(area) { writeJournal((record) => rememberStaging(record, area)); },
+        forgetStaging(area) { writeJournal((record) => forgetStaging(record, area)); },
         async writePdf(path, write) {
             if (pdf.path) { throw new OperationError(wording("workspaceWriterMayBeActive")); }
             pdf.path = path;

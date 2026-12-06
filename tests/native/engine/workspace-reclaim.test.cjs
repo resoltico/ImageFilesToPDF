@@ -69,10 +69,10 @@ test("reclamation quietly preserves non-workspace and busy entries but propagate
         fs.rmSync(protectedEntry, { recursive: true });
         fs.writeFileSync(protectedEntry, "foreign entry");
         const busy = await expiredWorkspace(storage);
-        const { rmSync, lstatSync } = fs;
-        const denied = context.mock.method(fs, "rmSync", (target, options) => {
+        const { renameSync, lstatSync } = fs;
+        const denied = context.mock.method(fs, "renameSync", (target, destination) => {
             if (target === busy) { throw Object.assign(new Error("volume busy"), { code: "EBUSY" }); }
-            return rmSync(target, options);
+            return renameSync(target, destination);
         });
         try { await storage.reclaim(); }
         finally { denied.mock.restore(); }

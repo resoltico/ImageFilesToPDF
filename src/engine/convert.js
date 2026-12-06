@@ -27,7 +27,7 @@ async function closePdf(handle, error) {
     catch (cause) {
         const issue = issueMessage(ISSUE.writer, "writing", "pdfCloseUnconfirmed");
         const issues = [...(error ? issuesOf(error, "writing") : []), { ...issue, diagnostic: { message: cause.message } }];
-        throw new IssueError(issue.message, { cause, issues });
+        throw Object.assign(new IssueError(issue.message, { cause, issues }), { settlement: "uncertain" });
     }
     return { error };
 }
@@ -61,6 +61,18 @@ function configure(commands, verifiedPathText) {
         mac && { request: (request) => request.type === "filesystem" ? mac.request(request) : writer(() => mac.request(request)) },
         windows && { move: (from, to) => writer(() => windows.move(from, to)) });
 
+    const staging = destination.operations;
+    function openStaging(area) {
+        storage.rememberStaging(area);
+        staging.openStaging(area);
+        storage.rememberStaging(area);
+    }
+    function closeStaging(area) {
+        const issues = staging.closeStaging(area);
+        if (issues.length === 0) { storage.forgetStaging(area); }
+        return issues;
+    }
+
     return {
         close: () => mac?.close(),
         capabilities: () => ({ ...files, ...destination }),
@@ -69,7 +81,7 @@ function configure(commands, verifiedPathText) {
             return storage;
         },
         operations: {
-            ...destination.operations,
+            ...staging, openStaging, closeStaging,
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,
@@ -114,7 +126,7 @@ function convert(invocation, commands, { session, toolPaths, sink } = {}) {
     return execute(invocation, {
         ...ports, progress, interaction, planningTime: new Date(),
         conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
-        reclaim: (storage) => storage.reclaim(),
+        reclaim: (storage, recover) => storage.reclaim(recover),
         duration: () => performance.now()
     });
 }

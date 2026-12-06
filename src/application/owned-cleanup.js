@@ -15,4 +15,23 @@ function requireReleasedResources(job) {
         throw error;
     }
 }
-module.exports = { removeOwned, requireReleasedResources };
+function aggregateWorkspaceCleanup(job, documents, issues) {
+    const paths = new Map();
+    function collect(issue) {
+        const path = issue.diagnostic?.path ?? issue.source;
+        if (issue.code !== ISSUE.cleanup || typeof path !== "string" ||
+            (path !== job.workspace && !path.startsWith(`${job.workspace}/`))) { return true; }
+        const detail = issue.diagnostic?.message ?? issue.message;
+        paths.set(JSON.stringify([path, detail]), { path, message: detail });
+        return false;
+    }
+    const diagnostics = job.progress.diagnostics.filter(collect);
+    job.progress.diagnostics.splice(0, job.progress.diagnostics.length, ...diagnostics);
+    issues.splice(0, issues.length, ...issues.filter(collect));
+    for (const document of documents) { document.issues = document.issues.filter(collect); }
+    if (paths.size > 0) {
+        job.progress.diagnostics.push({ kind: "workspace-cleanup", message: message("workspaceCleanupDiagnostic"), problems: [...paths.values()] });
+    }
+}
+
+module.exports = { removeOwned, requireReleasedResources, aggregateWorkspaceCleanup };

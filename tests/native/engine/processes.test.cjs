@@ -93,15 +93,15 @@ test("an argument list past the system's budget is refused before anything runs"
     } finally { commands.close(); }
 });
 
-test("the session handles Ctrl+C and POSIX termination, and removes only its own listeners", () => {
+test("the session handles the platform Stop signals and removes only its own listeners", () => {
     const posix = process.platform !== "win32";
-    const listeners = () => [process.listeners("SIGINT"), process.listeners("SIGTERM")];
-    for (const signal of posix ? ["SIGINT", "SIGTERM"] : ["SIGINT"]) {
+    const signals = posix ? ["SIGINT", "SIGHUP", "SIGTERM", "SIGQUIT"] : ["SIGINT", "SIGHUP", "SIGBREAK"];
+    const listeners = () => signals.map((signal) => process.listeners(signal));
+    for (const signal of signals) {
         const before = listeners();
         const commands = commandSession();
         try {
-            assert.deepEqual(listeners(), [[...before[0], commands.requestStop],
-                posix ? [...before[1], commands.requestStop] : before[1]]);
+            assert.deepEqual(listeners(), before.map((handlers) => [...handlers, commands.requestStop]));
             process.emit(signal);
             assert.equal(commands.stopped(), true);
             assert.throws(() => commands.checkpoint(), { name: "UserCanceled" });

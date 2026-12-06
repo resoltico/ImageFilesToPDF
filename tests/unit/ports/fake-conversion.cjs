@@ -81,6 +81,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
 
 function workspaceStorage(files, put) {
     return {
+        rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined,
         downloads: () => "/Downloads/",
         entries(directory) {
             const prefix = `${directory}/`;

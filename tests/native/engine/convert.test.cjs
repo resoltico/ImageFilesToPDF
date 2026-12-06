@@ -106,11 +106,12 @@ test("conversion retains the capture when its writer cannot settle", async (cont
     assert.equal(receipt.documents[0].state, "failed");
     assert.equal(receipt.documents[0].issues[0].message, "Cannot settle the native writer marker.");
     assert.equal(fs.existsSync(path.join(folder, "photo.pdf")), false);
-    const protectedCapture = receipt.diagnostics.find(({ diagnostic }) =>
-        diagnostic?.message === message("workspaceWriterMayBeActive") && /[/\\]input-0$/u.test(diagnostic.path));
+    const cleanup = receipt.diagnostics.filter(({ kind }) => kind === "workspace-cleanup");
+    assert.equal(cleanup.length, 1, JSON.stringify(receipt));
+    const protectedCapture = cleanup[0].problems.find(({ path: file, message: cause }) =>
+        cause === message("workspaceWriterMayBeActive") && /[/\\]input-0$/u.test(file));
     assert.ok(protectedCapture, JSON.stringify(receipt));
-    assert.equal(protectedCapture.code, "cleanup");
-    const capture = protectedCapture.diagnostic.path;
+    const capture = protectedCapture.path;
     assert.ok(fs.existsSync(path.join(path.dirname(capture), "command-in-flight")));
     assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(image));
 });

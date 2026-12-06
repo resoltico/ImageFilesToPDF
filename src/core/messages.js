@@ -1,5 +1,6 @@
 "use strict";
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
+const { RECOVERY_MESSAGES } = require("./recovery-messages.js");
 const { INSPECTION_MESSAGES } = require("./inspection-messages.js");
 
 const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
@@ -150,11 +151,11 @@ const MESSAGES = Object.freeze({
     windowsPlatformFactUnavailable: "The Windows platform helper could not complete {type}.",
     workspaceStorageUnverified: "The workspace storage could not be verified.",
     workspaceStorageNotPrivate: "The workspace storage is not private.",
+    ...RECOVERY_MESSAGES,
     workspaceNamespaceChanged: "The workspace namespace changed.",
     workspaceNotPrivate: "The workspace is not private.",
     workspaceUnsafeRemoval: "The workspace cannot be safely removed.",
     workspaceIdentityUnverified: "The workspace identity could not be established.",
-    workspaceOwnershipUnknown: "Workspace ownership could not be established.",
     fileIssue: "{path}: {reason}",
     fileEmptyOrInvalid: "{label} is not a file with anything in it:\n\n{path}",
     destinationDirectoryUnverified: "The destination directory could not be verified: {directory}",

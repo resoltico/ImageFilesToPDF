@@ -6,7 +6,7 @@ const { pageSettings } = require("../core/conversion-request.js");
 const { VERSION } = require("../core/product.js");
 const { RESULT_VERSION, RESULT_CONTRACT } = require("./schemas.js");
 
-const PATH_FIELDS = new Set(["source", "path", "folder", "output", "recovery", "admitted"]);
+const PATH_FIELDS = new Set(["source", "path", "folder", "output", "recovery", "admitted", "possibleCopy"]);
 const PATH_LISTS = new Set(["sources"]);
 const displayPath = platform === "win32" ? nativeWindowsPath : (path) => path;
 

@@ -46,9 +46,13 @@ function verifyOriginalForCleanup(job, paths, outcome) {
 
 function settleSaved(job, paths, outcome) {
     verifyOriginalForCleanup(job, paths, outcome);
-    releaseOwnedArtifact(job, paths.staged);
-    if (outcome.staging) { job.cleanupIssues.push(...job.operations.closeStaging(outcome.staging)); }
-    removeOwned(job, paths.staged);
+    job.storage.rememberPublished(paths.final);
+    const cleanup = outcome.staging ? job.operations.closeStaging(outcome.staging) : [];
+    job.cleanupIssues.push(...cleanup);
+    if (cleanup.length === 0) {
+        releaseOwnedArtifact(job, paths.staged);
+        removeOwned(job, paths.staged);
+    }
     if (job.cleanupIssues.some((issue) => issue.code === ISSUE.canceled)) { job.progress.requestStop(); }
 }
 

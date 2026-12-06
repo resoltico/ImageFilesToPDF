@@ -179,7 +179,7 @@ function destinationOperations(files, mac, windows) {
     function closeStaging(area) {
         try {
             const stat = fs.lstatSync(area.directory, BIGINT);
-            if (stat.isDirectory() && area.owned === identity(stat)) {
+            if (stat.isDirectory() && area.owned && area.owned === identity(stat)) {
                 const file = fs.lstatSync(area.file, { ...BIGINT, throwIfNoEntry: false });
                 if (file && area.fileIdentity && identity(file) !== area.fileIdentity) {
                     throw new OperationError(message("stagingFileOwnershipLost"));
@@ -192,12 +192,17 @@ function destinationOperations(files, mac, windows) {
         } catch (error) { return [cleanupIssue(error, area.directory)]; }
     }
 
+    function recoverStaging(area) {
+        if (!occupied(area.directory)) { return []; }
+        return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
+    }
+
     const exclusiveRename = windows ? windowsClaim(windows, files.directoryIdentity, facts, (file, directory, held) => {
         parents.set(file, { directory, held });
     }) : macClaim(files, mac, parents);
     return {
         publication: { facts, link, actualPath, exclusiveCreate: exclusiveCreateClaim(files.directoryIdentity, actualPath), ...(windows || mac ? { rename: exclusiveRename } : {}) },
-        operations: { stagingArea, openStaging, closeStaging,
+        operations: { stagingArea, openStaging, closeStaging, recoverStaging,
             async copyBeside(...args) {
                 try { return await copyPrivate(...args); }
                 catch (error) { throw classifyPublicationError(error); }

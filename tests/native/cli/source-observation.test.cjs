@@ -90,6 +90,20 @@ test("a missing capture leaves the next document eligible and an unexpected faul
     assert.deepEqual(outputs(images), []);
 });
 
+function withoutExpectedCloseFailure(receipt, handle) {
+    const [{ issues }] = receipt.documents;
+    const message = `Injected ${handle} close failure.`;
+    if (handle === "input") {
+        assert.ok(issues.some((issue) => issue.code === "cleanup" && issue.stage === "cleanup" && issue.message === message));
+    } else {
+        const aggregated = receipt.diagnostics.filter(({ kind }) => kind === "workspace-cleanup");
+        assert.equal(aggregated.length, 1);
+        assert.ok(aggregated[0].problems.some((problem) => problem.message === message && problem.path.endsWith("/input-0")));
+        assert.ok(issues.every(({ code }) => code !== "cleanup"));
+    }
+    return issues.filter(({ code }) => code !== "cleanup");
+}
+
 for (const handle of ["input", "output"]) {
     test(`the ${handle} close failure preserves the primary fault and stops separate work`, { skip: WINDOWS }, (context) => {
         const { run, images } = fixture(context, ["a", "b"]);
@@ -101,8 +115,8 @@ for (const handle of ["input", "output"]) {
         const paired = run(undefined, { handle, primary: "fault", closeFails: true });
         assert.equal(paired.status, 1);
         assert.deepEqual(states(paired.receipt), ["failed", "not-started"]);
-        assert.deepEqual(paired.receipt.documents[0].issues.map(({ code, stage, message }) => [code, stage, message]),
-            [["fault", "preparation", `Injected ${handle} work fault.`], ["cleanup", "cleanup", `Injected ${handle} close failure.`]]);
+        assert.deepEqual(withoutExpectedCloseFailure(paired.receipt, handle).map(({ code, stage, message }) => [code, stage, message]),
+            [["fault", "preparation", `Injected ${handle} work fault.`]]);
         assert.deepEqual(outputs(images), []);
     });
 
@@ -111,16 +125,12 @@ for (const handle of ["input", "output"]) {
         const closeOnly = run(undefined, { handle, closeFails: true });
         assert.equal(closeOnly.status, 1);
         assert.deepEqual(states(closeOnly.receipt), ["failed", "not-started"]);
-        assert.deepEqual(closeOnly.receipt.documents[0].issues.map(({ code, stage, message }) => [code, stage, message]),
-            [["cleanup", "cleanup", `Injected ${handle} close failure.`]]);
+        assert.deepEqual(withoutExpectedCloseFailure(closeOnly.receipt, handle), []);
         const canceled = run(undefined, { handle, primary: "stop", closeFails: true });
         assert.equal(canceled.status, 1);
         assert.equal(canceled.receipt.state, "canceled");
         assert.deepEqual(states(canceled.receipt), ["canceled", "not-started"]);
-        const [stop, cleanup] = canceled.receipt.documents[0].issues;
-        assert.equal(stop.code, "canceled");
-        assert.equal(cleanup.code, "cleanup");
-        assert.equal(cleanup.message, `Injected ${handle} close failure.`);
+        assert.deepEqual(withoutExpectedCloseFailure(canceled.receipt, handle).map(({ code }) => code), ["canceled"]);
         assert.deepEqual(outputs(images), []);
     });
 }

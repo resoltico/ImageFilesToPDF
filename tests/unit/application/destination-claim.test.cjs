@@ -26,8 +26,15 @@ function crossDevice(options = {}) {
 
 test("one copy in the output folder serves every collision attempt", async () => {
     const { host, job } = crossDevice({ files: ["/a/out.pdf"] });
+    const claims = [];
+    const staging = [];
+    job.storage.rememberClaim = (path, recovery) => claims.push([path, recovery]);
+    job.storage.rememberStaging = (area) => staging.push(area.fileIdentity);
     const outcome = await publishPdf(job, STAGED, "/a/out.pdf");
     assert.equal(outcome.path, "/a/out 2.pdf");
+    assert.deepEqual(claims, [["/a/out.pdf", false], ["/a/out.pdf", false], ["/a/out 2.pdf", false]]);
+    assert.equal(staging.length, 1);
+    assert.ok(staging[0]);
     assert.equal(host.events.filter(([event]) => event === "copyBeside").length, 1);
 });
 
@@ -168,4 +175,17 @@ test("ordinary staging operation failures retain publication classification", as
         assert.equal(error.issues[0].message, "The PDF could not be saved to its requested destination.");
         return true;
     });
+});
+
+test("a staging open refusal does not record an unowned copy", async () => {
+    const { job } = crossDevice();
+    const { openStaging } = job.operations;
+    const observed = [];
+    job.operations.openStaging = (area) => {
+        if (area.directory.startsWith("/a/")) { throw new OperationError("Cannot create staging."); }
+        return openStaging(area);
+    };
+    job.storage.rememberStaging = (area) => { observed.push(area); };
+    await assert.rejects(() => publishPdf(job, STAGED, "/a/out.pdf"), (error) => Boolean(error.recovery));
+    assert.ok(observed.every((area) => area?.directory.startsWith("/Downloads/")));
 });

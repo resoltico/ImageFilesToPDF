@@ -69,7 +69,7 @@ test("a workspace is made private, owned, released, and its guard kept only when
     assert.equal(fs.existsSync(`${directory}/command-in-flight`), false);
     assert.equal(await workspaces.command([], () => undefined), undefined);
     assert.equal(fs.existsSync(`${directory}/command-in-flight`), false);
-    await assert.rejects(workspaces.command(["x"], () => Promise.reject(new Error("tool crashed"))), /tool crashed/u);
+    await assert.rejects(workspaces.command(["x"], () => Promise.reject(Object.assign(new Error("tool crashed"), { settlement: "uncertain" }))), /tool crashed/u);
     assert.equal(fs.existsSync(`${directory}/command-in-flight`), true, "an unsettled command keeps the guard");
     assert.equal(workspaces.canReleaseFiles(), false);
     const unsafe = workspaces.removeWorkspace(directory);
@@ -216,7 +216,6 @@ test("stale workspaces of ended processes are reclaimed, and anything doubtful i
         return { ...owner, pid: endedPid() };
     });
     const empty = await make((directory, owner) => {
-        fs.writeFileSync(`${directory}/retain`, "");
         fs.writeFileSync(`${directory}/command-in-flight`, "");
         fs.writeFileSync(`${directory}/empty.pdf`, "");
         fs.mkdirSync(`${directory}/folder.pdf`);
@@ -228,7 +227,7 @@ test("stale workspaces of ended processes are reclaimed, and anything doubtful i
         fs.mkdirSync(`${directory}/owner.json`);
         return undefined;
     });
-    assert.deepEqual(await workspaces.reclaim(), []);
+    assert.deepEqual((await workspaces.reclaim()).map(({ kind, path: directory }) => [kind, directory]), [["workspace-journal-unreadable", retained]]);
     for (const removed of [stale, restarted, empty]) { assert.ok(!fs.existsSync(removed)); }
     for (const kept of [alive, retained, foreign, linked, markerDirectory]) { assert.ok(fs.existsSync(kept)); }
     assert.equal(fs.statSync(`${markerDirectory}/owner.json`).isDirectory(), true);

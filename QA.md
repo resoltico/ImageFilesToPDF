@@ -368,7 +368,11 @@ The durable workspace root is `~/Library/Application Support/Image Files to PDF/
 on macOS, `${XDG_STATE_HOME:-$HOME/.local/state}/image-files-to-pdf/workspaces`
 on Linux, and `%LOCALAPPDATA%\Image Files to PDF\Workspaces` on Windows.
 Recovery uses the system Downloads folder under the intended name for every
-destination kind when available. Native tests verify recovery after a late
+destination kind when available. Convert can adopt dead workspaces
+exclusively, retry validation, and remove recorded staging directories by
+identity. Native controls cancel before dispatch and kill the engine after
+destination staging opens. Recovery tests distinguish one adopter from
+concurrent conversions and verify that each retained PDF has its own record. Native tests verify recovery after a late
 exact-file collision with free and occupied at-limit Downloads names, including
 a multibyte boundary. The engine keeps verified private work when Downloads is absent.
 

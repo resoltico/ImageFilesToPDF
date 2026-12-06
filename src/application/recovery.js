@@ -5,9 +5,10 @@ const { requireOriginal } = require("./publication-name.js");
 const { releaseOwnedArtifact } = require("./workspace.js");
 const { verifyOriginalForCleanup } = require("./settling.js");
 const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
-const { IssueError, diagnosticText } = require("../core/errors.js");
+const { IssueError, OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { recoveryDestination } = require("../core/artifacts.js");
 const { claimAvailable } = require("./destination.js");
+const { validatePdf } = require("./staging.js");
 
 // Remove the private staging copy and its directory after a settled claim.
 function clearAway(operations, outcome) {
@@ -27,7 +28,9 @@ function recoveredDownloads({ job, paths, claimed, facts, area }) {
     const issues = [];
     try {
         verifyOriginalForCleanup(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size });
+        job.storage.rememberPublished(paths.final);
         if (area) { issues.push(...job.operations.closeStaging(area)); }
+        if (issues.length > 0) { return { path: paths.final, issues }; }
         const removed = job.operations.removeFile(paths.staged);
         if (removed.state === "failed") { issues.push(removed.issue); }
         else { releaseOwnedArtifact(job, paths.staged); }
@@ -44,7 +47,7 @@ async function downloadsRecovery(job, paths) {
         // Only a "recovered" result is read; a retained one carries its path and issues.
         if (target.kind === "workspace") { return { path: target.path, issues: [] }; }
         const destination = target.path;
-        context = { job, paths: { staged: paths.staged, final: destination, original: paths.original }, facts, from: paths.staged, claimed: facts, area: null, diagnostic: null };
+        context = { job, paths: { staged: paths.staged, final: destination, original: paths.original }, facts, from: paths.staged, claimed: facts, area: null, diagnostic: null, recovery: true };
         await claimAvailable(context, destination, job.operations.checkpoint);
     } catch (error) {
         if (error && Object.hasOwn(error, "recovery")) { throw error; }
@@ -74,4 +77,31 @@ async function keep(job, paths, outcome) {
     ] });
 }
 
-module.exports = { keep };
+async function validateInterrupted(job, staged, pages) {
+    try { return await validatePdf(job, staged, pages); }
+    catch (error) {
+        if (isUserCanceled(error) || !(error instanceof OperationError) ||
+            failureIssues(error).some(({ code }) => code === "native-timeout")) { throw error; }
+        return null;
+    }
+}
+
+async function recoverInterrupted(job, workspace, journal) {
+    const cleanup = journal.staging.flatMap((area) => job.operations.recoverStaging(area));
+    if (cleanup.length > 0) { return { release: false, diagnostics: cleanup }; }
+    if (journal.published) { return { release: true, diagnostics: [] }; }
+    const staged = `${workspace}/${journal.file}`;
+    const verified = await validateInterrupted(job, staged, journal.pages);
+    if (!verified) { return { release: true, diagnostics: [] }; }
+    const artifacts = new Map([[staged, { path: staged, state: "validated", verified }]]);
+    const adopted = { ...job, workspace, artifacts, cleanupIssues: [] };
+    const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified });
+    const diagnostics = [...recovery.issues, ...adopted.cleanupIssues];
+    if (recovery.path === staged) { return { release: false, diagnostics }; }
+    const possibleCopy = journal.claim ?? journal.recoveryClaim;
+    const diagnostic = { kind: "interrupted-recovery", path: recovery.path,
+        ...(possibleCopy ? { possibleCopy } : {}) };
+    return { release: true, diagnostics: [diagnostic, ...diagnostics] };
+}
+
+module.exports = { keep, recoverInterrupted };

@@ -23,7 +23,11 @@ for(const path of ["input-0","-page.png.v"]){
         if (app.bands === 4) { images.forEach((image) => { image.admission.image.bands = 4; }); }
         const result=(await runJob(job,images));
         assert.equal(result.state,"incomplete");assert.deepEqual(result.documents.map((record)=>record.state),["failed","not-started"]);
-        assert.equal(result.documents[0].fatal,true);assert.equal(result.documents[0].issues[0].code,"cleanup");
+        assert.equal(result.documents[0].fatal,true);
+        assert.deepEqual(result.documents[0].issues, []);
+        const diagnostics = result.diagnostics.filter(({ kind }) => kind === "workspace-cleanup");
+        assert.equal(diagnostics.length, 1);
+        assert.ok(diagnostics[0].problems.some((problem) => problem.path.includes(path)));
         assert.ok(!app.events.some(([action]) => action === "appendPage"));
         assert.ok(app.files.has("/a/1.png"));assert.ok(app.files.has("/a/2.png"));
     });
@@ -34,7 +38,8 @@ test("cleanup after a successful append stops the rest of the capture wave befor
     job.settings.mode = "combined";
     job.operations.preparationConcurrency = 2;
     const result=(await runJob(job,[imageOf("/a/1.png"),imageOf("/a/2.png")]));
-    assert.equal(result.documents[0].issues[0].stage,"cleanup");
+    assert.deepEqual(result.documents[0].issues, []);
+    assert.equal(result.diagnostics.filter(({ kind }) => kind === "workspace-cleanup").length, 1);
     assert.equal(app.events.filter(([action]) => action === "appendPage").length, 1);
     assert.equal(app.commands.filter(([, operation]) => operation === "thumbnail").length, 1);
     assert.equal(result.documents[0].pages, 1);
@@ -53,7 +58,8 @@ test("workspace removal failure is diagnostic after a confirmed saved document",
     const {job}=(await fixture({removeWorkspace: new Error("denied")}));
     const result=(await runJob(job,[imageOf("/a/1.png")]));
     assert.equal(result.state,"complete");assert.equal(result.documents[0].state,"saved");
-    assert.equal(result.diagnostics[0].code,"cleanup");assert.deepEqual(result.diagnostics[0].diagnostic, { path: job.workspace, message: "denied" });
+    assert.equal(result.diagnostics[0].kind,"workspace-cleanup");
+    assert.deepEqual(result.diagnostics[0].problems, [{ path: job.workspace, message: "denied" }]);
 });
 
 test("owned cleanup records paths, while successful and empty removal remain harmless",async ()=>{
@@ -63,4 +69,24 @@ test("owned cleanup records paths, while successful and empty removal remain har
     const healthy = await fixture();
     removeOwned(healthy.job, "/absent");
     assert.deepEqual(healthy.job.cleanupIssues, []);
+});
+
+test("owned cleanup combines duplicate reports while keeping unrelated issues", async () => {
+    const { aggregateWorkspaceCleanup } = require("../../../src/application/owned-cleanup.js");
+    const { job } = await fixture();
+    const file = `${job.workspace}/input-0`;
+    const cleanup = { code: "cleanup", source: file, message: "Working file could not be removed." };
+    const external = { ...cleanup, source: "/another/workspace/input-0" };
+    const fault = { code: "fault", source: file, message: "Runtime failure." };
+    const documents = [{ issues: [cleanup, external] }];
+    const another = { ...cleanup, source: `${job.workspace}/input-1` };
+    const issues = [cleanup, fault, another];
+    job.progress.diagnostics.push(cleanup);
+    aggregateWorkspaceCleanup(job, documents, issues);
+    assert.deepEqual(documents[0].issues, [external]);
+    assert.deepEqual(issues, [fault]);
+    assert.deepEqual(job.progress.diagnostics, [{
+        kind: "workspace-cleanup", message: "Some workspace files could not be removed.",
+        problems: [{ path: file, message: cleanup.message }, { path: another.source, message: cleanup.message }]
+    }]);
 });
