@@ -273,6 +273,7 @@ async function workspaceStore(files, commands, windows) {
         reclaim: (recover) => reclaimWorkspaces(root, files, { commands, inspect, windows, recover, activateAdoption }),
         rememberClaim(path, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: path })); },
         rememberPublished(path) { writeJournal((record) => ({ ...record, published: path })); },
+        rememberDiscarded() { writeJournal((record) => ({ ...record, discarded: true })); },
         rememberStaging(area) { writeJournal((record) => rememberStaging(record, area)); },
         forgetStaging(area) { writeJournal((record) => forgetStaging(record, area)); },
         async writePdf(path, write) {

@@ -31,6 +31,7 @@ function validJournal(value, marker) {
         !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
         !(value.claim === null || absolute(value.claim)) ||
         (value.published !== undefined && !absolute(value.published)) ||
+        (value.discarded !== undefined && (value.discarded !== true || value.published !== undefined)) ||
         (value.recoveryClaim !== undefined && !absolute(value.recoveryClaim)) ||
         !Array.isArray(value.staging) || !value.staging.every(validStaging));
 }

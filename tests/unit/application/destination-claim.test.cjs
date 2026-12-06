@@ -231,3 +231,32 @@ test("a final refusal after denied staging preserves its cause and never retries
         assert.deepEqual(attempted, [target]);
     }
 });
+
+test("staging copy refusal falls back from the original and keeps failed staging cleanup in the receipt", async () => {
+    const { host, job } = crossDevice();
+    const target = "/card/out.pdf";
+    const issue = { code: "cleanup", stage: "cleanup", message: "Staging could not be removed." };
+    job.operations.copyBeside = () => null;
+    job.operations.closeStaging = () => [issue];
+    job.publication.exclusiveCreate = (from, to, { expected, checkpoint }) => {
+        assert.equal(from, STAGED);
+        assert.equal(to, target);
+        checkpoint();
+        host.files.set(to, expected);
+        return { state: "created", strategy: "exclusive-create", claimed: expected, actual: to };
+    };
+    const result = await publishPdf(job, STAGED, target);
+    assert.deepEqual(result.issues, [issue]);
+    assert.equal(result.path, target);
+    assert.deepEqual(result.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
+});
+
+test("staging copy refusal cannot authorize a claim from a changed original", async () => {
+    const { host, job } = crossDevice();
+    job.operations.copyBeside = () => {
+        host.files.set(STAGED, { identity: "substitute", size: 1024 });
+        return null;
+    };
+    job.publication.exclusiveCreate = () => assert.fail("A changed original must not be copied.");
+    await assert.rejects(() => publishPdf(job, STAGED, "/card/out.pdf"), ({ recovery }) => recovery === null);
+});

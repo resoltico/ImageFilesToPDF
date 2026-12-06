@@ -4,11 +4,12 @@ const { message, publicationFailureDetails } = require("../core/messages.js");
 const { requireOriginal } = require("./publication-name.js");
 const { releaseOwnedArtifact } = require("./workspace.js");
 const { verifyOriginalForCleanup } = require("./settling.js");
-const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
+const { ISSUE, issuesOf, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { IssueError, OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { recoveryDestination } = require("../core/artifacts.js");
 const { claimAvailable } = require("./destination.js");
 const { validatePdf } = require("./staging.js");
+const { INVALID_PDF } = require("../core/pdf-validation.js");
 
 // Remove the private staging copy and its directory after a settled claim.
 function clearAway(operations, outcome) {
@@ -77,13 +78,24 @@ async function keep(job, paths, outcome) {
     ] });
 }
 
-async function validateInterrupted(job, staged, pages) {
-    try { return await validatePdf(job, staged, pages); }
-    catch (error) {
-        if (isUserCanceled(error) || !(error instanceof OperationError) ||
-            failureIssues(error).some(({ code }) => code === "native-timeout")) { throw error; }
-        return null;
+async function inspectInterrupted(job, staged, pages) {
+    try {
+        const observed = job.publication.facts(staged);
+        if (observed.identity && observed.size === 0) { return { kind: "invalid" }; }
+        return { kind: "valid", verified: await validatePdf(job, staged, pages) };
+    } catch (error) {
+        if (!(error instanceof OperationError) || isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
+        if (error.evidence === INVALID_PDF) { return { kind: "invalid" }; }
+        return { kind: "deferred", diagnostic: { kind: "interrupted-validation-deferred", issues: issuesOf(error, "recovery") } };
     }
+}
+
+function discardCandidate(job, staged, diagnostics, retainJournal) {
+    const removed = job.operations.removeFile(staged);
+    if (removed.state === "failed") {
+        return { release: false, diagnostics: [...diagnostics, removed.issue] };
+    }
+    return { release: !retainJournal, diagnostics };
 }
 
 async function recoverInterrupted(job, workspace, journal) {
@@ -92,8 +104,14 @@ async function recoverInterrupted(job, workspace, journal) {
     const diagnostics = retainJournal ? [{ kind: "interrupted-staging-retained", issues: cleanup }] : [];
     if (journal.published) { return { release: !retainJournal, diagnostics }; }
     const staged = `${workspace}/${journal.file}`;
-    const verified = await validateInterrupted(job, staged, journal.pages);
-    if (!verified) { return { release: !retainJournal, diagnostics }; }
+    if (journal.discarded) { return discardCandidate(job, staged, diagnostics, retainJournal); }
+    const candidate = await inspectInterrupted(job, staged, journal.pages);
+    if (candidate.kind === "deferred") { return { release: false, diagnostics: [...diagnostics, candidate.diagnostic] }; }
+    if (candidate.kind === "invalid") {
+        job.storage.rememberDiscarded();
+        return discardCandidate(job, staged, diagnostics, retainJournal);
+    }
+    const { verified } = candidate;
     const artifacts = new Map([[staged, { path: staged, state: "validated", verified }]]);
     const adopted = { ...job, workspace, artifacts, cleanupIssues: [] };
     const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified }, retainJournal);

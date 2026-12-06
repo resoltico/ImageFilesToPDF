@@ -208,7 +208,7 @@ inputs read-only. The conversion engine makes no network requests. Windows
 may hydrate cloud placeholders through the registered provider during inspection.
 Writable FAT32 and exFAT destinations can save PDFs on the volume. When the
 filesystem lacks a usable atomic claim, the engine can write the verified PDF
-through an exclusively claimed final name, even if staging creation is refused. The new file can be
+through an exclusively claimed final name if staging creation or writing is refused. The new file can be
 visible while the copy is in progress.
 When a save fails, the engine attempts verified recovery in Downloads under the
 intended name. If that name is taken, the engine adds a number and shortens the
@@ -217,7 +217,9 @@ verified PDF can stay in the private workspace. Stop before a claim and
 unconfirmed publication can also keep private files. Completion shows the
 recovery location or explains what could not be confirmed. When a later
 conversion recovers an interrupted PDF, completion names any possible earlier
-public copy and reports staging entries that could not be safely removed. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
+public copy and reports staging entries that could not be safely removed. It
+discards a conclusively invalid private PDF and keeps a PDF it cannot verify for
+a later retry. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
 

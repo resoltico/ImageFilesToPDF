@@ -2,6 +2,7 @@
 const { message } = require("../core/messages.js");
 const { matchesArtifact } = require("../core/artifacts.js");
 const { IssueError, OperationError } = require("../core/errors.js");
+const { invalidPdf } = require("../core/pdf-validation.js");
 const { issuesOf } = require("../core/outcomes.js");
 
 /*
@@ -18,9 +19,7 @@ async function verifyEveryPageArrived(job, stagedPath, expected) {
     }
 
     if (found !== expected) {
-        throw new OperationError(
-            message("pdfPageCountMismatch", { found, expected })
-        );
+        throw invalidPdf("pdfPageCountMismatch", { found, expected });
     }
 }
 

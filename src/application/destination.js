@@ -14,6 +14,7 @@ async function copyBeside(job, { staged, expected }, area, checkpoint) {
     catch (error) { return { area: null, error }; }
     try {
         const held = await job.operations.copyBeside(staged, area.file, checkpoint);
+        if (!held) { return { area, unavailable: true }; }
         Object.assign(area, { fileIdentity: held.identity });
         const written = job.publication.facts(area.file);
         // An unmeasured or empty original matches nothing, whatever the copy reports.
@@ -38,6 +39,7 @@ async function destinationCopy(context, checkpoint) {
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: copied.error,
         candidate: copied.area ? { folder: copied.area.directory, identity: copied.identity, size: copied.size } : null });
     if (copied.error) { throw copied.error; }
+    if (copied.unavailable) { return false; }
     Object.assign(context, { from: area.file, claimed: { identity: copied.identity, size: facts.size } });
     return true;
 }

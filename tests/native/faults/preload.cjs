@@ -115,6 +115,34 @@ function denyDestinationStaging() {
     };
 }
 
+function denyStagingCopy(write) {
+    unsupportedRename();
+    fs.linkSync = () => { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); };
+    const { open } = fs.promises;
+    fs.promises.open = async (file, flags, ...options) => {
+        if (flags !== "wx" || basename(file) !== "ready.pdf" || !basename(dirname(file)).startsWith(".ImageFilesToPDF-")) {
+            return open(file, flags, ...options);
+        }
+        fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+        const failure = Object.assign(new Error("The staging file was denied."), { code: "EACCES" });
+        if (!write) { throw failure; }
+        const output = await open(file, flags, ...options);
+        output.write = () => { throw failure; };
+        return output;
+    };
+}
+
+function refuseOldStageInspection() {
+    const { lstatSync } = fs;
+    fs.lstatSync = (file, ...args) => {
+        if (file === process.env.IFTP_TEST_FINAL) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+            throw Object.assign(new Error("Injected old staging lookup I/O error."), { code: "EIO" });
+        }
+        return lstatSync(file, ...args);
+    };
+}
+
 function failStagingCleanup() {
     const { linkSync, rmdirSync } = fs;
     fs.linkSync = (from, to) => {
@@ -161,6 +189,9 @@ const FAULTS = {
     "crash-after-destination-staging": crashAfterDestinationStaging,
     "crash-after-stage-mkdir": stopAfterMkdir,
     "deny-destination-staging": denyDestinationStaging,
+    "deny-staging-open": () => denyStagingCopy(false),
+    "deny-staging-write": () => denyStagingCopy(true),
+    "refuse-old-stage-inspection": refuseOldStageInspection,
     "pause-adoption": pauseAdoption,
     "staging-cleanup-fails": failStagingCleanup,
     "refuse-destination": refuseDestination,

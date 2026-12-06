@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const { dirname } = require("../core/paths.js");
 const { message } = require("../core/messages.js");
 const { OperationError, isUserCanceled } = require("../core/errors.js");
-const { copyForPublication, identity, BIGINT } = require("./filesystem.js");
+const { copyForPublication } = require("./file-access.js");
+const { identity, BIGINT } = require("./filesystem.js");
 const { filesystemFailure } = require("./filesystem-failure.js");
 
 // eslint-disable-next-line no-bitwise -- These flags are independent.

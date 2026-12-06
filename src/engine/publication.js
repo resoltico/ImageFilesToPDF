@@ -1,14 +1,16 @@
 "use strict";
-const { message } = require("../core/messages.js");
+const { message, issueMessage } = require("../core/messages.js");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const { platform, umask } = require("node:process");
 const { OperationError } = require("../core/errors.js");
+const { nativePathProblem } = require("./paths.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
-const { issuesOf, ISSUE } = require("../core/outcomes.js");
+const { ISSUE } = require("../core/outcomes.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
 const { basename, dirname } = require("../core/paths.js");
-const { copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
+const { copyPrivate } = require("./file-access.js");
+const { pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
 const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
 const { exclusiveCreateClaim } = require("./exclusive-create.js");
 const DELIVERABLE_MODE = 0o666;
@@ -28,8 +30,7 @@ function facts(file) {
 }
 
 function cleanupIssue(error, path) {
-    const [issue] = issuesOf(error, "cleanup");
-    return { ...issue, code: ISSUE.cleanup, diagnostic: { path, message: error.message } };
+    return { ...issueMessage(ISSUE.cleanup, "cleanup", "stagingCleanupFailed"), diagnostic: { path, message: error.message } };
 }
 
 const MAC_RENAME_ERRORS = {
@@ -181,9 +182,10 @@ function destinationOperations(files, mac, windows) {
         return true;
     }
 
-    function closeStaging(area) {
+    function closeStaging(area, allowMissing = false) {
         try {
-            const stat = fs.lstatSync(area.directory, BIGINT);
+            const stat = fs.lstatSync(area.directory, { ...BIGINT, throwIfNoEntry: !allowMissing });
+            if (!stat) { return []; }
             if (stat.isDirectory() && area.owned && area.owned === identity(stat)) {
                 const file = fs.lstatSync(area.file, { ...BIGINT, throwIfNoEntry: false });
                 if (file && area.fileIdentity && identity(file) !== area.fileIdentity) {
@@ -194,17 +196,15 @@ function destinationOperations(files, mac, windows) {
                 return [];
             }
             throw new OperationError(message("stagingDirectoryOwnershipLost"));
-        } catch (error) { return [cleanupIssue(error, area.directory)]; }
+        } catch (error) {
+            if (!(error instanceof OperationError) && !nativePathProblem(error) && !filesystemFailure(error) &&
+                !["EBUSY", "ENOTEMPTY", "EEXIST"].includes(error?.code)) { throw error; }
+            return [cleanupIssue(error, area.directory)];
+        }
     }
 
     function recoverStaging(area) {
-        try {
-            if (!occupant(area.directory)) { return []; }
-            return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
-        } catch (error) {
-            if (!filesystemFailure(error)) { throw error; }
-            return [cleanupIssue(error, area.directory)];
-        }
+        return closeStaging({ ...area, file: `${area.directory}/ready.pdf` }, true);
     }
 
     const exclusiveRename = windows ? windowsClaim(windows, files.directoryIdentity, facts, (file, directory, held) => {

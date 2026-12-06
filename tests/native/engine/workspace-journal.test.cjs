@@ -25,7 +25,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     for (const change of [
         null, { version: 2 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
-        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { recoveryClaim: "relative.pdf" }, { staging: undefined }, { staging: [null] },
+        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published: valid.intended }, { staging: undefined }, { staging: [null] },
         { staging: [{ directory: "relative", owned: "1:50" }] },
         { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50" }] },
         { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] }
@@ -35,7 +35,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     }
     fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
     assert.throws(() => readJournal(directory), /recovery record/u);
-    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, staging: [{ ...staging, fileIdentity: "1:51" }] };
+    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));
@@ -86,13 +86,14 @@ test("unavailable staging observations report cleanup without concealing an unex
     const { operations } = destinationOperations(localFilesystem());
     const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
     const { lstatSync } = fs;
-    let fault = Object.assign(new Error("Cannot read the staging entry."), { code: "EACCES" });
+    let fault = Object.assign(new Error("Cannot read the staging entry."), { code: "EIO" });
     context.mock.method(fs, "lstatSync", (file, ...args) => {
         if (file === area.directory) { throw fault; }
         return lstatSync(file, ...args);
     });
     const [issue] = operations.recoverStaging(area);
     assert.equal(issue.code, "cleanup");
+    assert.equal(issue.message, "A staging entry could not be safely removed.");
     assert.deepEqual(issue.diagnostic, { path: area.directory, message: "Cannot read the staging entry." });
     fault = new TypeError("Invalid filesystem call.");
     assert.throws(() => operations.recoverStaging(area), fault);

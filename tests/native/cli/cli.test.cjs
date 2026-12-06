@@ -46,9 +46,8 @@ async function refusal(file, status, options) {
 }
 
 const fallbackFault = process.platform === "linux" ? "link-unsupported" : "exclusive-rename-unsupported";
-for (const stageDenied of [false, true]) {
-    test(stageDenied ? "exclusive create publishes when the destination refuses staging" :
-        "exclusive create publishes after the native atomic claims report unsupported", async (context) => {
+for (const fault of [fallbackFault, "deny-destination-staging", "deny-staging-open", "deny-staging-write"]) {
+    test(`exclusive create publishes after ${fault}`, async (context) => {
         const { folder, file } = requestFile(context);
         const home = path.join(folder, "home");
         const local = path.join(home, "local");
@@ -67,7 +66,7 @@ for (const stageDenied of [false, true]) {
         const witness = path.join(folder, "staging-witness");
         const result = await run(["machine", "convert", "--request", file], {
             entry: process.env.IFTP_TEST_CLI ?? CLI,
-            fault: stageDenied ? "deny-destination-staging" : fallbackFault,
+            fault,
             env: { HOME: home, USERPROFILE: home, LOCALAPPDATA: local, XDG_DATA_HOME: local, XDG_STATE_HOME: local, XDG_CONFIG_HOME: local, IFTP_TEST_WITNESS: witness }, timeout: 60000
         });
         assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -80,7 +79,7 @@ for (const stageDenied of [false, true]) {
         assert.equal(fs.readFileSync(occupied, "utf8"), "preexisting file");
         assert.deepEqual(fs.readdirSync(output).sort(), ["photo 2.pdf", "photo.pdf"]);
         execFileSync("qpdf", ["--check", document.output], { stdio: "pipe" });
-        assert.equal(fs.existsSync(witness), stageDenied);
+        assert.equal(fs.existsSync(witness), fault !== fallbackFault);
     });
 }
 

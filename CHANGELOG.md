@@ -23,9 +23,10 @@
 - Overlapping folder selections save beside the outermost selected folder that finds the image, including when operands use different directory spellings.
 - JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
-- Save PDFs on writable FAT32 and exFAT volumes, including when a staging directory is refused. Plans distinguish read-only volumes from permission failures.
+- Save PDFs on writable FAT32 and exFAT volumes, including when staging creation or writing is refused. Plans distinguish read-only volumes from permission failures.
 - Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers. Stop before a claim keeps a private PDF. Late Stop keeps the Finder receipt.
-- Recover revalidated PDFs from interrupted runs even when staging cleanup remains unresolved. Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
+- Recover verified PDFs despite unresolved staging cleanup. Discard conclusively invalid PDFs and retain candidates after operational verification failures.
+- Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.

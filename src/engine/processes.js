@@ -183,10 +183,12 @@ function commandOutput(result, argv, label, readOnly = false) {
     const detail = result.error || result.stderr || result.stdout || String(result.signal ?? result.status);
     const ErrorKind = result.settlement === "uncertain" && !readOnly ? IssueError : OperationError;
     const timeout = result.cause === "timeout";
+    const exited = !result.error && result.settlement === "settled" && Number.isInteger(result.status);
     const text = wording(timeout ? "nativeCommandTimedOut" : "nativeCommandFailedForOperation", { label });
     throw new ErrorKind(text, { command: JSON.stringify(argv), params: { label },
         ...(timeout ? { issues: [{ code: "native-timeout", message: text }] } : {}),
-        diagnostic: { message: detail.trim(), ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
+        diagnostic: { message: detail.trim(), ...(exited ? { status: result.status } : {}),
+            ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
 }
 
 module.exports = { commandSession, commandOutput };

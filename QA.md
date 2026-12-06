@@ -373,7 +373,9 @@ exclusively, retry validation, and remove recorded staging directories by
 identity. Native controls cancel before dispatch and kill the engine after
 destination staging opens, including before its identity is recorded. Tests verify
 that an unverified stage remains intact, a valid PDF reaches Downloads once, and
-cleanup status is reported. Recovery tests distinguish one adopter from
+cleanup status is reported, including after a staging lookup I/O error. Tests
+check that a conclusively invalid PDF is discarded once and that a valid PDF
+is retained after an operational validator failure. Recovery tests distinguish one adopter from
 concurrent conversions and verify that each retained PDF has its own record. Native tests verify recovery after a late
 exact-file collision with free and occupied at-limit Downloads names, including
 a multibyte boundary. The engine keeps verified private work when Downloads is absent.
@@ -382,7 +384,7 @@ Linux first tries an exclusive hard link. macOS and Windows can also use
 exclusive rename from an owned staging copy. If the atomic primitives report
 unsupported, the engine writes through an exclusive-create file handle and
 verifies the resulting name and file. Native fault injection exercises that
-route on all three platforms, including a refused staging mkdir. The macOS card
+route on all three platforms, including refused staging creation, file open and file write. The macOS card
 tests require publication on real
 FAT32 and exFAT volumes, including when FSKit declines both atomic primitives.
 Windows also tests both filesystems through its no-replace same-volume move.

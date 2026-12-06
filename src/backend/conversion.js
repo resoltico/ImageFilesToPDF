@@ -3,7 +3,7 @@ const { rgbOf } = require("../core/color.js");
 const { message } = require("../core/messages.js");
 const { imageInspection } = require("./image-inspection.js");
 const { buildThumbnailArgv, buildFlattenArgv, buildDecodeArgv, hasAlphaBand, SOURCE_VIPS_ENV, renderingBudget } = require("./commands.js");
-const { buildPdfcpuInfoArgv, readPageCountFrom, buildPdfcpuValidateArgv } = require("./pdfcpu.js");
+const { buildPdfcpuInfoArgv, readPageCountFrom, buildPdfcpuValidateArgv, checkPdfcpu } = require("./pdfcpu.js");
 
 const { OperationError, diagnosticText, commandOf } = require("../core/errors.js");
 const { decodingDamage } = require("./metadata.js");
@@ -110,11 +110,11 @@ function conversionOperations(operations, tools) {
             { readOnly: true, sourceInput: true, timeoutMs: renderingBudget(source) }),
         prepareImage: (input) => normalizeImage(operations, tools, input),
         async pageCount(path) {
-            return readPageCountFrom(await operations.run(buildPdfcpuInfoArgv(tools.pdfcpu, toolPath(path)), message("operationCountingPages"),
-                { readOnly: true, timeoutMs: PDFCPU_BUDGET_MS }));
+            return readPageCountFrom(await checkPdfcpu(operations, buildPdfcpuInfoArgv(tools.pdfcpu, toolPath(path)),
+                message("operationCountingPages"), PDFCPU_BUDGET_MS));
         },
-        validate: (path) => operations.run(buildPdfcpuValidateArgv(tools.pdfcpu, toolPath(path)), message("operationValidatingPdf"),
-            { readOnly: true, timeoutMs: PDFCPU_BUDGET_MS })
+        validate: (path) => checkPdfcpu(operations, buildPdfcpuValidateArgv(tools.pdfcpu, toolPath(path)),
+            message("operationValidatingPdf"), PDFCPU_BUDGET_MS)
     };
 }
 module.exports = { conversionOperations };
