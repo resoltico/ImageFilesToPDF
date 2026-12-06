@@ -53,3 +53,12 @@ test("setup wording distinguishes each cause and names the version only when a r
     const explicit = setupToolProblem("override-invalid", "vips", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: "rel/vips" }, { cause: "not-executable" });
     assert.equal(explicit.message, 'IMAGE_FILES_TO_PDF_VIPS="rel/vips" did not select a usable executable for vips. vips cannot be run as an executable.');
 });
+
+test("installation guidance applies only to a missing or below-floor tool found automatically", () => {
+    const old = { cause: "too-old", found: "8.16.0", minimum: "8.16.1" };
+    const automatic = setupToolProblem("tool-unusable", "vips", undefined, old);
+    assert.deepEqual(setupFailure([automatic], "darwin").issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
+    const explicit = setupToolProblem("tool-unusable", "vips", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: "/old/vips" }, old);
+    const chosen = setupToolProblem("tool-missing", "vips", { path: "/missing/vips" }, { cause: "missing" });
+    assert.deepEqual(setupFailure([explicit, chosen], "darwin").issues, [explicit, chosen]);
+});

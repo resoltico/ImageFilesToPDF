@@ -151,6 +151,7 @@ test("a protocol refusal preserves completed PDFs and removes cancellation recor
     const native = Promise.withResolvers();
     const canceled = { code: "canceled", stage: "preparation", params: {}, message: "Stopped." };
     const otherIssue = { code: "protocol", stage: "transport", params: {}, message: "Earlier transport issue." };
+    const cleanup = { code: "cleanup", stage: "cleanup", params: {}, message: "An earlier cleanup failed." };
     const documents = [saved, { sources: ["/fixture/other.png"], target: { kind: "automatic", path: "/fixture/other.pdf" },
         state: "canceled", pages: 0, embeddedSourceMetadata: 0, issues: [canceled] }];
     const pipe = connect(async (request, commands, { session }) => {
@@ -160,7 +161,7 @@ test("a protocol refusal preserves completed PDFs and removes cancellation recor
         session.sink.report({ done: 0, images: 1, phase: "progressPreparing" });
         await native.promise;
         assert.throws(() => commands.checkpoint(), UserCanceled);
-        return { ...runOutcome(documents, [], [canceled, otherIssue]), destination: besideSources(), settings: DEFAULT_SETTINGS,
+        return { ...runOutcome(documents, [], [canceled, otherIssue, cleanup]), destination: besideSources(), settings: DEFAULT_SETTINGS,
             duplicates: [], skipped: [] };
     });
     await pipe.next("hello");
@@ -176,7 +177,7 @@ test("a protocol refusal preserves completed PDFs and removes cancellation recor
     native.resolve();
     const { receipt } = await pipe.next("outcome");
     assert.equal(receipt.state, "incomplete");
-    assert.deepEqual(receipt.issues.map(({ code }) => code), ["protocol"]);
+    assert.deepEqual(receipt.issues.map(({ code }) => code), ["cleanup", "protocol"]);
     assert.deepEqual(receipt.documents.map(({ state, output, issues }) => [state, output, issues]), [
         ["saved", "/fixture/photo.pdf", []], ["failed", undefined, []]
     ]);

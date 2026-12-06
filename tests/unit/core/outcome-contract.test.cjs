@@ -123,3 +123,11 @@ test("document stages classify their own failures and retain independent issue k
     assert.equal(hasFatalIssue([workspace]), true);
     assert.equal(hasFatalIssue([validation]), false);
 });
+
+test("only an incomplete receipt with the client-protocol issue declares the paired exit status", () => {
+    const { isClientProtocolRefusal } = require("../../../src/core/outcomes.js");
+    const issue = { code: "protocol", messageId: "clientProtocolRefused" };
+    assert.equal(isClientProtocolRefusal({ state: "incomplete", issues: [issue] }), true);
+    assert.equal(isClientProtocolRefusal({ state: "canceled", issues: [issue] }), false);
+    assert.equal(isClientProtocolRefusal({ state: "incomplete", issues: [{ ...issue, code: "fault" }] }), false);
+});

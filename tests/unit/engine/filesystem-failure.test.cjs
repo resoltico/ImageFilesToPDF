@@ -2,7 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { classifyPublicationError, filesystemFailure, setupEnvironmentError } = require("../../../src/engine/filesystem-failure.js");
+const loaded = {};
+test.before(() => { Object.assign(loaded, require("../../../src/engine/filesystem-failure.js")); });
 
 test("filesystem failures classify by system code with product wording and native diagnostics", () => {
     const cases = [
@@ -19,8 +20,8 @@ test("filesystem failures classify by system code with product wording and nativ
     ];
     for (const [code, filesystem, wording] of cases) {
         const error = Object.assign(new Error("Native text for diagnostics."), { code });
-        assert.equal(filesystemFailure(error), filesystem);
-        const adapted = classifyPublicationError(error);
+        assert.equal(loaded.filesystemFailure(error), filesystem);
+        const adapted = loaded.classifyPublicationError(error);
         assert.equal(adapted.message, wording);
         assert.equal(adapted.cause, error);
         const [{ diagnostic, code: kind, stage, params }] = adapted.issues;
@@ -34,10 +35,10 @@ test("filesystem failures classify by system code with product wording and nativ
 test("unknown tool failures keep their original error", () => {
     for (const code of [undefined, "EIO", "toString"]) {
         const error = Object.assign(new Error("Unexpected native fault."), { code });
-        assert.equal(filesystemFailure(error), undefined);
-        assert.equal(classifyPublicationError(error), error);
+        assert.equal(loaded.filesystemFailure(error), undefined);
+        assert.equal(loaded.classifyPublicationError(error), error);
     }
-    assert.equal(filesystemFailure(undefined), undefined);
+    assert.equal(loaded.filesystemFailure(undefined), undefined);
 });
 
 test("setup directory failures name the selected variable and keep native details separate", () => {
@@ -51,7 +52,7 @@ test("setup directory failures name the selected variable and keep native detail
         ["EIO", undefined, "The directory for TMPDIR could not be used"]
     ]) {
         const error = Object.assign(new Error("Native setup error."), { code });
-        const failure = setupEnvironmentError(error, "TMPDIR", path);
+        const failure = loaded.setupEnvironmentError(error, "TMPDIR", path);
         const [issue] = failure.issues;
         assert.equal(failure.cause, error);
         assert.equal(failure.message, `${wording}: ${path}.`);
