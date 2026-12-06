@@ -365,9 +365,24 @@ test("an absent HOME is a setup-directory failure with only native diagnostics",
     });
 });
 
-test("automatic tool discovery reports a file it cannot execute", (context) => {
+test("automatic tool discovery reports a file it cannot execute", async (context) => {
     const area = folder(context);
     const filename = WINDOWS ? "vipsheader.exe" : "vipsheader";
     fs.mkdirSync(path.join(area, filename));
-    assert.deepEqual(locate("vipsheader", [area], {}), { file: null, cause: "not-executable" });
+    const key = WINDOWS ? Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH" : "PATH";
+    environment(context, { [key]: area, IMAGE_FILES_TO_PDF_VIPSHEADER: undefined });
+    const commands = { checkpoint: () => undefined, request() { assert.fail("An unusable candidate must never launch."); } };
+    await assert.rejects(checkTools(commands, undefined, "inspection"), ({ issues: [issue] }) => {
+        assert.deepEqual(issue.params, { name: "vipsheader", cause: "not-executable" });
+        assert.equal(issue.message, "vipsheader cannot be run as an executable.");
+        return true;
+    });
+});
+
+test("workspace storage can use the platform home when HOME is absent", { skip: WINDOWS }, (context) => {
+    const root = folder(context);
+    context.mock.method(os, "homedir", () => root);
+    environment(context, { HOME: undefined, XDG_STATE_HOME: undefined });
+    const location = locations(localFilesystem(null, null), null);
+    assert.deepEqual([location.variable, location.value], ["HOME", root]);
 });

@@ -65,6 +65,16 @@ test("the CLI refuses nonlocal request and settings URLs in their respective tra
     assert.equal(human.stderr, `In settings file ${url}: The JSON file must use a local path or file URL with verifiable directory components.\n`);
 });
 
+test("file URL qualifiers are refused before opening a JSON request", (context) => {
+    const { cwd, run } = fixture(context);
+    const url = pathToFileURL(path.join(cwd, "request.json")).href;
+    for (const suffix of ["?query", "#fragment"]) {
+        const result = run(["machine", "plan", "--request", url + suffix]);
+        machineRefusal(result, "request-path", "request");
+        assert.equal(JSON.parse(result.stdout).issues[0].message, "A file URL cannot include a query or a fragment.");
+    }
+});
+
 test("a missing settings file refuses conversion and names the file", (context) => {
     const { run } = fixture(context);
     const result = run(["convert", "--output", "result.pdf", "--settings", "absent.json", "source.png"]);

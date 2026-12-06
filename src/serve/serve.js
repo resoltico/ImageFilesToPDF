@@ -43,7 +43,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
     let fault = null;
     let finishing = false;
     let receipt = null;
-    const inputFailed = (error) => { if (!finishing) { fault ??= error; } };
+    const inputFailed = (error) => { if (!finishing) { fault = error; } };
     const incoming = relayClient(queue, read, inputFailed).catch(inputFailed);
     try {
         const session = interactions((event) => {

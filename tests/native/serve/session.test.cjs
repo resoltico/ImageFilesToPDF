@@ -125,6 +125,8 @@ test("Stop during the run ends it with what was done", async (context) => {
 test("malformed opening messages each return one protocol issue", async () => {
     const cases = [
         [{ type: "continue" }],
+        ["{\n"],
+        [{ type: "start", inputItems: null, toolPaths: {} }],
         [Buffer.from([0xff, 0x0a])],
         [Buffer.from([0xe2, 0x82]), null],
         ['{"type":"start","inputItems":[],"toolPaths":{}}', null]
