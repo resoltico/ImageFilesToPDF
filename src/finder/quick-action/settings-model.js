@@ -9,7 +9,7 @@ const { displayPath } = require("../../core/display-path.js");
 function controlFor(field, locale) {
     const rule = EFFECTIVE_SETTINGS[field];
     const range = rule.kind === "integer" ? message(rule.unit ? "settingsRangeWithUnit" : "settingsRange", rule, undefined, locale) : "";
-    const hint = rule.kind === "integer" && rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : rule.formHint ?? range;
+    const hint = rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : rule.formHint ?? range;
     return { field, label: `${rule.name}:`, prompt: range ? `${rule.name} (${range}):` : `${rule.name}:`, defaultValue: rule.default,
         defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint,
         get choices() {

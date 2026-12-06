@@ -20,7 +20,7 @@ function settingsHelp(locale) {
         const range = { minimum: String(rule.minimum), maximum: String(rule.maximum) };
         const values = rule.kind === "integer" ? wording("settingsRange", range, undefined, locale) : { color: "RRGGBB or #RRGGBB", choice: choices }[rule.kind];
         const defaultValue = DEFAULT_SETTINGS[field];
-        return wording("cliSettingHelp", { flag, values, defaultValue, hint: rule.kind === "integer" && rule.description ? ` · ${rule.description}` : "" });
+        return wording("cliSettingHelp", { flag, values, defaultValue, hint: rule.description ? ` · ${rule.description}` : "" });
     }).join("\n");
 }
 

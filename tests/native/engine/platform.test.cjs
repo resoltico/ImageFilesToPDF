@@ -14,6 +14,7 @@ const { message } = require("../../../src/core/messages.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { checkTools } = require("../../../src/engine/tools.js");
+const { setupRefusal } = require("./setup-refusal.cjs");
 
 const WINDOWS = process.platform === "win32";
 const TOOLS = require.resolve("../../../src/engine/tools.js");
@@ -343,11 +344,8 @@ test("a denied parent inspection is reported, and a private-looking root with a 
         return files.checked(file);
     } }, null, null), (error) => {
         assert.equal(error.cause, denied);
-        const [issue] = error.issues;
-        const variable = process.platform === "linux" ? "XDG_STATE_HOME" : "HOME";
-        assert.deepEqual(issue.params, { variable, path: process.env[variable], filesystem: "denied" });
-        assert.equal(issue.diagnostic.message, "denied parent inspection");
-        return true;
+        assert.equal(error.issues[0].diagnostic.message, "denied parent inspection");
+        return setupRefusal("denied", "EACCES")(error);
     });
 
     await assert.rejects(workspaceStore({ checked: (file) => {

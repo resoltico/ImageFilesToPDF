@@ -23,6 +23,15 @@ test("destination validation identifies the exact field that cannot be accepted"
     }
 });
 
+test("a missing or non-text timestamp cannot enter the Finder destination draft", () => {
+    const { validDestination } = require("../../../src/core/conversion-request.js");
+    const destination = { kind: "beside-sources", mode: "combined" };
+    assert.equal(validDestination(destination, true), true);
+    for (const timestamp of [null, 41, ""]) {
+        assert.equal(validDestination({ ...destination, timestamp }, true), false);
+    }
+});
+
 test("a qualified file URL has its own destination path diagnosis", async () => {
     const { PathRefusal } = require("../../../src/core/path-refusal.js");
     const { resolvedDestination } = require("../../../src/core/conversion-request.js");
