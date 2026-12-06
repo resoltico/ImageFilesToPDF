@@ -8,7 +8,7 @@ const { copyForPublication, identity, BIGINT } = require("./filesystem.js");
 const { filesystemFailure } = require("./filesystem-failure.js");
 
 // eslint-disable-next-line no-bitwise -- These flags are independent.
-const CLAIM_FLAGS = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0);
+const CLAIM_FLAGS = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW;
 const DELIVERABLE_MODE = 0o666;
 
 function observed(file) { return fs.lstatSync(file, { ...BIGINT, throwIfNoEntry: false }); }
@@ -24,21 +24,18 @@ function failedClaim(error, owned, name) {
 async function cleanOwned(output, { path, unchanged }) {
     try {
         // FAT can assign a different file ID when the first data blocks are allocated.
-        const held = await output.stat(BIGINT);
-        const id = held.isFile() ? identity(held) : "";
+        if (!unchanged()) { return; }
+        const id = identity(await output.stat(BIGINT));
         const entry = observed(path);
-        if (unchanged() && id && entry?.isFile() && identity(entry) === id) { fs.unlinkSync(path); }
+        if (id && entry && identity(entry) === id) { fs.unlinkSync(path); }
     } finally { await output.close(); }
 }
 
-function verifiedCopy(claimed, size) {
-    if (claimed?.identity && claimed.size === size) { return claimed; }
-    throw new OperationError(message("publishedPdfIdentityUnverified"));
-}
-
-async function heldFacts(output) {
+async function verifiedCopy(output, size) {
     const stat = await output.stat(BIGINT);
-    return stat.isFile() ? { identity: identity(stat), size: Number(stat.size) } : null;
+    const claimed = { identity: identity(stat), size: Number(stat.size) };
+    if (claimed.identity && claimed.size === size) { return claimed; }
+    throw new OperationError(message("publishedPdfIdentityUnverified"));
 }
 
 function exclusiveCreateClaim(directoryIdentity, actualPath) {
@@ -56,7 +53,7 @@ function exclusiveCreateClaim(directoryIdentity, actualPath) {
             output = await fs.promises.open(to, CLAIM_FLAGS, DELIVERABLE_MODE);
             if (!unchanged()) { throw new OperationError(message("publishedPdfIdentityUnverified")); }
             await copyForPublication(from, output, expected, checkpoint);
-            const claimed = verifiedCopy(await heldFacts(output), expected.size);
+            const claimed = await verifiedCopy(output, expected.size);
             actual = actualPath(to, claimed, directory);
             await output.close();
             return { state: "created", strategy: "exclusive-create", claimed, actual };

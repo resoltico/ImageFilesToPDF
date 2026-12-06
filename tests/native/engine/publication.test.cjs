@@ -334,7 +334,7 @@ test("a Windows claim keeps its failed close as independent uncertainty", async 
     const result = await claim(() => Promise.resolve(refusal));
     close.mock.restore();
     assert.deepEqual(result, { state: "unknown", diagnostic: {
-        previous: { state: "denied", diagnostic: refusal }, message: "Handle close failed."
+        previous: { state: "denied", filesystem: "denied", diagnostic: refusal }, message: "Handle close failed."
     } });
 });
 

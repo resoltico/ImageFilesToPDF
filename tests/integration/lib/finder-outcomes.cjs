@@ -69,7 +69,7 @@ function verifyExactPreview(invoke, probe, fixture) {
     assert.deepEqual(issues, []);
     assert.equal(plan.settings.imageMetadata, "strip");
     assert.equal(plan.destination.kind, "file");
-    assert.deepEqual(plan.documents[0].target, { kind: "exact-file", path: exactDestination, occupancy: "available" });
+    assert.deepEqual(plan.documents[0].target, { kind: "exact-file", path: exactDestination, occupancy: "available", claimHint: "unknown" });
     assert.equal(engineReceipt.documents[0].output, exactDestination);
     assert.deepEqual(plan.documents[0].sources, engineReceipt.documents[0].sources);
     assert.deepEqual(fs.readdirSync(fixture.photos), before);
