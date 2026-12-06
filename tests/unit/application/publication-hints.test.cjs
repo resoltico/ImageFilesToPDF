@@ -29,3 +29,14 @@ test("a read-only plan queries a publication hint once per target folder", async
     assert.match(reportSections(await invoke(), { operation: "plan" })[0].text, /The available claim strategy will be checked/u);
     assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
 });
+
+test("conversion leaves publication strategy selection to the actual save", async () => {
+    const { app, caps, operations } = exactFixture();
+    caps.destinationNames.claimHint = () => assert.fail("Conversion must choose the strategy at the actual claim.");
+    const result = await run(app, {
+        operation: "convert", settings, inputItems: ["/page2.png"],
+        destination: { kind: "file", path: "/output/exact.pdf" }
+    }, { capabilities: caps, operations, interaction: { kind: "unattended" } });
+    assert.equal(result.state, "complete");
+    assert.equal(result.documents[0].output, "/output/exact.pdf");
+});

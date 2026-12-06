@@ -68,3 +68,22 @@ test("a named pipe cannot act as a destination folder", { skip: process.platform
     const { destinationNames } = destinationOperations(localFilesystem());
     assert.throws(() => destinationNames.inspectParent(pipe), { problem: "not-a-folder" });
 });
+
+test("failure to create a staging directory reports the filesystem cause without a native path in the message", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(`${base}/output.pdf`);
+    const { mkdirSync } = fs;
+    const fault = Object.assign(new Error(`Native ENOSPC for ${area.directory}`), { code: "ENOSPC" });
+    context.mock.method(fs, "mkdirSync", (directory, options) => {
+        if (directory === area.directory) { throw fault; }
+        return mkdirSync(directory, options);
+    });
+    assert.throws(() => operations.openStaging(area), (error) => {
+        assert.equal(error.message, "The destination volume has insufficient free space.");
+        assert.deepEqual(error.issues[0].diagnostic, { code: "ENOSPC", message: fault.message });
+        return true;
+    });
+    assert.equal(fs.existsSync(area.directory), false);
+});

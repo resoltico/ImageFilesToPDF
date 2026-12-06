@@ -25,7 +25,18 @@ test("the macOS helper refuses existing names and renames a private file to a fr
     } finally { await helper.close(); }
 });
 
-test("a malformed rename reply poisons the native helper instead of acknowledging a claim", async (context) => {
+test("the macOS helper reports an unavailable volume type without creating a path", { skip: process.platform !== "darwin" }, async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-mount-type-"));
+    const directory = path.join(scratch.path, "missing");
+    const helper = darwinHelper();
+    try {
+        assert.match(await helper.request({ type: "filesystem", path: scratch.path }), /.+/u);
+        assert.equal(await helper.request({ type: "filesystem", path: directory }), null);
+        assert.equal(fs.existsSync(directory), false);
+    } finally { await helper.close(); }
+});
+
+test("a malformed native reply poisons the helper instead of acknowledging a request", async (context) => {
     const { helperSession } = transport;
     let response = null;
     const script = 'process.stdin.once("data", () => { process.stdout.write(process.argv[1] + "\\n"); });';
@@ -41,7 +52,8 @@ test("a malformed rename reply poisons the native helper instead of acknowledgin
         [rename, { status: -1, errno: "45" }],
         [rename, { status: 1, errno: 0 }],
         [rename, null],
-        [packages, []]
+        [packages, []],
+        [{ type: "filesystem", path: "/" }, { filesystem: "not a native string" }]
     ]) {
         response = invalid;
         const helper = start();
