@@ -7,29 +7,39 @@ const { SUPPORTED_FORMATS, supportedFormatList } = require("./formats.js");
 const FIRST_TURNED = 5;
 const LAST_ORIENTATION = 8;
 
+const SOURCE_MESSAGES = Object.freeze({
+    unreadable: "sourcePermissionDenied",
+    empty: "sourceEmpty",
+    unexaminable: "sourceUnexaminable",
+    "native-timeout": "sourceInspectionTimedOut",
+    "not-an-image": "sourceUnsupportedContent",
+    "unsupported-content": "sourceUnsupportedContent",
+    "multiple-images": "sourceImageSequence",
+    damaged: "sourceDamaged",
+    "unsupported-jpeg-coding": "sourceUnsupportedJpegCoding",
+    changed: "sourceChanged",
+    missing: "sourceMissingAfterSelection",
+    unknown: "sourceInspectionUnknown",
+    "jpeg-header-budget": "sourceJpegHeaderBudget",
+    "jpeg-scan-budget": "sourceJpegScanBudget",
+    "jpeg-fill-budget": "sourceJpegFillBudget",
+    "webp-chunk-budget": "sourceWebpChunkBudget",
+    "heif-box-budget": "sourceHeifBoxBudget",
+    "png-chunk-budget": "sourcePngChunkBudget",
+    "source-budget": "sourceDecodeBudget"
+});
+
+const SOURCE_REFUSAL_CODES = Object.freeze(Object.keys(SOURCE_MESSAGES));
+
 function sourceIssue(code, facts = {}, diagnostic = null) {
-    const messages = {
-        unreadable: facts.unavailable ? "sourceUnavailable" : "sourcePermissionDenied",
-        empty: "sourceEmpty",
-        unexaminable: "sourceUnexaminable",
-        "native-timeout": "sourceInspectionTimedOut",
-        "not-an-image": "sourceUnsupportedContent",
-        "unsupported-content": "sourceUnsupportedContent",
-        "multiple-images": Number.isSafeInteger(facts.pages) && facts.pages > 1 ? "sourceMultipleImages" : "sourceImageSequence",
-        damaged: "sourceDamaged",
-        "jpeg-header-budget": "sourceJpegHeaderBudget",
-        "jpeg-scan-budget": "sourceJpegScanBudget",
-        "jpeg-fill-budget": "sourceJpegFillBudget",
-        "webp-chunk-budget": "sourceWebpChunkBudget",
-        "heif-box-budget": "sourceHeifBoxBudget",
-        "png-chunk-budget": "sourcePngChunkBudget",
-        "source-budget": "sourceDecodeBudget"
-    };
-    if (!Object.hasOwn(messages, code)) { throw new Error("Unknown source issue code."); }
+    let wording = SOURCE_MESSAGES[code];
+    if (code === "unreadable" && facts.unavailable) { wording = "sourceUnavailable"; }
+    if (code === "multiple-images" && Number.isSafeInteger(facts.pages) && facts.pages > 1) { wording = "sourceMultipleImages"; }
+    if (!Object.hasOwn(SOURCE_MESSAGES, code)) { throw new Error("Unknown source issue code."); }
     const params = { ...code === "multiple-images" ? { pages: facts.pages } : {},
-        ...messages[code] === "sourceUnsupportedContent" ? { formats: supportedFormatList() } : {},
+        ...wording === "sourceUnsupportedContent" ? { formats: supportedFormatList() } : {},
         ...Object.hasOwn(INSPECTION_BUDGETS, code) ? { limit: INSPECTION_BUDGETS[code] } : {} };
-    return { ...issueMessage(code, "inspection", messages[code], params), ...(diagnostic ? { diagnostic } : {}) };
+    return { ...issueMessage(code, "inspection", wording, params), ...(diagnostic ? { diagnostic } : {}) };
 }
 
 function sourceFileIssue(facts) {
@@ -74,6 +84,6 @@ function captureIssue(path, diagnostic) {
 }
 
 function changedSourceIssue(path, diagnostic = null) {
-    return { source: path, ...issueMessage(ISSUE.operation, "capture", "sourceChanged"), ...(diagnostic ? { diagnostic } : {}) };
+    return { ...sourceIssue("changed", {}, diagnostic), source: path, stage: "capture" };
 }
-module.exports = { sourceIssue, sourceFileIssue, sourceIssues, orientedSize, sourceRefusal, matchesAdmission, captureIssue, changedSourceIssue };
+module.exports = { SOURCE_REFUSAL_CODES, sourceIssue, sourceFileIssue, sourceIssues, orientedSize, sourceRefusal, matchesAdmission, captureIssue, changedSourceIssue };

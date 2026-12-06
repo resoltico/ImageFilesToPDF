@@ -157,6 +157,14 @@ test("complete plan and conversion receipts exclude issues and rejected inputs",
     }
 });
 
+test("machine refusal codes include every declared reason and reject an undeclared one", () => {
+    const { REFUSAL_CODES } = require("../../../src/core/refusal-codes.js");
+    const refusal = { stage: "inspection", path: "/photo.jpg", name: "photo.jpg", reason: "Source refused." };
+    const envelope = { ...ENVELOPE, state: "incomplete", operation: "plan", plan: null };
+    assertReceipt({ ...envelope, rejected: REFUSAL_CODES.map((code) => ({ ...refusal, code })) });
+    assert.throws(() => assertReceipt({ ...envelope, rejected: [{ ...refusal, code: "undeclared" }] }));
+});
+
 test("each planned target has the policy declared by its destination", () => {
     for (const [destination, kind] of [
         [{ kind: "file", path: "/out/result.pdf" }, "exact-file"],

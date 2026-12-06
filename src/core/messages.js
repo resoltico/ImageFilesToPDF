@@ -1,5 +1,6 @@
 "use strict";
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
+const { INSPECTION_MESSAGES } = require("./inspection-messages.js");
 
 const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
 
@@ -270,7 +271,6 @@ const MESSAGES = Object.freeze({
     selectionUnexaminable: "This item could not be examined.",
     selectionEmptyFolder: "This folder contains no supported images.",
     sourcePermissionDenied: "This item cannot be read (permission denied).",
-    sourceUnexaminable: "This file could not be examined.",
     sourceEmpty: "This file is empty.",
     sourceUnsupportedContent: "This file's content is not a supported still image; use {formats}.",
     sourceMultipleImages: "This file contains {pages} images; only single images are supported.",
@@ -281,9 +281,8 @@ const MESSAGES = Object.freeze({
     sourceHeifBoxBudget: "The HEIF or AVIF structure exceeds the {limit}-box inspection limit.",
     sourcePngChunkBudget: "The PNG structure exceeds the {limit}-chunk inspection limit.",
     sourceDecodeBudget: "This image exceeds the 1 GiB decoded raster limit.",
-    sourceDamaged: "This image is damaged or incomplete.",
+    ...INSPECTION_MESSAGES,
     sourceCaptureFailed: "This file could not be copied for conversion.",
-    sourceChanged: "The source changed after selection; try again when it is stable.",
     settingsColor: "{subject} must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported.",
     settingsChoice: "{subject} must be one of: {choices}.",
     settingsInteger: "{subject} must be a whole number from {minimum} to {maximum}.",

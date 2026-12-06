@@ -50,6 +50,6 @@ test("a batch of header blocks is read in order or refused as ambiguous", () => 
 
 test("any failure text is classified into one of the three codes", () => {
     fc.assert(fc.property(fc.string({ unit: "binary" }), (text) => {
-        assert.ok(["not-an-image", "damaged", "unexaminable"].includes(headerFailureCode(text)));
+        assert.ok(["not-an-image", "damaged", "unknown"].includes(headerFailureCode(text)));
     }));
 });

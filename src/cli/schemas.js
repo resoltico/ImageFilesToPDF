@@ -1,5 +1,6 @@
 "use strict";
 
+const { REFUSAL_CODES } = require("../core/refusal-codes.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { DESTINATIONS } = require("../core/conversion-request.js");
@@ -59,7 +60,7 @@ const issue = record({
     code: text, stage: text, params: { type: "object", properties: { filesystem: { enum: Object.keys(FAILURES) } } }, message: text,
     field: text, source: text, diagnostic: {}
 }, ["code", "stage", "params", "message"]);
-const refusal = record({ code: text, stage: text, path: text, name: text, reason: text, diagnostic: {} },
+const refusal = record({ code: { enum: REFUSAL_CODES }, stage: text, path: text, name: text, reason: text, diagnostic: {} },
     ["code", "stage", "path", "name", "reason"]);
 const diagnostics = array({ type: "object" });
 const confirmedStates = Object.keys(DOCUMENT_OUTPUT);

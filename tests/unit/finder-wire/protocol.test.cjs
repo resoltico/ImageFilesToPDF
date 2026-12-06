@@ -117,6 +117,14 @@ test("outcomes and review contexts reject malformed nested records", () => {
     assert.throws(() => loaded.validateMessage("engine", { type: "settings-invalid", issues: [{}] }), /message fields are invalid/u);
 });
 
+test("Finder review accepts each declared refusal code and refuses an undeclared one", () => {
+    const { REFUSAL_CODES } = require("../../../src/core/refusal-codes.js");
+    const refusal = { stage: "inspection", path: "/photo.jpg", name: "photo.jpg", reason: "Source refused." };
+    const review = (rejected) => ({ type: "review", context: { ...context, rejected } });
+    assert.doesNotThrow(() => loaded.validateMessage("engine", review(REFUSAL_CODES.map((code) => ({ ...refusal, code })))));
+    assert.throws(() => loaded.validateMessage("engine", review([{ ...refusal, code: "undeclared" }])), /fields are invalid/u);
+});
+
 test("a line that is not JSON is refused in the catalog's words", () => {
     // Found by the fuzz gate: JSON.parse's own SyntaxError used to escape.
     const { message } = require("../../../src/core/messages.js");

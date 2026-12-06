@@ -3,7 +3,7 @@
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { JPEG_HEADER_RECORD_LIMIT, INSPECTION_BUDGETS } = require("../core/limits.js");
-const { pdfJpegFrameLength, pdfJpegFrame } = require("../core/raster-signatures.js");
+const { pdfJpegFrameLength, pdfJpegFrame, isJpegFrame, supportedJpegCoding } = require("../core/raster-signatures.js");
 const { jpegStreamEnd } = require("./jpeg-stream.js");
 
 /* eslint-disable no-magic-numbers -- These widths, tags and marker values are defined by the respective file formats. */
@@ -92,13 +92,20 @@ function indexedPictures(reader, bytes, { base, size, gainMap }) {
     return { kind: count > 1 ? "multiple" : "auxiliary", count, primaryEnd: pictures[0].length };
 }
 
+function jpegFrame(reader, offset, marker, length) {
+    if (length < 8) { return { kind: "malformed" }; }
+    const [depth] = read(reader, offset + 4, 1);
+    if (!supportedJpegCoding(marker, depth)) { return { kind: "unsupported-jpeg-coding" }; }
+    return pdfJpegFrame(read(reader, offset + 4, pdfJpegFrameLength(marker, length)));
+}
+
 function jpegSegment(reader, offset, marker, size) {
     if ([0, 0xd8, 0xd9].includes(marker)) { return null; }
     const length = view(read(reader, offset + WORD, WORD)).getUint16(0);
     const end = offset + WORD + length;
     if (length < WORD || end >= size) { return null; }
     const mpf = marker === 0xe2 && length >= 6 && tag(read(reader, offset + 4, 4)) === "MPF\0";
-    return { end, mpf, length };
+    return { end, mpf, frame: isJpegFrame(marker) ? jpegFrame(reader, offset, marker, length) : null };
 }
 
 async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame }) {
@@ -112,10 +119,9 @@ async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame }) 
         ...(end === limit ? {} : { primaryEnd: end }) };
 }
 
-function jpegPictures(reader, size, gainMap) {
+function jpegPictures(reader, size, { gainMap, beforeHeader }) {
     if (!startsJpeg(reader, 0, Math.min(size, WORD))) { return { kind: "malformed" }; }
-    let index = null;
-    let frame = null;
+    let frame = null, index = null;
     let offset = WORD;
     for (let marker = 0; marker < JPEG_HEADER_RECORD_LIMIT; marker += 1) {
         const pair = read(reader, offset, Math.min(size - offset, WORD));
@@ -125,12 +131,13 @@ function jpegPictures(reader, size, gainMap) {
             const segment = jpegSegment(reader, offset, pair[1], size);
             if (!segment) { return { kind: "malformed" }; }
             if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, index, frame }); }
-            const fields = pdfJpegFrameLength(pair[1], segment.length);
-            frame ??= fields ? pdfJpegFrame(read(reader, offset + 4, fields)) : null;
+            if (segment.frame?.kind) { return segment.frame; }
+            frame ??= segment.frame;
             if (segment.mpf) {
                 if (index) { return { kind: "ambiguous" }; }
                 const base = offset + 8;
-                index = indexedPictures(reader, read(reader, base, segment.end - base), { base, size, gainMap });
+                index = beforeHeader ? { kind: "header-required" }
+                    : indexedPictures(reader, read(reader, base, segment.end - base), { base, size, gainMap });
             }
             offset = segment.end;
         }
@@ -166,7 +173,7 @@ function webpPictures(reader, size, pages) {
         ? { kind: "still", count: 1 } : { kind: "ambiguous" };
 }
 
-function heifPictures(reader, size, pages) {
+function heifPictures(reader, size, { pages, beforeHeader }) {
     let fileType = false, metadata = false, offset = 0;
     for (let index = 0; index < INSPECTION_BUDGETS["heif-box-budget"] && offset < size; index += 1) {
         const header = read(reader, offset, 8);
@@ -180,19 +187,35 @@ function heifPictures(reader, size, pages) {
         offset += span;
     }
     if (offset < size) { return { kind: "budget", code: "heif-box-budget" }; }
+    if (beforeHeader) { return { kind: metadata && fileType ? "header-required" : "malformed" }; }
     if (!metadata || !fileType) { return { kind: "ambiguous" }; }
     if (!pages) { return { kind: "ambiguous" }; }
     return { kind: pages === 1 ? "still" : "multiple", count: pages };
 }
 
+function tiffHeader(reader, size) {
+    if (size < 14) { return { kind: "malformed" }; }
+    const header = view(read(reader, 0, Math.min(size, 16)));
+    const littleEndian = header.getUint8(0) === 0x49;
+    const big = header.getUint16(2, littleEndian) === 43;
+    if (big && size < 32) { return { kind: "malformed" }; }
+    const offset = big ? Number(header.getBigUint64(8, littleEndian)) : header.getUint32(4, littleEndian);
+    const headerBytes = big ? 16 : 8;
+    const directoryFields = big ? 16 : 6;
+    return { kind: offset >= headerBytes && offset <= size - directoryFields ? "header-required" : "malformed" };
+}
+
 /** Combine native format structure with the loader's independently reported picture count. */
-function pictureFacts(reader, size, { format, pages, gainMap }) {
+function pictureFacts(reader, size, { format, pages, gainMap, beforeHeader }) {
     if (!Number.isSafeInteger(size) || size < 0 || pages === 0) { return { kind: "malformed" }; }
-    if (format === "JPEG") { return jpegPictures(reader, size, gainMap); }
+    if (format === "JPEG") { return jpegPictures(reader, size, { gainMap, beforeHeader }); }
     if (format === "WebP") { return webpPictures(reader, size, pages); }
-    if (format === "HEIF") { return heifPictures(reader, size, pages); }
+    if (format === "HEIF") { return heifPictures(reader, size, { pages, beforeHeader }); }
     // TIFF's native loader supplies the directory count for this input.
-    if (format === "TIFF" && pages) { return { kind: pages === 1 ? "still" : "multiple", count: pages }; }
+    if (format === "TIFF") {
+        if (beforeHeader) { return tiffHeader(reader, size); }
+        if (pages) { return { kind: pages === 1 ? "still" : "multiple", count: pages }; }
+    }
     return { kind: "ambiguous" };
 }
 /* eslint-enable no-magic-numbers */

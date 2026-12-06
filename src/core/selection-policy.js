@@ -35,6 +35,7 @@ const SKIP_REASONS = Object.freeze({
     "recursion-disabled": "skipRecursionDisabled"
 });
 const DUPLICATE_KIND = Object.freeze({ folder: "folder", image: "image" });
+const SELECTION_REFUSAL_CODES = Object.freeze(Object.keys(SELECTION_REASONS));
 const SKIP_CODES = Object.freeze(Object.keys(SKIP_REASONS));
 
 function selectionEvidence() { return { duplicates: [], skipped: [], rejected: [] }; }
@@ -75,4 +76,4 @@ function selectionContext(selection) {
     };
 }
 
-module.exports = { selectionReason, selectionRefusal, selectionContext, SKIP_CODES, DUPLICATE_KIND, describeOmissions, selectionEvidence };
+module.exports = { selectionReason, selectionRefusal, selectionContext, SELECTION_REFUSAL_CODES, SKIP_CODES, DUPLICATE_KIND, describeOmissions, selectionEvidence };

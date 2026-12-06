@@ -15,7 +15,7 @@ const fc = require("fast-check");
 const { message } = require("../../../src/core/messages.js");
 const { validateSettings, SETTINGS_FIELDS } = require("../../../src/core/settings.js");
 const { searchDirectories } = require("../../../src/core/executable-search.js");
-const { hasRasterSignature, PNG_SIGNATURE, SIGNATURE_BYTES } = require("../../../src/core/raster-signatures.js");
+const { rasterFormat, PNG_SIGNATURE, SIGNATURE_BYTES } = require("../../../src/core/raster-signatures.js");
 const { readTimestamp, makeTimestamp } = require("../../../src/core/timestamps.js");
 const { normalizeColor } = require("../../../src/core/color.js");
 
@@ -46,8 +46,8 @@ test("system path files yield only unique absolute directories, in file order", 
 test("a file's leading bytes classify it, and a required signature means damage", () => {
     const bytes = fc.uint8Array({ maxLength: SIGNATURE_BYTES }).map((value) => [...value]);
     fc.assert(fc.property(bytes, (prefix) => {
-        assert.equal(typeof hasRasterSignature(prefix), "boolean");
-        assert.equal(hasRasterSignature([...PNG_SIGNATURE, ...prefix]), true);
+        assert.ok([null, "PNG", "JPEG", "TIFF", "WebP", "HEIF"].includes(rasterFormat(prefix)));
+        assert.equal(rasterFormat([...PNG_SIGNATURE, ...prefix]), "PNG");
     }));
 });
 

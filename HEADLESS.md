@@ -160,8 +160,11 @@ fields and wrong types. Each supplied layer must be valid before precedence appl
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
 
 Animated PNG, WebP and HEIF/AVIF sequences are refused, including one-frame animations.
-The engine checks for a supported raster signature before native tools read
-source bytes. Decoder warnings that libvips reports count as damage. A JPEG can
+The engine verifies raster signatures and source structure before using
+header-tool results. Supported JPEG extensions include `.jpg`, `.jpeg`, `.jfif`
+and `.jpe`. HEIF extensions include `.heic`, `.heif` and `.hif`. JPEG must use
+8-bit Huffman coding with SOF0, SOF1 or SOF2. Unsupported JPEG coding is refused
+during admission with `unsupported-jpeg-coding`. Decoder warnings that libvips reports count as damage. A JPEG can
 carry a trailer such as a motion-photo video. Data after its primary
 end-of-image marker stays out of the PDF unless it belongs to a verified MPF index.
 
@@ -251,7 +254,7 @@ Each handled machine operation writes one newline-terminated JSON result with
 | --- | --- |
 | `duplicates` | `{path, admitted, kind}` maps a repeated selection to its first occurrence. |
 | `skipped` | `{path, code}` identifies a folder entry skipped as `hidden`, `link`, `package`, `unsupported-format` or `recursion-disabled`. Hidden takes precedence. |
-| `rejected` | Refused entries and their reasons. Visible unreadable, unexaminable and special entries are refusals. |
+| `rejected` | Refused entries with a code and reason. `changed` or `missing` tracks source changes after selection. `unknown` identifies an unclassified libvips read failure. |
 
 For `kind: "image"`, `admitted` is the path of the first admitted image
 identity. For `kind: "folder"`, `admitted` is the path of the first folder

@@ -147,9 +147,13 @@ content. A typed background color may use either case and an optional `#`.
 ## Images and PDFs
 
 Supported formats are JPEG, PNG, HEIC/HEIF, TIFF, WebP and AVIF. Selection
-requires a supported filename extension and one decodable still image. The
+requires a supported filename extension and one decodable still image. JPEG includes
+`.jpg`, `.jpeg`, `.jfif` and `.jpe`. HEIC/HEIF includes `.heic`, `.heif` and `.hif`. The
 content need not match the extension, so a PNG named `photo.jpg` is accepted as
-PNG. The engine checks the raster signature before passing a source to libvips.
+PNG. The engine checks the raster signature and applicable structure before
+passing a source to libvips. JPEG admission requires an 8-bit Huffman
+baseline, extended sequential or progressive frame. JPEGs using arithmetic
+coding, 12-bit samples or lossless JPEG coding are refused during review.
 It refuses documents, vectors, camera RAW, empty files, damaged images and
 animated containers, including one-frame animations. Decoder warnings that
 libvips reports count as damage. JPEG data after the primary end-of-image marker

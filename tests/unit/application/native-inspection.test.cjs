@@ -9,6 +9,7 @@ const { OperationError } = require("../../../src/core/errors.js");
 
 const TOOL = "/tools/vipsheader";
 const tools = { vipsheader: TOOL };
+const { changedSourceIssue } = require("../../../src/core/source-policy.js");
 const JPEG_PREFIX = Buffer.from("ffd8ff", "hex");
 const jpeg = "/images/one.jpg";
 const png = "/images/two.png";
@@ -120,20 +121,20 @@ test("header faults and content refusals retain their types, command and diagnos
 
 test("unknown-format admission reads a bounded prefix tied to the same observed file", async () => {
     const read = () => { throw new OperationError('VipsForeignLoad: "input" is not a known file format'); };
-    const inputs = ["/images/truncated.tif", "/images/text.png", "/images/changed.png"];
+    const inputs = ["/images/unknown-header.tif", "/images/text.png", "/images/changed.png"];
     const checked = [];
     const { inspect } = fixture(inputs, {
         read,
         prefix(file, facts) {
             checked.push([file, facts.identity, facts.version]);
-            if (file === inputs[2]) { throw new OperationError("The source changed after selection."); }
+            if (file === inputs[2]) { throw new OperationError("Changed source.", { issues: [changedSourceIssue(file)] }); }
             return Buffer.from(file === inputs[0] ? "49492a00" : "74657874", "hex");
         }
     });
     const result = await inspect();
     assert.deepEqual(checked.slice(0, inputs.length), inputs.map((file) => [file, file, "1"]));
     assert.deepEqual(result.rejected.map(({ path, code }) => [path, code]), [
-        [inputs[0], "damaged"], [inputs[1], "unsupported-content"], [inputs[2], "unexaminable"]
+        [inputs[0], "not-an-image"], [inputs[1], "unsupported-content"], [inputs[2], "changed"]
     ]);
     assert.deepEqual(result.images, []);
 });
@@ -180,7 +181,7 @@ test("unknown-format capture inspection classifies the already captured bytes", 
     const { operations, sources } = fixtureWithBadHeader;
     const captured = { path: "/private", prefix: Buffer.from("ffd8ff", "hex") };
     await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(operations, tools), sources }, captured, jpeg), (error) =>
-        error.issues[0].source === jpeg && error.issues[0].code === "damaged");
+        error.issues[0].source === jpeg && error.issues[0].code === "not-an-image");
 });
 
 test("inspection reports JPEG header budget exhaustion and confirms frame agreement before preserving the source", async () => {
