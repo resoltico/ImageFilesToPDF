@@ -36,7 +36,7 @@ test("source refusals preserve the original pathname and keep technical text dia
     assert.deepEqual(sourceRefusal("/a/same.png", sourceIssue("empty")), { path: "/a/same.png", name: "same.png", reason: "This file is empty.", messageId: "sourceEmpty", messageParams: {}, code: "empty", stage: "inspection" });
     assert.equal(sourceRefusal("/a/same.png", sourceIssue("damaged", {}, diagnostic)).diagnostic, diagnostic);
     assert.deepEqual(captureIssue("/user.png", diagnostic), { code: "operation", stage: "capture", params: {}, source: "/user.png", message: "This file could not be copied for conversion.", messageId: "sourceCaptureFailed", diagnostic });
-    assert.deepEqual(changedSourceIssue("/user.png"), { code: "operation", stage: "capture", params: {}, source: "/user.png", message: "The source changed after selection; try again when it is stable.", messageId: "sourceChanged" });
+    assert.deepEqual(changedSourceIssue("/user.png"), { code: "changed", stage: "capture", params: {}, source: "/user.png", message: "The source changed after selection; try again when it is stable.", messageId: "sourceChanged" });
     assert.equal(changedSourceIssue("/user.png", diagnostic).diagnostic, diagnostic);
 });
 
@@ -77,5 +77,31 @@ test("source budget uses the decoded sample size before normalization", () => {
     assert.deepEqual(sourceIssues(source), []);
     for (const sampleFormat of ["ushort", "unrecognized"]) {
         assert.equal(sourceIssues({ ...source, sampleFormat })[0].code, "source-budget");
+    }
+});
+
+test("admission refusal words distinguish coding, changes, disappearance and unknown tool errors", () => {
+    const expected = {
+        "unsupported-jpeg-coding": "This JPEG uses an unsupported coding method. Convert it to an 8-bit Huffman JPEG or PNG and try again.",
+        changed: "The source changed after selection; try again when it is stable.",
+        missing: "This file disappeared after selection.",
+        unknown: "libvips could not read this file."
+    };
+    for (const [code, wording] of Object.entries(expected)) {
+        const diagnostic = { message: "Native details." };
+        const issue = sourceIssue(code, { pages: 2, unavailable: true }, diagnostic);
+        assert.equal(issue.code, code);
+        assert.equal(issue.message, wording);
+        assert.equal(sourceRefusal("/photos/image.jpg", issue).reason, wording);
+        assert.equal(sourceRefusal("/photos/image.jpg", issue).diagnostic, diagnostic);
+    }
+});
+
+test("supported camera and browser extensions belong to their image families", () => {
+    const { isSupportedImage, SUPPORTED_FORMATS } = require("../../../src/core/formats.js");
+    for (const [file, extension, family] of [["image.JFIF", "jfif", "JPEG"], ["image.jpe", "jpe", "JPEG"], ["image.hif", "hif", "HEIF"]]) {
+        assert.equal(isSupportedImage(file), true);
+        assert.equal(SUPPORTED_FORMATS.find(({ extensions }) => extensions.includes(extension)).family, family);
+        assert.equal(isSupportedImage(`${file}.tmp`), false);
     }
 });

@@ -56,7 +56,7 @@ test("missing admission is a contract fault and changed native identity is refus
     await assert.rejects(() => preparePage(makeJob(app), { ...source, admission: undefined }, 0), /admission facts are required/u);
     const { capture } = app.sources;
     app.sources.capture = (from, to) => ({ ...capture(from, to), identity: "different" });
-    await assert.rejects(() => preparePage(makeJob(app), source, 0), (error) => error.issues[0].code === "operation");
+    await assert.rejects(() => preparePage(makeJob(app), source, 0), (error) => error.issues[0].code === "changed");
 });
 
 test("transparency uses an owned intermediate and reports each native operation", async () => {

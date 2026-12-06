@@ -92,7 +92,9 @@ require an explicit choice to use defaults. Cancel leaves the record in place.
 ## Commands and trust
 
 The engine matches a supported raster signature before a native tool reads a
-source. Source-reading libvips commands block untrusted loaders. The engine
+source. Structural inspection detects unsupported JPEG coding and sequences
+where the bytes establish them before a header-tool result is used.
+Source-reading libvips commands block untrusted loaders. The engine
 allows its own private libvips intermediates to be read by the native loader.
 Decoder warnings that libvips reports count as damage. A damaged JPEG can
 still pass when libvips does not report its decoder warning.

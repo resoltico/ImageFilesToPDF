@@ -245,12 +245,13 @@ that a later startup preserves its private workspace.
 
 ## Truncated image diagnostics
 
-When native diagnostics are ambiguous, the engine distinguishes damaged PNG,
-JPEG, TIFF and WebP by a complete format signature in the first 12 bytes. Admission
-reads that prefix through an identity- and version-checked read-only handle.
-Preparation uses the bytes collected while making the private copy. The native
-fixture requires `damaged` for all four truncated formats and `not-an-image`
-for plain text named as PNG. It also checks the original bytes.
+Admission reads the signature through an identity- and version-checked
+read-only handle and checks native structure before using header-tool
+results. Preparation uses the bytes collected while making the private copy.
+Native fixtures require damage codes for structurally incomplete inputs and
+the TIFF, JPEG, PNG and WebP truncation cases. The source admission fixtures
+also cover arithmetic JPEG, 12-bit JPEG, lossless JPEG, animated AVIF, a
+truncated HEIF container, and scans of the added extensions.
 
 ## Required native checks
 

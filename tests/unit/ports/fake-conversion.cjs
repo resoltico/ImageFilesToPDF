@@ -104,8 +104,18 @@ function pdfFixtureWriter(files, put, events, fault) {
     };
 }
 
+const PREFIXES = Object.freeze({
+    jpegload: "ffd8ff", uhdrload: "ffd8ff", pngload: "89504e470d0a1a0a",
+    "pngload_buffer": "89504e470d0a1a0a", tiffload: "49492a00", heifload: "000000186674797068656963",
+    webpload: "524946460000000057454250"
+});
+
+function fixturePrefix(fixture) {
+    return fixture.prefix ?? Buffer.from(PREFIXES[fixture.loader ?? "pngload"] ?? PREFIXES.jpegload, "hex");
+}
+
 function pictureFixture(fixture, facts) {
-    return { kind: "still", count: 1, ...(facts.format === "JPEG" ? { frame: { width: fixture.width, height: fixture.height, channels: facts.bands } } : {}) };
+    return { kind: "still", count: 1, ...(facts.format === "JPEG" ? { frame: { width: fixture.width, height: fixture.height, channels: fixture.bands ?? 3 } } : {}) };
 }
 
 function createConversionFixture(options = {}) {
@@ -182,9 +192,9 @@ function createConversionFixture(options = {}) {
     const sources = {
         facts: (path) => ({ identity: path, version: "1", size: String(facts(path).size) }),
         readable: (path) => files.has(path),
-        capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: fixture.prefix ?? [0xff, 0xd8, 0xff] }; },
+        capture(from, path) { copy(from, path); return { path, identity: from, version: "1", prefix: fixturePrefix(fixture) }; },
         verifyCaptured: () => undefined,
-        prefix: () => fixture.prefix ?? [0xff, 0xd8, 0xff], pictures: (unused, image) => pictureFixture(fixture, image), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
+        prefix: () => fixturePrefix(fixture), pictures: (unused, image) => pictureFixture(fixture, image), pngPictures: () => ({ kind: fixture.pages > 1 ? "multiple" : "still", count: fixture.pages ?? 1 })
     };
     return Object.assign(fixture, { operations, storage: workspaceStorage(files, put), publication, sources, destinationNames: { inspectParent: () => "directory", directoryIdentity: () => "directory", occupied } });
 }

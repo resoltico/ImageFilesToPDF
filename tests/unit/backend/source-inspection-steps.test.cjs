@@ -89,7 +89,7 @@ test("the inspection adapter refuses malformed, ambiguous or disagreeing contain
     const header = { format: "JPEG", pages: 2 };
     for (const [proof, code] of [[{ kind: "malformed" }, "damaged"], [{ kind: "ambiguous" }, "unsupported-content"],
         [{ kind: "still", count: 1 }, "unsupported-content"], [{ kind: "multiple", count: 2 }, "multiple-images"]]) {
-        const observed = await qualifiedFacts({ pictures: () => proof }, "/photo.jpg", header);
+        const observed = await qualifiedFacts({ pictures: () => proof }, "/photo.jpg", header, { format: "JPEG", proof: { kind: "header-required" } });
         assert.equal(observed.problem, code);
     }
 });
@@ -98,7 +98,7 @@ test("the admission adapter treats sequence evidence as authoritative for both P
     const { qualifiedFacts } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["qualifiedFacts"]);
     const probe = () => ({ kind: "sequence", count: 1 });
     for (const format of ["PNG", "WebP"]) {
-        const observed = await qualifiedFacts({ pictures: probe, pngPictures: probe }, "/photo", { format, pages: 1 });
+        const observed = await qualifiedFacts({}, "/photo", { format, pages: 1 }, { format, proof: probe() });
         assert.deepEqual(observed, { format, pages: 1, problem: "multiple-images" });
     }
 });
@@ -108,11 +108,32 @@ test("qualified inspection preserves the evidence and does no more work after a 
     const refusal = { format: "JPEG", problem: "not-an-image" };
     const unexpected = () => assert.fail("A refused file was probed again.");
     assert.equal(await qualifiedFacts({ pictures: unexpected }, "/photo.jpg", refusal), refusal);
-    const outcome = (kind) => qualifiedFacts({ pictures: () => ({ kind, count: 1 }) }, "/photo.jpg", { format: "JPEG" });
+    const outcome = (kind) => qualifiedFacts({ pictures: () => ({ kind, count: 1 }) }, "/photo.jpg", { format: "JPEG" }, { format: "JPEG", proof: { kind: "header-required" } });
     assert.deepEqual(await outcome("malformed"), { format: "JPEG", problem: "damaged",
         diagnostic: { message: "The image container structure could not be verified." } });
     assert.deepEqual(await outcome("ambiguous"), { format: "JPEG", problem: "unsupported-content" });
     assert.deepEqual(await outcome("still"), { format: "JPEG", pages: 1 });
+});
+
+test("header metadata cannot contradict the format or assert an unproven gain map", async () => {
+    const { qualifiedFacts } = inspectModule(require.resolve("../../../src/backend/image-inspection.js"), ["qualifiedFacts"]);
+    const header = { format: "JPEG", gainMap: true, pages: 1 };
+    const proof = { count: 1, kind: "auxiliary" };
+    const verified = await qualifiedFacts({}, "/photo.jpg", header, { format: "JPEG", proof });
+    assert.deepEqual(verified, header);
+    for (const structure of [{ format: "PNG", proof }, { format: "JPEG", proof: { ...proof, kind: "still" } }]) {
+        const refused = await qualifiedFacts({}, "/photo.jpg", header, structure);
+        assert.equal(refused.problem, "unsupported-content");
+    }
+    const error = new OperationError("Unclassified header tool failure.");
+    const adapter = { pictures() { throw error; } };
+    const refused = await qualifiedFacts(adapter, "/photo.jpg", header, { format: "JPEG", proof: { kind: "header-required" } });
+    assert.equal(refused.problem, "unknown");
+    assert.equal(refused.diagnostic.message, error.message);
+    const observation = new OperationError("Unexamined source.", { issues: [{ code: "unexaminable" }] });
+    const withObservation = { pictures() { throw observation; } };
+    const observed = await qualifiedFacts(withObservation, "/photo.jpg", header, { format: "JPEG", proof: { kind: "header-required" } });
+    assert.equal(observed.problem, "unexaminable");
 });
 
 test("PNG structure takes precedence over the header's picture count", async () => {
@@ -122,4 +143,38 @@ test("PNG structure takes precedence over the header's picture count", async () 
     const decoder = imageInspection({ toolPath: (value) => value, run: ([, flag]) => flag === "-a" ? dump : "2" }, { vipsheader: "/v/vipsheader" });
     const [image] = await decoder.inspectBatch({ pngPictures: () => ({ kind: "still", count: 1 }) }, [{ source: { path, prefix: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] } }]);
     assert.deepEqual([image.format, image.pages, image.problem], ["PNG", 1, undefined]);
+});
+
+test("a missing source observed after a header failure retains its refusal code and diagnostic", async () => {
+    const { sourceIssue } = require("../../../src/core/source-policy.js");
+    const path = "/photo.jpg";
+    const diagnostic = { code: "ENOENT", message: "Native path lookup failed." };
+    const refusal = sourceIssue("missing", {}, diagnostic);
+    const disappeared = new OperationError(refusal.message, { issues: [refusal], diagnostic });
+    let present = true;
+    const decoder = imageInspection({
+        toolPath: (value) => value,
+        run() { present = false; throw new OperationError("Unclassified header error."); }
+    }, { vipsheader: "/v/vipsheader" });
+    const checked = await decoder.inspectOne({ pictures: () => ({ kind: "still", count: 1 }) }, {
+        path, prefix() {
+            if (!present) { throw disappeared; }
+            return [0xff, 0xd8, 0xff];
+        }
+    });
+    assert.equal(checked.problem, "missing");
+    assert.equal(checked.diagnostic.code, "ENOENT");
+    assert.equal(Object.hasOwn(checked.diagnostic, "command"), false);
+});
+
+test("source observation refusals survive inspection without becoming unknown tool errors", async () => {
+    const { sourceIssue } = require("../../../src/core/source-policy.js");
+    const decoder = imageInspection({}, { vipsheader: "vipsheader" });
+    for (const code of ["unreadable", "unexaminable"]) {
+        const refused = sourceIssue(code);
+        const result = await decoder.inspectOne({}, { path: "/photo.jpg", prefix() {
+            throw new OperationError(refused.message, { issues: [refused] });
+        } });
+        assert.equal(result.problem, code);
+    }
 });

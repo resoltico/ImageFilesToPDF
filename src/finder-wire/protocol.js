@@ -7,6 +7,7 @@ const { PDF_MODE, validateSettings } = require("../core/settings.js");
 const { validDestination } = require("../core/conversion-request.js");
 const { isPhase } = require("../core/progress.js");
 const { TOOL_NAMES } = require("../core/executable-search.js");
+const { REFUSAL_CODES } = require("../core/refusal-codes.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { TARGET_KIND, TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
 
@@ -35,7 +36,7 @@ const issue = (value) => fields(value, {
 });
 const issues = (value) => Array.isArray(value) && value.every(issue);
 const refusal = (value) => fields(value, {
-    required: { code: text, stage: text, path: text, name: text, reason: text },
+    required: { code: (code) => REFUSAL_CODES.includes(code), stage: text, path: text, name: text, reason: text },
     optional: { diagnostic: anything, messageId: text, messageParams: record }
 });
 const refusals = (value) => Array.isArray(value) && value.every(refusal);

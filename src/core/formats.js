@@ -14,9 +14,9 @@
  * so a dialog cannot promise a format the filter would reject.
  */
 const SUPPORTED_FORMATS = [
-    { name: "JPEG", family: "JPEG", pageEncoding: "jpeg", extensions: ["jpg", "jpeg"] },
+    { name: "JPEG", family: "JPEG", pageEncoding: "jpeg", extensions: ["jpg", "jpeg", "jfif", "jpe"] },
     { name: "PNG", family: "PNG", pageEncoding: "png", extensions: ["png"] },
-    { name: "HEIC", family: "HEIF", pageEncoding: "jpeg", extensions: ["heic", "heif"] },
+    { name: "HEIC", family: "HEIF", pageEncoding: "jpeg", extensions: ["heic", "heif", "hif"] },
     { name: "TIFF", family: "TIFF", pageEncoding: "png", extensions: ["tif", "tiff"] },
     { name: "WebP", family: "WebP", pageEncoding: "jpeg", extensions: ["webp"] },
     { name: "AVIF", family: "HEIF", pageEncoding: "jpeg", extensions: ["avif"] }

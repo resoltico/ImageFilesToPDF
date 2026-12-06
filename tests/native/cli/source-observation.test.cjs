@@ -61,7 +61,8 @@ for (const phase of ["access", "admission", "inspection"]) {
     });
 }
 
-for (const [phase, errno, code] of [["access", "EACCES", "unreadable"], ["admission", "ENOENT", "unreadable"],
+for (const [phase, errno, code] of [["access", "EACCES", "unreadable"], ["admission", "ENOENT", "missing"], ["access", "ENOENT", "missing"], ["admission", "ELOOP", "changed"],
+    ["access", "ELOOP", "changed"], ["access", "ENOTDIR", "changed"], ["admission", "ENOTDIR", "changed"], ["inspection", "ENOENT", "missing"],
     ["inspection", "EIO", "unexaminable"]]) {
     test(`an ordinary ${phase} refusal allows the other image under partial conversion`, { skip: WINDOWS }, (context) => {
         const { run, images, inputs } = fixture(context, ["a", "b"]);
@@ -79,7 +80,7 @@ test("a missing capture leaves the next document eligible and an unexpected faul
     assert.equal(status, 1);
     assert.deepEqual(states(receipt), ["failed", "saved"]);
     assert.deepEqual(receipt.documents[0].issues.map(({ code, stage, diagnostic }) => [code, stage, diagnostic.message]),
-        [["operation", "capture", fault("capture")]]);
+        [["missing", "capture", fault("capture")]]);
     assert.deepEqual(outputs(images), ["b.pdf"]);
     fs.unlinkSync(path.join(images, "b.pdf"));
     const fatal = run("capture");

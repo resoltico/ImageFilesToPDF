@@ -85,12 +85,12 @@ test("only the actual absent-field diagnostic establishes an optional default", 
     assert.equal(fieldAbsent('vips_image_get: field "width" not found', "orientation"), false);
     assert.equal(fieldAbsent('path has field "orientation" not found in its name', "orientation"), false);
     assert.equal(headerFailureCode("vipsheader: VipsJpeg: truncated header"), "damaged");
-    assert.equal(headerFailureCode("Command failed.\r\rvipsheader: VipsPng: broken"), "unexaminable");
+    assert.equal(headerFailureCode("Command failed.\r\rvipsheader: VipsPng: broken"), "unknown");
     assert.equal(headerFailureCode('vipsheader:\t  VipsForeignLoad: "/tmp/text.png" is not a known file format \t\n'), "not-an-image");
     assert.equal(headerFailureCode('VipsForeignLoad: "/tmp/a\nb.png" is not a known file format'), "not-an-image");
     assert.equal(headerFailureCode("vipsheader: webp: unable to parse image"), "damaged", "a truncated WebP is damaged");
     for (const detail of ["heif: Invalid input: No meta box", "vipsheader: heif: Insufficient data", "Command failed.\r\nheif: bad seek"]) {
-        assert.equal(headerFailureCode(detail), "unexaminable");
+        assert.equal(headerFailureCode(detail), "unknown");
     }
     for (const detail of [
         'vipsheader: VipsForeignLoad: file "/tmp/missing.png" does not exist',
@@ -99,7 +99,7 @@ test("only the actual absent-field diagnostic establishes an optional default", 
         'prefix: VipsForeignLoad: "/tmp/a.png" is not a known file format',
         "vipsheader: unexpected permission error", "vipsheader: glib: PDF document is damaged",
         "vipsheader: webpload: unable to parse image", ""
-    ]) { assert.equal(headerFailureCode(detail), "unexaminable"); }
+    ]) { assert.equal(headerFailureCode(detail), "unknown"); }
 });
 
 test("scalar enum responses normalize to the same interpretation facts as printable dumps", () => {
@@ -124,7 +124,7 @@ test("field spacing is normalized without accepting keys inside unrelated text",
     assert.equal(readMetadata(base.replace("jpegload", "_bufferjpegload")).raw.format, undefined);
     assert.equal(fieldAbsent('  vips_image_get: field "orientation" not found \t', "orientation"), true);
     assert.equal(headerFailureCode("VipsJpeg: truncated header"), "damaged");
-    assert.equal(headerFailureCode("vipsheader:\t \tVipsPng: broken"), "unexaminable");
+    assert.equal(headerFailureCode("vipsheader:\t \tVipsPng: broken"), "unknown");
 });
 
 test("unprefixed continuation text cannot become a batch fact", () => {
@@ -187,8 +187,8 @@ test("measured header diagnostics classify truncated fixtures on all native plat
     for (const file of ["cut.tif", "text.png"]) {
         assert.equal(headerFailureCode(`vipsheader.exe: VipsForeignLoad: "C:\\input\\${file}" is not a known file format`), "not-an-image");
     }
-    assert.equal(headerFailureCode("vipsheader: magickload: Magick: Resource limit exceeded for sample.TIFF."), "unexaminable");
-    assert.equal(headerFailureCode("A file named not enough data.png could not be opened."), "unexaminable");
+    assert.equal(headerFailureCode("vipsheader: magickload: Magick: Resource limit exceeded for sample.TIFF."), "unknown");
+    assert.equal(headerFailureCode("A file named not enough data.png could not be opened."), "unknown");
 });
 
 test("a filename that carries a newline and a field name never becomes metadata", () => {
@@ -207,11 +207,11 @@ test("lines before the first header block belong to no image", () => {
 
 test("damage texts are matched exactly, at a line end or the end of the text", () => {
     assert.equal(headerFailureCode("pngload: end of stream"), "damaged");
-    assert.equal(headerFailureCode("pngload: end of streams"), "unexaminable");
+    assert.equal(headerFailureCode("pngload: end of streams"), "unknown");
     const warning = "(vipsheader:123): VIPS-WARNING **: 01:02:03.456: not enough data";
     assert.equal(headerFailureCode(warning), "damaged");
     assert.equal(headerFailureCode(`${warning}\nvipsheader: `), "damaged");
-    assert.equal(headerFailureCode(`${warning}s`), "unexaminable");
+    assert.equal(headerFailureCode(`${warning}s`), "unknown");
 });
 
 test("measured decoder damage requires the diagnostic's complete prefix or exact line", () => {
@@ -228,5 +228,5 @@ test("measured decoder damage requires the diagnostic's complete prefix or exact
     ];
     for (const detail of damaged) { assert.equal(decodingDamage(detail), true, detail); }
     for (const detail of inconclusive) { assert.equal(decodingDamage(detail), false, detail); }
-    assert.equal(headerFailureCode('VipsForevipsheader: ignLoad: "input.jpg" is not a known file format'), "unexaminable");
+    assert.equal(headerFailureCode('VipsForevipsheader: ignLoad: "input.jpg" is not a known file format'), "unknown");
 });

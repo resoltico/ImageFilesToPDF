@@ -14,7 +14,7 @@ test("captured inspection preserves original identity and authoritative oriented
     for (const [loader, format] of [["jpegload", "JPEG"], ["pngload", "PNG"], ["tiffload", "TIFF"], ["heifload", "HEIF"], ["webpload", "WebP"], ["pngload_buffer", "PNG"]]) {
         const host = createConversionFixture();
         Object.assign(host, { loader, width: 900, height: 600, orientation: 6 });
-        const result = (await inspectCaptured(makeJob(host), { path: "/owned", identity: "original", version: "observed", prefix: JPEG_PREFIX }, "/user.png"));
+        const result = (await inspectCaptured(makeJob(host), { path: "/owned", identity: "original", version: "observed", prefix: host.sources.prefix() }, "/user.png"));
         assert.equal(result.format, format);
         assert.deepEqual([result.width, result.height, result.identity, result.version], [600, 900, "original", "observed"]);
         assert.equal(Object.hasOwn(result, "prefix"), false);
@@ -30,14 +30,14 @@ test("unknown loaders and damaged metadata produce domain messages with the user
     }
     for (const facts of [{ width: 0 }, { height: 0 }, { bands: 0 }, { orientation: 0 }, { orientation: 9 }]) {
         const host = createConversionFixture(); Object.assign(host, facts);
-        await assert.rejects(() => inspectCaptured(makeJob(host), { path: "/owned", prefix: JPEG_PREFIX }, "/user.png"), (error) => error.issues[0].code === "damaged");
+        await assert.rejects(() => inspectCaptured(makeJob(host), { path: "/owned", prefix: host.sources.prefix() }, "/user.png"), (error) => error.issues[0].code === "damaged");
     }
 });
 
 test("PNG ImageIO frame count overrides vips and rejects animation", async () => {
     const host = createConversionFixture(); const job = makeJob(host);
     job.sources.pngPictures = (path) => { assert.equal(path, "/owned"); return { kind: "multiple", count: 2 }; };
-    await assert.rejects(() => inspectCaptured(job, { path: "/owned", prefix: JPEG_PREFIX }, "/user.png"), (error) => error.issues[0].code === "multiple-images");
+    await assert.rejects(() => inspectCaptured(job, { path: "/owned", prefix: host.sources.prefix() }, "/user.png"), (error) => error.issues[0].code === "multiple-images");
 });
 
 test("printable comments cannot forge orientation, frame count or ICC presence", async () => {

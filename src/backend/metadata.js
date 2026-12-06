@@ -133,6 +133,6 @@ function headerFailureCode(text) {
     const diagnostic = normalized(text).replace(/^vipsheader(?:\.exe)?:[ \t]*/gmu, "");
     if (/^VipsForeignLoad: "[\s\S]*" is not a known file format[ \t]*\n?$/u.test(diagnostic)) { return "not-an-image"; }
     if (decodingDamage(text)) { return "damaged"; }
-    return "unexaminable";
+    return "unknown";
 }
 module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage };

@@ -8,6 +8,7 @@
 - Switch from request v1 and result v2 to request v2 and result v3 with mandatory destination contract identifiers. [Command line](HEADLESS.md)
 - Move automatic grouping and timestamps into `destination`. Both plan and conversion documents use `target`. Plan targets include observed occupancy.
 - Machine usage errors can have a null operation. Unreadable requests exit 2. Receipts count pages embedding source metadata, and human reports show a notice.
+- Admit `.jfif`, `.jpe` and `.hif`. Refuse unsupported JPEG coding and identify animated AVIF during review. Report changed, missing and unreadable sources distinctly.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
 - Finder shows the active destination on its control, disables Preview for invalid settings, and keeps the review question visible while the refusal list scrolls.
 - Finder keeps OK, Show in Finder and Details in fixed positions and disables actions that are unavailable for the current result.
