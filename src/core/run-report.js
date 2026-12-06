@@ -133,8 +133,11 @@ function reportSections(result, viewOptions = {}) {
     const view = { includeHeadline: includeHeadline && !requestOnly, renderPath, locale, tell, fullPaths };
     const sections = summary ? conversionReport(summary, result, view) : planReport(result, view);
     if (requestOnly) { return sections.filter(({ text }) => text); }
-    const recovered = result.diagnostics?.filter(({ kind }) => kind === "interrupted-recovery").map(({ path, possibleCopy }) =>
-        [tell("interruptedRecovery", { path }), possibleCopy ? tell("interruptedPossibleCopy", { path: possibleCopy }) : ""].filter(Boolean).join("\n")) ?? [];
+    const recovered = result.diagnostics?.flatMap(({ kind, path, possibleCopy }) => {
+        if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained")]; }
+        if (kind !== "interrupted-recovery") { return []; }
+        return [[tell("interruptedRecovery", { path }), possibleCopy ? tell("interruptedPossibleCopy", { path: possibleCopy }) : ""].filter(Boolean).join("\n")];
+    }) ?? [];
     const elapsed = result.elapsedMs === undefined ? "" : tell("reportElapsed", { time: formatDuration(result.elapsedMs, locale) });
     return [...sections, ...recovered.map(resultSection), resultSection(describeOmissions(result, renderPath, locale)), resultSection(elapsed)].filter(({ text }) => text);
 }

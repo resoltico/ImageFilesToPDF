@@ -7,6 +7,7 @@
  */
 
 const fs = require("node:fs");
+const { basename, dirname } = require("node:path");
 const { setImmediate } = require("node:timers");
 
 const childProcess = require("node:child_process");
@@ -84,6 +85,36 @@ function crashAfterDestinationStaging() {
     };
 }
 
+function stopAfterMkdir() {
+    const { linkSync, mkdirSync } = fs;
+    const final = process.env.IFTP_TEST_FINAL;
+    fs.linkSync = (from, to) => {
+        if (to === final) { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); }
+        return linkSync(from, to);
+    };
+    fs.mkdirSync = (directory, ...args) => {
+        const created = mkdirSync(directory, ...args);
+        if (dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
+            process.kill(process.pid, "SIGKILL");
+        }
+        return created;
+    };
+}
+
+function denyDestinationStaging() {
+    unsupportedRename();
+    fs.linkSync = () => { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); };
+    const { mkdirSync } = fs;
+    fs.mkdirSync = (directory, ...args) => {
+        if (basename(directory).startsWith(".ImageFilesToPDF-")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
+            throw Object.assign(new Error("The staging directory was denied."), { code: "EACCES" });
+        }
+        return mkdirSync(directory, ...args);
+    };
+}
+
 function failStagingCleanup() {
     const { linkSync, rmdirSync } = fs;
     fs.linkSync = (from, to) => {
@@ -128,6 +159,8 @@ function refuseDestination() {
 const FAULTS = {
     "stop-before-writer": stopBeforeWriter,
     "crash-after-destination-staging": crashAfterDestinationStaging,
+    "crash-after-stage-mkdir": stopAfterMkdir,
+    "deny-destination-staging": denyDestinationStaging,
     "pause-adoption": pauseAdoption,
     "staging-cleanup-fails": failStagingCleanup,
     "refuse-destination": refuseDestination,

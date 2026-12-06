@@ -354,7 +354,7 @@ test("an exact destination is rechecked before staging or a rename can write the
         job.publication.link = () => ({ state: "cross-device" });
         const { openStaging } = job.operations;
         const writes = [];
-        job.operations.openStaging = (area) => { writes.push("staging"); openStaging(area); };
+        job.operations.openStaging = (area) => { writes.push("staging"); return openStaging(area); };
         job.publication.rename = () => { writes.push("rename"); return { state: "created" }; };
         await assert.rejects(() => publishPdf(job, staged, target, { parent: "selected-parent", exactFile: true }), (error) =>
             error.recovery === staged && /destination directory changed/u.test(error.message));

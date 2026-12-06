@@ -212,7 +212,7 @@ test("cross-volume recovery preserves a confirmed Downloads path and includes st
         return file;
     };
     Object.assign(job.operations, {
-        stagingArea: () => area, openStaging: () => undefined,
+        stagingArea: () => area, openStaging: () => true,
         checkpoint: () => undefined,
         copyBeside(from, to, checkpoint) {
             checkpoint();

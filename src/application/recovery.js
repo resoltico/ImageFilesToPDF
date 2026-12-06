@@ -24,7 +24,7 @@ function clearAway(operations, outcome) {
  * and the workspace has to stay with it. The artifact lifecycle retains it
  * until the PDF is confirmed somewhere else.
  */
-function recoveredDownloads({ job, paths, claimed, facts, area }) {
+function recoveredDownloads({ job, paths, claimed, facts, area }, retainJournal) {
     const issues = [];
     try {
         verifyOriginalForCleanup(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size });
@@ -33,12 +33,12 @@ function recoveredDownloads({ job, paths, claimed, facts, area }) {
         if (issues.length > 0) { return { path: paths.final, issues }; }
         const removed = job.operations.removeFile(paths.staged);
         if (removed.state === "failed") { issues.push(removed.issue); }
-        else { releaseOwnedArtifact(job, paths.staged); }
+        else if (!retainJournal) { releaseOwnedArtifact(job, paths.staged); }
     } catch (error) { issues.push(...issuesOf(error, "cleanup")); }
     return { path: paths.final, issues };
 }
 
-async function downloadsRecovery(job, paths) {
+async function downloadsRecovery(job, paths, retainJournal = false) {
     let context = null;
     try {
         requireOriginal(job.publication, { staged: paths.staged, expected: paths.original, cause: null });
@@ -57,7 +57,7 @@ async function downloadsRecovery(job, paths) {
         return { path: paths.staged, issues: [{ code: [ISSUE.operation, ISSUE.publication].includes(issue.code) ? ISSUE.recovery : issue.code, stage: "recovery", params: {},
             message: message("downloadsRecoveryFailed"), diagnostic: { message: diagnosticText(error), path: context?.paths.final, detail: context?.diagnostic } }, ...additional, ...cleanup] };
     }
-    return recoveredDownloads(context);
+    return recoveredDownloads(context, retainJournal);
 }
 
 async function keep(job, paths, outcome) {
@@ -88,20 +88,21 @@ async function validateInterrupted(job, staged, pages) {
 
 async function recoverInterrupted(job, workspace, journal) {
     const cleanup = journal.staging.flatMap((area) => job.operations.recoverStaging(area));
-    if (cleanup.length > 0) { return { release: false, diagnostics: cleanup }; }
-    if (journal.published) { return { release: true, diagnostics: [] }; }
+    const retainJournal = cleanup.length > 0;
+    const diagnostics = retainJournal ? [{ kind: "interrupted-staging-retained", issues: cleanup }] : [];
+    if (journal.published) { return { release: !retainJournal, diagnostics }; }
     const staged = `${workspace}/${journal.file}`;
     const verified = await validateInterrupted(job, staged, journal.pages);
-    if (!verified) { return { release: true, diagnostics: [] }; }
+    if (!verified) { return { release: !retainJournal, diagnostics }; }
     const artifacts = new Map([[staged, { path: staged, state: "validated", verified }]]);
     const adopted = { ...job, workspace, artifacts, cleanupIssues: [] };
-    const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified });
-    const diagnostics = [...recovery.issues, ...adopted.cleanupIssues];
+    const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified }, retainJournal);
+    diagnostics.push(...recovery.issues, ...adopted.cleanupIssues);
     if (recovery.path === staged) { return { release: false, diagnostics }; }
     const possibleCopy = journal.claim ?? journal.recoveryClaim;
     const diagnostic = { kind: "interrupted-recovery", path: recovery.path,
         ...(possibleCopy ? { possibleCopy } : {}) };
-    return { release: true, diagnostics: [diagnostic, ...diagnostics] };
+    return { release: !retainJournal, diagnostics: [diagnostic, ...diagnostics] };
 }
 
 module.exports = { keep, recoverInterrupted };

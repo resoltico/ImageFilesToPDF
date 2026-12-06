@@ -60,6 +60,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
                 });
             }
             directories.add(directory);
+            return true;
         },
         closeStaging({ directory, file }) {
             try { fault("closeStaging", [directory]); }

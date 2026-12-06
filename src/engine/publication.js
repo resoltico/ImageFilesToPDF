@@ -172,9 +172,13 @@ function destinationOperations(files, mac, windows) {
 
     function openStaging(area) {
         try { fs.mkdirSync(area.directory, { mode: 0o700 }); }
-        catch (error) { throw classifyPublicationError(error); }
+        catch (error) {
+            if (["denied", "unsupported"].includes(filesystemFailure(error))) { return false; }
+            throw classifyPublicationError(error);
+        }
         area.owned = identity(fs.lstatSync(area.directory, BIGINT));
         if (!area.owned) { throw new OperationError(message("stagingDirectoryUnverified")); }
+        return true;
     }
 
     function closeStaging(area) {
@@ -194,8 +198,13 @@ function destinationOperations(files, mac, windows) {
     }
 
     function recoverStaging(area) {
-        if (!occupant(area.directory)) { return []; }
-        return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
+        try {
+            if (!occupant(area.directory)) { return []; }
+            return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
+        } catch (error) {
+            if (!filesystemFailure(error)) { throw error; }
+            return [cleanupIssue(error, area.directory)];
+        }
     }
 
     const exclusiveRename = windows ? windowsClaim(windows, files.directoryIdentity, facts, (file, directory, held) => {

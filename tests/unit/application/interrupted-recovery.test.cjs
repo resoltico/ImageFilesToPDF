@@ -59,9 +59,6 @@ test("a revalidated interrupted candidate uses the Downloads claim and keeps pos
 
 test("interrupted recovery distinguishes an unknown name, failed cleanup and unavailable Downloads", async () => {
     const { job, claims } = fixture();
-    assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, staging: [{}] }), {
-        release: false, diagnostics: [{ code: "cleanup" }]
-    });
     assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, published: target }), { release: true, diagnostics: [] });
     job.storage.downloads = () => null;
     assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: false, diagnostics: [] });
@@ -118,4 +115,35 @@ test("an interrupted fallback save reports its possible public claim when there 
     assert.deepEqual(result.diagnostics, [{
         kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: "/downloads/earlier.pdf"
     }]);
+});
+
+
+test("failure to clean earlier staging does not prevent recovering the private PDF", async () => {
+    const { job, claims, files, publications } = fixture();
+    const pending = { ...journal, staging: [{ directory: "/photos/.ImageFilesToPDF-test", owned: "" }] };
+    const retained = { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] };
+    const result = await recoverInterrupted(job, workspace, pending);
+    assert.deepEqual(result, { release: false, diagnostics: [
+        { kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: target }, retained
+    ] });
+    assert.equal(files.has(staged), false);
+    assert.deepEqual(publications, ["/downloads/out.pdf"]);
+    assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, published: "/downloads/out.pdf" }), {
+        release: false, diagnostics: [retained]
+    });
+    assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
+    const text = reportSections(runOutcome([], [], [], result.diagnostics)).map((section) => section.text).join("\n");
+    assert.match(text, /Staging entries from an interrupted run could not be safely removed\./u);
+});
+
+test("unresolved staging stays recorded when recovery is unavailable or validation refuses the candidate", async () => {
+    for (const error of [undefined, new OperationError("Invalid PDF.")]) {
+        const { job, claims } = fixture(error);
+        job.storage.downloads = () => null;
+        const result = await recoverInterrupted(job, workspace, { ...journal, staging: [{}] });
+        assert.deepEqual(result, { release: false, diagnostics: [
+            { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] }
+        ] });
+        assert.deepEqual(claims, []);
+    }
 });

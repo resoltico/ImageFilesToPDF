@@ -80,3 +80,20 @@ test("a recorded staging directory that was already removed needs no cleanup", (
     const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
     assert.deepEqual(operations.recoverStaging(area), []);
 });
+
+test("unavailable staging observations report cleanup without concealing an unexpected fault", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
+    const { lstatSync } = fs;
+    let fault = Object.assign(new Error("Cannot read the staging entry."), { code: "EACCES" });
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (file === area.directory) { throw fault; }
+        return lstatSync(file, ...args);
+    });
+    const [issue] = operations.recoverStaging(area);
+    assert.equal(issue.code, "cleanup");
+    assert.deepEqual(issue.diagnostic, { path: area.directory, message: "Cannot read the staging entry." });
+    fault = new TypeError("Invalid filesystem call.");
+    assert.throws(() => operations.recoverStaging(area), fault);
+});

@@ -85,16 +85,15 @@ async function waitForAdoption(file) {
     assert.ok(fs.existsSync(file), "the first conversion must hold the workspace when the second starts");
 }
 
-test("two conversions adopt one previous workspace and leave plans side-effect free", { skip: !POSIX }, async (context) => {
-    const { root, downloads, witness, run, start } = fixture(context);
-    const final = path.join(root, "first.pdf");
-    const crashed = run(["--output", final, image], { fault: "crash-after-destination-staging", final });
-    assert.equal(crashed.signal, "SIGKILL", crashed.stdout + crashed.stderr);
-    const stage = path.dirname(fs.readFileSync(witness, "utf8"));
-    const preview = run(["--output", path.join(root, "preview.pdf"), image], { operation: "plan" });
-    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
-    assert.ok(fs.existsSync(stage));
-    assert.deepEqual(fs.readdirSync(downloads), []);
+function verifyPendingJournal(workspaces, stage) {
+    const [abandoned] = fs.readdirSync(workspaces);
+    const journal = JSON.parse(fs.readFileSync(path.join(workspaces, abandoned, "retain"), "utf8"));
+    assert.deepEqual(journal.staging, [{ directory: stage, owned: "" }]);
+    assert.deepEqual(fs.readdirSync(stage), []);
+    execFileSync("qpdf", ["--check", path.join(workspaces, abandoned, journal.file)], { stdio: "pipe" });
+}
+
+async function raceAdoption({ root, downloads, start }) {
     const observed = path.join(root, "adopted");
     const release = path.join(root, "release");
     const first = start(["--output", path.join(root, "a.pdf"), image], { fault: "pause-adoption", observed, release });
@@ -109,8 +108,47 @@ test("two conversions adopt one previous workspace and leave plans side-effect f
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(result.stdout.split("Recovered from an interrupted earlier run").length, 2);
     assert.deepEqual(fs.readdirSync(downloads), ["first.pdf"]);
-    assert.ok(!fs.existsSync(stage));
-});
+    return result;
+}
+
+function verifyRetainedStage({ root, downloads, workspaces, run }, stage, result) {
+    const retained = /Staging entries from an interrupted run could not be safely removed\./u;
+    assert.match(result.stdout, retained);
+    assert.deepEqual(fs.readdirSync(stage), []);
+    const replay = run(["--output", path.join(root, "later.pdf"), image]);
+    assert.equal(replay.status, 0, replay.stdout + replay.stderr);
+    assert.doesNotMatch(replay.stdout, /Recovered from an interrupted earlier run/u);
+    assert.match(replay.stdout, retained);
+    assert.deepEqual(fs.readdirSync(downloads), ["first.pdf"]);
+    const [recorded] = fs.readdirSync(workspaces);
+    assert.deepEqual(fs.readdirSync(path.join(workspaces, recorded)).sort(), ["owner.json", "retain"]);
+    fs.rmdirSync(stage);
+    assert.equal(run(["--output", path.join(root, "after-cleanup.pdf"), image]).status, 0);
+    assert.deepEqual(fs.readdirSync(downloads), ["first.pdf"]);
+    assert.deepEqual(fs.readdirSync(workspaces), []);
+}
+
+for (const pending of [false, true]) {
+    test(pending ? "a pending staging identity does not block exclusive recovery and remains untouched" :
+        "two conversions adopt one previous workspace and leave plans side-effect free", { skip: !POSIX }, async (context) => {
+        const area = fixture(context);
+        const { root, downloads, workspaces, witness, run } = area;
+        const final = path.join(root, "first.pdf");
+        const fault = pending ? "crash-after-stage-mkdir" : "crash-after-destination-staging";
+        const crashed = run(["--output", final, image], { fault, final });
+        assert.equal(crashed.signal, "SIGKILL", crashed.stdout + crashed.stderr);
+        const witnessed = fs.readFileSync(witness, "utf8");
+        const stage = pending ? witnessed : path.dirname(witnessed);
+        if (pending) { verifyPendingJournal(workspaces, stage); }
+        const preview = run(["--output", path.join(root, "preview.pdf"), image], { operation: "plan" });
+        assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+        assert.ok(fs.existsSync(stage));
+        assert.deepEqual(fs.readdirSync(downloads), []);
+        const result = await raceAdoption(area);
+        assert.equal(fs.existsSync(stage), pending);
+        if (pending) { verifyRetainedStage(area, stage, result); }
+    });
+}
 
 test("an interrupted candidate that fails revalidation is discarded", { skip: !POSIX }, (context) => {
     const { root, downloads, workspaces, witness, run } = fixture(context);

@@ -64,8 +64,12 @@ function configure(commands, verifiedPathText) {
     const staging = destination.operations;
     function openStaging(area) {
         storage.rememberStaging(area);
-        staging.openStaging(area);
+        if (!staging.openStaging(area)) {
+            storage.forgetStaging(area);
+            return false;
+        }
         storage.rememberStaging(area);
+        return true;
     }
     function closeStaging(area) {
         const issues = staging.closeStaging(area);

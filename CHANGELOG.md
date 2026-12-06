@@ -2,14 +2,14 @@
 
 ## [Unreleased]
 
-- Report specific executable, setup-directory and destination errors. Finder protocol failures produce an incomplete receipt with a protocol issue.
-
-- Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
-- Stop interrupts native commands and clears settled private work. Refuse non-raster content, inspect repeated files once, and accept JPEG trailers without embedding them.
-- Give Windows native tools their full execution budget after job registration, including the first inspection of a run.
 - Switch from request v1 and result v2 to request v2 and result v3 with mandatory destination contract identifiers. [Command line](HEADLESS.md)
 - Move automatic grouping and timestamps into `destination`. Both plan and conversion documents use `target`. Plan targets include observed occupancy.
+- Move `mode` out of CLI settings files. Choose grouping with `--mode` and `--beside-sources`, or use `destination.mode` in a machine request.
 - Machine usage errors can have a null operation. Unreadable requests exit 2. Receipts count pages embedding source metadata, and human reports show a notice.
+- Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
+- Report specific executable, setup-directory and destination errors. Finder protocol failures produce an incomplete receipt with a protocol issue.
+- Stop interrupts native commands and clears settled private work. Refuse non-raster content, inspect repeated files once, and accept JPEG trailers without embedding them.
+- Give Windows native tools their full execution budget after job registration, including the first inspection of a run.
 - Admit `.jfif`, `.jpe` and `.hif`. Refuse unsupported JPEG coding and identify animated AVIF during review. Report changed, missing and unreadable sources distinctly.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
 - Finder puts Destination in the settings form, counts captured images and shows completion actions when available.
@@ -23,11 +23,10 @@
 - Overlapping folder selections save beside the outermost selected folder that finds the image, including when operands use different directory spellings.
 - JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
-- Save PDFs on writable FAT32 and exFAT volumes. Plans check beside-source folders and distinguish read-only volumes from permission failures.
+- Save PDFs on writable FAT32 and exFAT volumes, including when a staging directory is refused. Plans distinguish read-only volumes from permission failures.
 - Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers. Stop before a claim keeps a private PDF. Late Stop keeps the Finder receipt.
-- Recover revalidated PDFs from interrupted runs to Downloads. Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
+- Recover revalidated PDFs from interrupted runs even when staging cleanup remains unresolved. Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
-- Move `mode` out of CLI settings files. Choose grouping with `--mode` and `--beside-sources`, or use `destination.mode` in a machine request.
 - CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.
 - Directory scans and UTF-8 machine requests accept genuine U+FFFD names. Use an encoded file URL for these arguments. Scans report unrepresentable names as input refusals.

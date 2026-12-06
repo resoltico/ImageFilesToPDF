@@ -40,8 +40,8 @@ reserving names. A private staging directory can remain after abrupt termination
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
-If the atomic primitives are unsupported, the engine exclusively creates the
-final name, copies and flushes the validated PDF through that handle, and checks
+If an atomic claim is unavailable, including when staging creation is refused,
+the engine exclusively creates the final name, copies and flushes the validated PDF through that handle, and checks
 its identity, size and stored basename. On failure it removes the claimed entry
 only when the held handle still identifies it. A newly claimed file can be
 visible while this copy runs.
@@ -113,8 +113,10 @@ The engine retains private files when it cannot confirm that a writer settled.
 A request stopped before dispatch has no writer. A later conversion can
 exclusively adopt a dead workspace, validate the PDF again, and recover it to
 Downloads. The recovery record holds the intended public name and records the
-identity of staging directories so the adopter can safely clean them. It
-preserves any possible public copy.
+identity of staging directories so the adopter can safely clean them. Recovery
+can proceed when staging ownership or removal cannot be confirmed. The engine
+preserves those entries and records confirmed recovery before releasing its
+private copy. It preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts
