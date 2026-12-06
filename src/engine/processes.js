@@ -98,7 +98,10 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     }
     abortListener = () => terminate("The native command was stopped.", "canceled");
     output = captureOutput(child, terminate);
-    deadline = setTimeout(() => terminate("The native command timed out.", "timeout"), timeoutMs);
+    function startDeadline() {
+        deadline = setTimeout(() => terminate("The native command timed out.", "timeout"), timeoutMs);
+    }
+    if (!windows) { startDeadline(); }
     child.on("error", recordError);
     child.on("message", (event) => {
         if (event.drained) { release(); }
@@ -115,7 +118,12 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     stop.addEventListener("abort", abortListener, { once: true });
     return {
         terminate,
-        start(argv) { if (!forced && child.connected) { child.send(argv); } }
+        start(argv) {
+            if (forced || !child.connected) { return; }
+            // Windows registration can initialize the platform helper before the tool can run.
+            if (windows) { startDeadline(); }
+            child.send(argv);
+        }
     };
 }
 

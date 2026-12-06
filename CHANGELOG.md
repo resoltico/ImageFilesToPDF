@@ -4,6 +4,7 @@
 
 - Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
 - Stop interrupts native commands. Refuse non-raster content before decoding, inspect repeated files once, and accept JPEG trailers without embedding them.
+- Give Windows native tools their full execution budget after job registration, including the first inspection of a run.
 - Switch from request v1 and result v2 to request v2 and result v3 with mandatory destination contract identifiers. [Command line](HEADLESS.md)
 - Move automatic grouping and timestamps into `destination`. Both plan and conversion documents use `target`. Plan targets include observed occupancy.
 - Machine usage errors can have a null operation. Unreadable requests exit 2. Receipts count pages embedding source metadata, and human reports show a notice.

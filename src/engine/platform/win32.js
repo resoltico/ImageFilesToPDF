@@ -6,6 +6,7 @@ const { OperationError, UserCanceled } = require("../../core/errors.js");
 const { helperSession } = require("../line-helper.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
+const COMMAND_PROTECTION_LIMIT_MS = 60000;
 
 function windowsNative(commands) {
     const root = env.SystemRoot;
@@ -14,18 +15,18 @@ function windowsNative(commands) {
     const volumes = new Map();
     let native = null;
 
-    async function ask(type, values = {}) {
+    async function ask(type, values = {}, options) {
         try {
             native ??= helperSession(executable, windowsHelperArgs(), { detached: false, validate: windowsReply });
-            return await native.request({ type, ...values });
+            return await native.request({ type, ...values }, options);
         } catch (error) {
             if (!["move", "releaseCommand"].includes(type) && commands.stopped()) { throw new UserCanceled(); }
             throw error;
         }
     }
 
-    async function value(type, fields) {
-        const reply = await ask(type, fields);
+    async function value(type, fields, options) {
+        const reply = await ask(type, fields, options);
         if (reply.ok) { return reply.value; }
         if (reply.refusal === WINDOWS_DIRECTORY_LIMIT) { return { kind: "too-large" }; }
         throw new OperationError(message("windowsPlatformFactUnavailable", { type }), { diagnostic: reply });
@@ -42,7 +43,7 @@ function windowsNative(commands) {
         hidden: (file) => value("hidden", { path: path.win32.toNamespacedPath(file) }),
         downloads: () => value("downloads"),
         startTime: (pid) => value("startTime", { pid }),
-        protectCommand: (pid) => value("protectCommand", { pid }),
+        protectCommand: (pid) => value("protectCommand", { pid }, { timeoutMs: COMMAND_PROTECTION_LIMIT_MS }),
         releaseCommand: (pid) => value("releaseCommand", { pid }),
         hydrateCloudFile: (file) => value("hydrateCloudFile", { path: path.win32.toNamespacedPath(file) }),
         privateDirectory: (file) => value("privateDirectory", { path: path.win32.normalize(file) }),
