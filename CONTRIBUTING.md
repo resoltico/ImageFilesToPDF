@@ -24,7 +24,7 @@ when the upstream range excludes affected versions.
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | Regenerate both standalone bundles and their checksum manifest |
-| `npm test` | Run unit and repository tests |
+| `npm test` | Check the selected npm against the pin and run unit and repository tests |
 | `npm run quality` | Check source, repository tests, unit coverage, fuzzing, mutation, and artifact freshness |
 | `npm run test:fuzz` | Property tests of trust-boundary parsers at 2,000 cases each; `IFTP_FC_SEED` reproduces a run |
 | `npm run test:integration:macos` | Real macOS/backend/filesystem/renderer suites |

@@ -8,6 +8,7 @@ import { setTimeout, clearTimeout } from "node:timers";
 import { FAST_CHECK_SETTINGS, unitScope, propertyTestFiles, unitTestFiles } from "./pure-modules.mjs";
 import { root } from "./repository.mjs";
 import { qaEnvironment } from "./qa-environment.mjs";
+import { runSelectedNpm } from "./selected-npm.mjs";
 
 const FUZZ_RUNS = 2000;
 const DEFAULT_RUNS = 100;
@@ -119,6 +120,23 @@ async function runTests(gate, directory, env) {
     return 0;
 }
 
+function requirePinnedNpm() {
+    const { packageManager } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    const required = packageManager.replace(/^npm@/u, "");
+    let selected = "";
+    try {
+        selected = runSelectedNpm(["--version"], root).trim();
+    } catch {
+        process.stderr.write(`The unit gate could not check npm. Select npm ${required} on PATH or via npm_execpath.\n`);
+        process.exit(1);
+    }
+    if (selected !== required) {
+        process.stderr.write(`The unit gate requires npm ${required}. The selected npm is ${selected}. Select the pinned npm on PATH or via npm_execpath.\n`);
+        process.exit(1);
+    }
+}
+
+requirePinnedNpm();
 const [, , gate, ...extra] = process.argv;
 const workers = invocation(gate, extra);
 const scratchRoot = gate === "mutation" ? path.join(root, ".stryker-tmp") : os.tmpdir();
