@@ -169,7 +169,8 @@ fi
 grep -q "YYYYMMDD_HHMMSS" "$WORK/receipt" ||
     fail "the refusal does not say what a timestamp must be"
 
-if find "$WORK/stamped" -name '*.pdf' | grep -q .; then
+unexpected_pdf=$(find "$WORK/stamped" -name '*.pdf' -print -quit)
+if [[ -n "$unexpected_pdf" ]]; then
     fail "a run refused for its timestamp still produced a PDF"
 fi
 
