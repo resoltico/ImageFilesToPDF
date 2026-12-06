@@ -29,12 +29,13 @@ function changedSource(file) {
     return new OperationError(message("fileIssue", { path: file, reason: issue.message }), { issues: [issue] });
 }
 
-function sourceObservationFailure(error, file, stage = "inspection") {
+function sourceObservationFailure(error, file, stage = "inspection", selected = true) {
     const problem = observationProblem(error);
     if (!problem) { throw error; }
-    if (error.code === "ELOOP" || error.code === "ENOTDIR") { throw changedSource(file); }
-    const code = error.code === "ENOENT" ? "missing" : problem;
-    const issue = sourceIssue(code, {}, { message: error.message, code: error.code });
+    if (selected && (error.code === "ELOOP" || error.code === "ENOTDIR")) { throw changedSource(file); }
+    const code = selected && error.code === "ENOENT" ? "missing" : problem;
+    const observed = selected ? code : "unexaminable";
+    const issue = sourceIssue(observed, {}, { message: error.message, code: error.code });
     throw new OperationError(issue.message, { cause: error, issues: [{ ...issue, source: file, stage }] });
 }
 
@@ -164,16 +165,16 @@ function listedMacAttributes(record, kind) {
 }
 
 function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
-    async function facts(file, stage) {
+    async function facts(file, { stage, selected = true } = {}) {
         try {
             const found = await checkedSource(file);
-            if (["link", "directory", "other"].includes(found.kind)) { throw changedSource(file); }
+            if (selected && ["link", "directory", "other"].includes(found.kind)) { throw changedSource(file); }
             return fileFacts(found.kind === "file" ? found.stats : null);
-        } catch (error) { return sourceObservationFailure(error, file, stage); }
+        } catch (error) { return sourceObservationFailure(error, file, stage, selected); }
     }
 
     async function admissionFacts(file, selected) {
-        const before = await facts(file);
+        const before = await facts(file, { selected: selected !== undefined });
         if (selected?.version !== undefined && !sameFile(selected, before)) { throw changedSource(file); }
         if (!hydrateCloudFile || !await hydrateCloudFile(file)) { return before; }
         const after = await facts(file);
@@ -183,7 +184,7 @@ function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
 
     async function capture(file, destination, expected) {
         try {
-            const copy = await withVerifiedFile(file, (source) => facts(source, "capture"), "preparation", async (input, opened) => {
+            const copy = await withVerifiedFile(file, (source) => facts(source, { stage: "capture" }), "preparation", async (input, opened) => {
                 if (!sameFile(expected, opened)) { throw changedSource(file); }
                 const result = await copyExclusive(input, destination, opened.size, { stage: "preparation", checkpoint });
                 return { ...result, identity: opened.identity, version: opened.version };

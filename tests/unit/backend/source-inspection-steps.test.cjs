@@ -130,6 +130,10 @@ test("header metadata cannot contradict the format or assert an unproven gain ma
     const refused = await qualifiedFacts(adapter, "/photo.jpg", header, { format: "JPEG", proof: { kind: "header-required" } });
     assert.equal(refused.problem, "unknown");
     assert.equal(refused.diagnostic.message, error.message);
+    const observation = new OperationError("Unexamined source.", { issues: [{ code: "unexaminable" }] });
+    const withObservation = { pictures() { throw observation; } };
+    const observed = await qualifiedFacts(withObservation, "/photo.jpg", header, { format: "JPEG", proof: { kind: "header-required" } });
+    assert.equal(observed.problem, "unexaminable");
 });
 
 test("PNG structure takes precedence over the header's picture count", async () => {

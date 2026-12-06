@@ -34,13 +34,14 @@ test("incomplete HEIF metadata and TIFF directory offsets are structural refusal
     }
     assert.deepEqual(inspect(fileType + meta, "HEIF"), { kind: "header-required" });
     for (const [hex, kind] of [
+        ["49492a", "malformed"],
         ["49492a00", "malformed"],
         ["49492a00082400000000000000000000", "malformed"],
         ["49492a00040000000000000000000000", "malformed"],
         ["49492a0008000000000000000000", "header-required"],
         ["49492a000c0000000000000000000000", "malformed"],
         ["4d4d002a000000080000000000000000", "header-required"],
-        ["49492b00080000001000000000000000", "malformed"],
+        ["49492b0008000000100000000000", "malformed"],
         ["49492b0008000000100000000000000000000000000000000000000000000000", "header-required"],
         ["49492b0008000000200000000000000000000000000000000000000000000000", "malformed"],
         ["4d4d002b00080000000000000000011000000000000000000000000000000000", "malformed"]

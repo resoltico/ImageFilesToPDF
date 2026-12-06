@@ -202,3 +202,12 @@ test("hydration can update the version while a same-size replacement cannot stan
     assert.equal(fs.readFileSync(moved, "utf8"), "original");
     assert.equal(fs.readFileSync(input, "utf8"), "replaced");
 });
+
+test("a removed source and a directory replacing it have distinct refusals", async (context) => {
+    const { sources, input } = fixture(context);
+    const selected = await sources.facts(input);
+    fs.unlinkSync(input);
+    await assert.rejects(sources.facts(input, selected), (error) => error.issues[0].code === "missing");
+    fs.mkdirSync(input);
+    await assert.rejects(sources.facts(input, selected), (error) => error.issues[0].code === "changed");
+});

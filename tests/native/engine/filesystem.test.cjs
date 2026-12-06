@@ -74,7 +74,7 @@ test("a folder is not a source, and a folder that is not one has no identity", a
     const base = folder(context);
     const files = localFilesystem(null, null);
     await assert.rejects(files.sources.facts(base), isMessage("sourceIdentityUnverified"));
-    await assert.rejects(files.sources.facts(`${base}/missing`), isMessage("sourceAttributesUnavailable"));
+    await assert.rejects(files.sources.facts(`${base}/missing`), isMessage("sourceUnexaminable"));
     assert.throws(() => files.directoryIdentity(source(context)), (error) => error.message.startsWith(message("destinationDirectoryUnverified", { directory: "" }).slice(0, 20)));
     assert.equal(identity({ ino: 0n, dev: 1n }), "", "a filesystem without inode numbers gives no identity");
     const file = source(context);
@@ -174,7 +174,7 @@ test("a capture onto a name already taken fails as a capture, and a stop is not 
     const { readSync } = fs;
     context.mock.method(fs, "readSync", () => { throw Object.assign(new Error("device failed"), { code: "EIO" }); });
     const facts = await files.sources.facts(file);
-    await assert.rejects(files.sources.prefix(file, facts), isMessage("sourceAttributesUnavailable"));
+    await assert.rejects(files.sources.prefix(file, facts), isMessage("sourceUnexaminable"));
     context.mock.method(fs, "readSync", readSync);
 });
 

@@ -194,15 +194,17 @@ function heifPictures(reader, size, { pages, beforeHeader }) {
 }
 
 function tiffHeader(reader, size) {
-    if (size < 14) { return { kind: "malformed" }; }
-    const header = view(read(reader, 0, Math.min(size, 16)));
-    const littleEndian = header.getUint8(0) === 0x49;
-    const big = header.getUint16(2, littleEndian) === 43;
-    if (big && size < 32) { return { kind: "malformed" }; }
-    const offset = big ? Number(header.getBigUint64(8, littleEndian)) : header.getUint32(4, littleEndian);
+    const signature = view(read(reader, 0, Math.min(size, 4)));
+    if (signature.byteLength !== 4) { return { kind: "malformed" }; }
+    const littleEndian = signature.getUint8(0) === 0x49;
+    const big = signature.getUint16(2, littleEndian) === 43;
     const headerBytes = big ? 16 : 8;
     const directoryFields = big ? 16 : 6;
-    return { kind: offset >= headerBytes && offset <= size - directoryFields ? "header-required" : "malformed" };
+    const latest = size - directoryFields;
+    if (latest < headerBytes) { return { kind: "malformed" }; }
+    const header = view(read(reader, 0, headerBytes));
+    const offset = big ? Number(header.getBigUint64(8, littleEndian)) : header.getUint32(4, littleEndian);
+    return { kind: offset >= headerBytes && offset <= latest ? "header-required" : "malformed" };
 }
 
 /** Combine native format structure with the loader's independently reported picture count. */
