@@ -124,8 +124,8 @@ function storedNames(directory) {
 function readable(file) {
     try { fs.accessSync(file, fs.constants.R_OK); return true; }
     catch (error) {
-        if (error?.code === "ENOENT" || error?.code === "ELOOP") { return sourceObservationFailure(error, file); }
         if (!observationProblem(error)) { throw error; }
+        if (["ENOENT", "ELOOP", "ENOTDIR"].includes(error.code)) { return sourceObservationFailure(error, file); }
         return false;
     }
 }

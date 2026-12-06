@@ -62,7 +62,7 @@ for (const phase of ["access", "admission", "inspection"]) {
 }
 
 for (const [phase, errno, code] of [["access", "EACCES", "unreadable"], ["admission", "ENOENT", "missing"], ["access", "ENOENT", "missing"], ["admission", "ELOOP", "changed"],
-    ["access", "ELOOP", "changed"], ["admission", "ENOTDIR", "changed"], ["inspection", "ENOENT", "missing"],
+    ["access", "ELOOP", "changed"], ["access", "ENOTDIR", "changed"], ["admission", "ENOTDIR", "changed"], ["inspection", "ENOENT", "missing"],
     ["inspection", "EIO", "unexaminable"]]) {
     test(`an ordinary ${phase} refusal allows the other image under partial conversion`, { skip: WINDOWS }, (context) => {
         const { run, images, inputs } = fixture(context, ["a", "b"]);
