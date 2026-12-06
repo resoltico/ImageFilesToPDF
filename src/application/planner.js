@@ -7,7 +7,7 @@ const { destinationPathIssue } = require("../core/conversion-request.js");
 const { issueMessage } = require("../core/messages.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { OperationError } = require("../core/errors.js");
-const { TARGET_KIND, TARGET_OCCUPANCY, TARGET_OCCUPANT, targetKindFor } = require("../core/plan-diagnostics.js");
+const { TARGET_KIND, TARGET_OCCUPANCY, targetKindFor } = require("../core/plan-diagnostics.js");
 
 function directoryOf(destination) {
     return destination.kind === "file" ? dirname(destination.path) : `${destination.path.replace(/\/+$/u, "")}/`;
@@ -59,7 +59,7 @@ function advise(names, kind, documents) {
         const { path } = target;
         const { occupancy, occupant } = observeOccupancy(names, path);
         if (kind === TARGET_KIND.file && occupancy === TARGET_OCCUPANCY.occupied) {
-            const wording = occupant === TARGET_OCCUPANT.directory ? "destinationFolderExists" : "outputExists";
+            const wording = occupant.directory ? "destinationFolderExists" : "outputExists";
             issues.push(issueMessage(ISSUE.outputExists, "publication", wording, { path }));
         }
         return { ...target, occupancy };

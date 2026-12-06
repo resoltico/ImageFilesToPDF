@@ -53,7 +53,7 @@ test("an empty conversion stops before requesting a planning timestamp", async (
         now() { assert.fail("An empty conversion entered planning."); } });
     const result = await execute({ settings, inputItems: [] }, options);
     assert.deepEqual(result.issues.map(({ code, stage }) => [code, stage]), [["no-images", "selection"]]);
-    assert.equal(result.elapsedMs, 0);
+    assert.equal(result.elapsedMs, undefined);
 });
 
 test("the Finder preview reports an estimate before consent", async () => {

@@ -159,6 +159,7 @@ test("the destination row configures its button and activation leaves draft valu
     const bridge = createFakeObjC({ duringModal() {
         const { controller, controls } = scenario.modal.built;
         const { destination } = controls;
+        assert.ok(scenario.modal.built.view.subviews.includes(destination));
         assert.equal(destination.target, controller);
         assert.equal(destination.action, "sel:activateRow:");
         assert.equal(destination.title, "Beside Sources…");

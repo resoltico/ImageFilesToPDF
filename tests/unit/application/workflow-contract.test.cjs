@@ -200,7 +200,7 @@ test("workflow reports unexpected refusals at the stage that failed", async () =
         if (stage === "execution") { app.operations.createWorkspace = fail; }
         const result = await run(app, invocation, { interaction, progress, capabilities: caps,
             ...(stage === "setup" ? { conversion: fail } : {}) });
-        assert.equal(result.elapsedMs, 0);
+        assert.equal(result.elapsedMs, undefined);
         assert.deepEqual(result.documents, []);
         assert.deepEqual(result.rejected, []);
         assert.deepEqual(result.issues.map(({ stage: boundary, code, message }) => [boundary, code, message]),
@@ -226,7 +226,7 @@ test("inspection refusals replace admission candidates in an empty outcome", asy
     assert.deepEqual(result.documents, []);
     assert.equal(result.issues[0].code, "no-images");
     assert.deepEqual(result.rejected.map(({ path, stage }) => [path, stage]), [["/source.png", "inspection"]]);
-    assert.equal(result.elapsedMs, 0);
+    assert.equal(result.elapsedMs, undefined);
 });
 
 test("an exact plan and conversion share settings, order and destination before any workspace is opened", async () => {
@@ -245,7 +245,7 @@ test("an exact plan and conversion share settings, order and destination before 
 });
 
 test("the directory plan reports occupancy and actual claims number generated PDFs", async () => {
-    const { app, caps, operations } = exactFixture({ occupant: (file) => file === "/output/page10.pdf" ? "entry" : null });
+    const { app, caps, operations } = exactFixture({ occupant: (file) => file === "/output/page10.pdf" ? { directory: false } : null });
     app.files.set("/output/page10.pdf", { identity: "existing", size: 1 });
     const invocation = { settings: { ...settings, mode: "separate" }, inputItems: ["/page10.png", "/page2.png"],
         destination: { kind: "directory", path: "/output/" } };
@@ -338,7 +338,7 @@ test("advisory runs retain empty, partial and occupied plans without authorizing
             documents: [{ target: { kind: "exact-file", path: "/out/result.pdf", occupancy: "occupied" }, sources: ["/page2.png"] }] }
     ];
     for (const [index, sample] of cases.entries()) {
-        const { app, caps, operations } = exactFixture({ occupant: () => index === 2 ? "entry" : null });
+        const { app, caps, operations } = exactFixture({ occupant: () => index === 2 ? { directory: false } : null });
         const result = await run(app, {
             settings, inputItems: sample.inputItems, operation: "plan", allowPartial: true,
             destination: { kind: "file", path: "/out/result.pdf" }
@@ -354,7 +354,7 @@ test("advisory runs retain empty, partial and occupied plans without authorizing
 });
 
 test("Finder requires an issue-free preview even if an adapter accepts a conflict", async () => {
-    const { app, caps, operations } = exactFixture({ occupant: (file) => file.endsWith("/held.pdf") ? "entry" : null });
+    const { app, caps, operations } = exactFixture({ occupant: (file) => file.endsWith("/held.pdf") ? { directory: false } : null });
     const drafts = ["/out/held.pdf", "/out/fresh.pdf"];
     const notices = [];
     const selected = [];

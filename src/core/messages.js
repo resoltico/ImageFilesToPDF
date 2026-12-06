@@ -248,7 +248,6 @@ const MESSAGES = Object.freeze({
         one: "{count} PDF could not be saved where it was meant to go and was kept elsewhere; the location is below.",
         other: "{count} PDFs could not be saved where they were meant to go and were kept elsewhere; the location is below."
     }),
-    skipHidden: "This item is hidden.",
     skipRecursionDisabled: "Subfolder scanning is disabled.",
     selectionRepeatedFolder: "Repeated folder {path}. Only the first selection was considered.",
     selectionFolderChanged: "This folder changed before it could be searched.",

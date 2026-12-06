@@ -125,6 +125,7 @@ async function executePlan(request, environment, options, { run, planned }) {
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });
     const job = await createJob(operations, settings, { ...environment, progress, storage }, planned.documents);
+    Object.assign(run, { timed: true });
     await runJob(job, run);
 }
 
@@ -162,7 +163,7 @@ async function processRequest(invocation, options, run) {
 }
 
 async function finish(run, { duration, progress, close }) {
-    try { if (run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started)); } }
+    try { if (run.timed && run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started)); } }
     catch (error) { run.issues.push(...issuesOf(error, "execution")); }
     try { progress.close(); }
     catch (error) { run.issues.push(...issuesOf(error, "cleanup")); }

@@ -154,6 +154,10 @@ test("grayscale profile conversion retains the alpha band in the original sample
         assert.equal(convert.at(-1), interpretation);
         assert.equal(flatten[2], convert[3]);
         assert.ok(job.removed.includes(convert[3]));
+        if (interpretation === "b-w") {
+            assert.equal(convert[3], "/w/page-0.png-gray.v");
+            assert.equal(job.traits[1].timeoutMs, 30250);
+        }
     }
 });
 
@@ -166,4 +170,14 @@ test("gray alpha must retain RGB for each non-neutral matte even when two compon
         assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "colourspace", "flatten", "copy"]);
         assert.equal(job.ran[1].at(-1), "rgb16");
     }
+});
+
+test("an RGB image with alpha keeps the color transform and all matte channels on white", async () => {
+    const job = pageJob();
+    await conversionOperations(job.operations, job.tools).prepareImage({ captured: { path: "/w/input" },
+        source: { interpretation: "srgb", bands: 4, width: 10, height: 10 }, page: PAGE, settings: job.settings,
+        remove: job.operations.removeFile });
+    const [thumbnail, flatten] = job.ran;
+    assert.ok(thumbnail.includes("--export-profile=srgb"));
+    assert.ok(flatten.includes("--background=255 255 255"));
 });

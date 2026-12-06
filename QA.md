@@ -580,6 +580,10 @@ the release preparation record. Include the hosted run link or the local
 command, log, or witnessed steps, with outcomes and skips. Identify the base
 commit and tested snapshot for uncommitted inputs.
 
+A native Stop test keeps an active POSIX writer alive until the Stop request, then
+checks that its host acknowledges settlement. A lost acknowledgement still retains
+private work.
+
 ## Findings and reports
 
 Check that the machine receipt keeps every skipped entry and that the human

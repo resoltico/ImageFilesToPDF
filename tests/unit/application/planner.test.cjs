@@ -16,7 +16,7 @@ const timestamp = "20261130_112233";
 
 test("an advisory exact directory plan reports shared candidate paths without allocating them", () => {
     const ports = { outputName: () => "photo.pdf", destinationNames: { inspectParent: () => "verified",
-        occupant: (path) => path === "/out/photo.pdf" ? "entry" : null } };
+        occupant: (path) => path === "/out/photo.pdf" ? { directory: false } : null } };
     const plan = planDocuments(settings, { images }, { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true }, ports);
     assert.deepEqual(plan.documents.map(({ target }) => target.path), ["/out/photo.pdf", "/out/photo.pdf"]);
     assert.deepEqual(plan.issues, []);
@@ -114,7 +114,7 @@ test("an occupied exact file reports the unchanged target without rechecking the
     const output = "/out/result.pdf";
     const destination = { kind: "file", path: output };
     let inspections = 0;
-    const destinationNames = { inspectParent() { inspections += 1; return "parent"; }, occupant: (path) => path === output ? "entry" : null };
+    const destinationNames = { inspectParent() { inspections += 1; return "parent"; }, occupant: (path) => path === output ? { directory: false } : null };
     const plan = planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames });
     assert.equal(inspections, 1);
     assert.deepEqual(plan.targets, [{ kind: "exact-file", path: output, occupancy: "occupied" }]);
@@ -176,7 +176,7 @@ test("case and Unicode spellings remain unchanged at planning", () => {
     const records = ["Café.png", "CAFE\u0301.png"].map((originalName) => ({ originalName, folder: "/a/" }));
     const destination = { kind: "directory", path: "/out" };
     const outputName = ({ originalName }) => originalName.replace(/\.png$/u, ".pdf");
-    const occupant = (path) => path === "/out/CAFE\u0301.pdf" ? "entry" : null;
+    const occupant = (path) => path === "/out/CAFE\u0301.pdf" ? { directory: false } : null;
     const destinationNames = { inspectParent: () => "directory", occupant, groups: () => [0, 0],
         distinct: (folder, id, targets) => [targets[0], `${folder}CAFE\u0301 2.pdf`] };
     const plan = (advisory) => planDocuments(settings, { images: records }, { destination, timestamp, advisory }, { destinationNames, outputName });
@@ -211,7 +211,7 @@ test("a single generated name reports occupation as advice", () => {
         { destination: { kind: "directory", path: "/out" }, timestamp, advisory: true },
         { outputName: () => "photo.pdf", destinationNames: {
             inspectParent: () => "folder",
-            occupant(file) { visited.push(file); return "entry"; }
+            occupant(file) { visited.push(file); return { directory: false }; }
         } });
     assert.deepEqual(visited, ["/out/photo.pdf"]);
     assert.deepEqual(plan.issues, []);
@@ -235,7 +235,7 @@ test("automatic plans check the target folder and report occupation without an e
     const probes = [];
     const destinationNames = {
         inspectParent(path) { probes.push(path); return "folder"; },
-        occupant(path) { probes.push(path); return "entry"; }
+        occupant(path) { probes.push(path); return { directory: false }; }
     };
     const ports = { outputName: () => "photo.pdf", destinationNames };
     const plan = (advisory) => planDocuments(settings, { images: images.slice(0, 1) }, { destination, timestamp, advisory }, ports);
@@ -268,8 +268,8 @@ test("an appeared folder is distinguished from another entry at an exact PDF pat
     const destination = { kind: "file", path: "/out/report.pdf" };
     const exact = { ...DEFAULT_SETTINGS, mode: "combined" };
     for (const [occupant, reason] of [
-        ["directory", "A folder already exists at /out/report.pdf."],
-        ["entry", "The requested PDF destination is occupied: /out/report.pdf."]
+        [{ directory: true }, "A folder already exists at /out/report.pdf."],
+        [{ directory: false }, "The requested PDF destination is occupied: /out/report.pdf."]
     ]) {
         const plan = planDocuments(exact, { images }, { destination, timestamp, advisory: true },
             { destinationNames: { inspectParent: () => "verified", occupant: () => occupant } });

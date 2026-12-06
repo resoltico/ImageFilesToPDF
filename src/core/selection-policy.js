@@ -29,7 +29,6 @@ const SELECTION_REASONS = Object.freeze({
 });
 
 const SKIP_REASONS = Object.freeze({
-    hidden: "skipHidden",
     link: "selectionLink",
     package: "selectionPackage",
     "unsupported-format": "selectionUnsupportedFormat",
@@ -37,7 +36,7 @@ const SKIP_REASONS = Object.freeze({
 });
 const DUPLICATE_KIND = Object.freeze({ folder: "folder", image: "image" });
 const SELECTION_REFUSAL_CODES = Object.freeze(Object.keys(SELECTION_REASONS));
-const SKIP_CODES = Object.freeze(Object.keys(SKIP_REASONS));
+const SKIP_CODES = Object.freeze(["hidden", ...Object.keys(SKIP_REASONS)]);
 
 function selectionEvidence() { return { duplicates: [], skipped: [], rejected: [] }; }
 

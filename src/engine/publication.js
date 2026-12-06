@@ -1,5 +1,4 @@
 "use strict";
-const { TARGET_OCCUPANT } = require("../core/plan-diagnostics.js");
 const { message } = require("../core/messages.js");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
@@ -89,8 +88,7 @@ function linkClaim(files, windows, parents) {
 
 function occupant(path) {
     const stats = fs.lstatSync(path, { throwIfNoEntry: false, bigint: true });
-    if (!stats) { return null; }
-    return stats.isDirectory() ? TARGET_OCCUPANT.directory : TARGET_OCCUPANT.entry;
+    return stats ? { directory: stats.isDirectory() } : null;
 }
 
 function inspectParent(files, directory) {

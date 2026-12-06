@@ -8,7 +8,6 @@ const TARGET_KIND = Object.freeze({
 const TARGET_OCCUPANCY = Object.freeze({
     available: "available", occupied: "occupied", unknown: "unknown"
 });
-const TARGET_OCCUPANT = Object.freeze({ directory: "directory", entry: "entry" });
 const CLAIM_HINTS = Object.freeze({
     "exclusive-create-expected": "planExclusiveCreateExpected",
     unknown: "planClaimStrategyUnknown"
@@ -34,4 +33,4 @@ function targetLine({ kind, path, occupancy, claimHint }, renderPath, locale) {
     ].filter(Boolean).join("\n");
 }
 
-module.exports = { TARGET_KIND, TARGET_OCCUPANCY, TARGET_OCCUPANT, CLAIM_HINTS, targetKindFor, targetLine };
+module.exports = { TARGET_KIND, TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor, targetLine };

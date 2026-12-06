@@ -224,3 +224,20 @@ test("human CLI reports an observed missing destination and preserves stderr-onl
     assert.deepEqual(loaded.reportSections({ ...invalid, elapsedMs: 2000 }, view),
         [{ channel: "diagnostic", text: "Choose a PDF filename." }]);
 });
+
+test("other reports stay visible without an invalid-request headline and published PDFs keep their paths", () => {
+    const view = { requestHeadline: false, fullPaths: true };
+    const clash = { code: "output-exists", stage: "publication", message: "Another PDF already exists." };
+    const result = runOutcome([saved], [], [clash]);
+    const sections = loaded.reportSections({ ...result, elapsedMs: 2000 }, view);
+    assert.deepEqual(sections, [
+        { channel: "result", text: "Finished with issues.\nCreated 1 PDF." },
+        { channel: "result", text: "Saved to:\n/photos/a.pdf" },
+        { channel: "diagnostic", text: "Other issues:\nAnother PDF already exists." },
+        { channel: "result", text: "Elapsed: 2 seconds" }
+    ]);
+    assert.deepEqual(loaded.reportSections({ plan: null, issues: [clash], rejected: [] }, { ...view, operation: "plan" }),
+        [{ channel: "diagnostic", text: clash.message }]);
+    const { summarizeRun } = require("../../../src/core/run-summary.js");
+    assert.equal(summarizeRun({ ...runOutcome([], [], [clash]), state: "canceled" }).destinationRefusal, undefined);
+});

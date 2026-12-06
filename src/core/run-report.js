@@ -48,9 +48,9 @@ function headline(summary, locale = DEFAULT_LOCALE, renderPath = displayPath) {
 
 // Only the counts that happened, so a run that saved one PDF does not also report zeros.
 function countsLine(summary, evidence, tell) {
-    const countsWithoutHeadline = summary.kind === "unconfirmed"
-        ? [[summary.counts.saved, "reportCountSaved"], [summary.counts.recovered, "reportCountRecovered"]] : [];
-    const parts = [...countsWithoutHeadline,
+    const countConfirmed = summary.kind === "unconfirmed";
+    const parts = [[countConfirmed ? summary.counts.saved : 0, "reportCountSaved"],
+        [countConfirmed ? summary.counts.recovered : 0, "reportCountRecovered"],
         [summary.counts.failed, "reportCountFailed"], [summary.counts.canceled + summary.notStarted, "reportCountNotCreated"],
         [summary.refusals.length, evidence.reviewed ? "reportCountExcluded" : "reportCountRefused"],
         [evidence.duplicates?.length, "reportCountDuplicates"]]
