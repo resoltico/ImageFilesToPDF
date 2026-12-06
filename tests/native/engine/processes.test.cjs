@@ -58,18 +58,31 @@ function freshProcesses() {
     return require("../../../src/engine/processes.js");
 }
 
-test("a command that runs past its deadline is stopped", async (context) => {
+async function waitFor(check, description, budget = WITNESS_MS) {
+    const deadline = performance.now() + budget;
+    for (;;) {
+        const value = check();
+        if (value) { return value; }
+        if (performance.now() > deadline) { assert.fail(`The native fixture did not report ${description}.`); }
+        await delay(POLL_MS);
+    }
+}
+
+test("a command that runs past its deadline is stopped", { timeout: 45000 }, async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-command-deadline-"));
+    const started = path.join(scratch.path, "started");
     context.mock.timers.enable({ apis: ["setTimeout"] });
     const commands = freshProcesses().commandSession();
     try {
-        const argv = node("setInterval(() => {}, 1000);");
+        const argv = [...node("require('node:fs').writeFileSync(process.argv[1], 'started'); setInterval(() => {}, 1000);"), started];
         const pending = commands.request(argv, { timeoutMs: 2000 });
+        await waitFor(() => fs.existsSync(started), "command execution", FIXTURE_WATCHDOG_MS);
         context.mock.timers.tick(2000);
         const result = await pending;
         assert.equal(result.error, "The native command timed out.");
         assert.equal(result.cause, "timeout");
         assert.throws(() => commandOutput(result, argv, "checking"), (failure) => failure.issues[0].code === "native-timeout");
-    } finally { commands.close(); }
+    } finally { await commands.close(); }
 });
 
 test("an argument list past the system's budget is refused before anything runs", () => {
@@ -115,16 +128,6 @@ test("a failed command is described by what it said, or else by how it ended", a
     } finally { commands.close(); }
 });
 
-
-async function waitFor(check, description) {
-    const deadline = performance.now() + WITNESS_MS;
-    for (;;) {
-        const value = check();
-        if (value) { return value; }
-        if (performance.now() > deadline) { assert.fail(`The native fixture did not report ${description}.`); }
-        await delay(POLL_MS);
-    }
-}
 
 function exited(pid) {
     try {
@@ -301,33 +304,6 @@ test("the drain deadline retains collected output and refuses uncertain writes o
             !(error instanceof OperationError) && error.diagnostic.settlement === "uncertain");
         assert.throws(() => commandOutput(result, argv, "reading", true), (error) => error instanceof OperationError &&
             error.diagnostic.settlement === "uncertain");
-    } finally { commands.close(); }
-});
-
-test("a killed command with no close acknowledgement retains its original failure", async (context) => {
-    context.mock.timers.enable({ apis: ["setTimeout"] });
-    const child = Object.assign(new EventEmitter(), {
-        exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
-        kill: context.mock.fn(() => true), unref: context.mock.fn()
-    });
-    context.mock.method(childProcess, "spawn", () => child);
-    const commands = freshProcesses().commandSession();
-    try {
-        const response = commands.request(node(""), { timeoutMs: 2000 });
-        child.stderr.write("prior evidence");
-        context.mock.timers.tick(2000);
-        assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);
-        assert.equal(child.stdout.destroyed, false);
-        context.mock.timers.tick(DRAIN_MS - 1);
-        assert.equal(child.stderr.destroyed, false);
-        context.mock.timers.tick(1);
-        const result = await response;
-        assert.deepEqual(result, {
-            status: null, signal: null, error: "The native command timed out.", cause: "timeout",
-            settlement: "uncertain", stdout: "", stderr: "prior evidence"
-        });
-        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
-        assert.equal(child.unref.mock.callCount(), 1);
     } finally { commands.close(); }
 });
 

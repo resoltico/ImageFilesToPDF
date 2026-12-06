@@ -201,7 +201,8 @@ Image Files to PDF processes selected images in private workspaces and opens
 inputs read-only. The conversion engine makes no network requests. Windows
 may hydrate cloud placeholders through the registered provider during inspection.
 When a save fails, the engine attempts verified recovery in Downloads under the
-intended name, numbering it if necessary. If Downloads is unavailable, the
+intended name. If that name is taken, the engine adds a number and shortens the
+stem if needed to fit. If Downloads is unavailable, the
 verified PDF can stay in the private workspace. Stop before a claim and
 unconfirmed publication can also keep private files. Completion shows the real
 recovery location or explains what could not be confirmed. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.

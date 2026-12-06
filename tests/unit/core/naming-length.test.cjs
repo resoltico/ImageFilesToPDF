@@ -32,3 +32,14 @@ test("a long accent or emoji sequence is kept whole or omitted", () => {
     assert.equal(outputNameForSeparate({ originalName: `${"a".repeat(244)}${emoji}.png` }), `${"a".repeat(244)}.pdf`);
     assert.equal(outputNameForSeparate({ originalName: `e${"\u0301".repeat(130)}.png` }), "image.pdf");
 });
+
+test("numbered exact names spend the filename budget on the extension and the whole suffix", () => {
+    const directory = `C:/${"parent".repeat(45)}/`;
+    const original = `${"a".repeat(251)}.PDF`;
+    assert.equal(collisionPath(directory + original, 1), directory + original);
+    assert.equal(collisionPath(directory + original, 2), `${directory}${"a".repeat(249)} 2.PDF`);
+    assert.equal(collisionPath(directory + original, 10), `${directory}${"a".repeat(248)} 10.PDF`);
+    const accent = "e\u0301";
+    assert.equal(collisionPath(`/out/${"a".repeat(248)}${accent}.pdf`, 2), `/out/${"a".repeat(248)} 2.pdf`);
+    assert.equal(collisionPath(`e${"\u0301".repeat(125)}.pdf`, 2), "image 2.pdf");
+});

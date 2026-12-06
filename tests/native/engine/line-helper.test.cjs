@@ -11,7 +11,7 @@ const childProcess = require("node:child_process");
 const { EventEmitter, once } = require("node:events");
 const path = require("node:path");
 const test = require("node:test");
-const { setImmediate } = require("node:timers");
+const { clearImmediate, setImmediate } = require("node:timers");
 const { helperSession } = require("../../../src/engine/line-helper.js");
 const { NATIVE_FRAME_BYTES } = require("../../../src/engine/platform/helper-codec.js");
 const modulePath = require.resolve("../../../src/engine/line-helper.js");
@@ -187,6 +187,29 @@ test("a request past its deadline stops the helper", async (context) => {
     await session.close();
 });
 
+
+test("a short request deadline stops an unresponsive helper and rejects queued requests", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const start = freshHelper(context);
+    const session = start(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { detached: false });
+    const requests = Promise.allSettled([session.request({ protect: true }, { timeoutMs: 60000 }), session.request({ release: true })]);
+    await Promise.resolve();
+    try {
+        context.mock.timers.tick(60000);
+        const stalled = Promise.withResolvers();
+        const watchdog = setImmediate(() => stalled.reject(new Error("custom deadline did not settle the requests")));
+        try {
+            const results = await Promise.race([requests, stalled.promise]);
+            assert.deepEqual(results.map(({ status }) => status), ["rejected", "rejected"]);
+            assert.match(results[0].reason.message, /before its deadline/u);
+            assert.equal(results[1].reason, results[0].reason);
+        } finally { clearImmediate(watchdog); }
+    } finally {
+        context.mock.timers.tick(900000);
+        await requests;
+        await session.close();
+    }
+});
 
 test("split UTF-8 reply bytes are decoded after the entire frame arrives", async () => {
     const session = helper("process.stdin.once('data', () => { const bytes = Buffer.from('\"é\"\\n'); process.stdout.write(bytes.subarray(0, 2)); setImmediate(() => process.stdout.write(bytes.subarray(2))); }); process.stdin.resume();");

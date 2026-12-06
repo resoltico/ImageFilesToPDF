@@ -78,12 +78,12 @@ function helperReplies(child, terminate, validate) {
     child.on("close", ended);
     child.stdin.on("error", inputFailed);
     return {
-        async ask(frame, request) {
+        async ask(frame, request, timeoutMs) {
             if (poison) { throw poison; }
             if (drain !== null) { throw await terminal.promise; }
             const result = Promise.withResolvers();
             pending = { ...result, request };
-            const deadline = setTimeout(() => fail(new Error("The platform helper did not answer before its deadline.")), REQUEST_LIMIT_MS);
+            const deadline = setTimeout(() => fail(new Error("The platform helper did not answer before its deadline.")), timeoutMs);
             try {
                 try { child.stdin.write(frame); }
                 catch (error) { inputFailed(error); }
@@ -119,7 +119,7 @@ function helperSession(file, args, { detached, ascii = false, validate = (reply)
     let bytes = 0, closing = false, queued = 0, tail = Promise.resolve();
 
     return {
-        request(request) {
+        request(request, { timeoutMs = REQUEST_LIMIT_MS } = {}) {
             const line = encodeHelperRequest(request, ascii);
             const size = Buffer.byteLength(line);
             if (size > NATIVE_FRAME_BYTES) { return Promise.reject(new Error("The platform helper request exceeded its byte limit.")); }
@@ -129,7 +129,7 @@ function helperSession(file, args, { detached, ascii = false, validate = (reply)
             queued += 1;
             bytes += size;
             const response = tail.then(async () => {
-                try { return await replies.ask(`${line}\n`, request); }
+                try { return await replies.ask(`${line}\n`, request, timeoutMs); }
                 finally { queued -= 1; bytes -= size; }
             });
             tail = response.catch(() => undefined);

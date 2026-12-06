@@ -53,6 +53,8 @@ successful but unconfirmed claim leaves the public entry and private original in
 place. If even the original cannot be verified, the result reports uncertainty
 without supplying a recovery path. When an ordinary save fails, verified
 recovery tries Downloads under the intended name regardless of destination kind.
+If that name is occupied, the engine fits a numbered name within the filename
+limit and confirms it through the same exclusive claim.
 Stop before a claim retains a validated private PDF. The engine closes executable
 work before sending its receipt and reports confirmed paths through reporting faults.
 
@@ -93,6 +95,8 @@ still pass when libvips does not report its decoder warning.
 The Node engine passes native arguments directly to the installed executable.
 Commands run in POSIX process groups or Windows Job Objects that bound their
 lifetime to the engine. Stop and command deadlines end the group or job.
+On Windows, job registration has a separate helper deadline. The tool's
+execution deadline starts when the protected launcher receives its arguments.
 The engine retains private files when it cannot confirm that a writer settled.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads

@@ -13,6 +13,8 @@ const { setTimeout: delay } = require("node:timers/promises");
 const host = require("../../../src/engine/command-host.js");
 const win32 = require("../../../src/engine/platform/win32.js");
 
+const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
+
 const WIN = process.platform === "win32";
 const argv = [process.execPath, "-e", ""];
 const acknowledged = () => Promise.resolve();
@@ -59,6 +61,34 @@ test("a POSIX group already gone does not turn a finished command into a failure
         assert.equal(outcome.error, "");
         assert.equal(child.kill.mock.callCount(), 0);
     } finally { await commands.close(); }
+});
+
+test("the native command execution budget starts after Windows job registration", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const registration = Promise.withResolvers();
+    const child = Object.assign(new EventEmitter(), { pid: 321, connected: true, stdout: new PassThrough(), stderr: new PassThrough(),
+        send: context.mock.fn() });
+    context.mock.method(host, "commandHost", () => child);
+    const windows = { protectCommand: () => registration.promise, releaseCommand: context.mock.fn(acknowledged) };
+    const { runChild } = inspectModule(require.resolve("../../../src/engine/processes.js"), ["runChild"]);
+
+    const result = runChild(argv, { timeoutMs: 15 }, new AbortController().signal, windows);
+    try {
+        context.mock.timers.tick(16);
+        assert.equal(child.send.mock.callCount(), 0);
+        assert.equal(windows.releaseCommand.mock.callCount(), 0, "job registration consumed the command budget");
+        registration.resolve();
+        await Promise.resolve();
+        assert.equal(child.send.mock.callCount(), 1);
+        context.mock.timers.tick(14);
+        assert.equal(windows.releaseCommand.mock.callCount(), 0);
+        context.mock.timers.tick(1);
+        assert.equal(windows.releaseCommand.mock.callCount(), 1);
+    } finally {
+        registration.resolve();
+        child.emit("close", null, "SIGKILL");
+    }
+    assert.equal((await result).cause, "timeout");
 });
 
 test("a Windows process is never sent arguments when job protection fails", { skip: !WIN }, async (context) => {
@@ -113,6 +143,34 @@ test("a Windows launcher that disconnects during registration never receives arg
         ready.resolve();
         assert.equal((await result).settlement, "uncertain");
         assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("a killed command with no close acknowledgement retains its original failure", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const releaseCommand = context.mock.fn(acknowledged);
+    const windows = WIN ? { protectCommand: acknowledged, releaseCommand } : undefined;
+    const { commands, child } = command(context, { windows });
+    Object.assign(child, { exitCode: null, signalCode: null });
+    child.kill = context.mock.fn(() => true);
+    child.unref = context.mock.fn();
+    if (!WIN) { delete child.pid; }
+
+    try {
+        const response = commands.request(argv, { timeoutMs: 2000 });
+        if (WIN) { await Promise.resolve(); }
+        child.stderr.write("prior evidence");
+        context.mock.timers.tick(2000);
+        const ended = WIN ? releaseCommand : child.kill;
+        assert.deepEqual(ended.mock.calls.map(({ arguments: args }) => args), [WIN ? [child.pid] : ["SIGKILL"]]);
+        assert.equal(child.stdout.destroyed, false);
+        context.mock.timers.tick(999);
+        assert.equal(child.stderr.destroyed, false);
+        context.mock.timers.tick(1);
+        assert.deepEqual(await response, { status: null, signal: null, error: "The native command timed out.",
+            cause: "timeout", settlement: "uncertain", stdout: "", stderr: "prior evidence" });
+        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+        assert.equal(child.unref.mock.callCount(), 1);
     } finally { await commands.close(); }
 });
 
