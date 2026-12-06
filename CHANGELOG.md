@@ -23,7 +23,7 @@
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
 - Save PDFs on writable FAT32 and exFAT volumes. Plans check beside-source folders and distinguish read-only volumes from permission failures.
 - Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers. Stop before a claim keeps a private PDF. Late Stop keeps the Finder receipt.
-- Report only the current run's workspaces and silently reclaim abandoned work without a retained PDF.
+- Recover revalidated PDFs from interrupted runs to Downloads. Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - Move `mode` out of CLI settings files. Choose grouping with `--mode` and `--beside-sources`, or use `destination.mode` in a machine request.
 - CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.

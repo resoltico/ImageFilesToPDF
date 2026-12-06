@@ -48,7 +48,78 @@ function unsupportedRename() {
     };
 }
 
+function stopBeforeWriter() {
+    const { openSync, closeSync } = fs;
+    let marker = null;
+    fs.openSync = (file, ...args) => {
+        const fd = openSync(file, ...args);
+        if (typeof file === "string" && file.endsWith("/command-in-flight")) { marker = fd; }
+        return fd;
+    };
+    fs.closeSync = (fd) => {
+        const result = closeSync(fd);
+        if (fd === marker) {
+            marker = null;
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, "Stop before native dispatch.\n");
+            process.emit("SIGINT");
+        }
+        return result;
+    };
+}
+
+function crashAfterDestinationStaging() {
+    const { linkSync } = fs;
+    fs.linkSync = (from, to) => {
+        if (to === process.env.IFTP_TEST_FINAL) { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); }
+        return linkSync(from, to);
+    };
+    const { open } = fs.promises;
+    fs.promises.open = async (file, ...args) => {
+        const handle = await open(file, ...args);
+        if (typeof file === "string" && file.includes("/.ImageFilesToPDF-") && file.endsWith("/ready.pdf")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+            process.kill(process.pid, "SIGKILL");
+        }
+        return handle;
+    };
+}
+
+function failStagingCleanup() {
+    const { linkSync, rmdirSync } = fs;
+    fs.linkSync = (from, to) => {
+        if (to === process.env.IFTP_TEST_FINAL && !from.includes("/.ImageFilesToPDF-")) {
+            throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" });
+        }
+        return linkSync(from, to);
+    };
+    fs.rmdirSync = (directory, ...args) => {
+        if (directory.includes("/.ImageFilesToPDF-")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
+            throw Object.assign(new Error("Forced staging cleanup failure."), { code: "EBUSY" });
+        }
+        return rmdirSync(directory, ...args);
+    };
+}
+
+function pauseAdoption() {
+    const { renameSync } = fs;
+    fs.renameSync = (from, to) => {
+        const result = renameSync(from, to);
+        if (!to.includes("/adopt-")) { return result; }
+        fs.writeFileSync(process.env.IFTP_TEST_WITNESS, "adopted");
+        const waiter = new Int32Array(new SharedArrayBuffer(4));
+        for (let attempt = 0; attempt < 1200 && !fs.existsSync(process.env.IFTP_TEST_RELEASE); attempt += 1) {
+            Atomics.wait(waiter, 0, 0, 25);
+        }
+        return result;
+    };
+}
+
 const FAULTS = {
+    "stop-before-writer": stopBeforeWriter,
+    "crash-after-destination-staging": crashAfterDestinationStaging,
+    "pause-adoption": pauseAdoption,
+    "staging-cleanup-fails": failStagingCleanup,
     "link-unsupported": unsupportedLinks,
     "exclusive-rename-unsupported": unsupportedRename,
     "executable-stat-fails"() {

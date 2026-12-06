@@ -11,7 +11,7 @@ const { registerArtifact, hasRetainedArtifacts } = require("../core/artifacts.js
 const { stagedPdfPath } = require("../core/naming.js");
 const { inspectCaptures } = require("./source-inspection.js");
 const { beginPagePreparation } = require("./pages.js");
-const { removeOwned, requireReleasedResources } = require("./owned-cleanup.js");
+const { removeOwned, requireReleasedResources, aggregateWorkspaceCleanup } = require("./owned-cleanup.js");
 const { validatePdf } = require("./staging.js");
 const { publishPdf } = require("./publish.js");
 
@@ -86,7 +86,7 @@ function documentPorts(job) {
                 }
             });
         }),
-        beforeValidation: () => retainCandidate(job),
+        beforeValidation: (staged, target, pages) => retainCandidate(job, staged, target, pages),
         validate(staged, expected) {
             requireReleasedResources(job);
             return validatePdf(job, staged, expected);
@@ -115,7 +115,10 @@ function cleanupJob(job, issues) {
 async function runJob(job, { documents, issues }) {
     try { await executeDocuments(documentPorts(job), job.plans, documents); }
     catch (error) { issues.push(...issuesOf(error, "execution")); }
-    finally { cleanupJob(job, issues); }
+    finally {
+        cleanupJob(job, issues);
+        aggregateWorkspaceCleanup(job, documents, issues);
+    }
 }
 
 module.exports = { unitsOf, createJob, runJob };

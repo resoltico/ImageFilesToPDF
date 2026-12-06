@@ -1,0 +1,73 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { readJournal, rememberStaging, updateJournal, writeNew } = require("../../../src/engine/workspace-journal.js");
+
+function fixture(directory) {
+    return {
+        version: 1, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+    };
+}
+
+test("workspace recovery records refuse unrecognized shapes and unowned locations", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const directory = scratch.path;
+    const file = path.join(directory, "retain");
+    const valid = fixture(directory);
+    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc"), owned: "1:50" };
+    assert.equal(readJournal(directory), null);
+    for (const change of [
+        null, { version: 2 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
+        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { staging: undefined }, { staging: [null] },
+        { staging: [{ directory: "relative", owned: "1:50" }] },
+        { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50" }] },
+        { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] }
+    ]) {
+        fs.writeFileSync(file, JSON.stringify(change === null ? change : { ...valid, ...change }));
+        assert.throws(() => readJournal(directory), /recovery record.*could not be read/u);
+    }
+    fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
+    assert.throws(() => readJournal(directory), /recovery record/u);
+    const saved = { ...valid, claim: valid.intended, staging: [{ ...staging, fileIdentity: "1:51" }] };
+    fs.writeFileSync(file, JSON.stringify(saved));
+    assert.deepEqual(readJournal(directory), saved);
+    fs.writeFileSync(file, "x".repeat(1048577));
+    assert.throws(() => readJournal(directory), /recovery record/u);
+    fs.unlinkSync(file);
+    fs.mkdirSync(file);
+    assert.throws(() => readJournal(directory), /recovery record/u);
+});
+
+test("recovery records never accept a linked marker and a failed replacement leaves their bytes intact", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const directory = scratch.path;
+    const file = path.join(directory, "retain");
+    const alias = path.join(directory, "alias");
+    const valid = fixture(directory);
+    assert.throws(() => updateJournal(undefined, () => valid), /ownership/u);
+    assert.throws(() => updateJournal(directory, () => valid), /recovery record/u);
+    writeNew(file, JSON.stringify(valid));
+    fs.linkSync(file, alias);
+    assert.throws(() => readJournal(directory), /recovery record/u);
+    fs.unlinkSync(alias);
+
+    const { renameSync } = fs;
+    const restore = context.mock.method(fs, "renameSync", (from, to) => {
+        if (to === `${directory}/retain`) { throw new Error("Cannot replace journal."); }
+        return renameSync(from, to);
+    });
+    try {
+        assert.throws(() => updateJournal(directory, (record) => ({ ...record, claim: valid.intended })), /Cannot replace journal/u);
+        assert.deepEqual(readJournal(directory), valid);
+        assert.deepEqual(fs.readdirSync(directory), ["retain"]);
+    } finally { restore.mock.restore(); }
+    const area = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc"), owned: "" };
+    updateJournal(directory, (record) => rememberStaging(record, area));
+    updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50" }));
+    assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50" }]);
+});

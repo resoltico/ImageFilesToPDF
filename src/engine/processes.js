@@ -141,12 +141,13 @@ function runChild(argv, options, stop, windows) {
     });
 }
 
+const STOP_SIGNALS = ["SIGINT", "SIGHUP", ...(platform === "win32" ? ["SIGBREAK"] : ["SIGTERM", "SIGQUIT"])];
+
 function commandSession() {
     const stop = new AbortController();
     let windows = null;
     function requestStop() { stop.abort(); }
-    process.on("SIGINT", requestStop);
-    if (platform !== "win32") { process.on("SIGTERM", requestStop); }
+    STOP_SIGNALS.forEach((signal) => process.on(signal, requestStop));
     const session = {
         stopped: () => stop.signal.aborted,
         signal: stop.signal,
@@ -162,8 +163,7 @@ function commandSession() {
         async close() {
             try {
                 requestStop();
-                process.off("SIGINT", requestStop);
-                if (platform !== "win32") { process.off("SIGTERM", requestStop); }
+                STOP_SIGNALS.forEach((signal) => process.off(signal, requestStop));
             } finally { await windows?.close(); }
         }
     };

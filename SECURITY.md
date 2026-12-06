@@ -105,6 +105,11 @@ lifetime to the engine. Stop and command deadlines end the group or job.
 On Windows, job registration has a separate helper deadline. The tool's
 execution deadline starts when the protected launcher receives its arguments.
 The engine retains private files when it cannot confirm that a writer settled.
+A request stopped before dispatch has no writer. A later conversion can
+exclusively adopt a dead workspace, validate the PDF again, and recover it to
+Downloads. The recovery record holds the intended public name and records the
+identity of staging directories so the adopter can safely clean them. It
+preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts

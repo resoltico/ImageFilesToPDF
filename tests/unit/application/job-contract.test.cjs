@@ -125,7 +125,9 @@ test("writing, validation and cleanup keep their progress and ownership boundari
     let retained = false;
     job.storage.write = (path, text) => {
         assert.ok(path.endsWith("/retain"));
-        assert.equal(text, "validating\n");
+        assert.deepEqual(JSON.parse(text), {
+            version: 1, file: "staged-0.pdf", intended: "/a/1.pdf", pages: 1, claim: null, staging: []
+        });
         retained = true;
         write(path, text);
     };

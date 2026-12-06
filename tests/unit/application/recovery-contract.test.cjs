@@ -20,7 +20,7 @@ function recoveryPort(options = {}) {
     const artifact = { path: staged, state: "validated" };
     const job = {
         workspace: "/private", artifacts: new Map([[staged, artifact]]),
-        storage: { downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
+        storage: { rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
         publication: {
             facts(file) { return files.get(file) ?? { identity: "", size: -1 }; },
             link(from, to) {

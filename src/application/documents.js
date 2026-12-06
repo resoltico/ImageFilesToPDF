@@ -95,7 +95,7 @@ async function prepareDocument(ports, plan, context, writer) {
 async function validateDocument(ports, plan, context) {
     context.stage = "validation";
     const { artifact, record } = context;
-    ports.beforeValidation(artifact.path);
+    ports.beforeValidation(artifact.path, plan.target.path, plan.sources.length);
     artifact.state = "validating";
     const verified = await ports.validate(artifact.path, plan.sources.length);
     Object.assign(artifact, { verified });

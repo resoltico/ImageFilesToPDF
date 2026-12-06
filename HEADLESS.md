@@ -321,7 +321,10 @@ the display includes escapes or direction marks.
 | `2` | Invalid invocation, request or settings |
 | `3` | Required setup unavailable |
 
-Ctrl+C interrupts the running native command. Confirmed PDFs remain saved.
+Ctrl+C interrupts the running native command. The CLI handles `SIGINT` and
+`SIGHUP` on all platforms, `SIGTERM` and `SIGQUIT` on POSIX, and `SIGBREAK` on
+Windows. Confirmed PDFs remain saved. Reporting after a terminal closes is
+best effort.
 A broken stdout or abrupt termination can prevent a result from arriving.
 For an exact-destination job, require exit 0, state `complete`, and the
 requested document confirmed saved. An occupied path after a lost result
@@ -351,6 +354,9 @@ applies to explicit and beside-source destinations. If Downloads is unavailable 
 happens before a claim, a verified PDF can remain in private storage.
 On POSIX, saved and recovered PDFs use `0666 & ~umask`.
 A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
+A later conversion can adopt an interrupted workspace and validate its PDF
+again before recovering it to Downloads. It reports the recovery path and
+any possible earlier public copy. Plans leave workspaces untouched.
 
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the

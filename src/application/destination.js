@@ -33,6 +33,7 @@ async function destinationCopy(context, checkpoint) {
     const area = job.operations.stagingArea(paths.final);
     const copied = await copyBeside(job, { staged: paths.staged, expected: facts.size }, area, checkpoint);
     Object.assign(context, { area: copied.area });
+    if (copied.area) { job.storage.rememberStaging(copied.area); }
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: copied.error,
         candidate: copied.area ? { folder: copied.area.directory, identity: copied.identity, size: copied.size } : null });
     if (copied.error) { throw copied.error; }
@@ -62,6 +63,7 @@ function link(context, checkpoint) {
     requireExactParent(context);
     checkpoint();
     requireClaimSource(context);
+    context.job.storage.rememberClaim(context.paths.final, context.recovery === true);
     context.attempted = true;
     return context.job.publication.link(context.from, context.paths.final);
 }
