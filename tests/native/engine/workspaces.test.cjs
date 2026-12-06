@@ -19,7 +19,7 @@ const { commandSession } = require("../../../src/engine/processes.js");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { message } = require("../../../src/core/messages.js");
-const { setupRefusal } = require("./setup-refusal.cjs");
+const { setupRefusal } = require("../../integration/lib/setup-refusal.cjs");
 
 const WORKSPACES = require.resolve("../../../src/engine/workspaces.js");
 const { processStart, createParent } = inspectModule(WORKSPACES, ["processStart", "createParent"]);

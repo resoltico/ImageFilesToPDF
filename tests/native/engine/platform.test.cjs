@@ -14,7 +14,7 @@ const { message } = require("../../../src/core/messages.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { checkTools } = require("../../../src/engine/tools.js");
-const { setupRefusal } = require("./setup-refusal.cjs");
+const { setupRefusal } = require("../../integration/lib/setup-refusal.cjs");
 
 const WINDOWS = process.platform === "win32";
 const TOOLS = require.resolve("../../../src/engine/tools.js");
