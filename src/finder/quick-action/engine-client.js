@@ -4,9 +4,9 @@ const { VERSION } = require("../../core/product.js");
 const { supportsNode, runtimeUnavailableIssue } = require("../../core/runtime.js");
 const { OperationError, errorMessage, isUserCanceled } = require("../../core/errors.js");
 const { message, issueMessage } = require("../../core/messages.js");
-const { runOutcome, ISSUE, DOCUMENT_OUTPUT } = require("../../core/outcomes.js");
+const { runOutcome, ISSUE, DOCUMENT_OUTPUT, isClientProtocolRefusal } = require("../../core/outcomes.js");
 const { conversation } = require("../../finder-wire/session.js");
-const { encodeMessage, requireHello } = require("../../finder-wire/protocol.js");
+const { encodeMessage, requireHello, PROTOCOL_FAILURE_STATUS } = require("../../finder-wire/protocol.js");
 const { fitsFrame, frameError } = require("../../finder-wire/frames.js");
 const { engineEventReader } = require("../../finder-wire/outcome.js");
 const { ChildStartError, startChild } = require("./engine-child.js");
@@ -164,7 +164,8 @@ function finishOutcome(child, messages, event) {
         child.finishInput();
         // The outcome reader already closed the work phase. No further engine event belongs to this receipt.
         if (messages.receive()) { throw frameError("engineMessageOrder"); }
-        if (messages.inputFailed() || child.result().status !== 0) { throw new Error(message("engineSessionFailed")); }
+        const expected = isClientProtocolRefusal(event.receipt) ? PROTOCOL_FAILURE_STATUS : 0;
+        if (messages.inputFailed() || child.result().status !== expected) { throw new Error(message("engineSessionFailed")); }
     } catch (error) {
         throw sessionFailure(child, error, event.receipt);
     }

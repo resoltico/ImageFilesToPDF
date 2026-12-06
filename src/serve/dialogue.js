@@ -2,11 +2,12 @@
 
 const { OperationError, UserCanceled } = require("../core/errors.js");
 
+const { ISSUE } = require("../core/outcomes.js");
 const { issueMessage } = require("../core/messages.js");
 
 class ClientProtocolError extends OperationError {
     constructor(cause) {
-        const issue = issueMessage("protocol", "transport", "clientProtocolRefused");
+        const issue = issueMessage(ISSUE.protocol, "transport", "clientProtocolRefused");
         super(issue.message, { cause, issues: [{ ...issue, diagnostic: { message: cause.message } }] });
     }
 }

@@ -150,6 +150,7 @@ test("Stop during active work is latched until the next safe checkpoint", { time
 test("a protocol refusal preserves completed PDFs and removes cancellation records", { timeout: 3000 }, async () => {
     const native = Promise.withResolvers();
     const canceled = { code: "canceled", stage: "preparation", params: {}, message: "Stopped." };
+    const otherIssue = { code: "protocol", stage: "transport", params: {}, message: "Earlier transport issue." };
     const documents = [saved, { sources: ["/fixture/other.png"], target: { kind: "automatic", path: "/fixture/other.pdf" },
         state: "canceled", pages: 0, embeddedSourceMetadata: 0, issues: [canceled] }];
     const pipe = connect(async (request, commands, { session }) => {
@@ -159,7 +160,7 @@ test("a protocol refusal preserves completed PDFs and removes cancellation recor
         session.sink.report({ done: 0, images: 1, phase: "progressPreparing" });
         await native.promise;
         assert.throws(() => commands.checkpoint(), UserCanceled);
-        return { ...runOutcome(documents, [], [canceled]), destination: besideSources(), settings: DEFAULT_SETTINGS,
+        return { ...runOutcome(documents, [], [canceled, otherIssue]), destination: besideSources(), settings: DEFAULT_SETTINGS,
             duplicates: [], skipped: [] };
     });
     await pipe.next("hello");

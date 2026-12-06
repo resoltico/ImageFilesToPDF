@@ -6,7 +6,7 @@ const { selectionEvidence } = require("./selection-policy.js");
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
     cleanup: "cleanup", writer: "writer", validation: "validation", workspace: "workspace", outputExists: "output-exists", publication: "publication", publicationUncertain: "publication-uncertain", recovery: "recovery",
-    unconfirmedOutcome: "outcome-unconfirmed" });
+    protocol: "protocol", unconfirmedOutcome: "outcome-unconfirmed" });
 const RUN_OUTCOME = Object.freeze({ complete: "complete", incomplete: "incomplete", canceled: "canceled",
     invalidRequest: "invalid-request", setupFailed: "setup-failed" });
 const DOCUMENT_OUTCOME = Object.freeze({
@@ -77,4 +77,19 @@ function failedRun(error, outcome = null) {
         [...(outcome?.issues ?? []), ...issuesOf(error, outcome ? "reporting" : "setup")], outcome?.diagnostics ?? []) };
 }
 
-module.exports = { documentIssues, failureIssues, hasFatalIssue, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun };
+function protocolFailure(fault, receipt = { ...selectionEvidence(), documents: [], settings: null, diagnostics: [], issues: [] }) {
+    const retain = ({ code }) => code !== ISSUE.canceled && code !== ISSUE.protocol;
+    const documents = receipt.documents.map((document) => ({
+        ...document,
+        state: document.state === DOCUMENT_OUTCOME.canceled ? DOCUMENT_OUTCOME.failed : document.state,
+        issues: document.issues.filter(retain)
+    }));
+    return { ...receipt, state: RUN_OUTCOME.incomplete, documents, issues: [...receipt.issues.filter(retain), ...fault.issues] };
+}
+
+function isClientProtocolRefusal(receipt) {
+    return receipt.state === RUN_OUTCOME.incomplete &&
+        receipt.issues.some(({ code, messageId }) => code === ISSUE.protocol && messageId === "clientProtocolRefused");
+}
+
+module.exports = { documentIssues, failureIssues, hasFatalIssue, ISSUE, RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT, issuesOf, runOutcome, noImagesIssue, failedRun, protocolFailure, isClientProtocolRefusal };

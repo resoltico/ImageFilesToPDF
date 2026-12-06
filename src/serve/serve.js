@@ -2,8 +2,8 @@
 const { stdin, stdout, stderr, versions } = require("node:process");
 const { VERSION } = require("../core/product.js");
 const { conversation } = require("../finder-wire/session.js");
-const { decodeMessage } = require("../finder-wire/protocol.js");
-const { failedRun, runOutcome, RUN_OUTCOME, DOCUMENT_OUTCOME, ISSUE } = require("../core/outcomes.js");
+const { decodeMessage, PROTOCOL_FAILURE_STATUS } = require("../finder-wire/protocol.js");
+const { failedRun, runOutcome, protocolFailure, ISSUE } = require("../core/outcomes.js");
 const { commandSession } = require("../engine/processes.js");
 const { convert } = require("../engine/convert.js");
 const { ClientProtocolError, dialogue } = require("./dialogue.js");
@@ -37,16 +37,6 @@ async function relayClient(queue, messages, inputFailed) {
     queue.stop();
 }
 
-function protocolReceipt(fault, receipt = { rejected: [], skipped: [], duplicates: [], documents: [], settings: null, diagnostics: [], issues: [] }) {
-    const retain = ({ code }) => code !== ISSUE.canceled && code !== "protocol";
-    const documents = receipt.documents.map((document) => ({
-        ...document,
-        state: document.state === DOCUMENT_OUTCOME.canceled ? DOCUMENT_OUTCOME.failed : document.state,
-        issues: document.issues.filter(retain)
-    }));
-    return { ...receipt, state: RUN_OUTCOME.incomplete, documents, issues: [...receipt.issues.filter(retain), ...fault.issues] };
-}
-
 async function runConversion({ inputItems, toolPaths }, read, send, { convertRun, protocol }) {
     const commands = commandSession();
     const queue = dialogue(commands, protocol);
@@ -68,7 +58,7 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
         });
         receipt = await convertRun({ inputItems, order: "natural", recursive: true }, commands, { session, toolPaths });
         if (fault && !(fault instanceof ClientProtocolError)) {
-            const issue = { ...issueMessage("protocol", "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
+            const issue = { ...issueMessage(ISSUE.protocol, "transport", "engineSessionFailed"), diagnostic: { message: fault.message } };
             receipt = { ...receipt, ...runOutcome(receipt.documents, receipt.rejected, [...receipt.issues, issue], receipt.diagnostics) };
         }
     } finally {
@@ -79,16 +69,16 @@ async function runConversion({ inputItems, toolPaths }, read, send, { convertRun
         try { await commands.close(); }
         catch (error) { receipt = failedRun(error, receipt); }
     }
-    return { receipt: fault instanceof ClientProtocolError ? protocolReceipt(fault, receipt) : receipt,
+    return { receipt: fault instanceof ClientProtocolError ? protocolFailure(fault, receipt) : receipt,
         protocolFault: fault instanceof ClientProtocolError };
 }
 
 async function reportProtocolFault(protocol, send, error) {
     protocol.accept({ type: "protocol-refusal" });
-    const outcome = { type: "outcome", receipt: protocolReceipt(error) };
+    const outcome = { type: "outcome", receipt: protocolFailure(error) };
     protocol.accept(outcome);
     await send(outcome);
-    return 1;
+    return PROTOCOL_FAILURE_STATUS;
 }
 
 async function exchange(send, read, errors, convertRun) {
@@ -108,7 +98,8 @@ async function exchange(send, read, errors, convertRun) {
         const { receipt, protocolFault } = await runConversion(request, rest, send, { convertRun, protocol });
         const outcome = { type: "outcome", receipt };
         protocol.accept(outcome);
-        return await send(outcome) && !protocolFault ? 0 : 1;
+        if (!await send(outcome)) { return 1; }
+        return protocolFault ? PROTOCOL_FAILURE_STATUS : 0;
     } catch (error) {
         if (error instanceof ClientProtocolError) { return reportProtocolFault(protocol, send, error); }
         errors.write(`${error.message}\n`);

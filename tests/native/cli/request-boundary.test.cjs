@@ -144,7 +144,7 @@ test("the human CLI limits mode and timestamp to the corresponding destination",
         [["--output", "planned.pdf", "--settings", "mode.json"], /^In settings file mode\.json: "mode" is not a recognized setting/u],
         [["--output", "planned.pdf", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
         [["--beside-sources", "--mode", "separate", "--timestamp", timestamp], /A timestamp is only available for combined PDFs saved beside the sources/u],
-        [["--beside-sources", "--mode", "unknown"], /--mode must be one of: combined, separate/u]
+        [["--beside-sources", "--mode", "unknown"], /Choose combined or separate for the PDF mode/u]
     ];
     for (const [options, wording] of cases) {
         const result = run(["plan", ...options, "source.png"]);

@@ -3,8 +3,7 @@ const { previewContext } = require("../ports/preview-context.cjs");
 
 /*
  * The Finder action's side of the engine session: finding a Node that is new
- * enough, then the JSON-lines conversation with the engine child. The child is
- * a script here, so every turn of the conversation can be set up exactly.
+ * enough, then exchanging JSON lines with a scripted engine child.
  */
 
 const assert = require("node:assert/strict");
@@ -375,7 +374,6 @@ test("the paired client forwards exact intent and only sends Create after previe
     }
 });
 
-
 test("Finder preserves reviewed evidence when a native bridge throws a null value", () => {
     const engine = loaded.scriptedChild({
         output: [loaded.engineLines(HELLO), loaded.engineLines({ type: "review", context: CONTEXT })]
@@ -388,4 +386,15 @@ test("Finder preserves reviewed evidence when a native bridge throws a null valu
     });
     assert.throws(loaded.session(engine, hook).run, (error) =>
         error.outcome.settings === null && error.diagnostic.message === "Unknown error");
+});
+
+test("the Finder returns a protocol refusal only with its declared exit status", () => {
+    for (const [status, messageId, accepted] of [[1, "clientProtocolRefused", true], [0, "clientProtocolRefused", false],
+        [2, "clientProtocolRefused", false], [1, "engineSessionFailed", false]]) {
+        const receipt = { ...RECEIPT, issues: [{ code: "protocol", stage: "transport", params: {}, messageId, message: "Invalid message." }] };
+        const engine = loaded.scriptedChild({ status, output: [loaded.engineLines(HELLO), loaded.engineLines({ type: "outcome", receipt })] });
+        const { run } = loaded.session(engine, loaded.hooks());
+        if (accepted) { assert.deepEqual(run(), receipt); }
+        else { assert.throws(run, (error) => error.outcome.issues[0].messageId === messageId); }
+    }
 });

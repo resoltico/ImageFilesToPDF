@@ -12,6 +12,8 @@ const { TOOL_CHECK_CAUSES } = require("../core/setup.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { TARGET_KIND, TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
 
+const PROTOCOL_FAILURE_STATUS = 1;
+
 const text = (value) => typeof value === "string";
 const path = (value) => text(value) && value.length > 0;
 const location = (value) => path(value) && /^(?:\/|[A-Za-z]:\/)/u.test(value) && !value.includes("\0");
@@ -166,5 +168,5 @@ function requireHello(event, version, identity) {
     if (event?.type !== "hello" || event.version !== version || event.identity !== identity || !supportsNode(event.runtime)) { throw new Error(message("engineVersionMismatch")); }
 }
 
-module.exports = { encodeMessage, decodeMessage, requireHello, validateMessage,
+module.exports = { PROTOCOL_FAILURE_STATUS, encodeMessage, decodeMessage, requireHello, validateMessage,
     isOutcomePacket: (type) => Object.hasOwn(OUTCOME_PACKETS, type) };
