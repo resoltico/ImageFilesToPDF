@@ -146,6 +146,34 @@ test("a Windows launcher that disconnects during registration never receives arg
     } finally { await commands.close(); }
 });
 
+test("a killed command with no close acknowledgement retains its original failure", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const releaseCommand = context.mock.fn(acknowledged);
+    const windows = WIN ? { protectCommand: acknowledged, releaseCommand } : undefined;
+    const { commands, child } = command(context, { windows });
+    Object.assign(child, { exitCode: null, signalCode: null });
+    child.kill = context.mock.fn(() => true);
+    child.unref = context.mock.fn();
+    if (!WIN) { delete child.pid; }
+
+    try {
+        const response = commands.request(argv, { timeoutMs: 2000 });
+        if (WIN) { await Promise.resolve(); }
+        child.stderr.write("prior evidence");
+        context.mock.timers.tick(2000);
+        const ended = WIN ? releaseCommand : child.kill;
+        assert.deepEqual(ended.mock.calls.map(({ arguments: args }) => args), [WIN ? [child.pid] : ["SIGKILL"]]);
+        assert.equal(child.stdout.destroyed, false);
+        context.mock.timers.tick(999);
+        assert.equal(child.stderr.destroyed, false);
+        context.mock.timers.tick(1);
+        assert.deepEqual(await response, { status: null, signal: null, error: "The native command timed out.",
+            cause: "timeout", settlement: "uncertain", stdout: "", stderr: "prior evidence" });
+        assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+        assert.equal(child.unref.mock.callCount(), 1);
+    } finally { await commands.close(); }
+});
+
 function stopFixture(pid) {
     try { process.kill(pid, "SIGKILL"); }
     catch (error) { if (error.code !== "ESRCH") { throw error; } }

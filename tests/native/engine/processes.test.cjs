@@ -20,7 +20,6 @@ const test = require("node:test");
 const { commandSession, commandOutput } = require("../../../src/engine/processes.js");
 const { message } = require("../../../src/core/messages.js");
 const { IssueError, OperationError } = require("../../../src/core/errors.js");
-const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
 const node = (script) => [process.execPath, "-e", script];
 const DRAIN_MS = 1000;
@@ -306,31 +305,6 @@ test("the drain deadline retains collected output and refuses uncertain writes o
         assert.throws(() => commandOutput(result, argv, "reading", true), (error) => error instanceof OperationError &&
             error.diagnostic.settlement === "uncertain");
     } finally { commands.close(); }
-});
-
-test("a killed command with no close acknowledgement retains its original failure", async (context) => {
-    context.mock.timers.enable({ apis: ["setTimeout"] });
-    const child = Object.assign(new EventEmitter(), {
-        exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
-        kill: context.mock.fn(() => true), unref: context.mock.fn()
-    });
-    const { settleChild } = inspectModule(require.resolve("../../../src/engine/processes.js"), ["settleChild"]);
-    const response = Promise.withResolvers();
-    settleChild(child, { stop: new AbortController().signal, timeoutMs: 2000, windows: null }, response.resolve);
-    child.stderr.write("prior evidence");
-    context.mock.timers.tick(2000);
-    assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);
-    assert.equal(child.stdout.destroyed, false);
-    context.mock.timers.tick(DRAIN_MS - 1);
-    assert.equal(child.stderr.destroyed, false);
-    context.mock.timers.tick(1);
-    const result = await response.promise;
-    assert.deepEqual(result, {
-        status: null, signal: null, error: "The native command timed out.", cause: "timeout",
-        settlement: "uncertain", stdout: "", stderr: "prior evidence"
-    });
-    assert.ok(child.stdout.destroyed && child.stderr.destroyed);
-    assert.equal(child.unref.mock.callCount(), 1);
 });
 
 test("late output overflow preserves the first error and the existing drain deadline", async (context) => {
