@@ -226,7 +226,7 @@ test("inspection refusals replace admission candidates in an empty outcome", asy
     assert.deepEqual(result.documents, []);
     assert.equal(result.issues[0].code, "no-images");
     assert.deepEqual(result.rejected.map(({ path, stage }) => [path, stage]), [["/source.png", "inspection"]]);
-    assert.equal(result.elapsedMs, undefined);
+    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
 });
 
 test("an exact plan and conversion share settings, order and destination before any workspace is opened", async () => {

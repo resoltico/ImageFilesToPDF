@@ -190,3 +190,20 @@ test("a strict plan only suggests partial conversion when it admitted an image",
         assert.equal(result.issues.find(({ code }) => code === "input-refused")?.message, expected);
     }
 });
+
+test("advisory planning neither reads the elapsed clock nor includes elapsedMs", async () => {
+    const { app, caps } = fixture();
+    const result = await execute({ settings, inputItems: ["/source.png"], operation: "plan" },
+        workflowOptions(app, { interaction: unattended, capabilities: caps, duration() { assert.fail("A plan is untimed."); } }));
+    assert.equal(result.state, "complete");
+    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+});
+
+test("an untimed conversion still completes with confirmed output and omits the elapsed field", async () => {
+    const { app, caps } = fixture();
+    const result = await execute({ settings, inputItems: ["/source.png"], operation: "convert" },
+        workflowOptions(app, { interaction: unattended, capabilities: caps, duration: undefined }));
+    assert.equal(result.state, "complete");
+    assert.equal(result.documents[0].output, "/source.pdf");
+    assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+});
