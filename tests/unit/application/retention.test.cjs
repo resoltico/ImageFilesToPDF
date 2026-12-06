@@ -59,3 +59,14 @@ test("a failed retention-marker removal keeps the path, cause and cleanup wordin
     });
     assert.ok(files.has(marker));
 });
+
+test("clearing recovery records leaves other workspace files alone", () => {
+    const { job, files, events } = fixture();
+    const prefix = job.workspace;
+    const records = ["retain", "retain-staged-19.pdf"];
+    const unrelated = ["note", "copy-retain-staged-19.pdf", "retain-staged-19.pdf.bak", "retain-staged-none.pdf"];
+    for (const name of [...records, ...unrelated]) { files.set(`${prefix}/${name}`, "fixture"); }
+    clearRetention(job);
+    assert.deepEqual(events, records.map((name) => ["remove", `${prefix}/${name}`]));
+    assert.deepEqual([...files.keys()], unrelated.map((name) => `${prefix}/${name}`));
+});
