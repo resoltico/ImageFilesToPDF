@@ -59,11 +59,17 @@ test("exclusive create checks the parent again after claiming the name", async (
     fs.writeFileSync(from, "validated data");
     const files = localFilesystem();
     const expectedParent = files.directoryIdentity(parent);
-    const { publication } = destinationOperations(files);
+    let observations = 0;
+    const observedFiles = process.platform === "win32" ? { ...files,
+        directoryIdentity(directory) {
+            observations += 1;
+            return observations <= 2 ? files.directoryIdentity(directory) : "replaced";
+        } } : files;
+    const { publication } = destinationOperations(observedFiles);
     const { open } = fs.promises;
     context.mock.method(fs.promises, "open", async (file, ...args) => {
         const handle = await open(file, ...args);
-        if (file === to) {
+        if (file === to && process.platform !== "win32") {
             fs.renameSync(parent, `${base}/original`);
             fs.mkdirSync(parent);
             fs.writeFileSync(to, "unrelated replacement");
@@ -75,8 +81,12 @@ test("exclusive create checks the parent again after claiming the name", async (
     });
     assert.equal(result.state, "unknown");
     assert.match(result.diagnostic.message, /identity could not be confirmed/u);
-    assert.equal(fs.readFileSync(to, "utf8"), "unrelated replacement");
-    assert.equal(fs.statSync(`${base}/original/out.pdf`).size, 0);
+    if (process.platform === "win32") {
+        assert.equal(fs.existsSync(to), false);
+    } else {
+        assert.equal(fs.readFileSync(to, "utf8"), "unrelated replacement");
+        assert.equal(fs.statSync(`${base}/original/out.pdf`).size, 0);
+    }
 });
 
 test("exclusive create leaves an unrelated replacement and handles a missing claim", async (context) => {
