@@ -101,6 +101,9 @@ test("staging volume evidence is bound to the confirmed entry and its verified p
     assert.equal(operations.confirmedStagingVolume(area, final, { ...observed, entryIdentity: "different" }), null);
     fs.renameSync(parent, `${base}/relocated`);
     assert.equal(operations.confirmedStagingVolume(area, final, observed), null);
+    fs.mkdirSync(parent);
+    assert.equal(operations.confirmedStagingVolume(area, final, observed), null);
+    fs.rmdirSync(parent);
     fs.writeFileSync(parent, "not a directory");
     assert.equal(operations.confirmedStagingVolume(area, final, observed), null);
 });
