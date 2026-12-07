@@ -372,7 +372,9 @@ any possible earlier public copy. Staging cleanup can be reported separately
 while the verified PDF is recovered. A corrupt private PDF is discarded.
 Operational lookup and validation failures defer the private PDF while the new
 conversion continues. When a private PDF is absent, any unresolved staging
-entries stay recorded until cleanup can finish. Plans leave workspaces untouched.
+entries stay recorded until cleanup can finish, including when a destination
+is offline or a different volume occupies its path. Plans leave workspaces
+untouched.
 
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the

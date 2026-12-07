@@ -10,7 +10,7 @@ const needsStaging = (state) => ["cross-device", "unsupported"].includes(state);
 
 // A failed copy carries its error; a finished one carries the copy's facts.
 async function copyBeside(job, { staged, expected }, area, checkpoint) {
-    try { if (!job.operations.openStaging(area)) { return null; } }
+    try { if (!await job.operations.openStaging(area)) { return null; } }
     catch (error) { return { area: null, error }; }
     try {
         const held = await job.operations.copyBeside(staged, area.file, checkpoint);

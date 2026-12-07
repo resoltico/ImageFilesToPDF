@@ -58,11 +58,14 @@ function configure(commands, verifiedPathText) {
     let storage = null;
     const writer = (run) => storage.command([], run);
     const destination = destinationOperations(files,
-        mac && { request: (request) => request.type === "filesystem" ? mac.request(request) : writer(() => mac.request(request)) },
+        mac && { request: (request) => request.type === "renameExclusive" ? writer(() => mac.request(request)) : mac.request(request) },
         windows && { move: (from, to) => writer(() => windows.move(from, to)) });
 
     const staging = destination.operations;
-    function openStaging(area) {
+    async function openStaging(area) {
+        const volume = await staging.stagingVolume(area);
+        Object.assign(area, { volume });
+        commands.checkpoint();
         storage.rememberStaging(area);
         if (!staging.openStaging(area)) {
             storage.forgetStaging(area);

@@ -230,3 +230,10 @@ test("an operational recheck failure cannot authorize discard even when the pars
         [["interrupted-validation-deferred", ["Candidate lookup failed.", "The private PDF has invalid structure."]]]);
     assert.deepEqual([files.has(staged), discarded, claims], [true, [], []]);
 });
+
+test("human reports show a stable notice for an unreadable recovery record", () => {
+    const sections = reportSections(runOutcome([], [], [], [
+        { kind: "workspace-journal-unreadable", path: workspace, message: "Private diagnostic detail." }
+    ]));
+    assert.equal(sections.at(-1).text, "An interrupted workspace has a recovery record that could not be read.");
+});

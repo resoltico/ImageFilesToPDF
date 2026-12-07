@@ -100,8 +100,14 @@ function discardCandidate(job, staged, diagnostics, retainJournal) {
     return { release: !retainJournal, diagnostics };
 }
 
+async function recoverStagingEntries(operations, staging) {
+    const issues = [];
+    for (const area of staging) { issues.push(...await operations.recoverStaging(area)); }
+    return issues;
+}
+
 async function recoverInterrupted(job, workspace, journal) {
-    const cleanup = journal.staging.flatMap((area) => job.operations.recoverStaging(area));
+    const cleanup = await recoverStagingEntries(job.operations, journal.staging);
     const retainJournal = cleanup.length > 0;
     const diagnostics = retainJournal ? [{ kind: "interrupted-staging-retained", issues: cleanup }] : [];
     if (journal.published) { return { release: !retainJournal, diagnostics }; }

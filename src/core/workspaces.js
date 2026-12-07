@@ -1,5 +1,6 @@
 "use strict";
 const WORKSPACE_RETENTION = "retain";
+const RECOVERY_JOURNAL_VERSION = 2;
 const WORKSPACE_PREFIX = "run-";
 const WORKSPACE_SUFFIX = /^[A-Za-z0-9]{6}$/u;
 
@@ -18,4 +19,4 @@ function validWorkspaceOwner(owner) {
         typeof owner.started === "string" && owner.started.trim().length > 0;
 }
 
-module.exports = { WORKSPACE_RETENTION, WORKSPACE_PREFIX, retentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner };
+module.exports = { WORKSPACE_RETENTION, RECOVERY_JOURNAL_VERSION, WORKSPACE_PREFIX, retentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner };

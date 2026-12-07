@@ -217,9 +217,11 @@ verified PDF can stay in the private workspace. Stop before a claim and
 unconfirmed publication can also keep private files. Completion shows the
 recovery location or explains what could not be confirmed. When a later
 conversion recovers an interrupted PDF, completion names any possible earlier
-public copy and reports staging entries that could not be safely removed. It
-discards a conclusively invalid private PDF. If a private PDF cannot be read or
-verified, recovery defers it and the new conversion continues. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
+public copy and reports staging entries that could not be safely removed. If the
+destination is offline or has been replaced, the cleanup record stays until
+the original destination can be verified. Recovery discards a conclusively
+invalid private PDF and defers unreadable candidates while the new conversion
+continues. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
 
 ## Command line
 

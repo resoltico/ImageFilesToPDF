@@ -5,7 +5,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
-const { WORKSPACE_RETENTION, retentionMarker } = require("../core/workspaces.js");
+const { RECOVERY_JOURNAL_VERSION, WORKSPACE_RETENTION, retentionMarker } = require("../core/workspaces.js");
 const { basename } = require("../core/paths.js");
 const { BIGINT } = require("./path-observation.js");
 
@@ -18,6 +18,8 @@ const PRIVATE_FILE_MODE = 0o600;
 function absolute(value) { return typeof value === "string" && path.isAbsolute(value) && !value.includes("\0"); }
 function validStaging(value) {
     return absolute(value?.directory) && STAGING_NAME.test(basename(value.directory)) &&
+        typeof value.parentIdentity === "string" && value.parentIdentity.length > 0 &&
+        (value.volume === null || typeof value.volume === "string" && value.volume.length > 0) &&
         typeof value.owned === "string" && (value.fileIdentity === undefined || typeof value.fileIdentity === "string");
 }
 
@@ -27,7 +29,7 @@ function parseJournal(text) {
 }
 
 function validJournal(value, marker) {
-    return !(value?.version !== 1 || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
+    return !(value?.version !== RECOVERY_JOURNAL_VERSION || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
         !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
         !(value.claim === null || absolute(value.claim)) ||
         (value.published !== undefined && !absolute(value.published)) ||
@@ -68,7 +70,9 @@ function updateJournal(directory, change, marker = WORKSPACE_RETENTION) {
 
 function rememberStaging(record, area) {
     const other = record.staging.filter((entry) => entry.directory !== area.directory);
-    return { ...record, staging: [...other, { directory: area.directory, owned: area.owned, fileIdentity: area.fileIdentity }] };
+    return { ...record, staging: [...other, {
+        directory: area.directory, parentIdentity: area.parentIdentity, volume: area.volume, owned: area.owned, fileIdentity: area.fileIdentity
+    }] };
 }
 
 function forgetStaging(record, area) {

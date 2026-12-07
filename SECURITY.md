@@ -120,7 +120,11 @@ private copy. The journal records conclusive invalidity before the private file
 is discarded, so a later run can retry cleanup without revalidating it. A
 lookup or validation failure leaves the private file eligible for retry while
 new conversions continue. Confirmed absence retires the record once its staging
-entries are clear. Recovery preserves any possible public copy.
+entries are clear. A missing staging entry counts as cleared only under the
+recorded destination directory identity and, on macOS, the recorded volume
+UUID. Recovery can continue independently when the destination is unavailable
+or unverified. It retains unreadable journal records, including earlier
+development formats. Recovery preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts

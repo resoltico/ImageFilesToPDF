@@ -89,7 +89,13 @@ async function waitForAdoption(file) {
 function verifyPendingJournal(workspaces, stage) {
     const [abandoned] = fs.readdirSync(workspaces);
     const journal = JSON.parse(fs.readFileSync(path.join(workspaces, abandoned, "retain"), "utf8"));
-    assert.deepEqual(journal.staging, [{ directory: stage, owned: "" }]);
+    const parent = fs.statSync(path.dirname(stage), { bigint: true });
+    const [pending] = journal.staging;
+    assert.equal(journal.staging.length, 1);
+    assert.deepEqual(pending, { directory: stage, owned: "", parentIdentity: `${parent.dev}:${parent.ino}:${parent.birthtimeNs}`,
+        volume: pending.volume });
+    if (process.platform === "darwin") { assert.match(pending.volume, /^[\da-f-]{36}$/iu); }
+    else { assert.equal(pending.volume, null); }
     assert.deepEqual(fs.readdirSync(stage), []);
     execFileSync("qpdf", ["--check", path.join(workspaces, abandoned, journal.file)], { stdio: "pipe" });
 }

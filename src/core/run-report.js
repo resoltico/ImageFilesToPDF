@@ -134,6 +134,7 @@ function reportSections(result, viewOptions = {}) {
     const sections = summary ? conversionReport(summary, result, view) : planReport(result, view);
     if (requestOnly) { return sections.filter(({ text }) => text); }
     const recovered = result.diagnostics?.flatMap(({ kind, path, possibleCopy }) => {
+        if (kind === "workspace-journal-unreadable") { return [tell("workspaceJournalUnreadable")]; }
         if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred")]; }
         if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained")]; }
         if (kind !== "interrupted-recovery") { return []; }
