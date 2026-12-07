@@ -30,7 +30,7 @@ async function fixture(context) {
     fs.writeFileSync(ownerFile, JSON.stringify({ ...owner, started: "ended-start" }));
     const root = path.dirname(directory).replaceAll("\\", "/");
     function retain() {
-        const journal = { version: 2, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
+        const journal = { version: 3, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
         fs.writeFileSync(`${directory}/retain`, JSON.stringify(journal));
         return journal;
     }

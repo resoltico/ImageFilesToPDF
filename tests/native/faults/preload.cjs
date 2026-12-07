@@ -85,6 +85,16 @@ function crashAfterDestinationStaging() {
     };
 }
 
+function crashBeforeStagedLink() {
+    const { linkSync } = fs;
+    fs.linkSync = (from, to) => {
+        if (to !== process.env.IFTP_TEST_FINAL) { return linkSync(from, to); }
+        if (!from.includes("/.ImageFilesToPDF-")) { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); }
+        fs.writeFileSync(process.env.IFTP_TEST_WITNESS, from);
+        return process.kill(process.pid, "SIGKILL");
+    };
+}
+
 function stopAfterMkdir() {
     const { linkSync, mkdirSync } = fs;
     const final = process.env.IFTP_TEST_FINAL;
@@ -199,6 +209,7 @@ const FAULTS = {
     "stop-before-writer": stopBeforeWriter,
     "crash-after-destination-staging": crashAfterDestinationStaging,
     "crash-after-stage-mkdir": stopAfterMkdir,
+    "crash-before-staged-link": crashBeforeStagedLink,
     "deny-destination-staging": denyDestinationStaging,
     "deny-staging-open": () => denyStagingCopy(false),
     "deny-staging-write": () => denyStagingCopy(true),

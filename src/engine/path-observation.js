@@ -11,6 +11,11 @@ function identity(stats) {
     return stats.ino > NO_INODE ? `${stats.dev}:${stats.ino}` : "";
 }
 
+function entryIdentity(stats) {
+    const id = identity(stats);
+    return id ? `${id}:${stats.birthtimeNs}` : "";
+}
+
 function entryVersion(stats) {
     return [stats.mtimeNs, stats.ctimeNs, stats.birthtimeNs, stats.size].join(":");
 }
@@ -48,4 +53,4 @@ function checkedPath(file, withAncestors) {
     return { stats, kind: kindOf(stats), prefixes, leaf, identity: identity(stats), version: entryVersion(stats), ancestors };
 }
 
-module.exports = { BIGINT, checkedPath, entryVersion, identity, sameFile };
+module.exports = { BIGINT, checkedPath, entryIdentity, entryVersion, identity, sameFile };

@@ -19,7 +19,6 @@ const { message } = require("../../../src/core/messages.js");
 
 const POSIX = process.platform !== "win32";
 const isMessage = (id) => (error) => error.message === message(id);
-
 function folder(context) {
     const made = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-publish-"))).replaceAll("\\", "/");
     context.after(() => { fs.chmodSync(made, 0o700); fs.rmSync(made, { recursive: true, force: true }); });
@@ -254,11 +253,12 @@ test("a staging area that cannot be identified, or is lost, is reported for clea
 
 test("staging cleanup refuses a replaced file even inside its owned directory", (context) => {
     const base = folder(context);
-    const { operations: staging, publication } = operations();
+    const { operations: staging } = operations();
     const area = staging.stagingArea(`${base}/out.pdf`);
     staging.openStaging(area);
     fs.writeFileSync(area.file, "pdf");
-    area.fileIdentity = publication.facts(area.file).identity;
+    const originalStats = fs.lstatSync(area.file, { bigint: true });
+    area.fileIdentity = `${originalStats.dev}:${originalStats.ino}:${originalStats.birthtimeNs}`;
     const original = `${base}/original.pdf`;
     fs.renameSync(area.file, original);
     fs.writeFileSync(area.file, "new");

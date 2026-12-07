@@ -7,7 +7,7 @@ const { OperationError } = require("../core/errors.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { dirname } = require("../core/paths.js");
 const { nativePathProblem } = require("./paths.js");
-const { identity, BIGINT } = require("./path-observation.js");
+const { entryIdentity, BIGINT } = require("./path-observation.js");
 const { copyPrivate } = require("./file-access.js");
 const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
 
@@ -22,19 +22,39 @@ async function copyBeside(...args) {
     catch (error) { throw classifyPublicationError(error); }
 }
 
+function identityOnDevice(recorded, device) {
+    if (!recorded || recorded.endsWith(":0")) { return undefined; }
+    return `${device}${recorded.slice(recorded.indexOf(":"))}`;
+}
+
+function reattachedStaging(area, parent, volume) {
+    const rebound = {
+        ...area,
+        parentIdentity: identityOnDevice(area.parentIdentity, parent.dev),
+        owned: identityOnDevice(area.owned, parent.dev),
+        fileIdentity: identityOnDevice(area.fileIdentity, parent.dev)
+    };
+    // A UUID proves which volume owns these inodes. The live checks below
+    // still require that each path belongs to the device we just observed.
+    if (!area.volume || volume !== area.volume || entryIdentity(parent) !== rebound.parentIdentity ||
+        (area.owned && !rebound.owned) || (area.fileIdentity && !rebound.fileIdentity)) {
+        throw new OperationError(message("destinationChanged", { path: dirname(area.directory) }));
+    }
+    return rebound;
+}
+
 function stagingOperations(files, mac) {
     function stagingParent(path) {
         const observed = files.checked(path);
         if (observed.kind !== "directory" || !observed.identity) {
             throw new OperationError(message("destinationDirectoryUnverified", { directory: path }));
         }
-        // Device numbers may be reused when a different volume takes a mount slot.
-        return `${observed.identity}:${observed.stats.birthtimeNs}`;
+        return observed.stats;
     }
 
     function requireStagingParent(area) {
         const path = dirname(area.directory);
-        if (stagingParent(path) !== area.parentIdentity) {
+        if (entryIdentity(stagingParent(path)) !== area.parentIdentity) {
             throw new OperationError(message("destinationChanged", { path }));
         }
     }
@@ -46,7 +66,7 @@ function stagingOperations(files, mac) {
     function stagingArea(file) {
         const parent = dirname(file);
         const directory = `${parent}.ImageFilesToPDF-${randomUUID()}`;
-        return { directory, file: `${directory}/ready.pdf`, parentIdentity: stagingParent(parent), volume: null, owned: "" };
+        return { directory, file: `${directory}/ready.pdf`, parentIdentity: entryIdentity(stagingParent(parent)), volume: null, owned: "" };
     }
 
     function openStaging(area) {
@@ -58,7 +78,7 @@ function stagingOperations(files, mac) {
         }
         const stat = fs.lstatSync(area.directory, BIGINT);
         requireStagingParent(area);
-        area.owned = identity(stat);
+        area.owned = entryIdentity(stat);
         if (!area.owned) { throw new OperationError(message("stagingDirectoryUnverified")); }
         return true;
     }
@@ -69,9 +89,9 @@ function stagingOperations(files, mac) {
             const stat = fs.lstatSync(area.directory, { ...BIGINT, throwIfNoEntry: !allowMissing });
             requireStagingParent(area);
             if (!stat) { return []; }
-            if (stat.isDirectory() && area.owned && area.owned === identity(stat)) {
+            if (stat.isDirectory() && area.owned && area.owned === entryIdentity(stat)) {
                 const file = fs.lstatSync(area.file, { ...BIGINT, throwIfNoEntry: false });
-                if (file && area.fileIdentity && identity(file) !== area.fileIdentity) {
+                if (file && area.fileIdentity && (!file.isFile() || entryIdentity(file) !== area.fileIdentity)) {
                     throw new OperationError(message("stagingFileOwnershipLost"));
                 }
                 requireStagingParent(area);
@@ -86,15 +106,10 @@ function stagingOperations(files, mac) {
     }
 
     async function recoverStaging(area) {
-        if (mac) {
-            try {
-                requireStagingParent(area);
-                if (!area.volume || await stagingVolume(area) !== area.volume) {
-                    throw new OperationError(message("destinationChanged", { path: dirname(area.directory) }));
-                }
-            } catch (error) { return [cleanupIssue(error, area.directory)]; }
-        }
-        return closeStaging({ ...area, file: `${area.directory}/ready.pdf` }, true);
+        try {
+            const observed = mac ? reattachedStaging(area, stagingParent(dirname(area.directory)), await stagingVolume(area)) : area;
+            return closeStaging({ ...observed, file: `${area.directory}/ready.pdf` }, true);
+        } catch (error) { return [cleanupIssue(error, area.directory)]; }
     }
 
     return { stagingArea, stagingVolume, openStaging, closeStaging, recoverStaging, copyBeside };

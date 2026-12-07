@@ -15,7 +15,7 @@ async function copyBeside(job, { staged, expected }, area, checkpoint) {
     try {
         const held = await job.operations.copyBeside(staged, area.file, checkpoint);
         if (!held) { return { area, unavailable: true }; }
-        Object.assign(area, { fileIdentity: held.identity });
+        Object.assign(area, { fileIdentity: held.entryIdentity });
         const written = job.publication.facts(area.file);
         // An unmeasured or empty original matches nothing, whatever the copy reports.
         if (expected <= 0 || written.size !== expected || !written.identity) {

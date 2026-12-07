@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { message } = require("../core/messages.js");
 const { OperationError } = require("../core/errors.js");
 const { changedSourceIssue } = require("../core/source-policy.js");
-const { BIGINT, entryVersion, identity, sameFile } = require("./path-observation.js");
+const { BIGINT, entryIdentity, entryVersion, identity, sameFile } = require("./path-observation.js");
 const { copyHandle } = require("./file-copy.js");
 const { isFileIOError, useFileHandle } = require("./file-handles.js");
 const { filesystemFailure } = require("./filesystem-failure.js");
@@ -43,7 +43,8 @@ async function copyExclusive(input, destination, size, { stage, checkpoint }) {
             stat: (options) => output.stat(options)
         } : output;
         const { prefix, stats } = await copyHandle(input, writer, Number(size), checkpoint);
-        return { prefix, output: { identity: fileFacts(stats).identity, size: Number(stats.size) } };
+        const observed = { identity: fileFacts(stats).identity, size: Number(stats.size) };
+        return { prefix, output: staging ? { ...observed, entryIdentity: entryIdentity(stats) } : observed };
     });
 }
 async function withVerifiedFile(file, facts, stage, use) {

@@ -1,6 +1,6 @@
 "use strict";
 const WORKSPACE_RETENTION = "retain";
-const RECOVERY_JOURNAL_VERSION = 2;
+const RECOVERY_JOURNAL_VERSION = 3;
 const WORKSPACE_PREFIX = "run-";
 const WORKSPACE_SUFFIX = /^[A-Za-z0-9]{6}$/u;
 

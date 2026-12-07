@@ -12,15 +12,17 @@ const { BIGINT } = require("./path-observation.js");
 const SINGLE_LINK = 1n;
 const JOURNAL_LIMIT = 1048576n;
 const STAGING_NAME = /^\.ImageFilesToPDF-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+const ENTRY_IDENTITY = /^-?\d+:[1-9]\d*:-?\d+$/u;
 const PDF_NAME = /^staged-\d+\.pdf$/u;
 const PRIVATE_FILE_MODE = 0o600;
 
 function absolute(value) { return typeof value === "string" && path.isAbsolute(value) && !value.includes("\0"); }
+function validIdentity(value) { return typeof value === "string" && ENTRY_IDENTITY.test(value); }
 function validStaging(value) {
     return absolute(value?.directory) && STAGING_NAME.test(basename(value.directory)) &&
-        typeof value.parentIdentity === "string" && value.parentIdentity.length > 0 &&
+        validIdentity(value.parentIdentity) &&
         (value.volume === null || typeof value.volume === "string" && value.volume.length > 0) &&
-        typeof value.owned === "string" && (value.fileIdentity === undefined || typeof value.fileIdentity === "string");
+        (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
 }
 
 function parseJournal(text) {

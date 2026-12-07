@@ -71,7 +71,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
         },
         copyBeside(from, to, checkpoint) {
             events.push(["copyBeside", from, to]);
-            try { checkpoint?.(); fault("copyBeside", [from, to]); copy(from, to); return files.get(to); }
+            try { checkpoint?.(); fault("copyBeside", [from, to]); copy(from, to); const observed = files.get(to); return { ...observed, entryIdentity: observed.identity }; }
             catch (error) {
                 if (error instanceof UserCanceled) { throw error; }
                 throw new OperationError("The PDF could not be copied.", { diagnostic: { message: error.message } });

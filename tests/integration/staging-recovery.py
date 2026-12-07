@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import signal
 import subprocess
 import tempfile
@@ -28,6 +29,11 @@ def mounted(image, target):
         hdi("detach", "-quiet", target)
 
 
+def volume_uuid(target):
+    result = subprocess.run(["diskutil", "info", "-plist", target], check=True, timeout=15, capture_output=True)
+    return plistlib.loads(result.stdout)["VolumeUUID"]
+
+
 def valid_pdf(file):
     subprocess.run(["qpdf", "--check", file], check=True, timeout=15, stdout=subprocess.DEVNULL)
 
@@ -47,7 +53,7 @@ def run(root):
 
     def convert(output, interrupt=False):
         fault = ["--require", FAULT] if interrupt else []
-        config = dict(env, IFTP_TEST_FAULT="crash-after-destination-staging",
+        config = dict(env, IFTP_TEST_FAULT="crash-before-staged-link",
                       IFTP_TEST_FINAL=str(output), IFTP_TEST_WITNESS=str(witness)) if interrupt else env
         receipt = subprocess.run([NODE, *fault, CLI, "convert", "--output", output, SOURCE],
                                  env=config, text=True, capture_output=True, timeout=45)
@@ -67,17 +73,22 @@ def run(root):
         ready = Path(witness.read_text())
         record, = journals()
         journal = json.loads(record.read_text())
-        observed = ready.parent.stat()
-        assert journal["staging"][0]["directory"] == str(ready.parent)
-        assert journal["staging"][0]["owned"] == f"{observed.st_dev}:{observed.st_ino}"
+        area, = journal["staging"]
+        assert area["directory"] == str(ready.parent)
+        for field, location in (("parentIdentity", mount), ("owned", ready.parent), ("fileIdentity", ready)):
+            observed = location.stat()
+            device, inode, birth = map(int, area[field].split(":"))
+            assert (device, inode) == (observed.st_dev, observed.st_ino) and birth != 0, area
         assert not (mount / name).exists()
-        assert ready.is_file() and ready.stat().st_size == 0
+        valid_pdf(ready)
         valid_pdf(record.parent / journal["file"])
         return ready
 
     recovered = downloads / "abandoned.pdf"
     with mounted(original, mount):
         ready = interrupt(recovered.name)
+        uuid = volume_uuid(mount)
+        before = [entry.stat() for entry in (mount, ready.parent, ready)]
 
     assert not ready.exists()
     offline = convert(root / "offline.pdf")
@@ -95,8 +106,16 @@ def run(root):
         assert list(downloads.glob("*.pdf")) == [recovered]
     print("A different HFS+ image at the same path retained its unrelated file.", flush=True)
 
-    with mounted(original, mount):
-        assert ready.is_file() and ready.stat().st_size == 0
+    slot = root / "occupied-device-slot"
+    slot.mkdir()
+    with mounted(different, slot), mounted(original, mount):
+        after = [entry.stat() for entry in (mount, ready.parent, ready)]
+        assert volume_uuid(mount) == uuid
+        for first, last in zip(before, after, strict=True):
+            assert first.st_dev != last.st_dev, (first, last)
+            assert (first.st_ino, first.st_birthtime) == (last.st_ino, last.st_birthtime)
+        print(f"Observed device change {before[0].st_dev} -> {after[0].st_dev} with the same UUID, inodes and birth times.", flush=True)
+        valid_pdf(ready)
         online = convert(root / "online.pdf")
         assert NOTICE not in online and not ready.parent.exists() and not journals(), online
         assert list(downloads.glob("*.pdf")) == [recovered]

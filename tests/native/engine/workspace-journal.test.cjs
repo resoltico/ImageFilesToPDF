@@ -11,7 +11,7 @@ const { readJournal, rememberStaging, updateJournal, writeNew } = require("../..
 
 function fixture(directory) {
     return {
-        version: 2, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+        version: 3, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
     };
 }
 
@@ -20,14 +20,14 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const directory = scratch.path;
     const file = path.join(directory, "retain");
     const valid = fixture(directory);
-    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "1:50" };
+    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "1:50:124" };
     assert.equal(readJournal(directory), null);
     for (const change of [
-        null, { version: 1 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        null, { version: 1 }, { version: 2 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
         { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published: valid.intended }, { staging: undefined }, { staging: [null] },
-        { staging: [{ directory: "relative", owned: "1:50" }] },
-        { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50" }] },
+        { staging: [{ directory: "relative", owned: "1:50:124" }] },
+        { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50:124" }] },
         { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] },
         { staging: [{ ...staging, parentIdentity: undefined }] }, { staging: [{ ...staging, parentIdentity: "" }] },
         { staging: [{ ...staging, volume: undefined }] }, { staging: [{ ...staging, volume: "" }] }
@@ -37,7 +37,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     }
     fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
     assert.throws(() => readJournal(directory), /recovery record/u);
-    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51" }] };
+    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));
@@ -72,8 +72,8 @@ test("recovery records never accept a linked marker and a failed replacement lea
     } finally { restore.mock.restore(); }
     const area = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "" };
     updateJournal(directory, (record) => rememberStaging(record, area));
-    updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50" }));
-    assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50" }]);
+    updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50:124" }));
+    assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50:124" }]);
 });
 
 test("a recorded staging directory that was already removed needs no cleanup", async () => {
@@ -141,7 +141,16 @@ test("the same Mac destination path can refer to a different mounted volume", as
     assert.equal(issue.code, "cleanup");
     assert.equal(fs.readFileSync(area.file, "utf8"), "untouched");
     volume = "original volume";
-    assert.deepEqual(await operations.recoverStaging(area), []);
+    const original = fs.lstatSync(area.file, { bigint: true });
+    const recorded = { ...area, fileIdentity: `${original.dev}:${original.ino}:${original.birthtimeNs}` };
+    const away = `${base}/original.pdf`;
+    fs.renameSync(area.file, away);
+    fs.writeFileSync(area.file, "replacement");
+    assert.equal((await operations.recoverStaging(recorded))[0].code, "cleanup");
+    assert.equal(fs.readFileSync(area.file, "utf8"), "replacement");
+    fs.unlinkSync(area.file);
+    fs.renameSync(away, area.file);
+    assert.deepEqual(await operations.recoverStaging(recorded), []);
     assert.equal(fs.existsSync(area.directory), false);
 });
 
