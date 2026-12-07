@@ -9,48 +9,42 @@
 - Require libvips 8.16.1 or later. Upgrade libvips before using this version. [Installation](README.md#installing-the-tools)
 - Report specific executable, setup-directory and destination errors. Finder protocol failures produce an incomplete receipt with a protocol issue.
 - Stop interrupts native commands and clears settled private work. Refuse non-raster content, inspect repeated files once, and accept JPEG trailers without embedding them.
-- Give Windows native tools their full execution budget after job registration, including the first inspection of a run.
+- Windows runs no longer time out early during the first image inspection.
 - Admit `.jfif`, `.jpe` and `.hif`. Refuse unsupported JPEG coding and identify animated AVIF during review. Report changed, missing and unreadable sources distinctly.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
 - Finder puts Destination in the settings form, counts captured images and shows completion actions when available.
 - Human reports pair separate PDFs with sources, count hidden skips and explain blocked destinations. Elapsed time includes setup and inspection.
 - Finder explains unusable saved settings without an empty details box. Saving current settings removes obsolete preference records.
 - Fix transparency mattes and PDF margin colors. Lossless output preserves normalized 16-bit samples and keeps grayscale on neutral mattes. Very thin images retain their physical proportions.
-- Refuse sources estimated to exceed 1 GiB decoded. Stream one prepared page at a time and verify the completed PDF before publication.
+- Refuse sources estimated to exceed 1 GiB decoded. Large conversions use bounded memory and verify the completed PDF before saving.
 - Finder defaults to stripping JPEG metadata. Choose Use Defaults for older settings or Cancel to keep them. Choose Keep again to preserve eligible JPEGs.
-- Generated names in selected folders and beside sources number on verified collision. An occupied explicit file is refused. Long stems keep whole graphemes.
+- Generated names number on verified collision and replace characters forbidden on Windows and removable media. An occupied explicit file is refused; long stems keep whole graphemes.
 - Resolve ancestor links for source and destination paths. Refuse selected source links. Deduplicate folder aliases by identity and sort decimal digits naturally in all scripts.
 - Overlapping folder selections save beside the outermost selected folder that finds the image, including when operands use different directory spellings.
 - JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
-- Save PDFs on writable FAT32 and exFAT volumes, including when staging creation or writing is refused. Plans distinguish read-only volumes from permission failures.
-- Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers.
-- Stop discards unsaved PDFs and keeps confirmed saves. Interrupted saves remove verified partial copies and recognize finished PDFs at their destinations.
-- Stop, recovery and refusal reports explain next steps without repeated text. Previews show one note per destination, and Elapsed excludes time spent choosing settings.
-- Recover valid PDFs once from unreadable interrupted records, with damaged copies discarded. Generated PDF names replace characters forbidden on Windows and removable media.
-- Recover verified PDFs despite unresolved staging cleanup. Drop missing or corrupt candidates, and keep unreadable candidates for retry while new conversions continue.
-- Keep staging cleanup recorded while destinations are offline or replaced. Retry when the original volume returns, including at FAT32 and exFAT roots on macOS.
-- Preserve staging-file occupants that cannot be verified during recovery, and report pending cleanup.
-- Report pending Downloads staging cleanup and retry it after recovering the PDF once. Release confirmed private copies even when another PDF still needs recovery.
-- Keep the private PDF and report pending cleanup if the public name is missing or replaced, or if an independent public copy no longer matches the private PDF.
-- Resume private cleanup on macOS when the verified public PDF returns on the same volume under a different device number.
+- Save PDFs to writable FAT32 and exFAT cards even when some save methods are unavailable. A new file may be visible while it is written. Plans identify read-only cards.
+- Stop discards unsaved PDFs, removes verified partial copies, and keeps confirmed saves. Completed interrupted saves are reported at their destinations.
+- Failed or interrupted saves recover each verified PDF to Downloads once, numbering names on collision. Damaged copies are discarded; valid copies survive unreadable records.
+- If cleanup must wait for Downloads or the original volume, the app reports what remains and retries later. Changed destination entries are left in place.
+- Stop, recovery and refusal reports explain next steps. Previews show one note per destination, and Elapsed excludes time spent choosing settings.
 - Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.
 - CLI plans need only vipsheader. Finder and conversion qualify all required tools before work, with independent checks running together.
 - Directory scans and UTF-8 machine requests accept genuine U+FFFD names. Use an encoded file URL for these arguments. Scans report unrepresentable names as input refusals.
 - Finder marks field errors while editing, requires consent for the current engine preview, and distinguishes Stop from a failure that prevents later work.
-- Conversion batches metadata checks on verified private captures and embeds eligible JPEGs byte for byte with metadata preservation enabled.
-- Large copies check Stop between bounded reads and writes. Conversion measures elapsed time using a monotonic clock.
+- With metadata preservation enabled, eligible JPEGs keep their original bytes and metadata in the PDF.
 - Source faults and failed file closes report separately and stop later work. Confirmed saves and verified recovery paths remain in the receipt.
-- Bounded engine and helper messages preserve verified receipts through shutdown faults. Uncertain native writers keep the workspace guard.
-- Finder verifies a private engine file per invocation and removes it after confirmed shutdown.
+- A shutdown fault keeps verified output paths in the receipt. Private work remains guarded while a native writer may still be active.
+- Finder rejects an engine file that changes before launch and clears its private engine file after confirmed shutdown.
 - Finder streams final paths before report details. A broken connection preserves received paths and reports uncertainty about the rest.
 - Windows refuses an oversized directory listing as a single branch and continues checking other selections.
 - Pull requests and tags share a four-job mutation gate that verifies complete results at 100%. Native release checks bind to the candidate bytes, and coverage records identify their producers.
 - Hosted QA uses clean dependency restores and checks artifacts from the same workflow attempt. Rerun the whole workflow to retry a required check.
 - Local unit gates report a mismatched npm version before running tests.
 - Local QA rejects filtered or incomplete runs. Mutation reports identify their inputs and distinguish hit-limit timeouts from other timeouts.
+- Unit and mutation test fixtures stay in owned scratch directories. Direct runs without an owned temporary directory refuse to create fixtures.
 
 ## [6.0.0] - 2026-12-02
 

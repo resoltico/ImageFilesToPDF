@@ -30,6 +30,10 @@ npm run test:integration:macos
 The unit gate checks the selected npm version against `packageManager` before
 creating scratch space or discovering tests. Select the pinned executable on
 `PATH` or through `npm_execpath`.
+Unit fixtures require the temporary directory supplied by the gate; the helper
+checks that it is the active `TMPDIR` before creating a fixture. The mutation
+runner gives each campaign its own temporary directory and removes it when the
+workers finish. Direct unowned invocations refuse to create these fixtures.
 
 `quality` checks syntax, executable registry, host globals, dynamic imports,
 toolchain and metadata consistency, document links and settings tables,
@@ -524,6 +528,8 @@ directory using synthetic inputs. Compare before and after inventories of the
 host's Downloads entries and `iftp-*` temporary directories. After the run,
 verify that its native helper processes have exited. Interrupt a test gate
 after its workers start and verify that the gate removes its scratch directory.
+Count `iftp-request-test-*` folders before and after `npm run quality`; the
+count must not grow.
 
 Use inert mismatched input to verify refusal before the image reader. Use
 controlled helper stand-ins to verify Stop and engine-death cleanup. Check that

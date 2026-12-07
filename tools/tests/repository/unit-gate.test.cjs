@@ -164,8 +164,13 @@ test("a real local campaign verifies and retains its own report, independent of 
     fs.writeFileSync(path.join(fixture.path, propertyFile), `
         const assert = require("node:assert/strict");
         const fs = require("node:fs");
+        const os = require("node:os");
+        const path = require("node:path");
         const test = require("node:test");
         test("the BooleanLiteral mutation fails", () => {
+            assert.ok(process.env.IFTP_TEST_TMPDIR, "mutation fixtures need an owned scratch directory");
+            assert.equal(fs.realpathSync(process.env.IFTP_TEST_TMPDIR), fs.realpathSync(os.tmpdir()));
+            fs.writeFileSync(path.join(process.env.IFTP_TEST_TMPDIR, "fixture"), "owned by this campaign");
             assert.equal(fs.existsSync("reports/mutation/report.json"), false);
             assert.equal(fs.existsSync(".stryker-tmp/other-run/owned"), false);
             assert.equal(require("../../src/core/probe.js"), true);

@@ -208,10 +208,9 @@ The completion report names PDFs with pages that embed original JPEGs.
 Image Files to PDF processes selected images in private workspaces and opens
 inputs read-only. The conversion engine makes no network requests. Windows
 may hydrate cloud placeholders through the registered provider during inspection.
-Writable FAT32 and exFAT destinations can save PDFs on the volume. When the
-filesystem lacks a usable atomic claim, the engine can write the verified PDF
-through an exclusively claimed final name if staging creation or writing is refused. The new file can be
-visible while the copy is in progress.
+Writable FAT32 and exFAT destinations can save PDFs on the card. A new PDF
+may be visible while it is being written. Plans identify read-only cards before
+conversion.
 When a save fails, the engine attempts verified recovery in Downloads under the
 intended name. If that name is taken, the engine adds a number and shortens the
 stem if needed to fit. If Downloads is unavailable, the

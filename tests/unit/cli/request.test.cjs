@@ -3,10 +3,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { PathRefusal, PATH_PROBLEM } = require("../../../src/core/path-refusal.js");
 const { pathToFileURL } = require("node:url");
+const { temporaryDirectory } = require("../fixture-temporary.cjs");
 
 function read(args) {
     const { cliInvocation } = require("../../../src/cli/request.js");
@@ -16,9 +16,9 @@ function read(args) {
 const destination = { kind: "beside-sources", mode: "combined" };
 
 function settingsAt(context) {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-request-test-"));
-    context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-    return path.join(folder, "settings with ü.json");
+    const folder = temporaryDirectory("iftp-request-test-");
+    context.after(() => folder[Symbol.dispose]());
+    return path.join(folder.path, "settings with ü.json");
 }
 
 test("human settings layer defaults, a file URL and individual flags", async (context) => {
