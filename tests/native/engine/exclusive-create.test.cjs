@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -47,6 +48,55 @@ test("exclusive create respects Stop and refuses a changed expected parent", asy
     const stop = new UserCanceled();
     await assert.rejects(() => publication.exclusiveCreate(from, to, { expected, checkpoint() { throw stop; } }), stop);
     assert.deepEqual(fs.readdirSync(base), ["staged.pdf"]);
+});
+
+test("exclusive create refuses a parent change before opening the final name", async () => {
+    using work = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-claim-"));
+    const base = fs.realpathSync.native(work.path).replaceAll("\\", "/");
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/out.pdf`;
+    fs.writeFileSync(from, "validated data");
+    const files = localFilesystem();
+    let observations = 0;
+    const directoryIdentity = (directory) => {
+        observations += 1;
+        return observations === 1 ? files.directoryIdentity(directory) : "replaced";
+    };
+    const { publication } = destinationOperations({ ...files, directoryIdentity });
+    const result = await publication.exclusiveCreate(from, to, { expected: publication.facts(from), checkpoint });
+    assert.equal(result.state, "unknown");
+    assert.equal(fs.existsSync(to), false);
+});
+
+test("Stop leaves an unrelated replacement and reports its path", async (context) => {
+    using work = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-claim-"));
+    const base = fs.realpathSync.native(work.path).replaceAll("\\", "/");
+    const from = `${base}/staged.pdf`;
+    const to = `${base}/out.pdf`;
+    fs.writeFileSync(from, "validated data");
+    const { publication } = destinationOperations(localFilesystem());
+    const { open } = fs.promises;
+    const stop = new (require("../../../src/core/errors.js").UserCanceled)();
+    context.mock.method(fs.promises, "open", async (file, ...args) => {
+        const handle = await open(file, ...args);
+        if (file === to) {
+            handle.sync = () => {
+                fs.ftruncateSync(handle.fd, 0);
+                const replacement = Buffer.from("unrelated replacement");
+                fs.writeSync(handle.fd, replacement, 0, replacement.length, 0);
+                return Promise.reject(stop);
+            };
+        }
+        return handle;
+    });
+    await assert.rejects(() => publication.exclusiveCreate(from, to, {
+        expected: publication.facts(from), checkpoint
+    }), (error) => {
+        assert.equal(error.cause, stop);
+        assert.equal(error.issues.at(-1).message, `A file already at ${to} was left unchanged.`);
+        return true;
+    });
+    assert.equal(fs.readFileSync(to, "utf8"), "unrelated replacement");
 });
 
 test("exclusive create checks the parent again after claiming the name", async (context) => {
@@ -190,4 +240,29 @@ test("Windows unsupported rename leaves an occupied name eligible for exclusive-
     assert.deepEqual(await publication.rename(from, to), { state: "unsupported", filesystem: "unsupported", diagnostic });
     assert.equal((await publication.exclusiveCreate(from, to, { expected: publication.facts(from), checkpoint })).state, "exists");
     assert.equal(fs.readFileSync(to, "utf8"), "unrelated replacement");
+});
+
+test("exclusive create records its claim and confirms a full copy", async () => {
+    for (const volume of [null, { uuid: "test-volume", root: false }]) {
+        using work = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-claim-"));
+        const base = fs.realpathSync.native(work.path).replaceAll("\\", "/");
+        const from = `${base}/staged.pdf`;
+        const to = `${base}/out.pdf`;
+        fs.writeFileSync(from, "validated data");
+        const mac = volume ? { request: () => Promise.resolve(volume) } : null;
+        const { publication } = destinationOperations(localFilesystem(), mac);
+        const records = [];
+        const result = await publication.exclusiveCreate(from, to, {
+            expected: publication.facts(from), checkpoint, rememberClaim: (claim) => records.push(claim)
+        });
+        assert.equal(result.state, "created");
+        assert.equal(result.strategy, "exclusive-create");
+        assert.equal(result.actual, to);
+        assert.equal(result.volumeUUID, volume?.uuid);
+        assert.equal(records.length, 1);
+        assert.equal(records[0].path, to);
+        assert.equal(records[0].strategy, "exclusive-create");
+        assert.equal(records[0].volume?.uuid, volume?.uuid);
+        assert.equal(fs.readFileSync(to, "utf8"), "validated data");
+    }
 });

@@ -23,7 +23,8 @@ function validVolume(volume) {
     return volume === null || typeof volume?.uuid === "string" && volume.uuid.length > 0 && typeof volume.root === "boolean";
 }
 function validClaim(value) {
-    return absolute(value?.path) && (value.strategy === "exclusive-create"
+    if (!value) { return false; }
+    return absolute(value.path) && (value.strategy === "exclusive-create"
         ? validIdentity(value.parentIdentity) && validVolume(value.volume)
         : ["hard-link", "exclusive-rename"].includes(value.strategy) && typeof value.parentIdentity === "string" && DIRECTORY_IDENTITY.test(value.parentIdentity));
 }
