@@ -47,19 +47,22 @@ async function copyExclusive(input, destination, size, { stage, checkpoint }) {
         return { prefix, output: staging ? { ...observed, entryIdentity: entryIdentity(stats) } : observed };
     });
 }
-async function withVerifiedFile(file, facts, stage, use) {
+async function withObservedHandle({ file, facts, describe, stage }, use) {
     const before = await facts(file);
     // eslint-disable-next-line no-bitwise -- These are independent native open flags.
     const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
     const input = await fs.promises.open(file, flags);
     return useFileHandle(input, file, stage, async () => {
         const stats = await input.stat(BIGINT);
-        const opened = fileFacts(stats);
+        const opened = describe(stats);
         if (!sameFile(before, opened) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
         const result = await use(input, opened, stats);
-        if (!sameFile(opened, fileFacts(await input.stat(BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
+        if (!sameFile(opened, describe(await input.stat(BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
         return result;
     });
+}
+function withVerifiedFile(file, facts, stage, use) {
+    return withObservedHandle({ file, facts, describe: fileFacts, stage }, use);
 }
 function privateFacts(file) { return fileFacts(fs.lstatSync(file, BIGINT)); }
 
@@ -85,4 +88,4 @@ async function copyForPublication(file, output, expected, checkpoint) {
     });
 }
 
-module.exports = { changedSource, fileFacts, copyExclusive, withVerifiedFile, privateFacts, copyPrivate, copyForPublication };
+module.exports = { changedSource, fileFacts, copyExclusive, withVerifiedFile, withObservedHandle, privateFacts, copyPrivate, copyForPublication };

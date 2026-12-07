@@ -31,6 +31,13 @@ test("expected errors, stops, unknown faults and provided issues retain their di
     assert.equal(issuesOf({issues},"setup"),issues);
 });
 
+test("canceled issues carry only available diagnostic fields", () => {
+    const stop = new UserCanceled({ command: "native-tool", diagnostic: { detail: "Interrupted." } });
+    assert.deepEqual(issuesOf(stop, "publication")[0].diagnostic, { command: "native-tool", detail: "Interrupted.", stack: stop.stack });
+    const withoutStack = new UserCanceled({ stack: "" });
+    assert.equal(Object.hasOwn(issuesOf(withoutStack, "publication")[0], "diagnostic"), false);
+});
+
 test("unexpected null faults and wrapped programming faults remain identifiable",()=>{
     for(const error of [null,undefined]){
         assert.deepEqual(issuesOf(error,"publication"),[{code:"fault",stage:"publication",params:{},message:"Unknown error",diagnostic:{command:"",stack:""}}]);

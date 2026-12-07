@@ -63,11 +63,17 @@ function requireClaimSource({ area, claimed, job, paths, facts }) {
     }
 }
 
+function rememberAtomicClaim(context, strategy) {
+    const { job, paths } = context;
+    job.storage.rememberClaim({ path: paths.final, strategy, parentIdentity: job.destinationNames.directoryIdentity(dirname(paths.final)) },
+        context.recovery === true);
+}
+
 function link(context, checkpoint) {
     requireExactParent(context);
     checkpoint();
     requireClaimSource(context);
-    context.job.storage.rememberClaim(context.paths.final, context.recovery === true);
+    rememberAtomicClaim(context, "hard-link");
     context.attempted = true;
     return context.job.publication.link(context.from, context.paths.final);
 }
@@ -85,6 +91,7 @@ async function atomicClaim(context, checkpoint, copyCheckpoint) {
         requireExactParent(context);
         checkpoint();
         requireClaimSource(context);
+        rememberAtomicClaim(context, "exclusive-rename");
         return job.publication.rename(context.from, paths.final);
     }
     return outcome;
@@ -100,8 +107,10 @@ async function claim(context, checkpoint, copyCheckpoint) {
             job.cleanupIssues.push(...job.operations.closeStaging(context.area));
             Object.assign(context, { area: null, from: paths.staged, claimed: context.facts });
         }
+        context.attempted = false;
         outcome = await job.publication.exclusiveCreate(paths.staged, paths.final, { expected: context.facts,
-            checkpoint: copyCheckpoint, expectedParent: context.exactParent });
+            checkpoint: copyCheckpoint, expectedParent: context.exactParent,
+            rememberClaim: (entry) => job.storage.rememberClaim(entry, context.recovery === true) });
     }
     Object.assign(context, { diagnostic: { ...outcome.diagnostic, state: outcome.state } });
     return outcome;
@@ -140,7 +149,7 @@ async function claimAvailable(context, destination, checkpoint, copyCheckpoint =
             const problem = outcome.filesystem;
             const issue = issueMessage(ISSUE.publication, "publication", FAILURES[problem] ?? "publicationDestinationFailed",
                 problem === undefined ? {} : { filesystem: problem });
-            throw new OperationError(issue.message, { issues: [{ ...issue, diagnostic: context.diagnostic }] });
+            throw new OperationError(issue.message, { issues: [{ ...issue, diagnostic: context.diagnostic }, ...(outcome.issue ? [outcome.issue] : [])] });
         }
         if (context.exactFile) {
             const issue = issueMessage(ISSUE.outputExists, "publication", "outputExists", { path: destination });

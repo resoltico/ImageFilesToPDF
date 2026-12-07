@@ -2,10 +2,11 @@
 
 const fs = require("node:fs");
 const { dirname } = require("../core/paths.js");
-const { message } = require("../core/messages.js");
-const { OperationError, isUserCanceled } = require("../core/errors.js");
+const { message, issueMessage } = require("../core/messages.js");
+const { ISSUE, issuesOf } = require("../core/outcomes.js");
+const { UserCanceled, OperationError, errorMessage, isUserCanceled } = require("../core/errors.js");
 const { copyForPublication } = require("./file-access.js");
-const { identity, BIGINT, pdfEntryFacts } = require("./filesystem.js");
+const { BIGINT, pdfEntryFacts } = require("./filesystem.js");
 const { filesystemFailure } = require("./filesystem-failure.js");
 
 // eslint-disable-next-line no-bitwise -- These flags are independent.
@@ -22,24 +23,32 @@ function failedClaim(error, owned, name) {
     return { state, filesystem, diagnostic: { code: error.code, message: error.message } };
 }
 
-async function cleanOwned(output, { path, unchanged }) {
-    try {
-        // FAT can assign a different file ID when the first data blocks are allocated.
-        if (!unchanged()) { return; }
-        const id = identity(await output.stat(BIGINT));
-        const entry = observed(path);
-        if (id && entry && identity(entry) === id) { fs.unlinkSync(path); }
-    } finally { await output.close(); }
-}
-
 async function verifiedCopy(output, size) {
     const claimed = pdfEntryFacts(await output.stat(BIGINT));
     if (claimed.identity && claimed.size === size) { return claimed; }
     throw new OperationError(message("publishedPdfIdentityUnverified"));
 }
 
-function exclusiveCreateClaim(directoryIdentity, actualPath, volumeForDirectory) {
-    return async (from, to, { expected, checkpoint, expectedParent }) => {
+async function settleFailedClaim({ output, claim, from, expected, error, actualPath, settleExclusiveClaim, rememberClaim }) {
+    const { path, strategy } = claim;
+    const outcome = await output.close().then(() => settleExclusiveClaim(from, expected, claim)).then((settled) => {
+        if (settled.state === "complete") {
+            return { ...settled, state: "created", strategy,
+                actual: actualPath(path, settled.claimed, settled.directory) };
+        }
+        rememberClaim(null);
+        return settled;
+    }).catch((failure) => ({ state: "unknown", diagnostic: { message: errorMessage(error), verification: errorMessage(failure) } }));
+    if (outcome.state === "created" || outcome.state === "unknown") { return outcome; }
+    const issue = outcome.state === "unrelated" ? issueMessage(ISSUE.publication, "publication", "publicationEntryLeft", { path }) : null;
+    if (isUserCanceled(error) && issue) {
+        throw new UserCanceled({ cause: error, issues: [...issuesOf(error, "publication"), issue] });
+    }
+    return { ...failedClaim(error, true, path), ...(issue ? { issue } : {}) };
+}
+
+function exclusiveCreateClaim(directoryIdentity, actualPath, { recordExclusiveClaim, settleExclusiveClaim }) {
+    return async (from, to, { expected, checkpoint, expectedParent, rememberClaim = () => undefined }) => {
         const folder = dirname(to);
         const directory = directoryIdentity(folder);
         const unchanged = () => directory === directoryIdentity(folder);
@@ -47,21 +56,23 @@ function exclusiveCreateClaim(directoryIdentity, actualPath, volumeForDirectory)
             throw new OperationError(message("destinationChanged", { path: folder }));
         }
         let output = null;
-        let actual = to;
+        let claim = null;
         try {
-            const volumeUUID = volumeForDirectory ? await volumeForDirectory(folder) : null;
+            claim = await recordExclusiveClaim(to);
             checkpoint();
-            if (volumeForDirectory && !unchanged()) { throw new OperationError(message("destinationChanged", { path: folder })); }
+            if (!unchanged()) { throw new OperationError(message("destinationChanged", { path: folder })); }
+            rememberClaim(claim);
             output = await fs.promises.open(to, CLAIM_FLAGS, DELIVERABLE_MODE);
             if (!unchanged()) { throw new OperationError(message("publishedPdfIdentityUnverified")); }
             await copyForPublication(from, output, expected, checkpoint);
             const claimed = await verifiedCopy(output, expected.size);
-            actual = actualPath(to, claimed, directory);
+            const actual = actualPath(to, claimed, directory);
             await output.close();
+            const volumeUUID = claim.volume?.uuid;
             return { state: "created", strategy: "exclusive-create", claimed, actual, ...(volumeUUID && claimed.entryIdentity ? { volumeUUID } : {}) };
         } catch (error) {
-            if (output) { await cleanOwned(output, { path: actual, unchanged }); }
-            return failedClaim(error, output, to);
+            return output ? settleFailedClaim({ output, claim, from, expected, error, actualPath, settleExclusiveClaim, rememberClaim })
+                : failedClaim(error, false, to);
         }
     };
 }

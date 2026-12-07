@@ -21,9 +21,13 @@ function fixture(context) {
     for (const directory of [downloads, state]) { fs.mkdirSync(directory, { recursive: true }); }
     fs.writeFileSync(path.join(state, "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
     const witness = path.join(root, "witness");
-    const workspaces = process.platform === "darwin" ? path.join(home, "Library/Application Support/Image Files to PDF/Workspaces")
-        : path.join(state, "image-files-to-pdf/workspaces");
-    const env = { ...process.env, HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: state };
+    const workspaceFolders = {
+        darwin: path.join(home, "Library/Application Support/Image Files to PDF/Workspaces"),
+        linux: path.join(state, "image-files-to-pdf/workspaces"),
+        win32: path.join(state, "Image Files to PDF/Workspaces")
+    };
+    const workspaces = workspaceFolders[process.platform];
+    const env = { ...process.env, HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: state, LOCALAPPDATA: state };
     const run = (args, { fault, final, operation = "convert", variables } = {}) => {
         const child = spawnSync(process.execPath, [...(fault ? ["--require", preload] : []), cli, operation, ...args], {
             env: { ...env, IFTP_TEST_WITNESS: witness, IFTP_TEST_FAULT: fault, IFTP_TEST_FINAL: final, ...variables },

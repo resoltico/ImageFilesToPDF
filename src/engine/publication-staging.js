@@ -134,4 +134,4 @@ function stagingOperations(files, mac) {
         confirmedStagingVolume: (area, path, observed) => confirmedStagingVolume(files, area, path, observed) };
 }
 
-module.exports = { stagingOperations };
+module.exports = { stagingOperations, stagingParent, matchesParent };

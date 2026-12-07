@@ -362,13 +362,18 @@ claim strategy for a confirmed save.
 When an ordinary save fails, the engine tries to recover the verified PDF to
 Downloads under the intended name. When adding a number, it shortens the stem
 at a grapheme boundary if needed to fit the 255-byte filename limit. This
-applies to explicit and beside-source destinations. If Downloads is unavailable or Stop
-happens before a claim, a verified PDF can remain in private storage.
+applies to explicit and beside-source destinations. If Downloads is unavailable,
+a verified PDF can remain in private storage after a failed save.
+Stop discards unsaved PDFs. A settled unsaved document has state `canceled`
+without a `recovery` field. A confirmed output remains `saved`.
 On POSIX, saved and recovered PDFs use `0666 & ~umask`.
 A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
 A later conversion can adopt an interrupted workspace and validate its PDF
-again before recovering it to Downloads. It reports the recovery path and
-any possible earlier public copy. Staging cleanup can be reported separately
+again before recovering it to Downloads. For exclusive create, it compares the
+destination file in the recorded parent with the verified PDF. A complete
+match counts as a save at the original destination. A shorter byte prefix is
+removed before recovery. Other files are left in place and reported.
+Staging cleanup can be reported separately
 while the verified PDF is recovered. A corrupt private PDF is discarded.
 Operational lookup and validation failures defer the private PDF while the new
 conversion continues. When a private PDF is absent, any unresolved staging

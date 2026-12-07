@@ -1,6 +1,6 @@
 "use strict";
 const { issueMessage, issueMessages } = require("../core/messages.js");
-const { IssueError, isUserCanceled } = require("../core/errors.js");
+const { IssueError, UserCanceled, isUserCanceled } = require("../core/errors.js");
 const { ISSUE, issuesOf, documentIssues, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 
 const MAX_CAPTURE_BYTES = 67108864;
@@ -137,6 +137,8 @@ function documentFailure(context, error) {
         const recovery = error && Object.hasOwn(error, "recovery") ? error.recovery : undefined;
         if (typeof recovery === "string" && recovery.length > 0) {
             Object.assign(record, { state: "recovered", recovery, embeddedSourceMetadata: context.metadataPages });
+        } else if (recovery === undefined && error instanceof UserCanceled) {
+            record.state = "canceled";
         } else {
             if (recovery !== null) {
                 record.issues.push(issueMessage(ISSUE.fault, "publication", "publicationOriginalUnknown"));

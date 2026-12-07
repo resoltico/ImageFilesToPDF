@@ -68,6 +68,38 @@ function stopBeforeWriter() {
     };
 }
 
+function interruptExclusiveCreate(stop) {
+    if (!process.env.IFTP_TEST_CLAIM_VOLUME) { unsupportedRename(); }
+    const { open } = fs.promises;
+    const limit = Number(process.env.IFTP_TEST_CLAIM_BYTES);
+    function interrupt(bytes) {
+        fs.writeFileSync(process.env.IFTP_TEST_WITNESS, String(bytes));
+        if (stop) { process.emit("SIGINT"); }
+        else { process.kill(process.pid, "SIGKILL"); }
+    }
+    fs.promises.open = async (file, flags, ...options) => {
+        const handle = await open(file, flags, ...options);
+        if (typeof flags !== "number" || typeof file !== "string" ||
+            file.replaceAll("\\", "/") !== process.env.IFTP_TEST_FINAL.replaceAll("\\", "/")) { return handle; }
+        if (limit === 0) { interrupt(0); }
+        else if (limit > 0) {
+            const write = handle.write.bind(handle);
+            handle.write = async (buffer, offset, length) => {
+                const result = await write(buffer, offset, Math.min(limit, length));
+                interrupt(result.bytesWritten);
+                return result;
+            };
+        } else {
+            const sync = handle.sync.bind(handle);
+            Object.assign(handle, { async sync() {
+                await sync();
+                interrupt(Number((await handle.stat()).size));
+            } });
+        }
+        return handle;
+    };
+}
+
 function crashAfterDestinationStaging() {
     const { linkSync } = fs;
     fs.linkSync = (from, to) => {
@@ -236,6 +268,8 @@ function refuseDestination() {
 }
 
 const FAULTS = {
+    "stop-during-exclusive-create": () => interruptExclusiveCreate(true),
+    "crash-during-exclusive-create": () => interruptExclusiveCreate(false),
     "stop-before-writer": stopBeforeWriter,
     "crash-after-destination-staging": crashAfterDestinationStaging,
     "crash-after-stage-mkdir": stopAfterMkdir,

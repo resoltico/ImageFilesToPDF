@@ -48,7 +48,10 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     assert.throws(() => readJournal(directory), /recovery record/u);
     fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
     assert.deepEqual(readJournal(directory).published, published);
-    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
+    const saved = { ...valid,
+        claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:49:123", volume: null },
+        recoveryClaim: { path: valid.intended, strategy: "hard-link", parentIdentity: "1:49" },
+        discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));

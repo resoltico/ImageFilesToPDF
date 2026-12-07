@@ -81,13 +81,16 @@ test("stop after the native side effect confirms committed output", async () => 
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
 });
 
-test("stop before claim preserves the validated PDF rather than deleting it", async () => {
+test("Stop before claim discards the validated PDF", async () => {
     const { job, app } = fixture();
     job.progress.phase = () => { throw new UserCanceled(); };
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.equal(error.issues[0].code, "canceled"); assert.ok(error.recovery); return true;
+        assert.equal(error.issues[0].code, "canceled");
+        assert.equal(Object.hasOwn(error, "recovery"), false);
+        return true;
     });
     assert.ok(!app.files.has(target));
+    assert.ok(!app.files.has(staged));
 });
 
 test("failed recovery preserves the validated workspace and ownership", async () => {
@@ -115,10 +118,11 @@ test("exhausted collision search is bounded and preserves validated work",async 
     assert.equal(calls,19998);
 });
 
-test("stop during destination copy retains recovery and clears only the owned area",async ()=>{
-    const {job}=fixture({faults: { copyBeside: new UserCanceled() }});
+test("Stop during destination copy discards unsaved work",async ()=>{
+    const {job, app}=fixture({faults: { copyBeside: new UserCanceled() }});
     job.publication.link=()=>({state:"unsupported"});
     await assert.rejects(()=>publishPdf(job,staged,target),(error)=>error.issues[0].code==="canceled");
+    assert.equal(app.files.has(staged), false);
 });
 
 test("unknown faults in a native adapter remain fatal diagnostics after recovery",async ()=>{

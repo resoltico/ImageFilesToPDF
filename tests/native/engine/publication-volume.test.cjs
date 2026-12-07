@@ -6,7 +6,7 @@ const os = require("node:os");
 const test = require("node:test");
 const { destinationOperations } = require("../../../src/engine/publication.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
-const { claimVolumeUUID, publicationVolumeObservations, readVolumeIdentity } = require("../../../src/engine/publication-volume.js");
+const { claimVolume, publicationVolumeObservations, readVolumeIdentity } = require("../../../src/engine/publication-volume.js");
 
 const path = "/mnt/output.pdf";
 const original = { identity: "1:2", entryIdentity: "1:2:3", size: 12, version: "recorded" };
@@ -74,10 +74,10 @@ test("an unavailable volume leaves the exclusive publication confirmable", async
     assert.equal(outcome.state, "created");
     assert.equal(outcome.volumeUUID, undefined);
     assert.equal(fs.readFileSync(to, "utf8"), "PDF fixture");
-    assert.equal(await claimVolumeUUID({ request: () => Promise.resolve(null) }, base), null);
+    assert.equal(await claimVolume({ request: () => Promise.resolve(null) }, base), null);
     assert.equal(readVolumeIdentity(null, base), null);
     const unexpected = new TypeError("Unexpected observation error.");
-    await assert.rejects(() => claimVolumeUUID({ request() { throw unexpected; } }, base), unexpected);
+    await assert.rejects(() => claimVolume({ request() { throw unexpected; } }, base), unexpected);
 });
 
 test("staging volume evidence is bound to the confirmed entry and its verified parent", async () => {
@@ -134,7 +134,7 @@ test("a missing observation or unavailable volume yields no remount evidence", a
         // eslint-disable-next-line no-throw-literal -- A malformed helper rejection must stay visible.
         throw null;
     } };
-    await assert.rejects(() => claimVolumeUUID(malformed, path), (error) => error === null);
+    await assert.rejects(() => claimVolume(malformed, path), (error) => error === null);
 });
 
 test("exclusive create refuses a destination swapped during volume lookup", async () => {

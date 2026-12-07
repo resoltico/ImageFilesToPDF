@@ -305,7 +305,7 @@ jobs:
         run: ./tests/integration/powershell.ps1
       - name: Verify CLI transport and private workspace roots
         if: ${{ !cancelled() }}
-        run: node --test tests/native/cli/cli.test.cjs tests/native/engine/windows-workspace-root.test.cjs
+        run: node --test tests/native/cli/cli.test.cjs tests/native/cli/claim-settlement.test.cjs tests/native/engine/windows-workspace-root.test.cjs
       - name: Verify native console Ctrl+C Stop
         if: ${{ !cancelled() }}
         run: ./tests/integration/windows-console.ps1

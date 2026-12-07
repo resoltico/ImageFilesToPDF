@@ -82,7 +82,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
 
 function workspaceStorage(files, put) {
     return {
-        rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined,
+        rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, rememberDiscarded: () => undefined,
         hasPendingStaging: () => false,
         downloads: () => "/Downloads/",
         entries(directory) {
