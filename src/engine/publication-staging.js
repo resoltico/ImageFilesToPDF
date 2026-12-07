@@ -7,7 +7,7 @@ const { OperationError } = require("../core/errors.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { dirname } = require("../core/paths.js");
 const { nativePathProblem } = require("./paths.js");
-const { entryIdentity, BIGINT } = require("./path-observation.js");
+const { identity, entryIdentity, BIGINT } = require("./path-observation.js");
 const { copyPrivate } = require("./file-access.js");
 const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
 
@@ -22,23 +22,33 @@ async function copyBeside(...args) {
     catch (error) { throw classifyPublicationError(error); }
 }
 
-function identityOnDevice(recorded, device) {
-    if (!recorded || recorded.endsWith(":0")) { return undefined; }
+function identityOnDevice(recorded, device, allowMissingBirth = false) {
+    if (!recorded || (!allowMissingBirth && recorded.endsWith(":0"))) { return undefined; }
     return `${device}${recorded.slice(recorded.indexOf(":"))}`;
 }
 
+function matchesParent(stats, recorded, volume) {
+    // Some card drivers synthesize a root birth time from its current contents.
+    // The verified volume has exactly one root and its live device still has to match.
+    return volume?.root
+        ? identity(stats) === recorded.slice(0, recorded.lastIndexOf(":"))
+        : entryIdentity(stats) === recorded;
+}
+
 function reattachedStaging(area, parent, volume) {
+    const path = dirname(area.directory);
+    if (!area.volume || volume?.uuid !== area.volume.uuid || volume.root !== area.volume.root) {
+        throw new OperationError(message("destinationChanged", { path }));
+    }
     const rebound = {
         ...area,
-        parentIdentity: identityOnDevice(area.parentIdentity, parent.dev),
+        parentIdentity: identityOnDevice(area.parentIdentity, parent.dev, volume.root),
         owned: identityOnDevice(area.owned, parent.dev),
         fileIdentity: identityOnDevice(area.fileIdentity, parent.dev)
     };
-    // A UUID proves which volume owns these inodes. The live checks below
-    // still require that each path belongs to the device we just observed.
-    if (!area.volume || volume !== area.volume || entryIdentity(parent) !== rebound.parentIdentity ||
+    if (!matchesParent(parent, rebound.parentIdentity, volume) ||
         (area.owned && !rebound.owned) || (area.fileIdentity && !rebound.fileIdentity)) {
-        throw new OperationError(message("destinationChanged", { path: dirname(area.directory) }));
+        throw new OperationError(message("destinationChanged", { path }));
     }
     return rebound;
 }
@@ -54,13 +64,13 @@ function stagingOperations(files, mac) {
 
     function requireStagingParent(area) {
         const path = dirname(area.directory);
-        if (entryIdentity(stagingParent(path)) !== area.parentIdentity) {
+        if (!matchesParent(stagingParent(path), area.parentIdentity, area.volume)) {
             throw new OperationError(message("destinationChanged", { path }));
         }
     }
 
     function stagingVolume(area) {
-        return mac ? mac.request({ type: "volumeUUID", path: dirname(area.directory) }) : null;
+        return mac ? mac.request({ type: "volumeIdentity", path: dirname(area.directory) }) : null;
     }
 
     function stagingArea(file) {

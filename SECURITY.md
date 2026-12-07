@@ -122,10 +122,13 @@ lookup or validation failure leaves the private file eligible for retry while
 new conversions continue. Confirmed absence retires the record once its staging
 entries are clear. A missing staging entry counts as cleared only under the
 recorded destination directory identity. On macOS, interrupted cleanup verifies
-the volume UUID and each recorded inode and birth time. It checks the current
-device on every path before removing anything, including after a remount changes
-the device number. Recovery can continue independently when identity cannot be
-verified. It retains unreadable journal records, including earlier development
+the volume UUID and each recorded inode and birth time. FAT32 and exFAT can
+omit the root directory's birth time or change it when an entry is created.
+The engine uses the root inode without a birth-time check only when macOS
+identifies the recorded and current destination as the root of the same
+verified volume. It checks the current device on every path before removing
+anything, including after a remount changes the device number. Recovery can
+continue independently when identity cannot be verified. It retains unreadable journal records, including earlier development
 formats. Recovery preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads

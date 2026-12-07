@@ -38,7 +38,7 @@ def valid_pdf(file):
     subprocess.run(["qpdf", "--check", file], check=True, timeout=15, stdout=subprocess.DEVNULL)
 
 
-def run(root):
+def run(root, filesystem):
     home = root / "home"
     downloads = home / "Downloads"
     downloads.mkdir(parents=True)
@@ -49,7 +49,7 @@ def run(root):
     env = dict(os.environ, HOME=str(home), TMPDIR=str(root), TMP=str(root), TEMP=str(root))
     original, different = (root / f"{name}.dmg" for name in ("original", "different"))
     for disk in (original, different):
-        hdi("create", "-quiet", "-size", "32m", "-fs", "HFS+", "-volname", "IFTP Recovery", disk)
+        hdi("create", "-quiet", "-size", "64m", "-fs", filesystem, "-volname", "IFTPCARD", disk)
 
     def convert(output, interrupt=False):
         fault = ["--require", FAULT] if interrupt else []
@@ -75,17 +75,27 @@ def run(root):
         journal = json.loads(record.read_text())
         area, = journal["staging"]
         assert area["directory"] == str(ready.parent)
+        assert area["volume"] == {"uuid": volume_uuid(mount), "root": True}
         for field, location in (("parentIdentity", mount), ("owned", ready.parent), ("fileIdentity", ready)):
             observed = location.stat()
             device, inode, birth = map(int, area[field].split(":"))
-            assert (device, inode) == (observed.st_dev, observed.st_ino) and birth != 0, area
+            assert (device, inode) == (observed.st_dev, observed.st_ino), area
+            assert birth != 0 or field == "parentIdentity", area
         assert not (mount / name).exists()
         valid_pdf(ready)
         valid_pdf(record.parent / journal["file"])
         return ready
 
     recovered = downloads / "abandoned.pdf"
+    same_mount = downloads / "same-mount.pdf"
     with mounted(original, mount):
+        local = interrupt(same_mount.name)
+        parent_birth = mount.stat().st_birthtime
+        retry = convert(root / "same-mount-retry.pdf")
+        assert NOTICE not in retry and not local.parent.exists() and not journals(), retry
+        assert list(downloads.glob("*.pdf")) == [same_mount]
+        valid_pdf(same_mount)
+        print(f"{filesystem} same-mount root cleanup passed (observed root birth time {parent_birth}).", flush=True)
         ready = interrupt(recovered.name)
         uuid = volume_uuid(mount)
         before = [entry.stat() for entry in (mount, ready.parent, ready)]
@@ -103,8 +113,8 @@ def run(root):
         substituted = convert(root / "substituted.pdf")
         assert NOTICE in substituted and len(journals()) == 1, substituted
         assert ready.read_bytes() == b"Unrelated replacement file."
-        assert list(downloads.glob("*.pdf")) == [recovered]
-    print("A different HFS+ image at the same path retained its unrelated file.", flush=True)
+        assert set(downloads.glob("*.pdf")) == {same_mount, recovered}
+    print(f"A different {filesystem} image at the same path retained its unrelated file.", flush=True)
 
     slot = root / "occupied-device-slot"
     slot.mkdir()
@@ -112,22 +122,24 @@ def run(root):
         after = [entry.stat() for entry in (mount, ready.parent, ready)]
         assert volume_uuid(mount) == uuid
         for first, last in zip(before, after, strict=True):
-            assert first.st_dev != last.st_dev, (first, last)
-            assert (first.st_ino, first.st_birthtime) == (last.st_ino, last.st_birthtime)
-        print(f"Observed device change {before[0].st_dev} -> {after[0].st_dev} with the same UUID, inodes and birth times.", flush=True)
+            assert first.st_dev != last.st_dev and first.st_ino == last.st_ino, (first, last)
+        for first, last in zip(before[1:], after[1:], strict=True):
+            assert first.st_birthtime == last.st_birthtime, (first, last)
+        print(f"{filesystem}: observed device change {before[0].st_dev} -> {after[0].st_dev} with stable volume and staging identities.", flush=True)
         valid_pdf(ready)
         online = convert(root / "online.pdf")
         assert NOTICE not in online and not ready.parent.exists() and not journals(), online
-        assert list(downloads.glob("*.pdf")) == [recovered]
+        assert set(downloads.glob("*.pdf")) == {same_mount, recovered}
         missing = interrupt("already-absent.pdf")
         missing.unlink()
         missing.parent.rmdir()
         absent = convert(root / "absent.pdf")
         assert NOTICE not in absent and not journals(), absent
-        assert sorted(file.name for file in downloads.glob("*.pdf")) == ["abandoned.pdf", "already-absent.pdf"]
+        assert sorted(file.name for file in downloads.glob("*.pdf")) == ["abandoned.pdf", "already-absent.pdf", "same-mount.pdf"]
         valid_pdf(downloads / "already-absent.pdf")
     print("Reattachment cleaned owned staging without duplicate recovery. True absence retired the journal.", flush=True)
 
 
-with tempfile.TemporaryDirectory(prefix="iftp-staging-recovery-") as work:
-    run(Path(work).resolve())
+for filesystem in ("HFS+", "MS-DOS FAT32", "ExFAT"):
+    with tempfile.TemporaryDirectory(prefix="iftp-staging-recovery-") as work:
+        run(Path(work).resolve(), filesystem)

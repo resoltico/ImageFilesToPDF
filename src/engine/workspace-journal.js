@@ -21,7 +21,7 @@ function validIdentity(value) { return typeof value === "string" && ENTRY_IDENTI
 function validStaging(value) {
     return absolute(value?.directory) && STAGING_NAME.test(basename(value.directory)) &&
         validIdentity(value.parentIdentity) &&
-        (value.volume === null || typeof value.volume === "string" && value.volume.length > 0) &&
+        (value.volume === null || typeof value.volume?.uuid === "string" && value.volume.uuid.length > 0 && typeof value.volume.root === "boolean") &&
         (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
 }
 

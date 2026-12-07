@@ -377,9 +377,9 @@ cleanup status is reported, including after a staging lookup I/O error. Tests
 check a broken PDF header and page tree, a missing candidate with pending
 staging, and a valid candidate deferred after an operational lookup or validator
 failure. The lookup control verifies that new PDFs are saved during the fault
-and the earlier PDF is recovered once after the fault clears. On a real HFS+ image,
-tests verify cleanup after detach and reattach with an independently observed
-device-number change. The test crashes after journaling the complete staging PDF,
+and the earlier PDF is recovered once after the fault clears. Real HFS+, FAT32, and exFAT images
+verify mounted-root cleanup and cleanup after detach and reattach with an
+independently observed device-number change. The test crashes after journaling the complete staging PDF,
 then verifies the volume UUID and the recorded filesystem entries after remount.
 Additional controls distinguish true absence on the original volume and
 preserve an unrelated entry on a replacement volume. Recovery tests distinguish one adopter from concurrent conversions and

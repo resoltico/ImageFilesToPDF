@@ -94,7 +94,10 @@ function verifyPendingJournal(workspaces, stage) {
     assert.equal(journal.staging.length, 1);
     assert.deepEqual(pending, { directory: stage, owned: "", parentIdentity: `${parent.dev}:${parent.ino}:${parent.birthtimeNs}`,
         volume: pending.volume });
-    if (process.platform === "darwin") { assert.match(pending.volume, /^[\da-f-]{36}$/iu); }
+    if (process.platform === "darwin") {
+        assert.match(pending.volume.uuid, /^[\da-f-]{36}$/iu);
+        assert.equal(pending.volume.root, false);
+    }
     else { assert.equal(pending.volume, null); }
     assert.deepEqual(fs.readdirSync(stage), []);
     execFileSync("qpdf", ["--check", path.join(workspaces, abandoned, journal.file)], { stdio: "pipe" });
