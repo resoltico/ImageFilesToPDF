@@ -93,19 +93,20 @@ function stagingOperations(files, mac) {
         return true;
     }
 
-    function closeStaging(area, allowMissing = false) {
+    function closeStaging(area, recovering = false) {
         try {
             requireStagingParent(area);
-            const stat = fs.lstatSync(area.directory, { ...BIGINT, throwIfNoEntry: !allowMissing });
+            const stat = fs.lstatSync(area.directory, { ...BIGINT, throwIfNoEntry: !recovering });
             requireStagingParent(area);
             if (!stat) { return []; }
             if (stat.isDirectory() && area.owned && area.owned === entryIdentity(stat)) {
                 const file = fs.lstatSync(area.file, { ...BIGINT, throwIfNoEntry: false });
-                if (file && area.fileIdentity && (!file.isFile() || entryIdentity(file) !== area.fileIdentity)) {
+                const expected = area.fileIdentity;
+                if (file && (recovering || expected) && (!expected || !file.isFile() || entryIdentity(file) !== expected)) {
                     throw new OperationError(message("stagingFileOwnershipLost"));
                 }
                 requireStagingParent(area);
-                fs.rmSync(area.file, { force: true });
+                if (file) { fs.rmSync(area.file, { force: true }); }
                 fs.rmdirSync(area.directory);
                 return [];
             }

@@ -1,53 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawn, spawnSync } = require("node:child_process");
-const { once } = require("node:events");
+const { execFileSync, spawnSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const fs = require("node:fs");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const cli = process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
-const preload = path.resolve(__dirname, "../faults/preload.cjs");
-const image = path.resolve(__dirname, "../../integration/fixtures/source-structure/baseline.jpg");
-const POSIX = process.platform !== "win32";
-
-function fixture(context) {
-    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-workspace-lifecycle-")));
-    context.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const home = path.join(root, "home");
-    const downloads = path.join(home, "Downloads");
-    const state = path.join(home, "state");
-    for (const directory of [downloads, state]) { fs.mkdirSync(directory, { recursive: true }); }
-    fs.writeFileSync(path.join(state, "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
-    const witness = path.join(root, "witness");
-    const workspaces = process.platform === "darwin" ? path.join(home, "Library/Application Support/Image Files to PDF/Workspaces")
-        : path.join(state, "image-files-to-pdf/workspaces");
-    const env = { ...process.env, HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: state };
-    const run = (args, { fault, final, operation = "convert", variables } = {}) => {
-        const child = spawnSync(process.execPath, [...(fault ? ["--require", preload] : []), cli, operation, ...args], {
-            env: { ...env, IFTP_TEST_WITNESS: witness, IFTP_TEST_FAULT: fault, IFTP_TEST_FINAL: final, ...variables },
-            encoding: "utf8", timeout: 60000
-        });
-        assert.ifError(child.error);
-        return child;
-    };
-    async function start(args, { fault, observed, release } = {}) {
-        const child = spawn(process.execPath, [...(fault ? ["--require", preload] : []), cli, "convert", ...args], {
-            env: { ...env, IFTP_TEST_FAULT: fault, IFTP_TEST_WITNESS: observed, IFTP_TEST_RELEASE: release }, timeout: 60000
-        });
-        let stderr = "", stdout = "";
-        child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-        child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-        const [status] = await once(child, "close");
-        return { status, stdout, stderr };
-    }
-    return { root, downloads, workspaces, witness, run, start };
-
-}
+const { fixture, image, POSIX } = require("../../integration/lib/workspace-fixture.cjs");
 
 test("Stop just before native dispatch leaves no writer marker or workspace lines", { skip: !POSIX }, (context) => {
     const { root, workspaces, witness, run } = fixture(context);
@@ -64,21 +25,6 @@ test("Stop just before native dispatch leaves no writer marker or workspace line
     assert.doesNotMatch(result.stdout + result.stderr, /native writer|Workspaces\//u);
     assert.deepEqual(fs.readdirSync(workspaces), []);
     assert.ok(!fs.existsSync(output));
-});
-
-test("a later conversion reclaims verified staging and recovers the interrupted PDF", { skip: !POSIX }, (context) => {
-    const { root, downloads, witness, run } = fixture(context);
-    const final = path.join(root, "crash.pdf");
-    const crashed = run(["--output", final, image], { fault: "crash-after-destination-staging", final });
-    assert.equal(crashed.signal, "SIGKILL", crashed.stdout + crashed.stderr);
-    const staging = fs.readFileSync(witness, "utf8");
-    assert.ok(fs.existsSync(staging), "fault happened after the staging file opened");
-    assert.ok(!fs.existsSync(final));
-    const later = run(["--output", path.join(root, "new.pdf"), image]);
-    assert.equal(later.status, 0, later.stdout + later.stderr);
-    assert.match(later.stdout, /Recovered from an interrupted earlier run/u);
-    assert.ok(!fs.existsSync(path.dirname(staging)));
-    execFileSync("qpdf", ["--check", path.join(downloads, "crash.pdf")], { stdio: "pipe" });
 });
 
 async function waitForAdoption(file) {
@@ -144,7 +90,7 @@ for (const pending of [false, true]) {
         const area = fixture(context);
         const { root, downloads, workspaces, witness, run } = area;
         const final = path.join(root, "first.pdf");
-        const fault = pending ? "crash-after-stage-mkdir" : "crash-after-destination-staging";
+        const fault = pending ? "crash-after-stage-mkdir" : "crash-before-staged-link";
         const crashed = run(["--output", final, image], { fault, final });
         assert.equal(crashed.signal, "SIGKILL", crashed.stdout + crashed.stderr);
         const witnessed = fs.readFileSync(witness, "utf8");
@@ -163,7 +109,7 @@ for (const pending of [false, true]) {
 test("an interrupted candidate that fails revalidation is discarded", { skip: !POSIX }, (context) => {
     const { root, downloads, workspaces, witness, run } = fixture(context);
     const final = path.join(root, "first.pdf");
-    const crashed = run(["--output", final, image], { fault: "crash-after-destination-staging", final });
+    const crashed = run(["--output", final, image], { fault: "crash-before-staged-link", final });
     assert.equal(crashed.signal, "SIGKILL", crashed.stdout + crashed.stderr);
     const [abandoned] = fs.readdirSync(workspaces);
     fs.writeFileSync(path.join(workspaces, abandoned, "staged-0.pdf"), "invalid PDF content");

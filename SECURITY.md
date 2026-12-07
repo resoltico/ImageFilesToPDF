@@ -113,8 +113,10 @@ The engine retains private files when it cannot confirm that a writer settled.
 A request stopped before dispatch has no writer. A later conversion can
 exclusively adopt a dead workspace, validate the PDF again, and recover it to
 Downloads. The recovery record holds the intended public name and records the
-identity of staging directories so the adopter can safely clean them. Recovery
-can proceed when staging ownership or removal cannot be confirmed. The engine
+identity of staging directories and completed staging files. Recovery removes
+an occupied staging-file entry only when its recorded identity matches. It
+preserves the occupant and reports pending cleanup when ownership is unverified.
+Recovery can proceed when staging ownership or removal cannot be confirmed. The engine
 preserves those entries and records confirmed recovery before releasing its
 private copy. The journal records conclusive invalidity before the private file
 is discarded, so a later run can retry cleanup without revalidating it. A

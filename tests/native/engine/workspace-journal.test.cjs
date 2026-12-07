@@ -137,13 +137,13 @@ test("the same Mac destination path can refer to a different mounted volume", as
     area.volume = await operations.stagingVolume(area);
     operations.openStaging(area);
     fs.writeFileSync(area.file, "untouched");
+    const original = fs.lstatSync(area.file, { bigint: true });
+    const recorded = { ...area, fileIdentity: `${original.dev}:${original.ino}:${original.birthtimeNs}` };
     volume = "different volume";
-    const [issue] = await operations.recoverStaging(area);
+    const [issue] = await operations.recoverStaging(recorded);
     assert.equal(issue.code, "cleanup");
     assert.equal(fs.readFileSync(area.file, "utf8"), "untouched");
     volume = "original volume";
-    const original = fs.lstatSync(area.file, { bigint: true });
-    const recorded = { ...area, fileIdentity: `${original.dev}:${original.ino}:${original.birthtimeNs}` };
     const away = `${base}/original.pdf`;
     fs.renameSync(area.file, away);
     fs.writeFileSync(area.file, "replacement");
@@ -212,6 +212,8 @@ test("a missing parent birth time requires explicit root evidence on the same vo
     operations.openStaging(area);
     birthtimeNs = 37n;
     fs.writeFileSync(area.file, "untouched");
+    const file = fs.lstatSync(area.file, { bigint: true });
+    area.fileIdentity = `${file.dev}:${file.ino}:${file.birthtimeNs}`;
     for (const other of [{ ...area.volume, root: false }, { ...area.volume, uuid: "replacement volume" }]) {
         volume = other;
         assert.equal((await operations.recoverStaging(area))[0].code, "cleanup");
@@ -222,4 +224,21 @@ test("a missing parent birth time requires explicit root evidence on the same vo
     assert.equal((await operations.recoverStaging(pending))[0].code, "cleanup");
     assert.deepEqual(await operations.recoverStaging(area), []);
     assert.equal(fs.existsSync(area.directory), false);
+});
+
+test("recovery leaves an entry that appears after the staging-file lookup", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    operations.openStaging(area);
+    const { lstatSync } = fs;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        const observed = lstatSync(file, ...args);
+        if (file === area.file && !observed) { fs.writeFileSync(file, "late occupant"); }
+        return observed;
+    });
+    const [issue] = await operations.recoverStaging(area);
+    assert.equal(issue.code, "cleanup");
+    assert.equal(fs.readFileSync(area.file, "utf8"), "late occupant");
 });
