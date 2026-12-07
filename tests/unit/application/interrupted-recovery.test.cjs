@@ -129,13 +129,13 @@ test("failure to clean earlier staging does not prevent recovering the private P
     const pending = { ...journal, staging: [{ directory: "/photos/.ImageFilesToPDF-test", owned: "" }] };
     const retained = { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] };
     const result = await recoverInterrupted(job, workspace, pending);
-    assert.deepEqual(result, { release: false, diagnostics: [
+    assert.deepEqual(result, { release: true, diagnostics: [
         { kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: target }, retained
     ] });
     assert.equal(files.has(staged), false);
     assert.deepEqual(publications, ["/downloads/out.pdf"]);
     assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, published: "/downloads/out.pdf" }), {
-        release: false, diagnostics: [retained]
+        release: true, diagnostics: [retained]
     });
     assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
     assert.deepEqual(removedMarkers, [], "Keep the confirmed-publication journal while staging remains unresolved.");
@@ -148,7 +148,7 @@ test("unresolved staging stays recorded when recovery is unavailable or validati
         const { job, claims } = fixture(error);
         job.storage.downloads = () => null;
         const result = await recoverInterrupted(job, workspace, { ...journal, staging: [{}] });
-        assert.deepEqual(result, { release: false, diagnostics: [
+        assert.deepEqual(result, { release: Boolean(error), diagnostics: [
             { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] }
         ] });
         assert.deepEqual(claims, []);
@@ -160,11 +160,11 @@ test("discarded candidates are removed without revalidation while staging remain
     const { job, files, discarded, claims } = fixture(invalidPdf("pdfStructureInvalid"));
     const pending = { ...journal, staging: [{}] };
     const cleanup = { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] };
-    assert.deepEqual(await recoverInterrupted(job, workspace, pending), { release: false, diagnostics: [cleanup] });
+    assert.deepEqual(await recoverInterrupted(job, workspace, pending), { release: true, diagnostics: [cleanup] });
     assert.equal(files.has(staged), false);
     assert.deepEqual(discarded, [true]);
     job.conversion.pageCount = () => assert.fail("A discarded file must not be revalidated.");
-    assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, discarded: true }), { release: false, diagnostics: [cleanup] });
+    assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, discarded: true }), { release: true, diagnostics: [cleanup] });
     assert.deepEqual(claims, []);
 });
 
@@ -211,7 +211,7 @@ test("a missing candidate needs no validation or removal and retains only unreso
     job.conversion.pageCount = () => assert.fail("An absent candidate must not be validated.");
     job.operations.removeFile = () => assert.fail("There is no candidate to remove.");
     assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, staging: [{}] }), {
-        release: false, diagnostics: [{ kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] }]
+        release: true, diagnostics: [{ kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] }]
     });
     assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: true, diagnostics: [] });
     assert.deepEqual([discarded, claims], [[], []]);
@@ -236,4 +236,15 @@ test("human reports show a stable notice for an unreadable recovery record", () 
         { kind: "workspace-journal-unreadable", path: workspace, message: "Private diagnostic detail." }
     ]));
     assert.equal(sections.at(-1).text, "An interrupted workspace has a recovery record that could not be read.");
+});
+
+test("adoption keeps the private PDF when recording confirmed recovery fails", async () => {
+    const { job, files, removedMarkers } = fixture();
+    job.storage.rememberPublished = () => { throw new OperationError("Cannot write the publication record."); };
+    const result = await recoverInterrupted(job, workspace, journal);
+    assert.equal(result.release, false);
+    assert.equal(files.get("/downloads/out.pdf"), facts);
+    assert.equal(files.get(staged), facts);
+    assert.deepEqual(removedMarkers, []);
+    assert.equal(result.diagnostics.at(-1).message, "Cannot write the publication record.");
 });

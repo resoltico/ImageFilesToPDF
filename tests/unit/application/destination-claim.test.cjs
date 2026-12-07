@@ -238,6 +238,7 @@ test("staging copy refusal falls back from the original and keeps failed staging
     const issue = { code: "cleanup", stage: "cleanup", message: "Staging could not be removed." };
     job.operations.copyBeside = () => null;
     job.operations.closeStaging = () => [issue];
+    job.storage.hasPendingStaging = () => true;
     job.publication.exclusiveCreate = (from, to, { expected, checkpoint }) => {
         assert.equal(from, STAGED);
         assert.equal(to, target);
@@ -248,6 +249,8 @@ test("staging copy refusal falls back from the original and keeps failed staging
     const result = await publishPdf(job, STAGED, target);
     assert.deepEqual(result.issues, [issue]);
     assert.equal(result.path, target);
+    assert.equal(job.artifacts.get(STAGED).state, "validated");
+    assert.equal(host.files.has(STAGED), false);
     assert.deepEqual(result.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
 });
 

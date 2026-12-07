@@ -80,6 +80,12 @@ function configure(commands, verifiedPathText) {
         return issues;
     }
 
+    async function recoverStaging(area) {
+        const issues = await staging.recoverStaging(area);
+        if (issues.length === 0) { storage.forgetStaging(area); }
+        return issues;
+    }
+
     return {
         close: () => mac?.close(),
         capabilities: () => ({ ...files, ...destination }),
@@ -88,7 +94,7 @@ function configure(commands, verifiedPathText) {
             return storage;
         },
         operations: {
-            ...staging, openStaging, closeStaging,
+            ...staging, openStaging, closeStaging, recoverStaging,
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,

@@ -20,7 +20,7 @@ function recoveryPort(options = {}) {
     const artifact = { path: staged, state: "validated" };
     const job = {
         workspace: "/private", artifacts: new Map([[staged, artifact]]),
-        storage: { rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
+        storage: { rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, hasPendingStaging: () => false, downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
         publication: {
             facts(file) { return files.get(file) ?? { identity: "", size: -1 }; },
             link(from, to) {
@@ -245,4 +245,26 @@ test("workspace recovery re-verifies the original after deciding Downloads is un
     });
     assert.equal(files.get(staged), substitute);
     assert.deepEqual(events, []);
+});
+
+test("a successful Downloads save leaves the live journal for unresolved earlier staging", async () => {
+    const { job, paths, artifact, files, events } = recoveryPort();
+    const area = { directory: "/output/.stage" };
+    const cleanup = { code: "cleanup", stage: "cleanup", message: "Earlier staging is pending." };
+    job.operations.closeStaging = (closing) => {
+        assert.equal(closing, area);
+        return [cleanup];
+    };
+    job.storage.rememberPublished = (file) => events.push(["published", file]);
+    job.storage.hasPendingStaging = (marker) => {
+        assert.equal(marker, "retain");
+        assert.deepEqual(events, [["published", download], ["remove file", staged]]);
+        return true;
+    };
+    const error = await keep(job, paths, { reasons: ["Destination denied."], staging: area });
+    assert.equal(error.recovery, download);
+    assert.deepEqual(error.issues, [publicationIssue, cleanup]);
+    assert.deepEqual(files.get(download), original);
+    assert.equal(artifact.state, "validated");
+    assert.deepEqual(events, [["published", download], ["remove file", staged]]);
 });

@@ -164,6 +164,16 @@ function guardWriters(currentWorkspace, marker = IN_FLIGHT) {
     };
 }
 
+function hasJournalStages(directory, marker) {
+    return Boolean(readJournal(directory, marker)?.staging.length);
+}
+
+function retireAdoptedJournal(directory, marker) {
+    if (hasJournalStages(directory, marker)) { return false; }
+    fs.rmSync(`${directory}/${marker}`, { force: true });
+    return true;
+}
+
 async function handleAdoption({ directory, id, journals, diagnostics }, { inspect, recover, activateAdoption }) {
     if (identity(inspect(directory)) !== id) { return diagnostics; }
     const activation = activateAdoption(directory, id);
@@ -177,8 +187,7 @@ async function handleAdoption({ directory, id, journals, diagnostics }, { inspec
             const result = await recover(directory, journal);
             diagnostics.push(...result.diagnostics);
             if (identity(inspect(directory)) !== id) { return diagnostics; }
-            if (result.release) { fs.rmSync(`${directory}/${marker}`, { force: true }); }
-            else { release = false; }
+            if (!result.release || !retireAdoptedJournal(directory, marker)) { release = false; }
         }
         if (release) { fs.rmSync(directory, { recursive: true }); }
         return diagnostics;
@@ -275,6 +284,7 @@ async function workspaceStore(files, commands, windows) {
         rememberPublished(path) { writeJournal((record) => ({ ...record, published: path })); },
         rememberDiscarded() { writeJournal((record) => ({ ...record, discarded: true })); },
         rememberStaging(area) { writeJournal((record) => rememberStaging(record, area)); },
+        hasPendingStaging(marker) { return hasJournalStages(current.directory, marker); },
         forgetStaging(area) { writeJournal((record) => forgetStaging(record, area)); },
         async writePdf(path, write) {
             if (pdf.path) { throw new OperationError(wording("workspaceWriterMayBeActive")); }

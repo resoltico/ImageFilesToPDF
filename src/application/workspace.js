@@ -29,8 +29,10 @@ function clearRetention(job) {
 }
 
 function releaseOwnedArtifact(job, path) {
+    const marker = retentionMarker(basename(path));
+    if (job.storage.hasPendingStaging(marker)) { return; }
     releaseArtifact(job.artifacts, path);
-    removeRetention(job, job.storage.entries(job.workspace).filter((entry) => entry === retentionMarker(basename(path))));
+    removeRetention(job, job.storage.entries(job.workspace).filter((entry) => entry === marker));
 }
 
 module.exports = { retainCandidate, clearRetention, releaseOwnedArtifact };

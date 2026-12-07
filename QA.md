@@ -386,7 +386,9 @@ the original volume and preserve an unrelated entry on a replacement volume.
 Crash controls replace the staging file before and after the writer records its
 identity. Recovery keeps either unrelated occupant while the private PDF is
 recovered once. Recovery tests distinguish one adopter from concurrent
-conversions and verify that each retained PDF has its own record. Native tests
+conversions and verify that each retained PDF has its own record. A scoped Downloads fault
+checks that the new stage stays recorded until cleanup succeeds, including
+after the already-cleaned destination goes offline. Native tests
 verify recovery after a late exact-file collision with free and occupied
 at-limit Downloads names, including a multibyte boundary. The engine keeps
 verified private work when Downloads is absent.

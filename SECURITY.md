@@ -116,7 +116,9 @@ Downloads. The recovery record holds the intended public name and records the
 identity of staging directories and completed staging files. Recovery removes
 an occupied staging-file entry only when its recorded identity matches. It
 preserves the occupant and reports pending cleanup when ownership is unverified.
-Recovery can proceed when staging ownership or removal cannot be confirmed. The engine
+Recovery can proceed when staging ownership or removal cannot be confirmed.
+It removes each settled staging entry from the journal and keeps the journal
+while cleanup is pending, including for stages created to recover to Downloads. The engine
 preserves those entries and records confirmed recovery before releasing its
 private copy. The journal records conclusive invalidity before the private file
 is discarded, so a later run can retry cleanup without revalidating it. A

@@ -167,3 +167,24 @@ test("a removed journal between listing and opening does not run the recovery ca
     assert.deepEqual(await store.reclaim(() => assert.fail("A removed journal cannot be recovered.")), []);
     assert.ok(!fs.existsSync(directory));
 });
+
+test("adoption retires a settled candidate only after its current journal has no stages", async (context) => {
+    const { store, root, retain, observeWith } = await fixture(context);
+    const initial = retain();
+    const area = { directory: `${root}/.ImageFilesToPDF-${randomUUID()}`, parentIdentity: "1:2:3", owned: "1:4:5", volume: null };
+    await store.reclaim((unusedDirectory, journal) => {
+        assert.deepEqual(journal.staging, []);
+        store.rememberPublished(initial.intended);
+        store.rememberStaging(area);
+        return { release: true, diagnostics: [] };
+    });
+    assert.equal(fs.readdirSync(root).length, 1);
+    observeWith(() => "next-owner-start");
+    await store.reclaim((unusedDirectory, journal) => {
+        assert.equal(journal.published, initial.intended);
+        assert.deepEqual(journal.staging, [area]);
+        store.forgetStaging(area);
+        return { release: true, diagnostics: [] };
+    });
+    assert.deepEqual(fs.readdirSync(root), []);
+});

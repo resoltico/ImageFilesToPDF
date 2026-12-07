@@ -166,14 +166,15 @@ function refusePrivateCandidateLookup() {
 
 function failStagingCleanup() {
     const { linkSync, rmdirSync } = fs;
+    const final = process.env.IFTP_TEST_FINAL;
     fs.linkSync = (from, to) => {
-        if (to === process.env.IFTP_TEST_FINAL && !from.includes("/.ImageFilesToPDF-")) {
+        if (to === final && !from.includes("/.ImageFilesToPDF-")) {
             throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" });
         }
         return linkSync(from, to);
     };
     fs.rmdirSync = (directory, ...args) => {
-        if (directory.includes("/.ImageFilesToPDF-")) {
+        if (dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
             throw Object.assign(new Error("Forced staging cleanup failure."), { code: "EBUSY" });
         }

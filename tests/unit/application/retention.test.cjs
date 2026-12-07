@@ -10,6 +10,7 @@ function fixture() {
     const marker = `${workspace}/retain`;
     const artifacts = new Map();
     const storage = {
+        hasPendingStaging: () => false,
         entries(path) {
             assert.equal(path, workspace);
             return [...files.keys()].map((file) => file.slice(workspace.length + 1));
