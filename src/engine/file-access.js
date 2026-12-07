@@ -53,9 +53,10 @@ async function withVerifiedFile(file, facts, stage, use) {
     const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
     const input = await fs.promises.open(file, flags);
     return useFileHandle(input, file, stage, async () => {
-        const opened = fileFacts(await input.stat(BIGINT));
+        const stats = await input.stat(BIGINT);
+        const opened = fileFacts(stats);
         if (!sameFile(before, opened) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
-        const result = await use(input, opened);
+        const result = await use(input, opened, stats);
         if (!sameFile(opened, fileFacts(await input.stat(BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
         return result;
     });

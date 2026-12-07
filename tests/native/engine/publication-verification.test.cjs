@@ -1,0 +1,59 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { UserCanceled } = require("../../../src/core/errors.js");
+const { pdfFacts } = require("../../../src/engine/filesystem.js");
+const { comparePublishedCopies } = require("../../../src/engine/publication-verification.js");
+
+function fixture(directory) {
+    const paths = { staged: path.join(directory, "private.pdf"), final: path.join(directory, "public.pdf") };
+    const bytes = Buffer.alloc(1048592, 0x61);
+    fs.writeFileSync(paths.staged, bytes);
+    fs.copyFileSync(paths.staged, paths.final);
+    const evidence = () => ({ original: pdfFacts(paths.staged), publicCopy: pdfFacts(paths.final) });
+    return { paths, bytes, evidence };
+}
+
+test("the comparison checks every block of separate files and allows restored bytes", async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-compare-copies-"));
+    const { paths, bytes, evidence } = fixture(scratch.path);
+    const compare = () => comparePublishedCopies(paths, evidence(), () => undefined);
+    assert.equal(await compare(), true);
+    const version = fs.statSync(paths.final);
+    const damaged = Buffer.from(bytes);
+    damaged[damaged.length - 1] = 0x62;
+    fs.writeFileSync(paths.final, damaged);
+    fs.utimesSync(paths.final, version.atime, version.mtime);
+    assert.equal(await compare(), false);
+    assert.deepEqual(fs.readFileSync(paths.final), damaged);
+    assert.deepEqual(fs.readFileSync(paths.staged), bytes);
+    fs.writeFileSync(paths.final, bytes);
+    fs.appendFileSync(paths.final, "extra bytes");
+    assert.equal(await compare(), false);
+    fs.writeFileSync(paths.final, bytes);
+    assert.equal(await compare(), true);
+});
+
+test("comparison refuses changed observations and preserves I/O detail and cancellation", async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-compare-copies-"));
+    const { paths, evidence } = fixture(scratch.path);
+    const compare = (facts, checkpoint = () => undefined) => comparePublishedCopies(paths, facts, checkpoint);
+    const expected = evidence();
+    assert.equal(await compare({ ...expected, original: { ...expected.original, identity: "other" } }), false);
+    assert.equal(await compare({ ...expected, publicCopy: { ...expected.publicCopy, identity: "other" } }), false);
+    const canceled = new UserCanceled();
+    await assert.rejects(() => compare(expected, () => { throw canceled; }), canceled);
+    fs.unlinkSync(paths.final);
+    await assert.rejects(() => compare(expected), (error) => {
+        assert.equal(error.message, "The original PDF could not be verified and was not removed.");
+        assert.equal(error.diagnostic.path, paths.final);
+        assert.equal(error.cause.code, "ENOENT");
+        assert.match(error.diagnostic.message, /ENOENT/u);
+        return true;
+    });
+});

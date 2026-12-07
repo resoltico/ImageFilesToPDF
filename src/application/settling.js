@@ -13,12 +13,18 @@ function matchesPublishedName(observed, expected) {
     return expected.entryIdentity ? observed?.entryIdentity === expected.entryIdentity : matchesArtifact(observed, expected);
 }
 
-function verifyOriginalForCleanup(job, paths, { original, publicCopy }) {
+function verifyPublishedBytes(job, paths, { original, publicCopy }) {
+    return original.identity === publicCopy.identity || (original.size === publicCopy.size &&
+        job.publication.comparePublishedCopies(paths, { original, publicCopy }, job.operations.checkpoint));
+}
+
+async function verifyOriginalForCleanup(job, paths, { original, publicCopy }) {
     try {
         requireOriginal(job.publication, { staged: paths.staged, expected: original, cause: null,
             candidate: { path: paths.final, identity: publicCopy.identity, size: publicCopy.size } });
         const observed = job.publication.facts(paths.final);
-        if (!matchesPublishedName(observed, publicCopy)) {
+        if (!matchesPublishedName(observed, publicCopy) ||
+            !await verifyPublishedBytes(job, paths, { original, publicCopy: observed })) {
             throw new OperationError(message("publicationOriginalRetained"), {
                 diagnostic: { path: paths.final, expected: publicCopy, observed }
             });
@@ -29,15 +35,15 @@ function verifyOriginalForCleanup(job, paths, { original, publicCopy }) {
     }
 }
 
-function settleSaved(job, paths, outcome) {
+async function settleSaved(job, paths, outcome) {
     job.storage.rememberPublished(paths.final, outcome.original, outcome.publicCopy);
     const cleanup = outcome.staging ? job.operations.closeStaging(outcome.staging) : [];
     job.cleanupIssues.push(...cleanup);
     if (cleanup.length === 0) {
-        verifyOriginalForCleanup(job, paths, outcome);
+        await verifyOriginalForCleanup(job, paths, outcome);
         if (removeOwned(job, paths.staged)) { releaseOwnedArtifact(job, paths.staged); }
     }
     if (job.cleanupIssues.some((issue) => issue.code === ISSUE.canceled)) { job.progress.requestStop(); }
 }
 
-module.exports = { settleSaved, verifyOriginalForCleanup, matchesPublishedName };
+module.exports = { settleSaved, verifyOriginalForCleanup, matchesPublishedName, verifyPublishedBytes };

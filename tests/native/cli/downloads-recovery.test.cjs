@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -283,3 +284,37 @@ for (const copied of [false, true]) {
         });
     }
 }
+
+
+for (const truncate of [false, true]) {
+    const damage = truncate ? "truncated" : "corrupted at the same size";
+    test(`recovery preserves the valid private PDF when its independent public copy is ${damage}`, { skip: !POSIX }, (context) => {
+        const area = fixture(context);
+        const names = recoverWithPrivateNameBlocked(area, true);
+        const original = fs.readFileSync(names.privateFile);
+        const before = fs.statSync(names.published, { bigint: true });
+        const corrupted = Buffer.alloc(truncate ? 0 : original.length);
+        fs.writeFileSync(names.published, corrupted);
+        const now = fs.statSync(names.published, { bigint: true });
+        assert.equal(now.ino, before.ino);
+        assert.equal(now.birthtimeNs, before.birthtimeNs);
+        const retry = convertDuringAdoption(area, "corrupt-public");
+        assert.match(retry.stdout, privateCleanupNotice);
+        assert.doesNotMatch(retry.stdout, /Recovered from an interrupted earlier run/u);
+        const adopted = readAdopted(area.workspaces);
+        const privateFile = path.join(adopted.directory, "staged-0.pdf");
+        assert.ok(adopted.entries.includes("retain"));
+        assert.deepEqual(fs.readFileSync(privateFile), original);
+        verifyPdf(privateFile);
+        assert.deepEqual(fs.readFileSync(names.published), corrupted);
+        assert.deepEqual(fs.readdirSync(area.downloads), ["first.pdf"]);
+        fs.writeFileSync(names.published, original);
+        verifySettledPublication(area, names.published, "repaired");
+    });
+}
+
+test("recovery clears the private PDF when its independent public copy is intact", { skip: !POSIX }, (context) => {
+    const area = fixture(context);
+    const names = recoverWithPrivateNameBlocked(area, true);
+    verifySettledPublication(area, names.published, "intact");
+});

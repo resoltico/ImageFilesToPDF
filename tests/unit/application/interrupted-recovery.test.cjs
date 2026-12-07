@@ -36,6 +36,7 @@ function fixture(error) {
             validate() { if (error) { throw error; } }
         },
         publication: {
+            comparePublishedCopies: () => true,
             facts: (path) => files.get(path) ?? {}, recoveryFacts: (path) => files.get(path) ?? null,
             link(from, to) { files.set(to, files.get(from)); return { state: "created" }; },
             actualPath: (path) => path
@@ -343,9 +344,23 @@ test("an independently copied public PDF cannot authorize removing edited privat
     assert.equal((await recoverInterrupted(job, workspace, { ...journal, published })).release, false);
     assert.equal(files.get(staged), privateEdit);
     files.set(staged, facts);
-    files.set(target, { ...publicCopy, version: "public edit", size: 31 });
+    files.set(target, { ...publicCopy, version: "truncated", size: 0 });
+    assert.equal((await recoverInterrupted(job, workspace, { ...journal, published })).release, false);
+    const changed = { ...publicCopy, version: "same-size corruption" };
+    files.set(target, changed);
+    job.publication.comparePublishedCopies = () => false;
+    assert.equal((await recoverInterrupted(job, workspace, { ...journal, published })).release, false);
+    assert.equal(files.get(staged), facts);
+    assert.equal(files.get(target), changed);
+    const repaired = { ...publicCopy, version: "restored bytes" };
+    files.set(target, repaired);
+    job.publication.comparePublishedCopies = (paths, proof) => {
+        assert.deepEqual(paths, { staged, final: target });
+        assert.deepEqual(proof, { original: facts, publicCopy: repaired });
+        return true;
+    };
     assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, published }), { release: true, diagnostics: [] });
     assert.equal(files.has(staged), false);
-    assert.equal(files.get(target).version, "public edit");
+    assert.equal(files.get(target), repaired);
     assert.deepEqual(claims, []);
 });

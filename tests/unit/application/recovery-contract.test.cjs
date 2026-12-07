@@ -22,6 +22,7 @@ function recoveryPort(options = {}) {
         workspace: "/private", artifacts: new Map([[staged, artifact]]),
         storage: { rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, hasPendingStaging: () => false, downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
         publication: {
+            comparePublishedCopies: () => true,
             facts(file) { return files.get(file) ?? { identity: "", size: -1 }; },
             link(from, to) {
                 assert.equal(from, staged);
