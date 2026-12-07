@@ -119,8 +119,9 @@ preserves the occupant and reports pending cleanup when ownership is unverified.
 Recovery can proceed when staging ownership or removal cannot be confirmed.
 It removes each settled staging entry from the journal and keeps the journal
 while cleanup is pending, including for stages created to recover to Downloads. The engine
-preserves those entries and records confirmed recovery before releasing its
-private copy. The journal records conclusive invalidity before the private file
+preserves those entries and records confirmed recovery with the identity of its
+private copy. It verifies and removes that copy before retiring the candidate's
+record, even when other candidates in the workspace still need recovery. The journal records conclusive invalidity before the private file
 is discarded, so a later run can retry cleanup without revalidating it. A
 lookup or validation failure leaves the private file eligible for retry while
 new conversions continue. Confirmed absence retires the record once its staging

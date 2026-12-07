@@ -104,7 +104,7 @@ function stopAfterMkdir() {
     };
     fs.mkdirSync = (directory, ...args) => {
         const created = mkdirSync(directory, ...args);
-        if (dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
+        if (final && dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
             process.kill(process.pid, "SIGKILL");
         }
@@ -153,11 +153,11 @@ function refuseOldStageInspection() {
     };
 }
 
-function refusePrivateCandidateLookup() {
+function refusePrivateCandidateLookup(name, witness) {
     const { lstatSync } = fs;
     fs.lstatSync = (file, ...args) => {
-        if (typeof file === "string" && /\/adopt-[^/]+\/staged-0\.pdf$/u.test(file)) {
-            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+        if (typeof file === "string" && basename(file) === name && basename(dirname(file)).startsWith("adopt-")) {
+            if (witness) { fs.writeFileSync(witness, file); }
             throw Object.assign(new Error("Injected private candidate lookup I/O error."), { code: "EIO" });
         }
         return lstatSync(file, ...args);
@@ -174,11 +174,22 @@ function failStagingCleanup() {
         return linkSync(from, to);
     };
     fs.rmdirSync = (directory, ...args) => {
-        if (dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
+        if (final && dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
             throw Object.assign(new Error("Forced staging cleanup failure."), { code: "EBUSY" });
         }
         return rmdirSync(directory, ...args);
+    };
+}
+
+function refuseFirstPrivateRemoval() {
+    const { rmSync } = fs;
+    fs.rmSync = (file, ...args) => {
+        if (typeof file === "string" && basename(file) === "staged-0.pdf" && basename(dirname(file)).startsWith("adopt-")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+            throw Object.assign(new Error("Forced first private PDF cleanup failure."), { code: "EBUSY" });
+        }
+        return rmSync(file, ...args);
     };
 }
 
@@ -215,7 +226,16 @@ const FAULTS = {
     "deny-staging-open": () => denyStagingCopy(false),
     "deny-staging-write": () => denyStagingCopy(true),
     "refuse-old-stage-inspection": refuseOldStageInspection,
-    "refuse-private-candidate-lookup": refusePrivateCandidateLookup,
+    "refuse-private-candidate-lookup": () => refusePrivateCandidateLookup("staged-0.pdf", process.env.IFTP_TEST_WITNESS),
+    "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
+    "defer-second-and-fail-downloads-stage"() {
+        refusePrivateCandidateLookup("staged-1.pdf");
+        failStagingCleanup();
+    },
+    "defer-second-and-fail-private-removal"() {
+        refusePrivateCandidateLookup("staged-1.pdf");
+        refuseFirstPrivateRemoval();
+    },
     "pause-adoption": pauseAdoption,
     "staging-cleanup-fails": failStagingCleanup,
     "refuse-destination": refuseDestination,

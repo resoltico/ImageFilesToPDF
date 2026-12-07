@@ -5,7 +5,9 @@ const { OperationError, UserCanceled } = require("../core/errors.js");
 
 function removeOwned(job, path) {
     const outcome = job.operations.removeFile(path);
-    if (outcome.state === "failed") { job.cleanupIssues.push({ ...outcome.issue, source: path }); }
+    if (outcome.state !== "failed") { return true; }
+    job.cleanupIssues.push({ ...outcome.issue, source: path });
+    return false;
 }
 
 function requireReleasedResources(job) {

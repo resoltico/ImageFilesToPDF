@@ -29,10 +29,8 @@ const { removeOwned } = require("./owned-cleanup.js");
  */
 
 /*
- * Letting go of both copies, in this order: the drop decides whether runJob
- * keeps the workspace, so it comes before the copy it was protecting goes.
- * One of these rather than two, because an abandoned publication that turns
- * out to have published needs exactly the same.
+ * The publication record protects cleanup until it is safe to retire the
+ * private copy and its journal.
  */
 function verifyOriginalForCleanup(job, paths, outcome) {
     try {
@@ -46,12 +44,11 @@ function verifyOriginalForCleanup(job, paths, outcome) {
 
 function settleSaved(job, paths, outcome) {
     verifyOriginalForCleanup(job, paths, outcome);
-    job.storage.rememberPublished(paths.final);
+    job.storage.rememberPublished(paths.final, outcome.original);
     const cleanup = outcome.staging ? job.operations.closeStaging(outcome.staging) : [];
     job.cleanupIssues.push(...cleanup);
-    if (cleanup.length === 0) {
+    if (cleanup.length === 0 && removeOwned(job, paths.staged)) {
         releaseOwnedArtifact(job, paths.staged);
-        removeOwned(job, paths.staged);
     }
     if (job.cleanupIssues.some((issue) => issue.code === ISSUE.canceled)) { job.progress.requestStop(); }
 }

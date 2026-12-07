@@ -1,15 +1,16 @@
 "use strict";
-const { message, publicationFailureDetails } = require("../core/messages.js");
+const { message, issueMessage, publicationFailureDetails } = require("../core/messages.js");
 
 const { requireOriginal } = require("./publication-name.js");
 const { releaseOwnedArtifact } = require("./workspace.js");
 const { verifyOriginalForCleanup } = require("./settling.js");
 const { ISSUE, issuesOf, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { IssueError, OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
-const { recoveryDestination } = require("../core/artifacts.js");
+const { matchesArtifact, recoveryDestination } = require("../core/artifacts.js");
 const { claimAvailable } = require("./destination.js");
 const { validateObservedPdf } = require("./staging.js");
 const { INVALID_PDF } = require("../core/pdf-validation.js");
+const { retentionMarker } = require("../core/workspaces.js");
 
 // Remove the private staging copy and its directory after a settled claim.
 function clearAway(operations, outcome) {
@@ -30,7 +31,7 @@ function recoveredDownloads({ job, paths, claimed, facts, area }, retainJournal)
     let release = false;
     try {
         verifyOriginalForCleanup(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size });
-        job.storage.rememberPublished(paths.final);
+        job.storage.rememberPublished(paths.final, facts);
         if (area) { issues.push(...job.operations.closeStaging(area)); }
         if (issues.length === 0) {
             const removed = job.operations.removeFile(paths.staged);
@@ -105,6 +106,21 @@ function discardCandidate(job, staged, diagnostics) {
     return { release: true, diagnostics };
 }
 
+function cleanupPublishedOriginal(job, staged, expected, diagnostics) {
+    try {
+        const observed = job.publication.recoveryFacts(staged);
+        if (observed === null) { return { release: true, diagnostics }; }
+        if (matchesArtifact(observed, expected)) { return discardCandidate(job, staged, diagnostics); }
+        throw new OperationError(message("publicationOriginalRetained"), { diagnostic: { expected, observed } });
+    } catch (error) {
+        if (!(error instanceof OperationError) || isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
+        const issue = issueMessage(ISSUE.cleanup, "cleanup", "publicationOriginalRetained");
+        return { release: false, diagnostics: [...diagnostics, {
+            ...issue, diagnostic: { ...error.diagnostic, path: staged }
+        }] };
+    }
+}
+
 async function recoverStagingEntries(operations, staging) {
     const issues = [];
     for (const area of staging) { issues.push(...await operations.recoverStaging(area)); }
@@ -114,8 +130,8 @@ async function recoverStagingEntries(operations, staging) {
 async function recoverInterrupted(job, workspace, journal) {
     const cleanup = await recoverStagingEntries(job.operations, journal.staging);
     const diagnostics = cleanup.length > 0 ? [{ kind: "interrupted-staging-retained", issues: cleanup }] : [];
-    if (journal.published) { return { release: true, diagnostics }; }
     const staged = `${workspace}/${journal.file}`;
+    if (journal.published) { return cleanupPublishedOriginal(job, staged, journal.published.original, diagnostics); }
     if (journal.discarded) { return discardCandidate(job, staged, diagnostics); }
     const { kind, diagnostic: deferred, verified } = await inspectInterrupted(job, staged, journal.pages);
     if (kind === "absent") { return { release: true, diagnostics }; }
@@ -126,6 +142,9 @@ async function recoverInterrupted(job, workspace, journal) {
     }
     const adopted = { ...job, cleanupIssues: [] };
     const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified }, true);
+    if (cleanup.length === 0 && job.storage.hasPendingStaging(retentionMarker(journal.file))) {
+        diagnostics.push({ kind: "interrupted-staging-retained" });
+    }
     diagnostics.push(...recovery.issues, ...adopted.cleanupIssues);
     if (recovery.path === staged) { return { release: false, diagnostics }; }
     const possibleCopy = journal.claim ?? journal.recoveryClaim;

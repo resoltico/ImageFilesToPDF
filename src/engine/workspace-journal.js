@@ -25,6 +25,11 @@ function validStaging(value) {
         (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
 }
 
+function validPublished(value) {
+    return absolute(value?.path) && typeof value.original?.identity === "string" && value.original.identity.length > 0 &&
+        Number.isSafeInteger(value.original.size) && value.original.size > 0 && typeof value.original.version === "string";
+}
+
 function parseJournal(text) {
     try { return JSON.parse(text); }
     catch (error) { throw new OperationError(message("workspaceJournalUnreadable"), { cause: error }); }
@@ -34,7 +39,7 @@ function validJournal(value, marker) {
     return !(value?.version !== RECOVERY_JOURNAL_VERSION || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
         !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
         !(value.claim === null || absolute(value.claim)) ||
-        (value.published !== undefined && !absolute(value.published)) ||
+        (value.published !== undefined && !validPublished(value.published)) ||
         (value.discarded !== undefined && (value.discarded !== true || value.published !== undefined)) ||
         (value.recoveryClaim !== undefined && !absolute(value.recoveryClaim)) ||
         !Array.isArray(value.staging) || !value.staging.every(validStaging));

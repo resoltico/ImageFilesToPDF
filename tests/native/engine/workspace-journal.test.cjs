@@ -11,7 +11,7 @@ const { readJournal, rememberStaging, updateJournal, writeNew } = require("../..
 
 function fixture(directory) {
     return {
-        version: 4, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+        version: 5, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
     };
 }
 
@@ -21,11 +21,14 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const file = path.join(directory, "retain");
     const valid = fixture(directory);
     const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "1:50:124" };
+    const published = { path: valid.intended, original: { identity: "1:2", size: 12, version: "123" } };
     assert.equal(readJournal(directory), null);
     for (const change of [
-        null, { version: 1 }, { version: 2 }, { version: 3 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
-        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published: valid.intended }, { staging: undefined }, { staging: [null] },
+        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { published: { ...published, original: undefined } },
+        { published: { ...published, original: { ...published.original, version: undefined } } },
+        { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published }, { staging: undefined }, { staging: [null] },
         { staging: [{ directory: "relative", owned: "1:50:124" }] },
         { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50:124" }] },
         { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] },
@@ -38,6 +41,8 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     }
     fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
     assert.throws(() => readJournal(directory), /recovery record/u);
+    fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
+    assert.deepEqual(readJournal(directory).published, published);
     const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);

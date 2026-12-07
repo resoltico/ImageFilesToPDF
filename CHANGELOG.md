@@ -28,7 +28,7 @@
 - Recover verified PDFs despite unresolved staging cleanup. Drop missing or corrupt candidates, and keep unreadable candidates for retry while new conversions continue.
 - Keep staging cleanup recorded while destinations are offline or replaced. Retry when the original volume returns, including at FAT32 and exFAT roots on macOS.
 - Preserve staging-file occupants that cannot be verified during recovery, and report pending cleanup.
-- Retry unfinished Downloads staging cleanup on later conversions after recovering the PDF once.
+- Report pending Downloads staging cleanup and retry it after recovering the PDF once. Release confirmed private copies even when another PDF still needs recovery.
 - Stop avoids per-file cleanup messages and handles terminal hangup and quit signals.
 - The npm package includes guidance and examples for its installed version. Packing refuses stale bundles and leaves an earlier tarball intact on failure.
 - CLI and Finder share completion counts and Stop wording. Interactive terminals update one status line, and settings errors name the file.
