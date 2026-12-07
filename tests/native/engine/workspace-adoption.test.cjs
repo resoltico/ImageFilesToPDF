@@ -123,6 +123,7 @@ test("adoption refuses to release a workspace replaced inside the recovery callb
 
 test("publication cannot be journaled before a workspace is selected", async (context) => {
     const { store, directory } = await fixture(context);
+    assert.equal(store.hasPendingStaging("retain"), false);
     assert.equal(store.removeWorkspace(directory).state, "removed");
     assert.throws(() => store.rememberClaim("result.pdf"), /workspace.*ownership/iu);
     assert.throws(() => store.write(`${directory}/retain`, "{}"), /workspace.*ownership/iu);

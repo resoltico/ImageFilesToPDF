@@ -40,3 +40,19 @@ test("a staging close failure still reports its mandatory cleanup issue after a 
     await assert.rejects(() => copyPrivate(source, output, () => undefined), (error) =>
         error.issues?.some(({ code, diagnostic }) => code === "cleanup" && diagnostic.path === output));
 });
+
+test("an existing staging occupant and an unexpected rejection never authorize a fallback", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-file-access-"));
+    const from = path.join(scratch.path, "original.pdf");
+    const to = path.join(scratch.path, "ready.pdf");
+    fs.writeFileSync(from, "source");
+    fs.writeFileSync(to, "unrelated");
+    const { open } = fs.promises;
+    let rejection = Object.assign(new Error("Already occupied."), { code: "EEXIST" });
+    context.mock.method(fs.promises, "open", (file, ...args) =>
+        file === to ? Promise.reject(rejection) : open(file, ...args));
+    await assert.rejects(() => copyPrivate(from, to, () => undefined), (error) => error === rejection);
+    rejection = null;
+    await assert.rejects(() => copyPrivate(from, to, () => undefined), (error) => error === null);
+    assert.equal(fs.readFileSync(to, "utf8"), "unrelated");
+});

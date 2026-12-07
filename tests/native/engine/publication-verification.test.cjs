@@ -6,8 +6,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { UserCanceled } = require("../../../src/core/errors.js");
-const { pdfFacts } = require("../../../src/engine/filesystem.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
+const { pdfEntryFacts, pdfFacts } = require("../../../src/engine/filesystem.js");
 const { comparePublishedCopies } = require("../../../src/engine/publication-verification.js");
 
 function fixture(directory) {
@@ -56,4 +56,34 @@ test("comparison refuses changed observations and preserves I/O detail and cance
         assert.match(error.diagnostic.message, /ENOENT/u);
         return true;
     });
+});
+
+test("a short read or unexpected fault cannot confirm publication bytes", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-compare-copies-"));
+    const { paths, evidence } = fixture(scratch.path);
+    const { open } = fs.promises;
+    let empty = true;
+    let fault = new TypeError("Unexpected read failure.");
+    context.mock.method(fs.promises, "open", async (file, ...args) => {
+        const handle = await open(file, ...args);
+        if (file === paths.staged) {
+            handle.read = () => empty ? Promise.resolve({ bytesRead: 0 }) : Promise.reject(fault);
+        }
+        return handle;
+    });
+    assert.equal(await comparePublishedCopies(paths, evidence(), () => undefined), false);
+    empty = false;
+    await assert.rejects(() => comparePublishedCopies(paths, evidence(), () => undefined), fault);
+    fault = new OperationError("The copy changed during observation.");
+    await assert.rejects(() => comparePublishedCopies(paths, evidence(), () => undefined), (error) => {
+        assert.equal(error.cause, fault);
+        assert.equal(error.diagnostic.message, fault.message);
+        return true;
+    });
+});
+
+
+test("PDF entry facts preserve the live identity when birth time is unavailable", () => {
+    const stats = { isFile: () => true, dev: 1n, ino: 2n, size: 12n, mtimeNs: 123n, birthtimeNs: 0n };
+    assert.deepEqual(pdfEntryFacts(stats), { identity: "1:2", size: 12, version: "123", entryIdentity: null });
 });

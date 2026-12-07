@@ -95,10 +95,63 @@ test("staging volume evidence is bound to the confirmed entry and its verified p
     const observed = publication.facts(area.file);
     area.fileIdentity = observed.entryIdentity;
     assert.equal(operations.confirmedStagingVolume(area, final, observed), "original volume");
+    assert.equal(operations.confirmedStagingVolume({ ...area, volume: null }, final, observed), null);
+    assert.equal(operations.confirmedStagingVolume(area, final, { ...observed, entryIdentity: null }), null);
     assert.equal(operations.confirmedStagingVolume(area, `${base}/unrelated.pdf`, observed), null);
     assert.equal(operations.confirmedStagingVolume(area, final, { ...observed, entryIdentity: "different" }), null);
     fs.renameSync(parent, `${base}/relocated`);
     assert.equal(operations.confirmedStagingVolume(area, final, observed), null);
-    fs.mkdirSync(parent);
+    fs.writeFileSync(parent, "not a directory");
     assert.equal(operations.confirmedStagingVolume(area, final, observed), null);
+});
+
+test("staging refuses unidentified parents and exposes unexpected parent observations", () => {
+    const { operations } = destinationOperations({ checked: () => ({ kind: "directory", identity: "" }) });
+    assert.throws(() => operations.stagingArea("/destination/out.pdf"), /destination directory could not be verified/u);
+    const fault = new TypeError("Unexpected parent observation.");
+    const adapter = destinationOperations({ checked() { throw fault; } }).operations;
+    const area = { directory: "/destination/stage", volume: { uuid: "known", root: false }, fileIdentity: "1:2:3" };
+    assert.throws(() => adapter.confirmedStagingVolume(area, "/destination/out.pdf", { entryIdentity: "1:2:3" }), fault);
+});
+
+test("a missing observation or unavailable volume yields no remount evidence", async () => {
+    let current = original;
+    const mac = { request: () => Promise.resolve(null) };
+    const observations = publicationVolumeObservations(mac, () => current);
+    assert.equal(await observations.publishedVolume(path, original), null);
+    current = null;
+    assert.equal(await observations.publishedVolume(path, original), null);
+    current = original;
+    const disappearing = publicationVolumeObservations({ request() {
+        current = null;
+        return Promise.resolve({ uuid: "original", root: false });
+    } }, () => current);
+    assert.equal(await disappearing.publishedVolume(path, original), null);
+    const malformed = { request() {
+        // eslint-disable-next-line no-throw-literal -- A malformed helper rejection must stay visible.
+        throw null;
+    } };
+    await assert.rejects(() => claimVolumeUUID(malformed, path), (error) => error === null);
+});
+
+test("exclusive create refuses a destination swapped during volume lookup", async () => {
+    using scratch = fs.mkdtempDisposableSync(`${os.tmpdir()}/iftp-volume-claim-`);
+    const root = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const from = `${root}/original.pdf`;
+    const parent = `${root}/destination`;
+    const displaced = `${root}/displaced`;
+    const final = `${parent}/out.pdf`;
+    fs.mkdirSync(parent);
+    fs.writeFileSync(from, "PDF fixture");
+    const mac = { request() {
+        fs.renameSync(parent, displaced);
+        fs.mkdirSync(parent);
+        return Promise.resolve({ uuid: "original volume", root: false });
+    } };
+    const { publication } = destinationOperations(localFilesystem(), mac);
+    const outcome = await publication.exclusiveCreate(from, final, { expected: publication.facts(from), checkpoint: () => undefined });
+    assert.equal(outcome.state, "unknown");
+    assert.match(outcome.diagnostic.message, /destination directory changed/u);
+    assert.deepEqual(fs.readdirSync(parent), []);
+    assert.deepEqual(fs.readdirSync(displaced), []);
 });

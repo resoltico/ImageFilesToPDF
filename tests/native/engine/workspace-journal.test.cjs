@@ -30,6 +30,8 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
         { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { published: { ...published, original: undefined } },
         { published: { ...published, original: { ...published.original, version: undefined } } },
         { published: { ...published, publicCopy: undefined } },
+        { published: null }, { published: { ...published, volumeUUID: 1 } }, { published: { ...published, volumeUUID: "" } },
+        { published: { ...published, volumeUUID: "volume", publicCopy: { ...original, entryIdentity: null } } },
         { published: { ...published, original: { ...published.original, entryIdentity: "unverified" } } },
         { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published }, { staging: undefined }, { staging: [null] },
         { staging: [{ directory: "relative", owned: "1:50:124" }] },
@@ -249,4 +251,38 @@ test("recovery leaves an entry that appears after the staging-file lookup", asyn
     const [issue] = await operations.recoverStaging(area);
     assert.equal(issue.code, "cleanup");
     assert.equal(fs.readFileSync(area.file, "utf8"), "late occupant");
+});
+
+test("staging recovery distinguishes an unavailable volume from an unexpected native rejection", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const mac = { request: () => Promise.resolve(null) };
+    const { operations } = destinationOperations(localFilesystem(), mac);
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    area.volume = { uuid: "recorded", root: false };
+    operations.openStaging(area);
+    const [pending] = await operations.recoverStaging(area);
+    assert.equal(pending.code, "cleanup");
+    assert.ok(fs.existsSync(area.directory));
+    const { lstatSync } = fs;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        // eslint-disable-next-line no-throw-literal -- A malformed native failure must stay visible.
+        if (file === base) { throw null; }
+        return lstatSync(file, ...args);
+    });
+    await assert.rejects(() => operations.recoverStaging(area), (error) => error === null);
+});
+
+
+test("journals retain valid copy facts without a birth time and refuse malformed JSON", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const directory = scratch.path;
+    const file = path.join(directory, "retain");
+    const valid = fixture(directory);
+    const original = { identity: "1:2", size: 12, version: "123", entryIdentity: null };
+    const published = { path: valid.intended, original, publicCopy: original, volumeUUID: null };
+    fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
+    assert.deepEqual(readJournal(directory).published, published);
+    fs.writeFileSync(file, "{");
+    assert.throws(() => readJournal(directory), /recovery record.*could not be read/u);
 });

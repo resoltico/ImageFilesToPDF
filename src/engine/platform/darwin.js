@@ -64,7 +64,7 @@ function validate(reply, request) {
     if (request.type === "packages" && Array.isArray(reply) && reply.length === request.paths.length) { return reply; }
     if (request.type === "filesystem" && (reply === null || typeof reply === "string")) { return reply; }
     if (request.type === "volumeIdentity" &&
-        (reply === null || typeof reply?.uuid === "string" && reply.uuid.length > 0 && typeof reply.root === "boolean")) { return reply; }
+        (reply === null || typeof reply.uuid === "string" && reply.uuid.length > 0 && typeof reply.root === "boolean")) { return reply; }
     if (request.type === "renameExclusive" && [0, -1].includes(reply?.status) && Number.isInteger(reply.errno)) { return reply; }
     throw new Error("The macOS helper returned an incomplete or invalid response.");
 }
