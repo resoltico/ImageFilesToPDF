@@ -405,6 +405,11 @@ returns after all staging is settled. Native tests
 verify recovery after a late exact-file collision with free and occupied
 at-limit Downloads names, including a multibyte boundary. The engine keeps
 verified private work when Downloads is absent.
+An unreadable record in an adopted dead workspace must recover each valid
+`staged-*.pdf` to numbered `Recovered PDF.pdf` names, discard invalid PDFs,
+clear the workspace and report once. Generated stems must replace
+Windows-forbidden characters and C0/C1 controls on every platform; explicit
+PDF basenames stay exact.
 
 Linux first tries an exclusive hard link. macOS and Windows can also use
 exclusive rename from an owned staging copy. If the atomic primitives report

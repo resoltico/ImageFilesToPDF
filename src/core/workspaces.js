@@ -8,6 +8,10 @@ function retentionMarker(file) {
     return file === "staged-0.pdf" ? WORKSPACE_RETENTION : `${WORKSPACE_RETENTION}-${file}`;
 }
 
+function fileForRetentionMarker(marker) {
+    return marker === WORKSPACE_RETENTION ? "staged-0.pdf" : marker.slice(WORKSPACE_RETENTION.length + 1);
+}
+
 function isRetentionMarker(name) {
     return name === WORKSPACE_RETENTION || /^retain-staged-\d+\.pdf$/u.test(name);
 }
@@ -19,4 +23,4 @@ function validWorkspaceOwner(owner) {
         typeof owner.started === "string" && owner.started.trim().length > 0;
 }
 
-module.exports = { WORKSPACE_RETENTION, RECOVERY_JOURNAL_VERSION, WORKSPACE_PREFIX, retentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner };
+module.exports = { WORKSPACE_RETENTION, RECOVERY_JOURNAL_VERSION, WORKSPACE_PREFIX, retentionMarker, fileForRetentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner };

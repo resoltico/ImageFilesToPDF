@@ -7,7 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { destinationOperations } = require("../../../src/engine/publication.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
-const { readJournal, rememberStaging, updateJournal, writeNew } = require("../../../src/engine/workspace-journal.js");
+const { readJournal, rememberStaging, replaceUnreadableJournal, updateJournal, writeNew } = require("../../../src/engine/workspace-journal.js");
 
 function fixture(directory) {
     return {
@@ -54,6 +54,8 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
     fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
     assert.deepEqual(readJournal(directory).published, published);
+    fs.writeFileSync(file, JSON.stringify({ ...valid, pages: null }));
+    assert.equal(readJournal(directory).pages, null);
     const saved = { ...valid,
         claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:49:123", volume: null },
         recoveryClaim: { path: valid.intended, strategy: "hard-link", parentIdentity: "1:49" },
@@ -94,6 +96,20 @@ test("recovery records never accept a linked marker and a failed replacement lea
     updateJournal(directory, (record) => rememberStaging(record, area));
     updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50:124" }));
     assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50:124" }]);
+});
+
+test("an adopted unreadable record is replaced atomically by the current recovery shape", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const directory = scratch.path;
+    const file = path.join(directory, "retain");
+    const record = { ...fixture(directory), pages: null };
+    fs.writeFileSync(file, '{"version":0}');
+    assert.throws(() => replaceUnreadableJournal(undefined, "retain", record), /ownership/u);
+    assert.throws(() => replaceUnreadableJournal(directory, "retain", { ...record, intended: "relative.pdf" }), /could not be checked/u);
+    assert.equal(fs.readFileSync(file, "utf8"), '{"version":0}');
+    replaceUnreadableJournal(directory, "retain", record);
+    assert.deepEqual(readJournal(directory), record);
+    assert.deepEqual(fs.readdirSync(directory), ["retain"]);
 });
 
 test("a recorded staging directory that was already removed needs no cleanup", async () => {

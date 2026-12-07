@@ -130,7 +130,7 @@ async function executePlan(request, environment, options, { run, planned }) {
     run.stage = "setup";
     const storage = environment.storage ?? await options.openStorage();
     const recoveryJob = { ...environment, operations, storage, progress };
-    progress.diagnostics.push(...await options.reclaim(storage, (directory, journal) => recoverInterrupted(recoveryJob, directory, journal)));
+    progress.diagnostics.push(...await options.reclaim(storage, (directory, journal, marker) => recoverInterrupted(recoveryJob, directory, journal, marker)));
     Object.assign(run, { stage: "execution", settings, destination });
     const sources = planned.documents.reduce((sum, document) => sum + document.sources.length, 0);
     progress.expect({ units: unitsOf(settings, sources), images: sources });

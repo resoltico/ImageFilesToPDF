@@ -6,6 +6,7 @@ const { readTimestamp } = require("./timestamps.js");
 const MAXIMUM_SUFFIX = 10000;
 const COLLISION_RESERVE_BYTES = 5;
 const EXTENSION = ".pdf";
+const RECOVERED_PDF_NAME = "Recovered PDF.pdf";
 
 function outputNameForCombined(timestamp) {
     const text = readTimestamp(timestamp);
@@ -45,4 +46,4 @@ function collisionPath(initialPath, attempt) {
 }
 
 function stagedPdfPath(workspace, token) { return `${workspace}/staged-${sanitizeFilename(String(token))}.pdf`; }
-module.exports = { collisionPath, MAXIMUM_SUFFIX, outputNameForCombined, outputNameForSeparate, stagedPdfPath };
+module.exports = { collisionPath, MAXIMUM_SUFFIX, RECOVERED_PDF_NAME, outputNameForCombined, outputNameForSeparate, stagedPdfPath };

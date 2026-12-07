@@ -34,7 +34,7 @@ function fileStem(filename) {
 function sanitizeFilename(filename) {
     const safe = String(filename)
         // eslint-disable-next-line no-control-regex -- Control characters are matched on purpose: they must not reach a filename.
-        .replace(/[\x00-\x1f\x7f/:\p{Bidi_Control}]/gu, "_")
+        .replace(/[\x00-\x1f\x7f-\x9f\\/:*?"<>|\p{Bidi_Control}]/gu, "_")
         .replace(/_+/gu, "_")
         .replace(/^\.+|\.+$/gu, "")
         .replace(/^[\s_]+|[\s_]+$/gu, "");

@@ -153,8 +153,13 @@ The engine uses the root inode without a birth-time check only when macOS
 identifies the recorded and current destination as the root of the same
 verified volume. It checks the current device on every path before removing
 anything, including after a remount changes the device number. Recovery can
-continue independently when identity cannot be verified. It retains unreadable journal records, including earlier development
-formats. Recovery preserves any possible public copy.
+continue independently when identity cannot be verified. After exclusively
+adopting a dead workspace, the engine creates a fresh current-format record
+for an unreadable recovery marker before validating each staged PDF. It
+recovers structurally valid PDFs to Downloads under `Recovered PDF.pdf` with
+numbering, discards invalid ones and reports the result once. An earlier
+public copy described only by the lost record cannot be confirmed, so this
+recovery can create a duplicate. Recovery preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts

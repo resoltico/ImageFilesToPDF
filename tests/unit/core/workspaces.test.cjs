@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isWorkspaceName, validWorkspaceOwner } = require("../../../src/core/workspaces.js");
+const { retentionMarker, fileForRetentionMarker, isWorkspaceName, validWorkspaceOwner } = require("../../../src/core/workspaces.js");
 const owner = { pid: 123, started: "Thu Oct 29 10:00:00 2026" };
 
 test("only the current workspace namespace is considered", () => {
@@ -17,4 +17,10 @@ test("owner records require a positive exact PID and readable process-start text
 test("a workspace name is the prefix and exactly six letters or digits", () => {
     assert.equal(isWorkspaceName("run-ab12CD"), true);
     for (const name of ["run-_ab12CD", "run-xab12CD", "run-ab12C", "run-ab12C_", "xrun-ab12CD"]) { assert.equal(isWorkspaceName(name), false, name); }
+});
+
+test("recovery marker names identify their staged PDF", () => {
+    for (const file of ["staged-0.pdf", "staged-1.pdf", "staged-42.pdf"]) {
+        assert.equal(fileForRetentionMarker(retentionMarker(file)), file);
+    }
 });
