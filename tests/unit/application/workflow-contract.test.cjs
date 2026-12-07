@@ -74,7 +74,7 @@ test("setup phases and the no-images branch close progress before a result can b
     assert.deepEqual(events,["progressCheckingTools","progressFindingImages","closed"]);
 });
 
-test("elapsed includes review time and survives a backward wall-clock jump", async (context) => {
+test("elapsed excludes settings wait and survives a backward wall-clock jump", async (context) => {
     context.mock.timers.enable({ apis: ["Date"], now: 0 });
     let duration = 0;
     const { app, caps } = fixture({ faults: { run([, operation]) {
@@ -84,7 +84,7 @@ test("elapsed includes review time and survives a backward wall-clock jump", asy
     const interaction = { kind: "interactive", settings() { context.mock.timers.tick(120000); duration += 120000; return settings; } };
     const result = await run(app, invocation, { interaction, capabilities: caps, duration: () => duration });
     assert.equal(result.state, "complete");
-    assert.equal(result.elapsedMs, 121000);
+    assert.equal(result.elapsedMs, 1000);
     assert.equal(Date.now(), 30000);
 });
 test("progress is told the units of work and the image count before the job runs", async () => {

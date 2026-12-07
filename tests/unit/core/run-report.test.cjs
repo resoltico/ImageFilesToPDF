@@ -246,5 +246,5 @@ test("human reports show a stable notice for an unreadable recovery record", () 
     const sections = loaded.reportSections(runOutcome([], [], [], [
         { kind: "workspace-journal-unreadable", path: "/state/adopted", message: "Private diagnostic detail." }
     ]));
-    assert.equal(sections.at(-1).text, "An interrupted workspace has a recovery record that could not be read.");
+    assert.equal(sections.at(-1).text, "Files from an earlier run at /state/adopted could not be checked. Preserve any PDFs you need, then contact support.");
 });

@@ -48,5 +48,5 @@ test("target wording reflects the policy and encodes the path at the insertion",
     assert.equal(targetLine({ kind: "exact-file", path: "C:/case/\u202e.pdf", occupancy: "occupied" }, native),
         "Exact PDF destination: C:\\case\\\\\\u{202e}.pdf\nThis path is currently occupied.");
     assert.equal(targetLine({ kind: "automatic", path: "C:/case/file.pdf", occupancy: "unknown" }, native),
-        "Automatic PDF destination: C:\\case\\file.pdf\nOccupancy could not be verified.\nExisting names may get a number. If saving fails, the app tries Downloads.");
+        "Automatic PDF destination: C:\\case\\file.pdf\nOccupancy could not be verified.");
 });

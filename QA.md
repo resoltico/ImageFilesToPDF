@@ -622,7 +622,8 @@ private work.
 Check that the machine receipt keeps every skipped entry and that the human
 report counts hidden skips. Check source-to-PDF pairs for separate output,
 destination and page settings in plans, the first line for a blocked exact
-save, and elapsed time including source inspection. Native PDF checks measure
+save, and elapsed time including source inspection but excluding waits for
+Finder review, settings and preview. Native PDF checks measure
 the embedded channel count and sample depth of 8-bit and 16-bit grayscale
 images on white, neutral gray and colored mattes.
 

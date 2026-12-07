@@ -59,8 +59,8 @@ assert_publication() {
     source_before=$(shasum -a 256 < "$volume/photo.png")
 
     node "$SCRIPT" plan --beside-sources "$volume/photo.png" > "$WORK/plan.txt"
-    grep -q 'An exclusive-create save is expected' "$WORK/plan.txt" ||
-        fail "$format plan did not describe the advisory claim strategy"
+    grep -q 'the PDF can be seen while it is being written' "$WORK/plan.txt" ||
+        fail "$format plan did not describe when the PDF may become visible"
     test ! -e "$volume/photo.pdf" || fail "$format plan created an output file"
     assert_nothing_left_behind "$volume"
 

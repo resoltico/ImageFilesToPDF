@@ -108,11 +108,11 @@ test("header faults and content refusals retain their types, command and diagnos
     const bad = fixture([jpeg], { read() { throw cause; } });
     const result = await bad.inspect();
     assert.deepEqual(result.rejected[0], {
-        path: jpeg, name: "one.jpg", code: "damaged", stage: "inspection", reason: "This image is damaged or incomplete.", messageId: "sourceDamaged", messageParams: {},
+        path: jpeg, name: "one.jpg", code: "damaged", stage: "inspection", reason: "This image is damaged or incomplete. Export a fresh copy as PNG or JPEG and try again.", messageId: "sourceDamaged", messageParams: {},
         diagnostic: { detail: "truncated data", message: "Decoder diagnostic", command: "native header output" }
     });
     await assert.rejects(() => inspectCaptured({ conversion: conversionOperations(bad.operations, tools), sources: bad.sources }, { path: jpeg, prefix: JPEG_PREFIX }, "/selected.jpg"),
-        (error) => error.message === "/selected.jpg: This image is damaged or incomplete." && error.issues[0].source === "/selected.jpg");
+        (error) => error.message === "/selected.jpg: This image is damaged or incomplete. Export a fresh copy as PNG or JPEG and try again." && error.issues[0].source === "/selected.jpg");
 
     const fault = new TypeError("unexpected port failure");
     const broken = fixture([jpeg], { read() { throw fault; } });
@@ -169,7 +169,7 @@ test("a timed-out native reader refuses the source without trying scalar probes"
     });
     const { rejected } = await inspect();
     assert.deepEqual(rejected.map(({ code, reason }) => [code, reason]),
-        [["native-timeout", "Checking this image took too long."]]);
+        [["native-timeout", "Checking this image took too long. Try again or export a smaller still image."]]);
     assert.deepEqual(commands.map(([, , option]) => option), ["-a", "-a"]);
 });
 
@@ -188,7 +188,7 @@ test("inspection reports JPEG header budget exhaustion and confirms frame agreem
     const read = (flag, args) => headers(args);
     const limited = await fixture([jpeg], { read, pictures: () => ({ kind: "budget", code: "jpeg-header-budget" }) }).inspect();
     assert.deepEqual(limited.rejected.map(({ code, reason, stage }) => [code, reason, stage]), [
-        ["jpeg-header-budget", "The JPEG header exceeds the 4,096-record inspection limit.", "inspection"]
+        ["jpeg-header-budget", "The JPEG header exceeds the 4,096-record inspection limit. Export a simpler PNG or JPEG and try again.", "inspection"]
     ]);
     const frames = [
         { width: 64, height: 48, channels: 3 }, { width: 65, height: 48, channels: 3 },
@@ -211,11 +211,11 @@ test("a typed structure failure keeps its refusal kind despite an unfamiliar dia
 
 test("selection reports typed structure budgets with shared wording in both interfaces", async () => {
     const cases = [
-        [jpeg, "jpeg-scan-budget", "The JPEG scan structure exceeds the 4,096-record inspection limit."],
-        [jpeg, "jpeg-fill-budget", "A JPEG marker has more than 4,096 fill bytes."],
-        [jpeg, "webp-chunk-budget", "The WebP structure exceeds the 4,096-chunk inspection limit."],
-        [jpeg, "heif-box-budget", "The HEIF or AVIF structure exceeds the 4,096-box inspection limit."],
-        [png, "png-chunk-budget", "The PNG structure exceeds the 131,072-chunk inspection limit."]
+        [jpeg, "jpeg-scan-budget", "The JPEG scan structure exceeds the 4,096-record inspection limit. Export a simpler PNG or JPEG and try again."],
+        [jpeg, "jpeg-fill-budget", "A JPEG marker has more than 4,096 fill bytes. Export a simpler PNG or JPEG and try again."],
+        [jpeg, "webp-chunk-budget", "The WebP structure exceeds the 4,096-chunk inspection limit. Export a simpler PNG or JPEG and try again."],
+        [jpeg, "heif-box-budget", "The HEIF or AVIF structure exceeds the 4,096-box inspection limit. Export a simpler PNG or JPEG and try again."],
+        [png, "png-chunk-budget", "The PNG structure exceeds the 131,072-chunk inspection limit. Export a simpler PNG or JPEG and try again."]
     ];
     for (const [file, code, wording] of cases) {
         const proof = () => ({ kind: "budget", code });

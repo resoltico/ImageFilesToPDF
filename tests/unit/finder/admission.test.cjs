@@ -33,7 +33,7 @@ test("what cannot be converted is reported, not dropped", async () => {
     assert.deepEqual(images.map((record) => record.originalName), ["photo.JPG"]);
     assert.deepEqual(rejected.map((entry) => entry.name), ["missing.png", "notes.txt"]);
     assert.match(rejected[1].reason, /not a supported format/u);
-    assert.match(rejected[0].reason, /This file cannot be read; check that it still exists and that you have access./u);
+    assert.match(rejected[0].reason, /This file cannot be read. Check that it still exists and that you have access, then try again./u);
 });
 
 test("collectImageFiles keeps only supported, regular files", async () => {

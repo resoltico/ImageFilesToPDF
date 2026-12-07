@@ -9,8 +9,7 @@ const FAILURES = Object.freeze({
 });
 
 const FILESYSTEM_MESSAGES = Object.freeze({
-    planExclusiveCreateExpected: "An exclusive-create save is expected on this volume.",
-    planClaimStrategyUnknown: "The available claim strategy will be checked when saving.",
+    planExclusiveCreateExpected: "On {folder}, the PDF can be seen while it is being written.",
     filesystemNoSpace: "The destination volume has insufficient free space.",
     filesystemReadOnly: "The destination is on a read-only volume.",
     filesystemUnsupported: "The destination filesystem does not support a safe save.",

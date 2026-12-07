@@ -86,12 +86,14 @@ test("Finder preview uses engine-provided intent and gates Create on issues", ()
         documents: [{ target: { kind: "exact-directory", path: "/out/Fresh.pdf", occupancy: "available" }, sources: ["/in/one.png", "/in/two.png"] }] };
     const consent = app("Create");
     assert.equal(confirmPreview(consent, plan, []), true);
-    assert.equal(consent.dialogs[0].text.replace("check\ns", "checks"), "Image metadata will be stripped.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\nExisting names may get a number. If saving fails, the app tries Downloads.\n/in/one.png\n/in/two.png");
+    assert.equal(consent.dialogs[0].text.replace("check\ns", "checks").replace("Downlo\nads", "Downloads"),
+        "Image metadata will be stripped.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\n/in/one.png\n/in/two.png\n\nIn /out/, existing names get a number. If saving fails, the PDF goes to Downloads.");
     const edit = app("Change Settings or Destination");
     assert.equal(confirmPreview(edit, { ...plan, settings: { imageMetadata: "preserve" } },
         [{ code: "output-exists", message: "That destination is occupied." }]), false);
     assert.deepEqual(edit.dialogs[0].options.buttons, ["Cancel", "Change Settings or Destination"]);
-    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks"), "Eligible JPEGs will keep their image metadata.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\nExisting names may get a number. If saving fails, the app tries Downloads.\n/in/one.png\n/in/two.png\n\nThat destination is occupied.\nChoose a different PDF filename or folder.");
+    assert.equal(edit.dialogs[0].text.replace("check\ns", "checks").replace("Downlo\nads", "Downloads"),
+        "Eligible JPEGs will keep their image metadata.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\n/in/one.png\n/in/two.png\n\nIn /out/, existing names get a number. If saving fails, the PDF goes to Downloads.\n\nThat destination is occupied.\nChoose a different PDF filename or folder.");
     assert.throws(() => confirmPreview(app("Cancel"), plan, []), /Stopped\./u);
 });
 

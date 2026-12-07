@@ -287,9 +287,9 @@ the prior `provisionalNames` flag. A conversion's
 `settings` is null until execution starts and then preserves the complete
 normalized settings passed to execution. Confirmed saved and recovered
 documents always have settings. Conversions also carry ordered document
-outcomes and monotonic integer `elapsedMs` when timed. It measures from the start
-of the conversion operation, including setup and source inspection. Finder
-reports also include time spent reviewing the selection and settings. Each document identifies its
+outcomes and monotonic integer `elapsedMs` when timed. It measures conversion
+work from start to receipt, including setup and source inspection, while excluding
+time spent waiting for the user in Finder review, settings and preview. Each document identifies its
 sources, prepared pages and `target` with `kind` and `path`. Use `output`
 for a confirmed saved path and `recovery` for a verified recovered PDF. A saved
 or recovered PDF has at least one prepared page. Failed and canceled work can

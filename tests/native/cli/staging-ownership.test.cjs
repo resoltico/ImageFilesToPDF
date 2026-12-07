@@ -7,7 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { fixture, image, POSIX } = require("../../integration/lib/workspace-fixture.cjs");
 
-const cleanupNotice = /Staging entries from an interrupted run could not be safely removed/u;
+const cleanupNotice = /Files from an interrupted run remain at/u;
 const recoveryNotice = /Recovered from an interrupted earlier run/u;
 
 function validate(file) {

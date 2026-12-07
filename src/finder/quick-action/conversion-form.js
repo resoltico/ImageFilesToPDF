@@ -5,7 +5,7 @@ const { UserCanceled, isUserCanceled } = require("../../core/errors.js");
 const { ACTIONS, message } = require("../../core/messages.js");
 const { settingsModal } = require("./appkit.js");
 const { MODAL_UNAVAILABLE } = require("./objc-bridge.js");
-const { chooseDestination, confirmPreview, previewText, previewIssues } = require("./save-destination.js");
+const { chooseDestination, confirmPreview, formDetails, previewText, previewIssues } = require("./save-destination.js");
 const { readAnswers } = require("./settings-model.js");
 const { displayPath } = require("../../core/display-path.js");
 const { hostError } = require("../cancellation.js");
@@ -53,9 +53,10 @@ function openDraft(bridge, spec, app, createModal = settingsModal) {
     const primary = modal.alert.buttons.objectAtIndex(0);
     const destinationButton = modal.built.controls[DESTINATION_FIELD];
     return {
-        show(note, label, onEdit, { problems, focusInvalid, filenameVisible, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
+        show(note, label, onEdit, { problems, focusInvalid, filenameVisible, ready = false, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
             modal.setRowVisible(FILENAME_FIELD, filenameVisible);
-            details.string = note;
+            details.string = formDetails(note, spec.fullDetail, ready);
+            modal.alert.informativeText = message(ready ? "finderReviewCreate" : "finderChoosePreview");
             primary.title = label;
             primary.enabled = !blockPrimary(problems);
             destinationButton.title = destinationTitle(destinationKind);
@@ -150,7 +151,8 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
         for (;;) {
             const primary = ready ? ACTIONS.create : ACTIONS.preview;
             const feedback = draftFeedback({ submitted, destination, note, problems, primary, locale });
-            const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid, filenameVisible: destination.kind === "file", destinationKind: destination.kind });
+            const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid,
+                filenameVisible: destination.kind === "file", destinationKind: destination.kind, ready });
             if (!next) { return null; }
 
             const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);

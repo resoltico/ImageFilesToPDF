@@ -62,8 +62,9 @@ test("human plan lists effective settings, directory targets, duplicates and ski
         "Plan includes 2 PDFs.", "Effective page settings", "  Image metadata — strip",
         "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030", "Destination", "  PDF files — separate",
-        `Estimated PDF in the selected folder: ${firstTarget}\nThe available claim strategy will be checked when saving.\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${escaped}`,
-        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}\nThe available claim strategy will be checked when saving.\nExisting names may get a number. If saving fails, the app tries Downloads.`, `  ${second}`,
+        `Estimated PDF in the selected folder: ${firstTarget}`, `  ${escaped}`,
+        `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}`, `  ${second}`,
+        `In ${output}${path.sep}, existing names get a number. If saving fails, the PDF goes to Downloads.`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
     ].join("\n"));
     assert.equal(run.stderr, [
@@ -136,7 +137,8 @@ test("observed directory occupation is advisory and conversion numbers the occup
     ]);
     const human = cli(env, "plan", "--output-dir", output, ...inputs);
     assert.equal(human.status, 0);
-    assert.match(human.stdout, /This path is currently occupied[.]\nThe available claim strategy will be checked when saving[.]\nExisting names may get a number[.]/u);
+    assert.match(human.stdout, /This path is currently occupied[.]/u);
+    assert.equal(human.stdout.match(/If saving fails/gu)?.length, 1);
     assert.equal(human.stderr, "");
     const converted = cli(env, "machine", "convert", "--request", request);
     assert.equal(converted.status, 0, converted.stdout + converted.stderr);

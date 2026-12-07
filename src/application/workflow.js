@@ -82,14 +82,22 @@ async function previewDraft({ settings, destination }, selection, options, ports
     }
 }
 
-async function confirmDraft(answer, selection, options, ports) {
+async function awaitUser(run, duration, request) {
+    if (run.started === undefined) { return request(); }
+    const waitingAt = duration();
+    try { return await request(); }
+    finally { run.waitedMs = (run.waitedMs ?? 0) + Math.max(0, duration() - waitingAt); }
+}
+
+async function confirmDraft(answer, selection, { options, ports, run }) {
     const { settings, issues } = validateSettings({ ...answer.values, mode: modeFor(answer.destination) });
     if (!settings) { return { issues }; }
     const draft = await previewDraft({ settings: pageSettings(settings), destination: answer.destination }, selection, options, ports);
     if (!draft.request) { return draft; }
     const { request, preview } = draft;
     if (preview) {
-        const accepted = await options.interaction.preview(preview.description, preview.issues);
+        const accepted = await awaitUser(run, options.duration,
+            () => options.interaction.preview(preview.description, preview.issues));
         if (!accepted || preview.issues.length > 0) { return { revision: true }; }
         requirePlanParent(ports.destinationNames, request.destination, preview.exactParent);
     }
@@ -102,14 +110,16 @@ async function interactiveRequest(selection, options, ports, run) {
     progress.pause();
     const context = { ...selectionContext(selection), diagnostics: progress.diagnostics };
     if (selection.rejected.length > 0) {
-        if (!await interaction.review(context)) { throw new UserCanceled(); }
-        run.reviewed = true;
+        if (!await awaitUser(run, options.duration, () => interaction.review(context))) { throw new UserCanceled(); }
+        Object.assign(run, { reviewed: true });
     }
-    run.stage = "settings-interaction";
+    Object.assign(run, { stage: "settings-interaction" });
     let result = {};
     do {
-        const answer = await interaction.settings(context, result.issues, result.revision);
-        result = await confirmDraft(answer, selection, options, ports);
+        const { issues, revision } = result;
+        const answer = await awaitUser(run, options.duration,
+            () => interaction.settings(context, issues, revision));
+        result = await confirmDraft(answer, selection, { options, ports, run });
     } while (!result.request);
     return result.request;
 }
@@ -163,7 +173,7 @@ async function processRequest(invocation, options, run) {
 }
 
 async function finish(run, { duration, progress, close }) {
-    try { if (run.timed && run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started)); } }
+    try { if (run.timed && run.started !== undefined) { run.elapsedMs = Math.max(0, Math.round(duration() - run.started - (run.waitedMs ?? 0))); } }
     catch (error) { run.issues.push(...issuesOf(error, "execution")); }
     try { progress.close(); }
     catch (error) { run.issues.push(...issuesOf(error, "cleanup")); }

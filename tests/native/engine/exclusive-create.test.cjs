@@ -93,7 +93,7 @@ test("Stop leaves an unrelated replacement and reports its path", async (context
         expected: publication.facts(from), checkpoint
     }), (error) => {
         assert.equal(error.cause, stop);
-        assert.equal(error.issues.at(-1).message, `A file already at ${to} was left unchanged.`);
+        assert.equal(error.issues.at(-1).message, `A file already at ${to} was left unchanged. Check it before opening or removing it.`);
         return true;
     });
     assert.equal(fs.readFileSync(to, "utf8"), "unrelated replacement");

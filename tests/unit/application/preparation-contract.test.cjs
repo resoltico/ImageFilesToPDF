@@ -123,9 +123,9 @@ test("decoder failure abandons the incomplete page and reports source and stage"
     };
     const source = imageOf("/source.png");
     await assert.rejects(() => preparePage(job, source, 0), (error) => {
-        assert.equal(error.message, "/source.png: This image is damaged or incomplete.");
+        assert.equal(error.message, "/source.png: This image is damaged or incomplete. Export a fresh copy as PNG or JPEG and try again.");
         assert.deepEqual(error.issues, [{
-            code: "damaged", stage: "preparation", params: {}, source: "/source.png", message: "This image is damaged or incomplete.", messageId: "sourceDamaged",
+            code: "damaged", stage: "preparation", params: {}, source: "/source.png", message: "This image is damaged or incomplete. Export a fresh copy as PNG or JPEG and try again.", messageId: "sourceDamaged",
             diagnostic: { message: "VipsPng: end of stream", command: "thumbnail" }
         }]);
         return true;

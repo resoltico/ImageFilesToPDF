@@ -35,9 +35,9 @@ for(const format of ["JPEG","PNG","TIFF","HEIF","WebP"]) {
 }
 
 test("source inspection issues retain their domain code, stage and explanation",()=>{
-    assert.deepEqual(sourceIssues({format:"SVG",pages:1}),[{code:"not-an-image",stage:"inspection",params:{formats:"JPEG, PNG, HEIC, TIFF, WebP or AVIF"},message:"This file's content is not a supported still image; use JPEG, PNG, HEIC, TIFF, WebP or AVIF.",messageId:"sourceUnsupportedContent"}]);
-    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:0}),[{code:"damaged",stage:"inspection",params:{},message:"This image is damaged or incomplete.",messageId:"sourceDamaged"}]);
-    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:2}),[{code:"multiple-images",stage:"inspection",params:{pages:2},message:"This file contains 2 images; only single images are supported.",messageId:"sourceMultipleImages"}]);
+    assert.deepEqual(sourceIssues({format:"SVG",pages:1}),[{code:"not-an-image",stage:"inspection",params:{formats:"JPEG, PNG, HEIC, TIFF, WebP or AVIF"},message:"This file's content is not a supported still image. Export it as JPEG, PNG, HEIC, TIFF, WebP or AVIF and try again.",messageId:"sourceUnsupportedContent"}]);
+    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:0}),[{code:"damaged",stage:"inspection",params:{},message:"This image is damaged or incomplete. Export a fresh copy as PNG or JPEG and try again.",messageId:"sourceDamaged"}]);
+    assert.deepEqual(sourceIssues({format:"PNG",width:400,height:200,bands:3,orientation:1,pages:2}),[{code:"multiple-images",stage:"inspection",params:{pages:2},message:"This file contains 2 images; only single images are supported. Export one frame as PNG or JPEG and try again.",messageId:"sourceMultipleImages"}]);
 });
 
 test("proven absent and inaccessible paths are classified before extensions", () => {

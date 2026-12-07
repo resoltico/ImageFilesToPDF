@@ -46,9 +46,9 @@ function validPublished(value) {
         (value.volumeUUID === null || typeof value.volumeUUID === "string" && value.volumeUUID.length > 0 && Boolean(value.publicCopy.entryIdentity));
 }
 
-function parseJournal(text) {
+function parseJournal(text, directory) {
     try { return JSON.parse(text); }
-    catch (error) { throw new OperationError(message("workspaceJournalUnreadable"), { cause: error }); }
+    catch (error) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory }), { cause: error }); }
 }
 
 function validJournal(value, marker) {
@@ -66,10 +66,10 @@ function readJournal(directory, marker = WORKSPACE_RETENTION) {
     const stat = fs.lstatSync(file, { ...BIGINT, throwIfNoEntry: false });
     if (!stat) { return null; }
     if (!stat.isFile() || stat.nlink !== SINGLE_LINK || stat.size > JOURNAL_LIMIT) {
-        throw new OperationError(message("workspaceJournalUnreadable"));
+        throw new OperationError(message("workspaceJournalUnreadable", { path: directory }));
     }
-    const value = parseJournal(fs.readFileSync(file, "utf8"));
-    if (!validJournal(value, marker)) { throw new OperationError(message("workspaceJournalUnreadable")); }
+    const value = parseJournal(fs.readFileSync(file, "utf8"), directory);
+    if (!validJournal(value, marker)) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory })); }
     return value;
 }
 
@@ -82,7 +82,7 @@ function writeNew(file, text) {
 function updateJournal(directory, change, marker = WORKSPACE_RETENTION) {
     if (!directory) { throw new OperationError(message("workspaceOwnershipUnknown")); }
     const record = readJournal(directory, marker);
-    if (!record) { throw new OperationError(message("workspaceJournalUnreadable")); }
+    if (!record) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory })); }
     const next = JSON.stringify(change(record));
     const file = `${directory}/${marker}`;
     const pending = `${file}.${randomUUID()}`;

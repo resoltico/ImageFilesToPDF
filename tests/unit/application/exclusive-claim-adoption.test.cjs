@@ -7,43 +7,7 @@ const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { runOutcome } = require("../../../src/core/outcomes.js");
 const { reportSections } = require("../../../src/core/run-report.js");
 
-const workspace = "/state/adopted";
-const staged = `${workspace}/staged-0.pdf`;
-const target = "/photos/out.pdf";
-const facts = { identity: "previous", size: 12, version: "unchanged", entryIdentity: "1:2:3" };
-const atomic = (path) => ({ path, strategy: "hard-link", parentIdentity: "1:49" });
-const journal = { file: "staged-0.pdf", intended: target, pages: 2, claim: atomic(target), staging: [] };
-const fallback = (path) => ({ path, strategy: "exclusive-create", parentIdentity: "1:49:3", volume: null });
-
-function fixture(error) {
-    const files = new Map([[staged, facts]]);
-    const claims = [], discarded = [], publications = [], removedMarkers = [];
-    const storage = {
-        downloads: () => "/downloads/", rememberPublished: (path) => publications.push(path), entries: () => ["retain"],
-        hasPendingStaging: () => false,
-        remove: (marker) => removedMarkers.push(marker), rememberDiscarded: () => discarded.push(true),
-        rememberClaim(path, recovery) { claims.push([path, recovery]); }
-    };
-    const job = {
-        operations: {
-            recoverStaging: () => [{ code: "cleanup" }], checkpoint: () => undefined,
-            removeFile(path) { files.delete(path); return { state: "removed" }; }
-        },
-        progress: { phase: () => undefined },
-        conversion: {
-            pageCount: () => 2,
-            validate() { if (error) { throw error; } }
-        },
-        publication: {
-            comparePublishedCopies: () => true,
-            facts: (path) => files.get(path) ?? {}, recoveryFacts: (path) => files.get(path) ?? null,
-            link(from, to) { files.set(to, files.get(from)); return { state: "created" }; },
-            actualPath: (path) => path
-        },
-        storage, destinationNames: { directoryIdentity: () => "1:49" }
-    };
-    return { job, claims, files, publications, removedMarkers, discarded };
-}
+const { workspace, staged, target, facts, atomic, fallback, journal, fixture } = require("../ports/interrupted-recovery-fixture.cjs");
 
 test("adoption reports a complete exclusive claim without making another copy", async () => {
     for (const recovery of [false, true]) {
@@ -81,7 +45,7 @@ for (const state of ["unrelated", "removed", "absent"]) {
         assert.equal(result.release, true);
         assert.deepEqual(claims, [[null, false], [atomic("/downloads/out.pdf"), true]]);
         const sections = reportSections(runOutcome([], [], [], result.diagnostics));
-        if (state === "unrelated") { assert.equal(sections.at(-1).text, "A file already at /photos/out.pdf was left unchanged."); }
+        if (state === "unrelated") { assert.equal(sections.at(-1).text, "A file already at /photos/out.pdf was left unchanged. Check it before opening or removing it."); }
         else { assert.equal(sections.at(-1).text, "Recovered from an interrupted earlier run: /downloads/out.pdf"); }
     });
 }
