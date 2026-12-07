@@ -395,7 +395,9 @@ controls cover edited and unchanged public bytes, a replacement private entry,
 and an unavailable public name. Tests also remove or replace the public name
 while the private bytes remain unchanged, using both a hard link and an
 independent copy. Copy controls also truncate or corrupt the public PDF in
-place and verify that cleanup resumes when its original bytes are restored. Native tests
+place and verify that cleanup resumes when its original bytes are restored. A real
+HFS+ published copy also exercises offline, wrong-volume, and changed-device
+returns after all staging is settled. Native tests
 verify recovery after a late exact-file collision with free and occupied
 at-limit Downloads names, including a multibyte boundary. The engine keeps
 verified private work when Downloads is absent.

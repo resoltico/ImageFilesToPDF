@@ -32,7 +32,7 @@ async function recoveredDownloads({ job, paths, confirmed, facts, area }, retain
     const issues = [];
     let release = false;
     try {
-        job.storage.rememberPublished(paths.final, facts, confirmed);
+        await job.storage.rememberPublished(paths.final, facts, confirmed);
         if (area) { issues.push(...job.operations.closeStaging(area)); }
         if (issues.length === 0) {
             await verifyOriginalForCleanup(job, paths, { original: facts, publicCopy: confirmed });
@@ -121,7 +121,10 @@ async function cleanupPublishedOriginal(job, staged, published, diagnostics) {
         const unchanged = matchesArtifact(observed, expected) &&
             (!expected.entryIdentity || observed.entryIdentity === expected.entryIdentity);
         const publicObserved = job.publication.recoveryFacts(published.path);
-        if (matchesPublishedName(publicObserved, published.publicCopy) && (isConfirmedHardLink(observed, published) ||
+        const publicExpected = published.volumeUUID && publicObserved
+            ? await job.publication.rebindPublicCopy(published, publicObserved)
+            : published.publicCopy;
+        if (publicExpected && matchesPublishedName(publicObserved, publicExpected) && (isConfirmedHardLink(observed, published) ||
             unchanged && await verifyPublishedBytes(job, { staged, final: published.path }, { original: observed, publicCopy: publicObserved }))) {
             const result = discardCandidate(job, staged, diagnostics);
             if (!result.release) { result.diagnostics.push(privateCopyPending); }

@@ -187,10 +187,10 @@ function failStagingCleanup() {
     };
 }
 
-function refuseFirstPrivateRemoval() {
+function refuseFirstPrivateRemoval(ownerPrefix = "adopt-") {
     const { rmSync } = fs;
     fs.rmSync = (file, ...args) => {
-        if (typeof file === "string" && basename(file) === "staged-0.pdf" && basename(dirname(file)).startsWith("adopt-")) {
+        if (typeof file === "string" && basename(file) === "staged-0.pdf" && basename(dirname(file)).startsWith(ownerPrefix)) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
             throw Object.assign(new Error("Forced first private PDF cleanup failure."), { code: "EBUSY" });
         }
@@ -234,6 +234,7 @@ const FAULTS = {
     "refuse-private-candidate-lookup": () => refusePrivateCandidateLookup("staged-0.pdf", process.env.IFTP_TEST_WITNESS),
     "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
     "refuse-first-private-removal": refuseFirstPrivateRemoval,
+    "refuse-live-private-removal": () => refuseFirstPrivateRemoval("run-"),
     "force-recovery-copy-and-refuse-private-removal"() {
         forceCrossDeviceLink(process.env.IFTP_TEST_FINAL);
         refuseFirstPrivateRemoval();

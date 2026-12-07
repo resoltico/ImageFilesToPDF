@@ -16,6 +16,11 @@ function entryIdentity(stats) {
     return id ? `${id}:${stats.birthtimeNs}` : "";
 }
 
+function identityOnDevice(recorded, device, allowMissingBirth = false) {
+    if (!recorded || (!allowMissingBirth && recorded.endsWith(":0"))) { return undefined; }
+    return `${device}${recorded.slice(recorded.indexOf(":"))}`;
+}
+
 function entryVersion(stats) {
     return [stats.mtimeNs, stats.ctimeNs, stats.birthtimeNs, stats.size].join(":");
 }
@@ -53,4 +58,4 @@ function checkedPath(file, withAncestors) {
     return { stats, kind: kindOf(stats), prefixes, leaf, identity: identity(stats), version: entryVersion(stats), ancestors };
 }
 
-module.exports = { BIGINT, checkedPath, entryIdentity, entryVersion, identity, sameFile };
+module.exports = { BIGINT, checkedPath, entryIdentity, entryVersion, identity, identityOnDevice, sameFile };

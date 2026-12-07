@@ -90,7 +90,7 @@ function configure(commands, verifiedPathText) {
         close: () => mac?.close(),
         capabilities: () => ({ ...files, ...destination }),
         async openStorage() {
-            storage = await workspaceStore(files, commands, windows);
+            storage = await workspaceStore(files, commands, windows, destination.publication.publishedVolume);
             return storage;
         },
         operations: {

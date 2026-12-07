@@ -224,7 +224,17 @@ async function openWorkspaceRoot(files, windows) {
     return { root, downloads };
 }
 
-async function workspaceStore(files, commands, windows) {
+async function rememberPublication(writeJournal, { path, original, publicCopy }, publishedVolume) {
+    // Preserve the confirmed publication even if reading its volume fails.
+    const published = { path, original, publicCopy, volumeUUID: null };
+    writeJournal((record) => ({ ...record, published }));
+    if (publishedVolume && original.identity !== publicCopy.identity) {
+        const volumeUUID = await publishedVolume(path, publicCopy);
+        if (volumeUUID) { writeJournal((record) => ({ ...record, published: { ...published, volumeUUID } })); }
+    }
+}
+
+async function workspaceStore(files, commands, windows, publishedVolume) {
     const { root, downloads } = await openWorkspaceRoot(files, windows);
     const rootIdentity = identity(fs.lstatSync(root, BIGINT));
     let current = null;
@@ -281,7 +291,9 @@ async function workspaceStore(files, commands, windows) {
         },
         reclaim: (recover) => reclaimWorkspaces(root, files, { commands, inspect, windows, recover, activateAdoption }),
         rememberClaim(path, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: path })); },
-        rememberPublished(path, original, publicCopy) { writeJournal((record) => ({ ...record, published: { path, original, publicCopy } })); },
+        rememberPublished(path, original, publicCopy) {
+            return rememberPublication(writeJournal, { path, original, publicCopy }, publishedVolume);
+        },
         rememberDiscarded() { writeJournal((record) => ({ ...record, discarded: true })); },
         rememberStaging(area) { writeJournal((record) => rememberStaging(record, area)); },
         hasPendingStaging(marker) { return hasJournalStages(current.directory, marker); },

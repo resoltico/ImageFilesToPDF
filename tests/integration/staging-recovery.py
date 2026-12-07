@@ -140,6 +140,100 @@ def run(root, filesystem):
     print("Reattachment cleaned owned staging without duplicate recovery. True absence retired the journal.", flush=True)
 
 
+def run_public_remount(root):
+    original, different = (root / f"{name}.dmg" for name in ("public", "different"))
+    for disk in (original, different):
+        hdi("create", "-quiet", "-size", "40m", "-fs", "HFS+", "-volname", "IFTPrestore", disk)
+    mount, slot = root / "mount", root / "occupied-device-slot"
+    mount.mkdir()
+    slot.mkdir()
+    notice = "A private PDF copy from an interrupted run could not be safely removed."
+
+    for changed_device in (False, True):
+        base = root / ("changed-device" if changed_device else "same-device")
+        home, temp = base / "home", base / "temp"
+        downloads = home / "Downloads"
+        downloads.mkdir(parents=True)
+        temp.mkdir()
+        workspace = home / "Library/Application Support/Image Files to PDF/Workspaces"
+        public = mount / f"{base.name}.pdf"
+        witness = base / "witness"
+        env = dict(os.environ, HOME=str(home), TMPDIR=str(temp), TMP=str(temp), TEMP=str(temp))
+
+        def convert(name, initial=False):
+            output = public if initial else base / f"{name}.pdf"
+            flags = ["--require", FAULT] if initial else []
+            settings = dict(env, IFTP_TEST_FAULT="refuse-live-private-removal",
+                            IFTP_TEST_WITNESS=str(witness)) if initial else env
+            result = subprocess.run([NODE, *flags, CLI, "convert", "--output", output, SOURCE],
+                                    env=settings, capture_output=True, text=True, timeout=45)
+            if initial:
+                assert witness.is_file(), result
+            else:
+                assert result.returncode == 0, result
+                assert "Recovered from an interrupted earlier run" not in result.stdout
+            valid_pdf(output)
+            return result.stdout
+
+        def pending():
+            record, = workspace.glob("*/retain")
+            journal = json.loads(record.read_text())
+            assert not journal["staging"] and journal["published"]["path"] == str(public)
+            private = record.parent / journal["file"]
+            valid_pdf(private)
+            return private, journal["published"]
+
+        with mounted(original, mount):
+            convert("initial", initial=True)
+            private, published = pending()
+            assert not private.samefile(public)
+            expected = private.read_bytes()
+            assert public.read_bytes() == expected
+            before, previous_uuid = public.stat(), volume_uuid(mount)
+            assert published["volumeUUID"] == previous_uuid
+
+        assert notice in convert("offline")
+        assert pending()[0].read_bytes() == expected
+
+        with mounted(different, mount):
+            assert volume_uuid(mount) != previous_uuid
+            public.write_bytes(expected)
+            assert notice in convert("wrong-volume")
+            assert pending()[0].read_bytes() == expected
+            assert public.read_bytes() == expected
+
+        if changed_device:
+            with mounted(different, slot), mounted(original, mount):
+                after = public.stat()
+                assert after.st_dev != before.st_dev
+                assert volume_uuid(mount) == previous_uuid
+                assert (after.st_ino, after.st_birthtime) == (before.st_ino, before.st_birthtime)
+                assert public.read_bytes() == expected
+                public.write_bytes(bytes(len(expected)))
+                assert notice in convert("damaged-return")
+                assert pending()[0].read_bytes() == expected
+                assert public.read_bytes() == bytes(len(expected))
+                public.write_bytes(expected)
+                assert notice not in convert("repaired")
+                assert public.read_bytes() == expected
+        else:
+            with mounted(original, mount):
+                after = public.stat()
+                assert after.st_dev == before.st_dev
+                assert volume_uuid(mount) == previous_uuid
+                assert notice not in convert("same-device")
+                assert public.read_bytes() == expected
+
+        assert not list(workspace.iterdir()) and not list(downloads.iterdir())
+        print(f"Published PDF cleanup: {base.name}, device {before.st_dev} -> {after.st_dev}. "
+              "Deferred offline and on the wrong volume, then retired its journal without another publication.",
+              flush=True)
+
+
 for filesystem in ("HFS+", "MS-DOS FAT32", "ExFAT"):
     with tempfile.TemporaryDirectory(prefix="iftp-staging-recovery-") as work:
         run(Path(work).resolve(), filesystem)
+
+
+with tempfile.TemporaryDirectory(prefix="iftp-public-remount-") as work:
+    run_public_remount(Path(work).resolve())

@@ -125,7 +125,9 @@ record, even when other candidates in the workspace still need recovery. After
 an edit through a confirmed hard link, the engine unlinks the private name only
 when both names still identify the recorded file generation. Independently
 copied publications also require the recorded public copy at its confirmed
-path and unchanged bytes in the private copy. Before removing the private copy,
+path and unchanged bytes in the private copy. On macOS, the recorded publication
+volume UUID lets cleanup verify the public inode and birth time after a remount
+changes the device number. Before removing the private copy,
 the engine compares both files byte for byte through verified read-only handles.
 If the public name is missing, unrelated, or its contents differ, recovery keeps
 the private copy and reports pending cleanup without publishing another PDF. The journal records conclusive invalidity before the private file

@@ -7,7 +7,8 @@ const { OperationError } = require("../core/errors.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { dirname } = require("../core/paths.js");
 const { nativePathProblem } = require("./paths.js");
-const { identity, entryIdentity, BIGINT } = require("./path-observation.js");
+const { identity, entryIdentity, identityOnDevice, BIGINT } = require("./path-observation.js");
+const { readVolumeIdentity } = require("./publication-volume.js");
 const { copyPrivate } = require("./file-access.js");
 const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
 
@@ -20,11 +21,6 @@ function cleanupIssue(error, path) {
 async function copyBeside(...args) {
     try { return await copyPrivate(...args); }
     catch (error) { throw classifyPublicationError(error); }
-}
-
-function identityOnDevice(recorded, device, allowMissingBirth = false) {
-    if (!recorded || (!allowMissingBirth && recorded.endsWith(":0"))) { return undefined; }
-    return `${device}${recorded.slice(recorded.indexOf(":"))}`;
 }
 
 function matchesParent(stats, recorded, volume) {
@@ -70,7 +66,7 @@ function stagingOperations(files, mac) {
     }
 
     function stagingVolume(area) {
-        return mac ? mac.request({ type: "volumeIdentity", path: dirname(area.directory) }) : null;
+        return readVolumeIdentity(mac, dirname(area.directory));
     }
 
     function stagingArea(file) {

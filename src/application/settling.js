@@ -36,7 +36,7 @@ async function verifyOriginalForCleanup(job, paths, { original, publicCopy }) {
 }
 
 async function settleSaved(job, paths, outcome) {
-    job.storage.rememberPublished(paths.final, outcome.original, outcome.publicCopy);
+    await job.storage.rememberPublished(paths.final, outcome.original, outcome.publicCopy);
     const cleanup = outcome.staging ? job.operations.closeStaging(outcome.staging) : [];
     job.cleanupIssues.push(...cleanup);
     if (cleanup.length === 0) {

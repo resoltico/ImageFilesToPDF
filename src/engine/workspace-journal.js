@@ -32,7 +32,8 @@ function validPdfFacts(value) {
 }
 
 function validPublished(value) {
-    return absolute(value?.path) && validPdfFacts(value.original) && validPdfFacts(value.publicCopy);
+    return absolute(value?.path) && validPdfFacts(value.original) && validPdfFacts(value.publicCopy) &&
+        (value.volumeUUID === null || typeof value.volumeUUID === "string" && value.volumeUUID.length > 0 && Boolean(value.publicCopy.entryIdentity));
 }
 
 function parseJournal(text) {

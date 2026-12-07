@@ -364,3 +364,32 @@ test("an independently copied public PDF cannot authorize removing edited privat
     assert.equal(files.get(target), repaired);
     assert.deepEqual(claims, []);
 });
+
+test("remounted publication still needs volume proof and matching bytes", async () => {
+    const { job, files, claims } = fixture();
+    const publicCopy = { ...facts, identity: "3:4", entryIdentity: "3:4:5" };
+    const observed = { ...publicCopy, identity: "6:4", entryIdentity: "6:4:5" };
+    const published = { path: target, original: facts, publicCopy, volumeUUID: "recorded-volume" };
+    const retry = () => recoverInterrupted(job, workspace, { ...journal, published });
+    assert.equal((await retry()).release, false);
+    files.set(target, observed);
+    job.publication.rebindPublicCopy = () => null;
+    assert.equal((await retry()).release, false);
+    job.publication.rebindPublicCopy = (record, actual) => {
+        assert.equal(record, published);
+        assert.equal(actual, observed);
+        return { ...publicCopy, entryIdentity: actual.entryIdentity };
+    };
+    job.publication.comparePublishedCopies = () => false;
+    assert.equal((await retry()).release, false);
+    assert.equal(files.get(staged), facts);
+    job.publication.comparePublishedCopies = (paths, proof) => {
+        assert.deepEqual(paths, { staged, final: target });
+        assert.deepEqual(proof, { original: facts, publicCopy: observed });
+        return true;
+    };
+    assert.deepEqual(await retry(), { release: true, diagnostics: [] });
+    assert.equal(files.has(staged), false);
+    assert.equal(files.get(target), observed);
+    assert.deepEqual(claims, []);
+});
