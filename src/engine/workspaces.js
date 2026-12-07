@@ -5,14 +5,14 @@ const { createHash, randomUUID } = require("node:crypto");
 const { getuid, pid, platform, kill } = require("node:process");
 const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { WORKSPACE_PREFIX, isRetentionMarker, isWorkspaceName, validWorkspaceOwner } = require("../core/workspaces.js");
+const { WORKSPACE_PREFIX, retentionMarker, fileForRetentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner } = require("../core/workspaces.js");
 const { basename, dirname } = require("../core/paths.js");
 const { standardize, nativePathProblem } = require("./paths.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
 const { setupEnvironmentError } = require("./filesystem-failure.js");
 const { MAC_PS } = require("./executables.js");
-const { readJournal, writeNew, updateJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
+const { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
 const TAG = "image-files-to-pdf-workspace";
 const OWNER = "owner.json";
@@ -102,14 +102,19 @@ async function canAdopt(directory, owner, { commands, windows }) {
 
 function readRecovery(directory) {
     const diagnostics = [], journals = [];
-    for (const marker of fs.readdirSync(directory).filter(isRetentionMarker)) {
+    const entries = fs.readdirSync(directory);
+    for (const marker of entries.filter(isRetentionMarker)) {
         try {
             const journal = readJournal(directory, marker);
             if (journal) { journals.push({ marker, journal }); }
         } catch (error) {
             if (!(error instanceof OperationError)) { throw error; }
-            diagnostics.push({ kind: "workspace-journal-unreadable", path: directory, message: error.message });
+            journals.push({ marker, journal: null });
         }
+    }
+    const known = new Set(journals.map(({ marker, journal }) => journal?.file ?? fileForRetentionMarker(marker)));
+    for (const file of entries.filter((entry) => isRetentionMarker(retentionMarker(entry)) && !known.has(entry))) {
+        journals.push({ marker: retentionMarker(file), journal: null });
     }
     return { journals, diagnostics };
 }
@@ -124,7 +129,6 @@ async function reclaimCandidate(directory, ports, files) {
         if (owner?.format !== TAG || !validWorkspaceOwner(owner) || owner.identity !== id) { return null; }
         if (!await canAdopt(directory, owner, ports)) { return null; }
         const { journals, diagnostics } = readRecovery(directory);
-        if (diagnostics.length > 0 && journals.length === 0) { return { diagnostics }; }
         const started = await processStart(pid, commands, windows);
         if (!started || identity(inspect(directory)) !== id) { return null; }
         // This name makes the new owner visible as part of the one atomic rename.
@@ -184,7 +188,7 @@ async function handleAdoption({ directory, id, journals, diagnostics }, { inspec
         }
         for (const { marker, journal } of journals) {
             activation.select(marker);
-            const result = await recover(directory, journal);
+            const result = await recover(directory, journal, marker);
             diagnostics.push(...result.diagnostics);
             if (identity(inspect(directory)) !== id) { return diagnostics; }
             if (!result.release || !retireAdoptedJournal(directory, marker)) { release = false; }
@@ -199,7 +203,7 @@ async function reclaimWorkspaces(root, files, ports) {
     const bound = { ...ports, root };
     for (const name of fs.readdirSync(root).filter((entry) => isWorkspaceName(entry) || ADOPTION.test(entry))) {
         const candidate = await reclaimCandidate(`${root}/${name}`, bound, files);
-        if (candidate) { diagnostics.push(...await (candidate.directory ? handleAdoption(candidate, ports) : candidate.diagnostics)); }
+        if (candidate) { diagnostics.push(...await handleAdoption(candidate, ports)); }
     }
     return diagnostics;
 }
@@ -246,7 +250,6 @@ async function workspaceStore(files, commands, windows) {
         fs.rmSync(directory, { recursive: true });
     }
     const writeJournal = (change) => updateJournal(current?.directory, change, current?.marker);
-
     function activateAdoption(directory, id) {
         const previous = current;
         current = { directory, id };
@@ -285,6 +288,10 @@ async function workspaceStore(files, commands, windows) {
             writeJournal((record) => ({ ...record, published: { path, original, publicCopy, volumeUUID } }));
         },
         rememberDiscarded() { writeJournal((record) => ({ ...record, discarded: true })); },
+        replaceJournal(marker, record) {
+            if (current?.marker !== marker) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
+            replaceUnreadableJournal(current.directory, marker, record);
+        },
         rememberStaging(area) { writeJournal((record) => rememberStaging(record, area)); },
         hasPendingStaging(marker) { return hasJournalStages(current.directory, marker); },
         forgetStaging(area) { writeJournal((record) => forgetStaging(record, area)); },

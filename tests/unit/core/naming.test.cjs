@@ -11,6 +11,11 @@ test("combined names use the validated local timestamp and separate names use sa
     assert.throws(() => outputNameForCombined("../../elsewhere"), /YYYYMMDD_HHMMSS/u);
 });
 
+test("explicit PDF basenames keep their exact spelling through collision numbering", () => {
+    assert.equal(collisionPath("/out/q?mark.pdf", 1), "/out/q?mark.pdf");
+    assert.equal(collisionPath("/out/q?mark.pdf", 2), "/out/q?mark 2.pdf");
+});
+
 test("planning preserves stems before exclusive publication", () => {
     const source = (originalName, folder = "/out/") => ({ path: `${folder}${originalName}`, originalName, folder });
     const sources = [source("photo.jpg"), source("photo.PNG"), source("photo.jpg", "/other/")];

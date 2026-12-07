@@ -75,6 +75,9 @@ jobs:
     needs: matrices
     strategy:
       fail-fast: false
+      # The hosted macOS runner can leave the second matrix job queued until it
+      # is cancelled. Run both checks in one attempt for the coverage gate.
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.matrices.outputs.macos) }}
     runs-on: macos-26
     timeout-minutes: 40

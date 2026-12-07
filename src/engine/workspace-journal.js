@@ -46,6 +46,10 @@ function validPublished(value) {
         (value.volumeUUID === null || typeof value.volumeUUID === "string" && value.volumeUUID.length > 0 && Boolean(value.publicCopy.entryIdentity));
 }
 
+function validPages(value) {
+    return value === null || Number.isSafeInteger(value) && value >= 1;
+}
+
 function parseJournal(text, directory) {
     try { return JSON.parse(text); }
     catch (error) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory }), { cause: error }); }
@@ -53,7 +57,7 @@ function parseJournal(text, directory) {
 
 function validJournal(value, marker) {
     return !(value?.version !== RECOVERY_JOURNAL_VERSION || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
-        !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
+        !absolute(value.intended) || !validPages(value.pages) ||
         !(value.claim === null || validClaim(value.claim)) ||
         (value.published !== undefined && !validPublished(value.published)) ||
         (value.discarded !== undefined && (value.discarded !== true || value.published !== undefined)) ||
@@ -79,16 +83,26 @@ function writeNew(file, text) {
     finally { fs.closeSync(fd); }
 }
 
-function updateJournal(directory, change, marker = WORKSPACE_RETENTION) {
-    if (!directory) { throw new OperationError(message("workspaceOwnershipUnknown")); }
-    const record = readJournal(directory, marker);
-    if (!record) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory })); }
-    const next = JSON.stringify(change(record));
+function writeReplacement(directory, marker, record) {
+    const next = JSON.stringify(record);
     const file = `${directory}/${marker}`;
     const pending = `${file}.${randomUUID()}`;
     writeNew(pending, next);
     try { fs.renameSync(pending, file); }
     finally { fs.rmSync(pending, { force: true }); }
+}
+
+function updateJournal(directory, change, marker = WORKSPACE_RETENTION) {
+    if (!directory) { throw new OperationError(message("workspaceOwnershipUnknown")); }
+    const record = readJournal(directory, marker);
+    if (!record) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory })); }
+    writeReplacement(directory, marker, change(record));
+}
+
+function replaceUnreadableJournal(directory, marker, record) {
+    if (!directory) { throw new OperationError(message("workspaceOwnershipUnknown")); }
+    if (!validJournal(record, marker)) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory })); }
+    writeReplacement(directory, marker, record);
 }
 
 function rememberStaging(record, area) {
@@ -102,4 +116,4 @@ function forgetStaging(record, area) {
     return { ...record, staging: record.staging.filter(({ directory }) => directory !== area.directory) };
 }
 
-module.exports = { readJournal, writeNew, updateJournal, rememberStaging, forgetStaging };
+module.exports = { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging };

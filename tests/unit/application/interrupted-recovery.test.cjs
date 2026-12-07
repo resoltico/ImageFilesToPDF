@@ -51,6 +51,14 @@ test("interrupted recovery distinguishes an unknown name, failed cleanup and una
     assert.equal(sections.at(-1).text, "Recovered from an interrupted earlier run: /downloads/out.pdf");
 });
 
+test("unknown page count validates PDF structure without assuming one page", async () => {
+    const { job, files } = fixture();
+    const result = await recoverInterrupted(job, workspace, { ...journal, pages: null, claim: null });
+    assert.equal(result.release, true);
+    assert.equal(result.diagnostics[0].kind, "interrupted-recovery");
+    assert.equal(files.get("/downloads/out.pdf"), facts);
+});
+
 test("interrupted recovery discards invalid bytes, but retains unverified candidates after Stop or faults", async () => {
     assert.deepEqual(await recoverInterrupted(fixture(invalidPdf("pdfStructureInvalid")).job, workspace, journal),
         { release: true, diagnostics: [] });

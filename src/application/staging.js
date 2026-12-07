@@ -18,7 +18,7 @@ async function verifyEveryPageArrived(job, stagedPath, expected) {
         throw new OperationError(message("pdfPageCountUnverified"));
     }
 
-    if (found !== expected) {
+    if (expected !== null && found !== expected) {
         throw invalidPdf("pdfPageCountMismatch", { found, expected });
     }
 }

@@ -136,6 +136,9 @@ function reportSections(result, viewOptions = {}) {
     if (requestOnly) { return sections.filter(({ text }) => text); }
     const recovered = result.diagnostics?.flatMap(({ kind, path, possibleCopy }) => {
         if (kind === "workspace-journal-unreadable") { return [tell("workspaceJournalUnreadable", { path })]; }
+        if (kind === "unreadable-journal-recovered") { return [tell("unreadableJournalRecovered", { path })]; }
+        if (kind === "unreadable-journal-cleared") { return [tell("unreadableJournalCleared", { path })]; }
+        if (kind === "unreadable-journal-deferred") { return [tell("unreadableJournalDeferred", { path })]; }
         if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred", { path })]; }
         if (kind === "interrupted-downloads-unavailable") { return [tell("interruptedDownloadsUnavailable", { path })]; }
         if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained", { path })]; }

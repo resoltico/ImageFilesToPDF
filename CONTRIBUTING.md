@@ -96,6 +96,10 @@ The workspace guard exists before the engine starts a native writer. It stays
 until the writer and its streams close. During parallel source work it
 covers all active commands, and uncertain settlement leaves the guard in place.
 Retention and release follow the artifact rules in `src/core/artifacts.js`.
+An adopted unreadable recovery record is replaced with a current record
+before publication. Its null page count means structural PDF validation
+without an earlier expected count; `src/engine/workspace-journal.js` validates
+the durable shape.
 Published and recovered paths become authoritative after exclusive claim
 and verification of identity, size and stored basename.
 

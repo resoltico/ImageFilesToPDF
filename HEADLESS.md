@@ -349,7 +349,9 @@ at that path produces `output-exists`. If another process claims the path after
 preflight, the validated PDF follows the Downloads recovery rule. An explicit
 directory stays fixed while
 each PDF uses the sanitized image stem and retries with a number after a verified
-collision. Automatic placement uses the same numbering rule. The filesystem
+collision. Automatic placement uses the same numbering rule. Generated stems
+replace Windows-forbidden characters and C0/C1 controls on every platform.
+An explicit `--output` basename keeps its exact spelling. The filesystem
 determines which names collide. Exclusive publication determines whether the
 verified parent permits saving. Plans check the target folders without creating
 probe files. The advisory `claimHint` reports `exclusive-create-expected` for
@@ -379,7 +381,10 @@ Operational lookup and validation failures defer the private PDF while the new
 conversion continues. When a private PDF is absent, any unresolved staging
 entries stay recorded until cleanup can finish, including when a destination
 is offline or a different volume occupies its path. Plans leave workspaces
-untouched.
+untouched. An adopted workspace with an unreadable recovery record recovers
+valid PDFs to Downloads as `Recovered PDF.pdf` with numbering. Invalid PDFs
+are discarded and the result is reported once. The unknown page count is
+validated structurally without assuming a count from the unreadable record.
 
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the

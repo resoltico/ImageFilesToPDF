@@ -181,7 +181,7 @@ when the folders were selected through different spellings. A combined PDF goes 
 the first image's PDF would go. When exactly one image can be included, either
 mode names the PDF after it, as in `photo.pdf`, with no date-time suffix. A combined
 PDF of two or more images is named `Images YYYY-MM-DD at HH.MM.SS.pdf` in local
-time. Separate PDFs take their images' names. Beside Sources and selected folders use numbered names when an exclusive claim finds an existing entry, as in `photo 2.pdf`. Long stems are shortened at grapheme boundaries to leave room for numbering. An explicit PDF file keeps its exact basename. On POSIX, saved and recovered PDFs use the process's file creation mask. See [Names and saving](HEADLESS.md#names-and-saving).
+time. Separate PDFs take their images' names. Generated names replace characters forbidden by Windows and card filesystems on every platform. Beside Sources and selected folders use numbered names when an exclusive claim finds an existing entry, as in `photo 2.pdf`. Long stems are shortened at grapheme boundaries to leave room for numbering. An explicit PDF file keeps its exact basename. On POSIX, saved and recovered PDFs use the process's file creation mask. See [Names and saving](HEADLESS.md#names-and-saving).
 
 A standard-range RGB JPEG without an embedded color profile, upright, and no
 larger than the maximum resolution allows is embedded unchanged with `preserve`. With `strip`, those JPEGs are re-encoded at the selected quality. Images requiring normalization are rotated upright,
@@ -226,7 +226,10 @@ PDF to Downloads. It reports any files left in place. If the
 destination is offline or has been replaced, the cleanup record stays until
 the original destination can be verified. Recovery discards a conclusively
 invalid private PDF and defers unreadable candidates while the new conversion
-continues. [SECURITY.md](SECURITY.md) describes the file-safety rules in full.
+continues. When an earlier recovery record cannot be read, the next conversion
+checks its PDFs, recovers valid ones to Downloads as `Recovered PDF.pdf` with
+numbering, and reports the result once. [SECURITY.md](SECURITY.md) describes
+the file-safety rules in full.
 
 ## Command line
 

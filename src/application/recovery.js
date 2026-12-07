@@ -10,7 +10,8 @@ const { matchesArtifact, recoveryDestination } = require("../core/artifacts.js")
 const { claimAvailable } = require("./destination.js");
 const { validateObservedPdf } = require("./staging.js");
 const { INVALID_PDF } = require("../core/pdf-validation.js");
-const { retentionMarker } = require("../core/workspaces.js");
+const { RECOVERY_JOURNAL_VERSION, retentionMarker, fileForRetentionMarker } = require("../core/workspaces.js");
+const { RECOVERED_PDF_NAME } = require("../core/naming.js");
 
 const privateCopyPending = (path) => ({ kind: "interrupted-private-copy-retained", path });
 
@@ -194,7 +195,7 @@ async function recoverVerified(job, staged, journal, { verified, diagnostics, cl
     return { release: recovery.release, diagnostics: [diagnostic, ...diagnostics, ...(recovery.release ? [] : [privateCopyPending(staged)])] };
 }
 
-async function recoverInterrupted(job, workspace, journal) {
+async function recoverRecorded(job, workspace, journal) {
     const cleanup = await recoverStagingEntries(job.operations, journal.staging);
     const diagnostics = cleanup.length > 0 ? [{ kind: "interrupted-staging-retained", path: workspace, issues: cleanup }] : [];
     const staged = `${workspace}/${journal.file}`;
@@ -208,6 +209,27 @@ async function recoverInterrupted(job, workspace, journal) {
         return discardCandidate(job, staged, diagnostics);
     }
     return recoverVerified(job, staged, journal, { verified, diagnostics, cleanup, workspace });
+}
+
+async function recoverUnreadable(job, workspace, marker) {
+    const file = fileForRetentionMarker(marker);
+    const staged = `${workspace}/${file}`;
+    const record = { version: RECOVERY_JOURNAL_VERSION, file, intended: `${workspace}/${RECOVERED_PDF_NAME}`,
+        pages: null, claim: null, staging: [] };
+    job.storage.replaceJournal(marker, record);
+    const result = await recoverRecorded(job, workspace, record);
+    const recovered = result.diagnostics.find(({ kind }) => kind === "interrupted-recovery");
+    let kind = "unreadable-journal-deferred";
+    if (result.release) { kind = "unreadable-journal-cleared"; }
+    if (recovered) { kind = "unreadable-journal-recovered"; }
+    const diagnostics = result.diagnostics.filter(({ kind: entry }) =>
+        !["interrupted-recovery", "interrupted-downloads-unavailable", "interrupted-private-copy-retained"].includes(entry));
+    return { ...result, diagnostics: [{ kind, path: recovered?.path ?? staged }, ...diagnostics] };
+}
+
+function recoverInterrupted(job, workspace, journal, marker) {
+    if (journal === null) { return recoverUnreadable(job, workspace, marker); }
+    return recoverRecorded(job, workspace, journal);
 }
 
 module.exports = { keep, recoverInterrupted };

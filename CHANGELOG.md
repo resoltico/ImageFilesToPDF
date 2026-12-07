@@ -27,6 +27,7 @@
 - Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers.
 - Stop discards unsaved PDFs and keeps confirmed saves. Interrupted saves remove verified partial copies and recognize finished PDFs at their destinations.
 - Stop, recovery and refusal reports explain next steps without repeated text. Previews show one note per destination, and Elapsed excludes time spent choosing settings.
+- Recover valid PDFs once from unreadable interrupted records, with damaged copies discarded. Generated PDF names replace characters forbidden on Windows and removable media.
 - Recover verified PDFs despite unresolved staging cleanup. Drop missing or corrupt candidates, and keep unreadable candidates for retry while new conversions continue.
 - Keep staging cleanup recorded while destinations are offline or replaced. Retry when the original volume returns, including at FAT32 and exFAT roots on macOS.
 - Preserve staging-file occupants that cannot be verified during recovery, and report pending cleanup.

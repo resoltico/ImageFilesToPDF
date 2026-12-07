@@ -1,0 +1,18 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { PATH_PROBLEM, PathRefusal } = require("../../../src/core/path-refusal.js");
+
+test("path refusal kinds remain stable across interfaces", () => {
+    assert.deepEqual(PATH_PROBLEM, {
+        syntax: "syntax", missing: "missing", unreadable: "unreadable",
+        link: "link", unexaminable: "unexaminable", notDirectory: "not-a-folder",
+        fileUrlQualifier: "file-url-qualifier", invalidCharacters: "invalid-path-characters",
+        notWritable: "not-writable", readOnly: "read-only"
+    });
+    const cause = new Error("Synthetic I/O failure.");
+    const refusal = new PathRefusal(PATH_PROBLEM.readOnly, cause);
+    assert.equal(refusal.problem, "read-only");
+    assert.equal(refusal.cause, cause);
+});

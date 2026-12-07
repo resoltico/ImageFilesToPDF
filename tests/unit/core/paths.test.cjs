@@ -55,6 +55,12 @@ test("sanitizeFilename preserves Unicode and strips separators", () => {
     assert.equal(sanitizeFilename("/leading"), "leading");
 });
 
+test("generated stems replace characters forbidden by Windows and card filesystems", () => {
+    const forbidden = String.raw`a\b/c:d*e?f"g<h>i|j`;
+    assert.equal(sanitizeFilename(forbidden), "a_b_c_d_e_f_g_h_i_j");
+    assert.equal(sanitizeFilename("a\u0085b"), "a_b");
+});
+
 test("sanitizeFilename never yields an empty or edge-padded name", () => {
     assert.equal(sanitizeFilename(".."), "image");
     assert.equal(sanitizeFilename(" "), "image");
