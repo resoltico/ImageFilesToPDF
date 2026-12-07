@@ -5,7 +5,7 @@ const { dirname } = require("../core/paths.js");
 const { message } = require("../core/messages.js");
 const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { copyForPublication } = require("./file-access.js");
-const { identity, BIGINT } = require("./filesystem.js");
+const { identity, BIGINT, pdfEntryFacts } = require("./filesystem.js");
 const { filesystemFailure } = require("./filesystem-failure.js");
 
 // eslint-disable-next-line no-bitwise -- These flags are independent.
@@ -33,8 +33,7 @@ async function cleanOwned(output, { path, unchanged }) {
 }
 
 async function verifiedCopy(output, size) {
-    const stat = await output.stat(BIGINT);
-    const claimed = { identity: identity(stat), size: Number(stat.size) };
+    const claimed = pdfEntryFacts(await output.stat(BIGINT));
     if (claimed.identity && claimed.size === size) { return claimed; }
     throw new OperationError(message("publishedPdfIdentityUnverified"));
 }

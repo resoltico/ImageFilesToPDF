@@ -3,7 +3,7 @@ const { message, issueMessage, publicationFailureDetails } = require("../core/me
 
 const { requireOriginal } = require("./publication-name.js");
 const { releaseOwnedArtifact } = require("./workspace.js");
-const { verifyOriginalForCleanup } = require("./settling.js");
+const { verifyOriginalForCleanup, matchesPublishedName } = require("./settling.js");
 const { ISSUE, issuesOf, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { IssueError, OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { matchesArtifact, recoveryDestination } = require("../core/artifacts.js");
@@ -28,14 +28,14 @@ function clearAway(operations, outcome) {
  * and the workspace has to stay with it. The artifact lifecycle retains it
  * until the PDF is confirmed somewhere else.
  */
-function recoveredDownloads({ job, paths, claimed, facts, area }, retainJournal) {
+function recoveredDownloads({ job, paths, confirmed, facts, area }, retainJournal) {
     const issues = [];
     let release = false;
     try {
-        verifyOriginalForCleanup(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size });
-        job.storage.rememberPublished(paths.final, facts, facts.identity === claimed.identity);
+        job.storage.rememberPublished(paths.final, facts, confirmed);
         if (area) { issues.push(...job.operations.closeStaging(area)); }
         if (issues.length === 0) {
+            verifyOriginalForCleanup(job, paths, { original: facts, publicCopy: confirmed });
             const removed = job.operations.removeFile(paths.staged);
             if (removed.state === "failed") { issues.push(removed.issue); }
             else {
@@ -108,9 +108,9 @@ function discardCandidate(job, staged, diagnostics) {
     return { release: true, diagnostics };
 }
 
-function isConfirmedHardLink(publication, observed, { original, path, hardLink }) {
-    return hardLink && Boolean(original.entryIdentity) && observed.entryIdentity === original.entryIdentity &&
-        publication.recoveryFacts(path)?.entryIdentity === original.entryIdentity;
+function isConfirmedHardLink(observed, { original, publicCopy }) {
+    return Boolean(original.entryIdentity) && original.entryIdentity === publicCopy.entryIdentity &&
+        observed.entryIdentity === original.entryIdentity;
 }
 
 function cleanupPublishedOriginal(job, staged, published, diagnostics) {
@@ -120,12 +120,13 @@ function cleanupPublishedOriginal(job, staged, published, diagnostics) {
         if (observed === null) { return { release: true, diagnostics }; }
         const unchanged = matchesArtifact(observed, expected) &&
             (!expected.entryIdentity || observed.entryIdentity === expected.entryIdentity);
-        if (unchanged || isConfirmedHardLink(job.publication, observed, published)) {
+        const publicObserved = job.publication.recoveryFacts(published.path);
+        if (matchesPublishedName(publicObserved, published.publicCopy) && (unchanged || isConfirmedHardLink(observed, published))) {
             const result = discardCandidate(job, staged, diagnostics);
             if (!result.release) { result.diagnostics.push(privateCopyPending); }
             return result;
         }
-        throw new OperationError(message("publicationOriginalRetained"), { diagnostic: { expected, observed } });
+        throw new OperationError(message("publicationOriginalRetained"), { diagnostic: { expected, observed, publicPath: published.path, publicObserved } });
     } catch (error) {
         if (!(error instanceof OperationError) || isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
         const issue = issueMessage(ISSUE.cleanup, "cleanup", "publicationOriginalRetained");

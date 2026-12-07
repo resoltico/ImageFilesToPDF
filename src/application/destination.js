@@ -110,7 +110,10 @@ async function claim(context, checkpoint, copyCheckpoint) {
 function confirmOutcome(context, outcome) {
     if (outcome.claimed) { Object.assign(context, { claimed: outcome.claimed }); }
     try {
-        if (outcome.actual) { context.paths.final = outcome.actual; }
+        if (outcome.actual) {
+            context.paths.final = outcome.actual;
+            Object.assign(context, { confirmed: context.claimed });
+        }
         else { confirmClaim(context); }
         context.strategy = outcome.strategy;
     } finally {

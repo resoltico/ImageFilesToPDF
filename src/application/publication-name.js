@@ -71,6 +71,7 @@ function confirmClaim(context, observed = observeClaim(context)) {
         throw unconfirmedClaim(job.publication, target);
     }
     paths.final = actualPublicationPath(job.publication, target);
+    Object.assign(context, { confirmed: observed });
 }
 
 module.exports = { confirmClaim, observeClaim, requireOriginal, unconfirmedClaim };

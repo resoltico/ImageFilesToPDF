@@ -25,11 +25,14 @@ function validStaging(value) {
         (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
 }
 
+function validPdfFacts(value) {
+    return typeof value?.identity === "string" && value.identity.length > 0 &&
+        Number.isSafeInteger(value.size) && value.size > 0 && typeof value.version === "string" &&
+        (value.entryIdentity === null || validIdentity(value.entryIdentity));
+}
+
 function validPublished(value) {
-    return absolute(value?.path) && typeof value.hardLink === "boolean" &&
-        typeof value.original?.identity === "string" && value.original.identity.length > 0 &&
-        Number.isSafeInteger(value.original.size) && value.original.size > 0 && typeof value.original.version === "string" &&
-        (value.original.entryIdentity === null || validIdentity(value.original.entryIdentity));
+    return absolute(value?.path) && validPdfFacts(value.original) && validPdfFacts(value.publicCopy);
 }
 
 function parseJournal(text) {

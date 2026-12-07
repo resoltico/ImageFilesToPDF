@@ -164,15 +164,20 @@ function refusePrivateCandidateLookup(name, witness) {
     };
 }
 
-function failStagingCleanup() {
-    const { linkSync, rmdirSync } = fs;
-    const final = process.env.IFTP_TEST_FINAL;
+function forceCrossDeviceLink(final) {
+    const { linkSync } = fs;
     fs.linkSync = (from, to) => {
         if (to === final && !from.includes("/.ImageFilesToPDF-")) {
             throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" });
         }
         return linkSync(from, to);
     };
+}
+
+function failStagingCleanup() {
+    const final = process.env.IFTP_TEST_FINAL;
+    forceCrossDeviceLink(final);
+    const { rmdirSync } = fs;
     fs.rmdirSync = (directory, ...args) => {
         if (final && dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
@@ -229,6 +234,10 @@ const FAULTS = {
     "refuse-private-candidate-lookup": () => refusePrivateCandidateLookup("staged-0.pdf", process.env.IFTP_TEST_WITNESS),
     "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
     "refuse-first-private-removal": refuseFirstPrivateRemoval,
+    "force-recovery-copy-and-refuse-private-removal"() {
+        forceCrossDeviceLink(process.env.IFTP_TEST_FINAL);
+        refuseFirstPrivateRemoval();
+    },
     "defer-second-and-fail-downloads-stage"() {
         refusePrivateCandidateLookup("staged-1.pdf");
         failStagingCleanup();

@@ -8,9 +8,9 @@ const { ISSUE, issuesOf, failureIssues } = require("../core/outcomes.js");
 const { IssueError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { claimAvailable } = require("./destination.js");
 
-function saved({ job, paths, claimed, facts, area, strategy }, issueStart) {
+function saved({ job, paths, confirmed, facts, area, strategy }, issueStart) {
     try {
-        settleSaved(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size, staging: area });
+        settleSaved(job, paths, { original: facts, publicCopy: confirmed, staging: area });
     } catch (error) { job.cleanupIssues.push(...issuesOf(error, "cleanup")); }
     try { return { state: "saved", path: paths.final, issues: job.cleanupIssues.slice(issueStart),
         ...(strategy ? { diagnostics: [{ kind: "publication-strategy", strategy }] } : {}) }; }

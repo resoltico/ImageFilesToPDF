@@ -392,7 +392,9 @@ after the already-cleaned destination goes offline. A paired test leaves
 another PDF deferred, checks the pending staging notice, and verifies cleanup
 of the recovered candidate after a private-file removal failure. Hard-link
 controls cover edited and unchanged public bytes, a replacement private entry,
-and an unavailable public name. Native tests
+and an unavailable public name. Tests also remove or replace the public name
+while the private bytes remain unchanged, using both a hard link and an
+independent copy. Cleanup resumes once the confirmed public name is restored. Native tests
 verify recovery after a late exact-file collision with free and occupied
 at-limit Downloads names, including a multibyte boundary. The engine keeps
 verified private work when Downloads is absent.

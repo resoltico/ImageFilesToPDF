@@ -11,7 +11,7 @@ const { readJournal, rememberStaging, updateJournal, writeNew } = require("../..
 
 function fixture(directory) {
     return {
-        version: 6, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+        version: 7, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
     };
 }
 
@@ -21,14 +21,15 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const file = path.join(directory, "retain");
     const valid = fixture(directory);
     const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "1:50:124" };
-    const published = { path: valid.intended, hardLink: true, original: { identity: "1:2", size: 12, version: "123", entryIdentity: "1:2:456" } };
+    const original = { identity: "1:2", size: 12, version: "123", entryIdentity: "1:2:456" };
+    const published = { path: valid.intended, original, publicCopy: original };
     assert.equal(readJournal(directory), null);
     for (const change of [
-        null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
         { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { published: { ...published, original: undefined } },
         { published: { ...published, original: { ...published.original, version: undefined } } },
-        { published: { ...published, hardLink: undefined } },
+        { published: { ...published, publicCopy: undefined } },
         { published: { ...published, original: { ...published.original, entryIdentity: "unverified" } } },
         { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published }, { staging: undefined }, { staging: [null] },
         { staging: [{ directory: "relative", owned: "1:50:124" }] },

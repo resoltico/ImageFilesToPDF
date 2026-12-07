@@ -346,11 +346,11 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
         sources: sourceOperations(checkedSource, windows?.hydrateCloudFile, checkpoint)
     };
 }
-function pdfFacts(file) {
-    const stats = fs.lstatSync(file, BIGINT);
+function pdfEntryFacts(stats) {
     const size = Number(stats.size);
     if (!stats.isFile() || !Number.isSafeInteger(size)) { return UNKNOWN_FILE; }
     return { identity: identity(stats), size, version: String(stats.mtimeNs),
         entryIdentity: stats.birthtimeNs === UNKNOWN_BIRTH_TIME ? null : entryIdentity(stats) || null };
 }
-module.exports = { localFilesystem, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };
+function pdfFacts(file) { return pdfEntryFacts(fs.lstatSync(file, BIGINT)); }
+module.exports = { localFilesystem, pdfFacts, pdfEntryFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };

@@ -268,3 +268,18 @@ test("a successful Downloads save leaves the live journal for unresolved earlier
     assert.equal(artifact.state, "validated");
     assert.deepEqual(events, [["published", download], ["remove file", staged]]);
 });
+
+test("a confirmed public name lost before cleanup keeps the private PDF and publication record", async () => {
+    const { job, paths, files, events } = recoveryPort();
+    const { link } = job.publication;
+    job.publication.link = (from, to) => ({
+        ...link(from, to), close() { files.delete(to); }
+    });
+    job.storage.rememberPublished = (...proof) => events.push(proof);
+    const failure = await keep(job, paths, { reasons: ["Destination denied."] });
+    assert.equal(failure.recovery, download);
+    assert.deepEqual(events, [[download, original, original]]);
+    assert.equal(files.get(staged), original);
+    assert.equal(files.has(download), false);
+    assert.equal(failure.issues.at(-1).message, "The original PDF could not be verified and was not removed.");
+});

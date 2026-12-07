@@ -281,7 +281,7 @@ async function workspaceStore(files, commands, windows) {
         },
         reclaim: (recover) => reclaimWorkspaces(root, files, { commands, inspect, windows, recover, activateAdoption }),
         rememberClaim(path, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: path })); },
-        rememberPublished(path, original, hardLink) { writeJournal((record) => ({ ...record, published: { path, original, hardLink } })); },
+        rememberPublished(path, original, publicCopy) { writeJournal((record) => ({ ...record, published: { path, original, publicCopy } })); },
         rememberDiscarded() { writeJournal((record) => ({ ...record, discarded: true })); },
         rememberStaging(area) { writeJournal((record) => rememberStaging(record, area)); },
         hasPendingStaging(marker) { return hasJournalStages(current.directory, marker); },
