@@ -79,14 +79,14 @@ test("recovery records never accept a linked marker and a failed replacement lea
 test("a recorded staging directory that was already removed needs no cleanup", async () => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
     const { operations } = destinationOperations(localFilesystem());
-    const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
+    const area = operations.stagingArea(path.join(fs.realpathSync.native(scratch.path), "output.pdf").replaceAll("\\", "/"));
     assert.deepEqual(await operations.recoverStaging(area), []);
 });
 
 test("unavailable staging observations report cleanup without concealing an unexpected fault", async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
     const { operations } = destinationOperations(localFilesystem());
-    const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
+    const area = operations.stagingArea(path.join(fs.realpathSync.native(scratch.path), "output.pdf").replaceAll("\\", "/"));
     const { lstatSync } = fs;
     let fault = Object.assign(new Error("Cannot read the staging entry."), { code: "EIO" });
     context.mock.method(fs, "lstatSync", (file, ...args) => {
@@ -171,4 +171,25 @@ test("absence is confirmed only within the originally observed staging parent", 
     fs.rmdirSync(parent);
     fs.renameSync(`${base}/original`, parent);
     assert.deepEqual(await operations.recoverStaging(area), []);
+});
+
+test("Mac staging recovery keeps recorded files when a persistent identity is unavailable", async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { operations } = destinationOperations(localFilesystem(), { request: () => Promise.resolve("original volume") });
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    area.volume = await operations.stagingVolume(area);
+    operations.openStaging(area);
+    fs.writeFileSync(area.file, "untouched");
+    const staged = fs.lstatSync(area.file, { bigint: true });
+    const known = { ...area, fileIdentity: `${staged.dev}:${staged.ino}:${staged.birthtimeNs}` };
+    const withoutBirth = (key) => key.replace(/:[^:]+$/u, ":0");
+    for (const [field, value] of Object.entries({
+        parentIdentity: withoutBirth(known.parentIdentity), owned: withoutBirth(known.owned),
+        fileIdentity: withoutBirth(known.fileIdentity), volume: null
+    })) {
+        assert.equal((await operations.recoverStaging({ ...known, [field]: value }))[0].code, "cleanup");
+        assert.equal(fs.readFileSync(area.file, "utf8"), "untouched");
+    }
+    assert.deepEqual(await operations.recoverStaging(known), []);
 });
