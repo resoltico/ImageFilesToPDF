@@ -203,7 +203,7 @@ async function reclaimWorkspaces(root, files, ports) {
     const bound = { ...ports, root };
     for (const name of fs.readdirSync(root).filter((entry) => isWorkspaceName(entry) || ADOPTION.test(entry))) {
         const candidate = await reclaimCandidate(`${root}/${name}`, bound, files);
-        if (candidate) { diagnostics.push(...await (candidate.directory ? handleAdoption(candidate, ports) : candidate.diagnostics)); }
+        if (candidate) { diagnostics.push(...await handleAdoption(candidate, ports)); }
     }
     return diagnostics;
 }

@@ -54,6 +54,15 @@ test("a workspace is made private, owned, released, and its guard kept only when
     assert.equal(workspaces.removeWorkspace(directory).state, "removed");
 });
 
+test("replacing an unreadable journal requires an adopted marker", async (context) => {
+    home(context);
+    const workspaces = await store(context);
+    assert.throws(() => workspaces.replaceJournal("retain", {}), isMessage("workspaceOwnershipUnknown"));
+    const directory = await workspaces.create();
+    assert.throws(() => workspaces.replaceJournal("retain", {}), isMessage("workspaceOwnershipUnknown"));
+    assert.equal(workspaces.removeWorkspace(directory).state, "removed");
+});
+
 test("workspace storage rechecks a parent created at the same time and leaves a conflicting file alone", {
     skip: !POSIX
 }, async (context) => {
