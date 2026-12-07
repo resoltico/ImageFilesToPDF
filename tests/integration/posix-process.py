@@ -191,7 +191,7 @@ def crash_and_restart(folder, work, settings, source, env, delayed):
         wait_for(lambda: writer_exited(folder), "the writer survived abrupt engine exit")
         again = cli(settings, source, env)
         assert not owner.parent.exists(), "startup did not reclaim a dead owner's unfinished workspace"
-        assert all(not item["code"].startswith("workspace-") for item in again["diagnostics"])
+        assert all(not item.get("code", "").startswith("workspace-") for item in again["diagnostics"])
         assert not (folder / "finished").exists()
     finally:
         (folder / "release").touch()

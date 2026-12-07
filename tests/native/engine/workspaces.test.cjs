@@ -7,51 +7,23 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { spawnSync } = require("node:child_process");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 const { workspaceStore } = require("../../../src/engine/workspaces.js");
 const { locations } = require("../../../src/engine/workspace-locations.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { commandSession } = require("../../../src/engine/processes.js");
-const { windowsNative } = require("../../../src/engine/platform/win32.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { message } = require("../../../src/core/messages.js");
 const { setupRefusal } = require("../../integration/lib/setup-refusal.cjs");
+const { home, store, endedPid, nativeHelper } = require("../../integration/lib/workspace-store-fixture.cjs");
 
 const WORKSPACES = require.resolve("../../../src/engine/workspaces.js");
 const { processStart, createParent } = inspectModule(WORKSPACES, ["processStart", "createParent"]);
 const POSIX = process.platform !== "win32";
 const UNPRIVILEGED = POSIX && process.getuid?.() !== 0;
 const isMessage = (id) => (error) => error.message === message(id);
-function home(context) {
-    const made = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-home-")));
-    const saved = { HOME: process.env.HOME, XDG_STATE_HOME: process.env.XDG_STATE_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA };
-    Object.assign(process.env, { HOME: made, XDG_STATE_HOME: path.join(made, "state"), LOCALAPPDATA: path.join(made, "local") });
-    context.after(() => {
-        for (const [key, value] of Object.entries(saved)) { if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; } }
-        // Tests remove permissions from folders inside; give them back so the folder can be removed.
-        if (POSIX) { spawnSync("chmod", ["-R", "u+rwx", made]); }
-        fs.rmSync(made, { recursive: true, force: true });
-    });
-    return made;
-}
-
-// The platform's own helper, as production uses it: on Windows the store cannot work without one.
-function nativeHelper(context, commands) {
-    if (POSIX) { return null; }
-    const helper = windowsNative(commands);
-    context.after(() => helper.close());
-    return helper;
-}
-
-function store(context, { files = localFilesystem(null, null), commands = commandSession(), windows = nativeHelper(context, commands) } = {}) {
-    context.after(() => commands.close?.());
-    return workspaceStore(files, commands, windows);
-}
-function endedPid() { return spawnSync(process.execPath, ["-e", "0"]).pid; }
 function rootOf(workspace) { return path.dirname(workspace).replaceAll("\\", "/"); }
 
 test("a workspace is made private, owned, released, and its guard kept only when a command failed", async (context) => {
@@ -227,9 +199,20 @@ test("stale workspaces of ended processes are reclaimed, and anything doubtful i
         fs.mkdirSync(`${directory}/owner.json`);
         return undefined;
     });
-    assert.deepEqual((await workspaces.reclaim()).map(({ kind, path: directory }) => [kind, directory]), [["workspace-journal-unreadable", retained]]);
+    const diagnostics = await workspaces.reclaim((directory, journal, marker) => {
+        assert.equal(journal, null);
+        assert.equal(marker, "retain");
+        workspaces.replaceJournal(marker, {
+            version: 8, file: "staged-0.pdf", intended: `${directory}/Recovered PDF.pdf`,
+            pages: null, claim: null, staging: [], discarded: true
+        });
+        fs.unlinkSync(`${directory}/staged-0.pdf`);
+        return { release: true, diagnostics: [{ kind: "unreadable-journal-cleared", path: `${directory}/staged-0.pdf` }] };
+    });
+    assert.deepEqual(diagnostics.map(({ kind }) => kind), ["unreadable-journal-cleared"]);
     for (const removed of [stale, restarted, empty]) { assert.ok(!fs.existsSync(removed)); }
-    for (const kept of [alive, retained, foreign, linked, markerDirectory]) { assert.ok(fs.existsSync(kept)); }
+    assert.ok(!fs.existsSync(retained));
+    for (const kept of [alive, foreign, linked, markerDirectory]) { assert.ok(fs.existsSync(kept)); }
     assert.equal(fs.statSync(`${markerDirectory}/owner.json`).isDirectory(), true);
 });
 

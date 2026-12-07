@@ -11,8 +11,9 @@ for (const valid of [true, false]) {
     test(`a dead workspace with an unreadable journal ${valid ? "recovers" : "discards"} its PDF once`, (context) => {
         const { root, downloads, workspaces, run } = fixture(context);
         const final = path.join(root, "first.pdf");
-        const stopped = run(["--output", final, image], { fault: "crash-before-staged-link", final });
+        const stopped = run(["--output", final, image], { fault: "crash-after-publication-record", final });
         assert.notEqual(stopped.status, 0, stopped.stdout + stopped.stderr);
+        execFileSync("qpdf", ["--check", final], { stdio: "pipe" });
         const workspace = path.join(workspaces, fs.readdirSync(workspaces)[0]);
         const marker = path.join(workspace, "retain");
         const candidate = path.join(workspace, "staged-0.pdf");
@@ -27,8 +28,7 @@ for (const valid of [true, false]) {
         assert.equal(fs.existsSync(recovered), valid);
         if (valid) {
             execFileSync("qpdf", ["--check", recovered], { stdio: "pipe" });
-            assert.match(next.stdout, /unreadable earlier recovery record was cleared/u);
-            assert.match(next.stdout, /Recovered PDF\.pdf/u);
+            assert.match(next.stdout, /unreadable earlier recovery record was cleared[\s\S]*Recovered PDF\.pdf/u);
         } else { assert.match(next.stdout, /No valid PDF remained/u); }
         const later = run(["--output", path.join(root, "later.pdf"), image]);
         assert.equal(later.status, 0, later.stdout + later.stderr);
@@ -39,8 +39,9 @@ for (const valid of [true, false]) {
 test("unrecorded staged PDFs are each recovered with numbered names", (context) => {
     const { root, downloads, workspaces, run } = fixture(context);
     const final = path.join(root, "first.pdf");
-    const stopped = run(["--output", final, image], { fault: "crash-before-staged-link", final });
+    const stopped = run(["--output", final, image], { fault: "crash-after-publication-record", final });
     assert.notEqual(stopped.status, 0, stopped.stdout + stopped.stderr);
+    execFileSync("qpdf", ["--check", final], { stdio: "pipe" });
     const [workspaceName] = fs.readdirSync(workspaces);
     const workspace = path.join(workspaces, workspaceName);
     const original = path.join(workspace, "staged-0.pdf");

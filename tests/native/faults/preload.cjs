@@ -236,7 +236,7 @@ function crashAfterPublicationRecord() {
         renameSync(from, to);
         if (typeof to !== "string" || basename(to) !== "retain" || !basename(dirname(to)).startsWith("run-")) { return; }
         const journal = JSON.parse(fs.readFileSync(to, "utf8"));
-        if (journal.published && journal.published.path === process.env.IFTP_TEST_FINAL) {
+        if (journal.published && journal.published.path.replaceAll("\\", "/") === process.env.IFTP_TEST_FINAL.replaceAll("\\", "/")) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, to);
             process.kill(process.pid, "SIGKILL");
         }
