@@ -6,7 +6,7 @@ const os = require("node:os");
 const test = require("node:test");
 const { destinationOperations } = require("../../../src/engine/publication.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
-const { claimVolumeUUID, publicationVolumeObservations } = require("../../../src/engine/publication-volume.js");
+const { claimVolumeUUID, publicationVolumeObservations, readVolumeIdentity } = require("../../../src/engine/publication-volume.js");
 
 const path = "/mnt/output.pdf";
 const original = { identity: "1:2", entryIdentity: "1:2:3", size: 12, version: "recorded" };
@@ -23,6 +23,8 @@ test("rebinding requires the recorded volume and retains the recorded entry gene
     assert.deepEqual(await observations.rebindPublicCopy(published, remounted), {
         ...original, identity: "4:2", entryIdentity: "4:2:3"
     });
+    const withoutBirth = { ...published, publicCopy: { ...original, entryIdentity: "1:2:0" } };
+    assert.equal(await observations.rebindPublicCopy(withoutBirth, remounted), null);
     volume = "replacement";
     assert.equal(await observations.rebindPublicCopy(published, remounted), null);
     const noGeneration = { ...remounted, entryIdentity: null };
@@ -72,6 +74,8 @@ test("an unavailable volume leaves the exclusive publication confirmable", async
     assert.equal(outcome.state, "created");
     assert.equal(outcome.volumeUUID, undefined);
     assert.equal(fs.readFileSync(to, "utf8"), "PDF fixture");
+    assert.equal(await claimVolumeUUID({ request: () => Promise.resolve(null) }, base), null);
+    assert.equal(readVolumeIdentity(null, base), null);
     const unexpected = new TypeError("Unexpected observation error.");
     await assert.rejects(() => claimVolumeUUID({ request() { throw unexpected; } }, base), unexpected);
 });

@@ -51,6 +51,7 @@ function recoveryIssue() {
 
 test("a verified Downloads claim releases the original and reports only the requested destination failure", async () => {
     const { job, paths, artifact, files, events } = recoveryPort();
+    job.publication.comparePublishedCopies = () => assert.fail("A confirmed hard link needs no duplicate reads.");
     const error = (await keep(job, paths, { reasons: ["Destination denied."] }));
     assert.equal(error.recovery, download);
     assert.deepEqual(error.issues, [publicationIssue]);
@@ -283,6 +284,27 @@ test("a confirmed public name lost before cleanup keeps the private PDF and publ
     assert.equal(files.get(staged), original);
     assert.equal(files.has(download), false);
     assert.equal(failure.issues.at(-1).message, "The original PDF could not be verified and was not removed.");
+});
+
+test("the confirmed filename must still identify the published generation before private removal", async () => {
+    const { job, paths, files, events } = recoveryPort();
+    const generation = { ...original, entryIdentity: "1:2:3" };
+    const replacement = { ...generation, entryIdentity: "1:2:4" };
+    job.publication.link = (from, to) => {
+        files.set(to, generation);
+        return { state: "created", close() { files.set(to, replacement); } };
+    };
+    const failure = await keep(job, paths, { reasons: ["Destination denied."] });
+    assert.equal(failure.recovery, download);
+    const cleanup = failure.issues.at(-1);
+    assert.equal(cleanup.code, "operation");
+    assert.equal(cleanup.stage, "cleanup");
+    assert.equal(cleanup.message, "The original PDF could not be verified and was not removed.");
+    const { path, expected, observed } = cleanup.diagnostic;
+    assert.deepEqual({ path, expected, observed }, { path: download, expected: generation, observed: replacement });
+    assert.deepEqual(events, []);
+    assert.equal(files.get(staged), original);
+    assert.equal(files.get(download), replacement);
 });
 
 test("confirmation carries volume evidence from the owned staging file", () => {

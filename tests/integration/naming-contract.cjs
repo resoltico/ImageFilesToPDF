@@ -26,7 +26,9 @@ function storedNames() {
         const bytes=Buffer.from(`owned filename readback ${index}`);fs.writeFileSync(source,bytes,{flag:"wx"});
         const original=fs.statSync(source,{bigint:true});
         fs.renameSync(source, destination);
-        const expectedFacts = { identity: `${original.dev}:${original.ino}`, size: bytes.length, version: String(original.mtimeNs) };
+        const identity = `${original.dev}:${original.ino}`;
+        const expectedFacts = { identity, size: bytes.length, version: String(original.mtimeNs),
+            entryIdentity: original.birthtimeNs ? `${identity}:${original.birthtimeNs}` : null };
         const actualPath = native.publication.actualPath(destination, expectedFacts);
         const observed = { actual: actualPath, expected: expectedFacts, observed: native.publication.facts(actualPath) };
         const raw=fs.readdirSync(folder,{encoding:"buffer"});

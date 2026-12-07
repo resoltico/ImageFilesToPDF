@@ -239,16 +239,19 @@ test("staging copy refusal falls back from the original and keeps failed staging
     job.operations.copyBeside = () => null;
     job.operations.closeStaging = () => [issue];
     job.storage.hasPendingStaging = () => true;
+    const records = [];
+    job.storage.rememberPublished = (path, unusedOriginal, unusedCopy, uuid) => records.push({ path, uuid });
     job.publication.exclusiveCreate = (from, to, { expected, checkpoint }) => {
         assert.equal(from, STAGED);
         assert.equal(to, target);
         checkpoint();
         host.files.set(to, expected);
-        return { state: "created", strategy: "exclusive-create", claimed: expected, actual: to };
+        return { state: "created", strategy: "exclusive-create", claimed: expected, actual: to, volumeUUID: "card-volume" };
     };
     const result = await publishPdf(job, STAGED, target);
     assert.deepEqual(result.issues, [issue]);
     assert.equal(result.path, target);
+    assert.deepEqual(records, [{ path: target, uuid: "card-volume" }]);
     assert.equal(job.artifacts.get(STAGED).state, "validated");
     assert.equal(host.files.has(STAGED), false);
     assert.deepEqual(result.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);

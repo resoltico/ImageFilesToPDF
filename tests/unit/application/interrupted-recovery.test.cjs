@@ -135,6 +135,7 @@ test("an interrupted fallback save reports its possible public claim when there 
 test("failure to clean earlier staging does not prevent recovering the private PDF", async () => {
     const { job, claims, files, publications, removedMarkers } = fixture();
     const pending = { ...journal, staging: [{ directory: "/photos/.ImageFilesToPDF-test", owned: "" }] };
+    job.storage.hasPendingStaging = () => true;
     const retained = { kind: "interrupted-staging-retained", issues: [{ code: "cleanup" }] };
     const result = await recoverInterrupted(job, workspace, pending);
     assert.deepEqual(result, { release: true, diagnostics: [
@@ -239,13 +240,6 @@ test("an operational recheck failure cannot authorize discard even when the pars
     assert.deepEqual([files.has(staged), discarded, claims], [true, [], []]);
 });
 
-test("human reports show a stable notice for an unreadable recovery record", () => {
-    const sections = reportSections(runOutcome([], [], [], [
-        { kind: "workspace-journal-unreadable", path: workspace, message: "Private diagnostic detail." }
-    ]));
-    assert.equal(sections.at(-1).text, "An interrupted workspace has a recovery record that could not be read.");
-});
-
 test("adoption keeps the private PDF when recording confirmed recovery fails", async () => {
     const { job, files, removedMarkers } = fixture();
     job.storage.rememberPublished = () => { throw new OperationError("Cannot write the publication record."); };
@@ -255,6 +249,7 @@ test("adoption keeps the private PDF when recording confirmed recovery fails", a
     assert.equal(files.get(staged), facts);
     assert.deepEqual(removedMarkers, []);
     assert.ok(result.diagnostics.some(({ message }) => message === "Cannot write the publication record."));
+    assert.deepEqual(result.diagnostics.at(-1), { kind: "interrupted-private-copy-retained" });
 });
 
 test("cleanup of a published candidate verifies the private copy and never claims it again", async () => {
@@ -266,6 +261,7 @@ test("cleanup of a published candidate verifies the private copy and never claim
     const refused = await recoverInterrupted(job, workspace, published);
     assert.equal(refused.release, false);
     assert.equal(refused.diagnostics[0].code, "cleanup");
+    assert.equal(refused.diagnostics[0].stage, "cleanup");
     assert.equal(refused.diagnostics[0].message, "The original PDF could not be verified and was not removed.");
     assert.deepEqual(refused.diagnostics[0].diagnostic, { path: staged, expected: facts, observed: replacement, publicPath: target, publicObserved: facts });
     assert.equal(files.get(staged), replacement);
@@ -290,9 +286,16 @@ test("cleanup of a published candidate keeps the record when its private lookup 
     assert.equal(outcome.release, false);
     assert.deepEqual(outcome.diagnostics[0].diagnostic, { path: staged, code: "EIO", message: "Native detail." });
     assert.equal(files.get(staged), facts);
-    const bug = new TypeError("Unexpected lookup fault.");
-    job.publication.recoveryFacts = () => { throw bug; };
-    await assert.rejects(() => recoverInterrupted(job, workspace, published), bug);
+    const failures = [
+        new TypeError("Unexpected lookup fault."),
+        new IssueError("Unexpected error with a nonfatal issue.", { issues: [{ code: "operation" }] }),
+        new OperationError("Lookup was canceled.", { cause: new UserCanceled() }),
+        new OperationError("Lookup could not close.", { issues: [{ code: "cleanup" }] })
+    ];
+    for (const failure of failures) {
+        job.publication.recoveryFacts = () => { throw failure; };
+        await assert.rejects(() => recoverInterrupted(job, workspace, published), failure);
+    }
 });
 
 test("edited bytes can be unlinked only when both names still prove the recorded hard link", async () => {

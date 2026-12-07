@@ -202,6 +202,7 @@ test("recovery cleanup and cancellation issues survive the publication outcome",
 test("stop while releasing the confirmed private copy cannot erase the committed result",async ()=>{
     const {job,app}=fixture({faults: { removeFile: (path) => path === staged ? new UserCanceled() : undefined }});
     assert.equal((await publishPdf(job,staged,target)).path,target);assert.ok(app.files.has(target));
+    assert.equal(job.artifacts.get(staged).state, "validated");
     assert.equal(job.cleanupIssues[0].code,"canceled");assert.throws(()=>job.progress.phase("Next document"),/Stopped\./u);
 });
 
