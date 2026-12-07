@@ -62,19 +62,20 @@ test("a short read or unexpected fault cannot confirm publication bytes", async 
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-compare-copies-"));
     const { paths, evidence } = fixture(scratch.path);
     const { open } = fs.promises;
-    let empty = true;
-    let fault = new TypeError("Unexpected read failure.");
+    const read = { fault: null };
     context.mock.method(fs.promises, "open", async (file, ...args) => {
         const handle = await open(file, ...args);
         if (file === paths.staged) {
-            handle.read = () => empty ? Promise.resolve({ bytesRead: 0 }) : Promise.reject(fault);
+            handle.read = () => read.fault ? Promise.reject(read.fault) : Promise.resolve({ bytesRead: 0 });
         }
         return handle;
     });
     assert.equal(await comparePublishedCopies(paths, evidence(), () => undefined), false);
-    empty = false;
-    await assert.rejects(() => comparePublishedCopies(paths, evidence(), () => undefined), fault);
-    fault = new OperationError("The copy changed during observation.");
+    const unexpected = new TypeError("Unexpected read failure.");
+    Object.assign(read, { fault: unexpected });
+    await assert.rejects(() => comparePublishedCopies(paths, evidence(), () => undefined), unexpected);
+    const fault = new OperationError("The copy changed during observation.");
+    Object.assign(read, { fault });
     await assert.rejects(() => comparePublishedCopies(paths, evidence(), () => undefined), (error) => {
         assert.equal(error.cause, fault);
         assert.equal(error.diagnostic.message, fault.message);
