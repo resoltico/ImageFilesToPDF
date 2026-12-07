@@ -26,7 +26,9 @@ def mounted(image, target):
     try:
         yield
     finally:
-        hdi("detach", "-quiet", target)
+        subprocess.run(["bash", "-c",
+                        'ROOT=$1; source "$ROOT/tests/integration/lib/volume.sh"; detach_test_volume "$2" "$3"',
+                        "detach-test-volume", ROOT, target, image], check=True, timeout=100)
 
 
 def volume_uuid(target):
