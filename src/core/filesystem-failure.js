@@ -9,7 +9,7 @@ const FAILURES = Object.freeze({
 });
 
 const FILESYSTEM_MESSAGES = Object.freeze({
-    planExclusiveCreateExpected: "On {folder}, the PDF can be seen while it is being written.",
+    planExclusiveCreateExpected: "On {path}, the PDF can be seen while it is being written.",
     filesystemNoSpace: "The destination volume has insufficient free space.",
     filesystemReadOnly: "The destination is on a read-only volume.",
     filesystemUnsupported: "The destination filesystem does not support a safe save.",

@@ -71,7 +71,7 @@ const MESSAGES = Object.freeze({
         other: "{count} images → {count} single-page PDFs, saved in {location}" }),
     formSeparateFolders: "{count} images → {count} single-page PDFs, saved in {folders} folders",
     planAutomatic: "Automatic PDF destination: {path}",
-    planGeneratedNameHint: "In {folder}, existing names get a number. If saving fails, the PDF goes to Downloads.",
+    planGeneratedNameHint: "In {path}, existing names get a number. If saving fails, the PDF goes to Downloads.",
     planTargetOccupied: "This path is currently occupied.",
     planTargetUnchecked: "Occupancy could not be verified.",
     strictInputRefusal: "Some requested inputs were refused. Correct the inputs or explicitly allow partial conversion.",

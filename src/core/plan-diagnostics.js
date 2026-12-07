@@ -39,8 +39,8 @@ function destinationNotes(documents, renderPath, locale) {
         folders.set(folder, notes);
     }
     return [...folders].flatMap(([folder, notes]) => [
-        notes.generated ? message("planGeneratedNameHint", { folder }, renderPath, locale) : "",
-        notes.exclusive ? message("planExclusiveCreateExpected", { folder }, renderPath, locale) : ""
+        notes.generated ? message("planGeneratedNameHint", { path: folder }, renderPath, locale) : "",
+        notes.exclusive ? message("planExclusiveCreateExpected", { path: folder }, renderPath, locale) : ""
     ]).filter(Boolean);
 }
 

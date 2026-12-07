@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { displayPath, visibleText } = require("../../../src/core/display-path.js");
 const { issueMessage, message, renderTemplate } = require("../../../src/core/messages.js");
-const { targetLine } = require("../../../src/core/plan-diagnostics.js");
+const { targetLine, destinationNotes } = require("../../../src/core/plan-diagnostics.js");
 
 test("path encoding preserves ordinary spelling and distinguishes controls from escape text", () => {
     assert.equal(displayPath("C:\\Photos\\Front.png"), "C:\\Photos\\Front.png");
@@ -49,4 +49,8 @@ test("target wording reflects the policy and encodes the path at the insertion",
         "Exact PDF destination: C:\\case\\\\\\u{202e}.pdf\nThis path is currently occupied.");
     assert.equal(targetLine({ kind: "automatic", path: "C:/case/file.pdf", occupancy: "unknown" }, native),
         "Automatic PDF destination: C:\\case\\file.pdf\nOccupancy could not be verified.");
+    assert.deepEqual(destinationNotes([{ target: { kind: "automatic", path: "C:/case/file.pdf", claimHint: "exclusive-create-expected" } }], native), [
+        "In C:\\case\\, existing names get a number. If saving fails, the PDF goes to Downloads.",
+        "On C:\\case\\, the PDF can be seen while it is being written."
+    ]);
 });
