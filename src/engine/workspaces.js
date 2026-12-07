@@ -280,7 +280,7 @@ async function workspaceStore(files, commands, windows) {
             }
         },
         reclaim: (recover) => reclaimWorkspaces(root, files, { commands, inspect, windows, recover, activateAdoption }),
-        rememberClaim(path, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: path })); },
+        rememberClaim(claim, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: claim })); },
         rememberPublished(path, original, publicCopy, volumeUUID = null) {
             writeJournal((record) => ({ ...record, published: { path, original, publicCopy, volumeUUID } }));
         },

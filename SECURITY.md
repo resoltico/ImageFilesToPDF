@@ -42,9 +42,15 @@ hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
 If an atomic claim is unavailable, including when staging creation or writing is refused,
 the engine exclusively creates the final name, copies and flushes the validated PDF through that handle, and checks
-its identity, size and stored basename. On failure it removes the claimed entry
-only when the held handle still identifies it. A newly claimed file can be
-visible while this copy runs.
+its identity, size and stored basename. A newly claimed file can be visible while
+this copy runs. Before opening the final name, the engine records the path,
+strategy and parent identity. Stop, failed saves and adoption share the same
+settlement rule. In the recorded parent, a shorter byte prefix of the verified
+private PDF, including an empty regular file, is removed. An equal file is a
+confirmed save. Other entries are left in place and reported. The comparison
+uses bounded reads through verified handles without following leaf links.
+After a crash, another writer could put an empty file or matching prefix at
+the recorded name before adoption, and settlement could remove that file.
 Generated names retry only an observed existing entry. An occupied explicit
 filename reports `output-exists` and keeps the existing entry. A collision
 after preflight sends the validated PDF through Downloads recovery. The requested
@@ -63,7 +69,8 @@ without supplying a recovery path. When an ordinary save fails, verified
 recovery tries Downloads under the intended name regardless of destination kind.
 If that name is occupied, the engine fits a numbered name within the filename
 limit and confirms it through the same exclusive claim.
-Stop before a claim retains a validated private PDF. The engine closes executable
+Stop discards unsaved PDFs and keeps confirmed saves. An unverifiable publication
+can retain the private copy and its recovery record. The engine closes executable
 work before sending its receipt and reports confirmed paths through reporting faults.
 
 Workspace metadata records process identity and retention before use. The

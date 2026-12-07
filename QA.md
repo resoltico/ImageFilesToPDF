@@ -332,7 +332,11 @@ Required lifecycle cases:
   after a confirmed validation, the reported recovery must exist with the validated
   bytes in both modes, including after an earlier separate-mode save.
 - Stop before and after a save, including destination reads that fail after Stop.
-  A recovery record must name a verified file even when a private name is lost.
+  Expect a canceled document without a recovery path if the save did not happen.
+  A confirmed save remains saved. Unverifiable publication can retain a private
+  copy. Inject Stop and process death after exclusive open, during copying and
+  after a complete copy on macOS, Linux and Windows. On macOS 27, repeat on real
+  FAT32 and exFAT volumes.
   Check retained saved and recovered records, truthful
   not-started work and bounded faults from optional observers.
 - Fresh Linux and macOS restores with `npm ci --ignore-scripts`, identical
@@ -518,8 +522,10 @@ after its workers start and verify that the gate removes its scratch directory.
 
 Use inert mismatched input to verify refusal before the image reader. Use
 controlled helper stand-ins to verify Stop and engine-death cleanup. Check that
-a prior run's retained PDF survives silently, and verify newly saved and
-recovered paths and page counts on disk. Check the original metadata in any
+Stop discards unsaved PDFs, keeps confirmed saves, and removes verified partial
+claims. On the next conversion, verify that an interrupted run's complete claim
+is reported at its destination and that unsaved work is recovered to Downloads.
+Verify saved and recovered paths and page counts on disk. Check the original metadata in any
 embedded source independently of the reported count.
 
 Use a signed scratch applet to exercise the delivered Finder bundle. Record the

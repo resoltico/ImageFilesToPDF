@@ -13,15 +13,25 @@ const SINGLE_LINK = 1n;
 const JOURNAL_LIMIT = 1048576n;
 const STAGING_NAME = /^\.ImageFilesToPDF-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const ENTRY_IDENTITY = /^-?\d+:[1-9]\d*:-?\d+$/u;
+const DIRECTORY_IDENTITY = /^-?\d+:[1-9]\d*$/u;
 const PDF_NAME = /^staged-\d+\.pdf$/u;
 const PRIVATE_FILE_MODE = 0o600;
 
 function absolute(value) { return typeof value === "string" && path.isAbsolute(value) && !value.includes("\0"); }
 function validIdentity(value) { return typeof value === "string" && ENTRY_IDENTITY.test(value); }
+function validVolume(volume) {
+    return volume === null || typeof volume?.uuid === "string" && volume.uuid.length > 0 && typeof volume.root === "boolean";
+}
+function validClaim(value) {
+    if (!value) { return false; }
+    return absolute(value.path) && (value.strategy === "exclusive-create"
+        ? validIdentity(value.parentIdentity) && validVolume(value.volume)
+        : ["hard-link", "exclusive-rename"].includes(value.strategy) && typeof value.parentIdentity === "string" && DIRECTORY_IDENTITY.test(value.parentIdentity));
+}
 function validStaging(value) {
     return absolute(value?.directory) && STAGING_NAME.test(basename(value.directory)) &&
         validIdentity(value.parentIdentity) &&
-        (value.volume === null || typeof value.volume?.uuid === "string" && value.volume.uuid.length > 0 && typeof value.volume.root === "boolean") &&
+        validVolume(value.volume) &&
         (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
 }
 
@@ -44,10 +54,10 @@ function parseJournal(text) {
 function validJournal(value, marker) {
     return !(value?.version !== RECOVERY_JOURNAL_VERSION || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
         !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
-        !(value.claim === null || absolute(value.claim)) ||
+        !(value.claim === null || validClaim(value.claim)) ||
         (value.published !== undefined && !validPublished(value.published)) ||
         (value.discarded !== undefined && (value.discarded !== true || value.published !== undefined)) ||
-        (value.recoveryClaim !== undefined && !absolute(value.recoveryClaim)) ||
+        (value.recoveryClaim !== undefined && value.recoveryClaim !== null && !validClaim(value.recoveryClaim)) ||
         !Array.isArray(value.staging) || !value.staging.every(validStaging));
 }
 

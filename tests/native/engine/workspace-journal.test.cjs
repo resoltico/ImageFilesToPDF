@@ -27,7 +27,13 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     for (const change of [
         null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
-        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { published: { ...published, original: undefined } },
+        { pages: 0 }, { pages: 1.5 }, { claim: undefined }, { claim: "relative.pdf" },
+        { claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "bad", volume: null } },
+        { claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:2:3", volume: undefined } },
+        { claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:2:3", volume: { uuid: "", root: true } } },
+        { claim: { path: valid.intended, strategy: "hard-link", parentIdentity: "bad" } },
+        { claim: { path: valid.intended, strategy: "unsupported", parentIdentity: "1:2" } },
+        { published: "relative.pdf" }, { published: { ...published, original: undefined } },
         { published: { ...published, original: { ...published.original, version: undefined } } },
         { published: { ...published, publicCopy: undefined } },
         { published: null }, { published: { ...published, volumeUUID: 1 } }, { published: { ...published, volumeUUID: "" } },
@@ -48,7 +54,10 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     assert.throws(() => readJournal(directory), /recovery record/u);
     fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
     assert.deepEqual(readJournal(directory).published, published);
-    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
+    const saved = { ...valid,
+        claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:49:123", volume: null },
+        recoveryClaim: { path: valid.intended, strategy: "hard-link", parentIdentity: "1:49" },
+        discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));

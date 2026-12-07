@@ -23,8 +23,15 @@ function errorCode(error) {
 function readableIssues(error, stage) {
     const issues = error?.issues;
     if (Array.isArray(issues) && issues.length > 0 && issues.every((issue) => issue && typeof issue.code === "string")) { return issues; }
-    return [{ code: issues === undefined ? errorCode(error) : ISSUE.fault, stage, params: error?.params ?? {}, message: errorMessage(error),
-        diagnostic: { ...error?.diagnostic, command: commandOf(error), stack: error?.stack ?? "" } }];
+    const code = issues === undefined ? errorCode(error) : ISSUE.fault;
+    if (code !== ISSUE.canceled) {
+        return [{ code, stage, params: error?.params ?? {}, message: errorMessage(error),
+            diagnostic: { ...error?.diagnostic, command: commandOf(error), stack: error?.stack ?? "" } }];
+    }
+    const command = commandOf(error);
+    const diagnostic = { ...error.diagnostic, ...(command ? { command } : {}), ...(error.stack ? { stack: error.stack } : {}) };
+    return [{ code, stage, params: error.params ?? {}, message: errorMessage(error),
+        ...(Object.keys(diagnostic).length ? { diagnostic } : {}) }];
 }
 
 function issuesOf(error, stage) {

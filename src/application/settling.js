@@ -7,15 +7,16 @@ const { IssueError, OperationError } = require("../core/errors.js");
 const { matchesArtifact } = require("../core/artifacts.js");
 const { ISSUE, failureIssues } = require("../core/outcomes.js");
 const { removeOwned } = require("./owned-cleanup.js");
+const finishCleanup = () => undefined;
 
 // A recorded generation can still identify a PDF after an in-place edit.
 function matchesPublishedName(observed, expected) {
     return expected.entryIdentity ? observed?.entryIdentity === expected.entryIdentity : matchesArtifact(observed, expected);
 }
 
-function verifyPublishedBytes(job, paths, { original, publicCopy }) {
+function verifyPublishedBytes(job, paths, { original, publicCopy }, checkpoint = job.operations.checkpoint) {
     return original.identity === publicCopy.identity || (original.size === publicCopy.size &&
-        job.publication.comparePublishedCopies(paths, { original, publicCopy }, job.operations.checkpoint));
+        job.publication.comparePublishedCopies(paths, { original, publicCopy }, checkpoint));
 }
 
 async function verifyOriginalForCleanup(job, paths, { original, publicCopy }) {
@@ -24,7 +25,7 @@ async function verifyOriginalForCleanup(job, paths, { original, publicCopy }) {
             candidate: { path: paths.final, identity: publicCopy.identity, size: publicCopy.size } });
         const observed = job.publication.facts(paths.final);
         if (!matchesPublishedName(observed, publicCopy) ||
-            !await verifyPublishedBytes(job, paths, { original, publicCopy: observed })) {
+            !await verifyPublishedBytes(job, paths, { original, publicCopy: observed }, finishCleanup)) {
             throw new OperationError(message("publicationOriginalRetained"), {
                 diagnostic: { path: paths.final, expected: publicCopy, observed }
             });

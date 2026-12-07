@@ -9,8 +9,8 @@ const { windowsClaim } = require("./platform/windows-claim.js");
 const { basename, dirname } = require("../core/paths.js");
 const { pdfFacts, storedNames, identity, UNKNOWN_FILE } = require("./filesystem.js");
 const { filesystemFailure } = require("./filesystem-failure.js");
-const { comparePublishedCopies } = require("./publication-verification.js");
-const { claimVolumeUUID, publicationVolumeObservations } = require("./publication-volume.js");
+const { claimVerification, comparePublishedCopies } = require("./publication-verification.js");
+const { publicationVolumeObservations } = require("./publication-volume.js");
 const { stagingOperations } = require("./publication-staging.js");
 const { exclusiveCreateClaim } = require("./exclusive-create.js");
 const DELIVERABLE_MODE = 0o666;
@@ -178,9 +178,11 @@ function destinationOperations(files, mac, windows) {
         parents.set(file, { directory, held });
     }) : macClaim(files, mac, parents);
     const { rebindPublicCopy } = publicationVolumeObservations(mac, recoveryFacts);
-    const exclusiveCreate = exclusiveCreateClaim(files.directoryIdentity, actualPath, mac && ((folder) => claimVolumeUUID(mac, folder)));
+    const verification = claimVerification(files, mac);
+    const exclusiveCreate = exclusiveCreateClaim(files.directoryIdentity, actualPath, verification);
     return {
-        publication: { facts, recoveryFacts, comparePublishedCopies, rebindPublicCopy, link, actualPath, exclusiveCreate, ...(windows || mac ? { rename: exclusiveRename } : {}) },
+        publication: { facts, recoveryFacts, comparePublishedCopies, settleExclusiveClaim: verification.settleExclusiveClaim,
+            rebindPublicCopy, link, actualPath, exclusiveCreate, ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: stagingOperations(files, mac),
         destinationNames: {
             directoryIdentity: files.directoryIdentity,

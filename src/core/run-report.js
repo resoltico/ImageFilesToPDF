@@ -138,6 +138,8 @@ function reportSections(result, viewOptions = {}) {
         if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred")]; }
         if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained")]; }
         if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained")]; }
+        if (kind === "interrupted-save") { return [tell("interruptedSave", { path })]; }
+        if (kind === "interrupted-entry-left") { return [tell("publicationEntryLeft", { path })]; }
         if (kind !== "interrupted-recovery") { return []; }
         return [[tell("interruptedRecovery", { path }), possibleCopy ? tell("interruptedPossibleCopy", { path: possibleCopy }) : ""].filter(Boolean).join("\n")];
     }) ?? [];

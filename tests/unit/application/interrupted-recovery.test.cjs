@@ -14,7 +14,8 @@ const workspace = "/state/adopted";
 const staged = `${workspace}/staged-0.pdf`;
 const target = "/photos/out.pdf";
 const facts = { identity: "previous", size: 12, version: "unchanged", entryIdentity: "1:2:3" };
-const journal = { file: "staged-0.pdf", intended: target, pages: 2, claim: target, staging: [] };
+const atomic = (path) => ({ path, strategy: "hard-link", parentIdentity: "1:49" });
+const journal = { file: "staged-0.pdf", intended: target, pages: 2, claim: atomic(target), staging: [] };
 
 function fixture(error) {
     const files = new Map([[staged, facts]]);
@@ -41,7 +42,7 @@ function fixture(error) {
             link(from, to) { files.set(to, files.get(from)); return { state: "created" }; },
             actualPath: (path) => path
         },
-        storage
+        storage, destinationNames: { directoryIdentity: () => "1:49" }
     };
     return { job, claims, files, publications, removedMarkers, discarded };
 }
@@ -54,7 +55,7 @@ test("a revalidated interrupted candidate uses the Downloads claim and keeps pos
         { kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: target },
         { kind: "interrupted-staging-retained" }
     ] });
-    assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
+    assert.deepEqual(claims, [[atomic("/downloads/out.pdf"), true]]);
     assert.deepEqual(publications, ["/downloads/out.pdf"]);
     assert.equal(files.has(staged), false);
     assert.equal(files.get("/downloads/out.pdf"), facts);
@@ -125,7 +126,7 @@ test("recovery keeps an independent native claim-close fault in the adopted diag
 
 test("an interrupted fallback save reports its possible public claim when there is no original claim", async () => {
     const { job } = fixture();
-    const result = await recoverInterrupted(job, workspace, { ...journal, claim: null, recoveryClaim: "/downloads/earlier.pdf" });
+    const result = await recoverInterrupted(job, workspace, { ...journal, claim: null, recoveryClaim: atomic("/downloads/earlier.pdf") });
     assert.deepEqual(result.diagnostics, [{
         kind: "interrupted-recovery", path: "/downloads/out.pdf", possibleCopy: "/downloads/earlier.pdf"
     }]);
@@ -146,7 +147,7 @@ test("failure to clean earlier staging does not prevent recovering the private P
     assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, published: { path: "/downloads/out.pdf", original: facts, publicCopy: facts } }), {
         release: true, diagnostics: [retained]
     });
-    assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
+    assert.deepEqual(claims, [[atomic("/downloads/out.pdf"), true]]);
     assert.deepEqual(removedMarkers, [], "Keep the confirmed-publication journal while staging remains unresolved.");
     const text = reportSections(runOutcome([], [], [], result.diagnostics)).map((section) => section.text).join("\n");
     assert.match(text, /Staging entries from an interrupted run could not be safely removed\./u);
@@ -189,7 +190,7 @@ test("operational validator failures retain the candidate for retry and render a
     assert.equal(sections.at(-1).text, "An interrupted PDF could not be verified and remains in private storage.");
     job.conversion.validate = () => undefined;
     assert.equal((await recoverInterrupted(job, workspace, journal)).release, true);
-    assert.deepEqual(claims, [["/downloads/out.pdf", true]]);
+    assert.deepEqual(claims, [[atomic("/downloads/out.pdf"), true]]);
 });
 
 test("a failed removal leaves the discarded journal for a cleanup-only retry", async () => {

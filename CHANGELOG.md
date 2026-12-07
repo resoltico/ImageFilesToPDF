@@ -24,7 +24,8 @@
 - JPEGs with multiple primary images and animations, including one-frame APNG, are refused before rendering. Supported Ultra HDR auxiliary data stays out of the PDF.
 - Check destination folders before rendering and report missing, non-folder or unwritable targets. Generate names without bidi controls and use `0666 & ~umask` on POSIX.
 - Save PDFs on writable FAT32 and exFAT volumes, including when staging creation or writing is refused. Plans distinguish read-only volumes from permission failures.
-- Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers. Stop before a claim keeps a private PDF. Late Stop keeps the Finder receipt.
+- Recover verified PDFs to Downloads after failed saves, including late exact collisions and long names needing numbers.
+- Stop discards unsaved PDFs and keeps confirmed saves. Interrupted saves remove verified partial copies and recognize finished PDFs at their destinations.
 - Recover verified PDFs despite unresolved staging cleanup. Drop missing or corrupt candidates, and keep unreadable candidates for retry while new conversions continue.
 - Keep staging cleanup recorded while destinations are offline or replaced. Retry when the original volume returns, including at FAT32 and exFAT roots on macOS.
 - Preserve staging-file occupants that cannot be verified during recovery, and report pending cleanup.

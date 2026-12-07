@@ -32,7 +32,8 @@ test("one copy in the output folder serves every collision attempt", async () =>
     job.storage.rememberStaging = (area) => staging.push(area.fileIdentity);
     const outcome = await publishPdf(job, STAGED, "/a/out.pdf");
     assert.equal(outcome.path, "/a/out 2.pdf");
-    assert.deepEqual(claims, [["/a/out.pdf", false], ["/a/out.pdf", false], ["/a/out 2.pdf", false]]);
+    assert.deepEqual(claims, ["/a/out.pdf", "/a/out.pdf", "/a/out 2.pdf"].map((path) =>
+        [{ path, strategy: "hard-link", parentIdentity: "directory" }, false]));
     assert.equal(staging.length, 1);
     assert.ok(staging[0]);
     assert.equal(host.events.filter(([event]) => event === "copyBeside").length, 1);
@@ -194,12 +195,15 @@ test("denied staging falls back to the original and only observed collisions all
     const { host, job } = crossDevice();
     const target = "/card/out.pdf";
     const fallback = [];
+    const recorded = [];
+    job.storage.rememberClaim = (entry, recovery) => recorded.push([entry, recovery]);
     job.operations.openStaging = () => false;
     job.operations.copyBeside = () => assert.fail("Staging was unavailable.");
     job.publication.rename = () => assert.fail("There is no verified staging copy to rename.");
-    job.publication.exclusiveCreate = (from, to, { expected, checkpoint }) => {
+    job.publication.exclusiveCreate = (from, to, { expected, checkpoint, rememberClaim }) => {
         assert.equal(from, STAGED);
         checkpoint();
+        rememberClaim({ path: to, strategy: "exclusive-create", parentIdentity: "1:49:3", volume: null });
         fallback.push(to);
         if (to === target) { return { state: "exists" }; }
         host.files.set(to, expected);
@@ -207,6 +211,8 @@ test("denied staging falls back to the original and only observed collisions all
     };
     const result = await publishPdf(job, STAGED, target);
     assert.deepEqual(fallback, [target, "/card/out 2.pdf"]);
+    assert.deepEqual(recorded.filter(([entry]) => entry?.strategy === "exclusive-create"),
+        fallback.map((path) => [{ path, strategy: "exclusive-create", parentIdentity: "1:49:3", volume: null }, false]));
     assert.equal(result.path, "/card/out 2.pdf");
     assert.deepEqual(result.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
 });
@@ -230,6 +236,75 @@ test("a final refusal after denied staging preserves its cause and never retries
         });
         assert.deepEqual(attempted, [target]);
     }
+});
+
+test("an unrelated file found after a failed exclusive copy is reported once", async () => {
+    const target = "/card/out.pdf";
+    const { job } = crossDevice();
+    const facts = job.publication.facts(STAGED);
+    const left = { code: "publication", stage: "publication", message: "A file was left unchanged." };
+    job.operations.openStaging = () => false;
+    job.publication.exclusiveCreate = () => ({ state: "denied", filesystem: "denied", issue: left });
+    const context = { job, paths: { staged: STAGED }, facts, area: null, from: STAGED, claimed: facts };
+    await assert.rejects(() => claimAvailable(context, target, () => undefined), (error) => {
+        assert.deepEqual(error.issues.at(-1), left);
+        assert.equal(error.issues.length, 2);
+        return true;
+    });
+});
+
+test("the parent is checked before an atomic claim", async () => {
+    const { job } = crossDevice();
+    const facts = job.publication.facts(STAGED);
+    job.destinationNames.directoryIdentity = () => "replaced";
+    job.publication.link = () => assert.fail("A changed parent cannot receive a claim.");
+    const context = { job, paths: { staged: STAGED }, facts, from: STAGED, claimed: facts, exactParent: "expected" };
+    await assert.rejects(() => claimAvailable(context, "/card/out.pdf", () => undefined), /destination directory changed/iu);
+});
+
+test("the parent is checked again before an exclusive rename", async () => {
+    const { job } = crossDevice();
+    const facts = job.publication.facts(STAGED);
+    let replaced = false;
+    let links = 0;
+    job.destinationNames.directoryIdentity = () => replaced ? "replaced" : "expected";
+    job.publication.link = () => {
+        links += 1;
+        if (links === 2) { replaced = true; }
+        return { state: "unsupported" };
+    };
+    job.publication.rename = () => assert.fail("A changed parent cannot receive a rename.");
+    const context = { job, paths: { staged: STAGED }, facts, from: STAGED, claimed: facts, exactParent: "expected" };
+    await assert.rejects(() => claimAvailable(context, "/card/out.pdf", () => undefined), /destination directory changed/iu);
+    assert.equal(links, 2);
+});
+
+test("an exclusive rename records its strategy before the native move", async () => {
+    const { job } = crossDevice();
+    const facts = job.publication.facts(STAGED);
+    const records = [];
+    job.storage.rememberClaim = (entry, recovery) => records.push([entry, recovery]);
+    job.publication.link = () => ({ state: "unsupported" });
+    job.publication.rename = () => ({ state: "denied", filesystem: "denied" });
+    const context = { job, paths: { staged: STAGED }, facts, from: STAGED, claimed: facts };
+    await assert.rejects(() => claimAvailable(context, "/card/out.pdf", () => undefined));
+    assert.deepEqual(records.at(-1), [{ path: "/card/out.pdf", strategy: "exclusive-rename", parentIdentity: "directory" }, false]);
+});
+
+test("recovery records its exclusive claim as a recovery claim", async () => {
+    const { job } = crossDevice();
+    const facts = job.publication.facts(STAGED);
+    const recorded = [];
+    job.storage.rememberClaim = (entry, recovery) => recorded.push([entry, recovery]);
+    job.operations.openStaging = () => false;
+    job.publication.link = () => ({ state: "unsupported" });
+    job.publication.exclusiveCreate = (from, to, { rememberClaim }) => {
+        rememberClaim({ path: to, strategy: "exclusive-create", parentIdentity: "1:49:3", volume: null });
+        return { state: "denied", filesystem: "denied" };
+    };
+    const context = { job, paths: { staged: STAGED }, facts, from: STAGED, claimed: facts, recovery: true };
+    await assert.rejects(() => claimAvailable(context, "/card/out.pdf", () => undefined));
+    assert.deepEqual(recorded.at(-1), [{ path: "/card/out.pdf", strategy: "exclusive-create", parentIdentity: "1:49:3", volume: null }, true]);
 });
 
 test("staging copy refusal falls back from the original and keeps failed staging cleanup in the receipt", async () => {

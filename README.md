@@ -213,11 +213,12 @@ visible while the copy is in progress.
 When a save fails, the engine attempts verified recovery in Downloads under the
 intended name. If that name is taken, the engine adds a number and shortens the
 stem if needed to fit. If Downloads is unavailable, the
-verified PDF can stay in the private workspace. Stop before a claim and
-unconfirmed publication can also keep private files. Completion shows the
-recovery location or explains what could not be confirmed. When a later
-conversion recovers an interrupted PDF, completion names any possible earlier
-public copy and reports staging entries that could not be safely removed. If the
+verified PDF can stay in the private workspace. Stop discards unsaved work and
+keeps confirmed saves. An unconfirmed save can keep a private copy for recovery.
+Completion shows the recovery location or explains what could not be confirmed.
+On the next conversion, a complete PDF found at the original destination counts
+as saved. The app removes a partial PDF it can verify and recovers the finished
+PDF to Downloads. It reports any files left in place. If the
 destination is offline or has been replaced, the cleanup record stays until
 the original destination can be verified. Recovery discards a conclusively
 invalid private PDF and defers unreadable candidates while the new conversion

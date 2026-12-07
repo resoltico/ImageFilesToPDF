@@ -232,8 +232,8 @@ for (const original of ["present", "missing", "unreadable"]) {
         assert.ok(!observations.includes(target));
         assert.equal(next.state, "not-started");
         if (original === "present") {
-            assert.equal(record.state, "recovered");
-            assert.equal(record.recovery, privatePath);
+            assert.equal(record.state, "canceled");
+            assert.equal(Object.hasOwn(record, "recovery"), false);
         } else {
             assert.equal(record.state, "failed");
             assert.equal(record.fatal, true);
@@ -267,11 +267,12 @@ test("Stop at the saving checkpoint cannot claim a pre-existing hard link", asyn
     app.publication.link = () => assert.fail("The checkpoint stopped before the claim.");
     app.publication.actualPath = () => assert.fail("The pre-existing link was never claimed.");
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.equal(error.recovery, staged);
+        assert.equal(Object.hasOwn(error, "recovery"), false);
         assert.ok(error.issues.some(({ code }) => code === "canceled"));
         return true;
     });
-    assert.deepEqual(app.files.get(target), app.files.get(staged));
+    assert.ok(app.files.has(target));
+    assert.equal(app.files.has(staged), false);
 });
 
 test("a new checkpoint after a collision cannot claim a matching pre-existing link", async () => {
@@ -291,12 +292,12 @@ test("a new checkpoint after a collision cannot claim a matching pre-existing li
     };
     let nameLookups = 0;
     app.publication.actualPath = () => { nameLookups += 1; return next; };
-    await assert.rejects(() => publishPdf(job, staged, target), (error) => error.recovery === staged);
+    await assert.rejects(() => publishPdf(job, staged, target), (error) => error instanceof UserCanceled && !Object.hasOwn(error, "recovery"));
     assert.equal(checkpoints, 2);
     assert.equal(nameLookups, 0);
 });
 
-test("a missing destination observation after a native Stop still verifies the private copy", async () => {
+test("a missing destination observation after a native Stop discards the private copy", async () => {
     const { app, job } = fixture();
     const { facts } = app.publication;
     job.publication.link = (file, output) => {
@@ -306,7 +307,8 @@ test("a missing destination observation after a native Stop still verifies the p
     };
     app.publication.facts = (file) => file === target ? null : facts(file);
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.equal(error.recovery, staged);
+        assert.equal(Object.hasOwn(error, "recovery"), false);
+        assert.equal(app.files.has(staged), false);
         assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["canceled", "publication"]]);
         return true;
     });
@@ -387,7 +389,7 @@ test("a cleanup issue alongside cancellation is retained once", async () => {
     const cleanup = { code: "cleanup", stage: "cleanup", params: {}, message: "Could not remove staging." };
     job.operations.closeStaging = () => [cleanup];
     await assert.rejects(() => publishPdf(job, staged, target), (error) => {
-        assert.equal(error.recovery, staged);
+        assert.equal(Object.hasOwn(error, "recovery"), false);
         assert.deepEqual(error.issues.map(({ code }) => code), ["canceled", "cleanup"]);
         return true;
     });

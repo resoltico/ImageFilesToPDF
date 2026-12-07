@@ -62,6 +62,10 @@ async function downloadsRecovery(job, paths, retainJournal = false) {
         if (error && Object.hasOwn(error, "recovery")) { throw error; }
         requireOriginal(job.publication, { staged: paths.staged, expected: paths.original, cause: error, candidate: context?.area ? { folder: context.area.directory } : null });
         const cleanup = context?.area ? job.operations.closeStaging(context.area) : [];
+        if (isUserCanceled(error)) {
+            if (cleanup.length === 0) { throw error; }
+            throw new IssueError(message("stopped"), { cause: error, issues: [...issuesOf(error, "recovery"), ...cleanup] });
+        }
         const [issue, ...additional] = failureIssues(error);
         return { path: paths.staged, issues: [{ code: [ISSUE.operation, ISSUE.publication].includes(issue.code) ? ISSUE.recovery : issue.code, stage: "recovery", params: {},
             message: message("downloadsRecoveryFailed"), diagnostic: { message: diagnosticText(error), path: context?.paths.final, detail: context?.diagnostic } }, ...additional, ...cleanup] };
@@ -146,6 +150,46 @@ async function recoverStagingEntries(operations, staging) {
     return issues;
 }
 
+async function settleInterruptedClaims(job, staged, journal, { verified, diagnostics }) {
+    const claims = [[journal.recoveryClaim, true], [journal.claim, false]].filter(([claim]) => claim?.strategy === "exclusive-create");
+    for (const [claim, recovery] of claims) {
+        const observed = await job.publication.settleExclusiveClaim(staged, verified, claim).catch((error) => {
+            if (!(error instanceof OperationError)) { throw error; }
+            throw new OperationError(message("publicationOriginalRetained"), { cause: error,
+                diagnostic: { path: claim.path, message: diagnosticText(error) } });
+        });
+        if (observed.state === "complete") {
+            const path = job.publication.actualPath(claim.path, observed.claimed, observed.directory);
+            job.storage.rememberPublished(path, verified, observed.claimed, observed.volumeUUID);
+            const published = { path, original: verified, publicCopy: observed.claimed, volumeUUID: observed.volumeUUID };
+            const kind = recovery ? "interrupted-recovery" : "interrupted-save";
+            return cleanupPublishedOriginal(job, staged, published, [{ kind, path }, ...diagnostics]);
+        }
+        job.storage.rememberClaim(null, recovery);
+        if (observed.state === "unrelated") { diagnostics.push({ kind: "interrupted-entry-left", path: claim.path }); }
+    }
+    return null;
+}
+
+async function recoverVerified(job, staged, journal, { verified, diagnostics, cleanup }) {
+    const settled = await settleInterruptedClaims(job, staged, journal, { verified, diagnostics }).catch((error) => {
+        if (!(error instanceof OperationError) || isUserCanceled(error)) { throw error; }
+        return { release: false, diagnostics: [...diagnostics, privateCopyPending, ...issuesOf(error, "recovery")] };
+    });
+    if (settled) { return settled; }
+    const adopted = { ...job, cleanupIssues: [] };
+    const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified }, true);
+    if (cleanup.length === 0 && job.storage.hasPendingStaging(retentionMarker(journal.file))) {
+        diagnostics.push({ kind: "interrupted-staging-retained" });
+    }
+    diagnostics.push(...recovery.issues, ...adopted.cleanupIssues);
+    if (recovery.path === staged) { return { release: false, diagnostics }; }
+    const possibleCopy = [journal.claim, journal.recoveryClaim].find((claim) => claim && claim.strategy !== "exclusive-create")?.path;
+    const diagnostic = { kind: "interrupted-recovery", path: recovery.path,
+        ...(possibleCopy ? { possibleCopy } : {}) };
+    return { release: recovery.release, diagnostics: [diagnostic, ...diagnostics, ...(recovery.release ? [] : [privateCopyPending])] };
+}
+
 async function recoverInterrupted(job, workspace, journal) {
     const cleanup = await recoverStagingEntries(job.operations, journal.staging);
     const diagnostics = cleanup.length > 0 ? [{ kind: "interrupted-staging-retained", issues: cleanup }] : [];
@@ -159,17 +203,7 @@ async function recoverInterrupted(job, workspace, journal) {
         job.storage.rememberDiscarded();
         return discardCandidate(job, staged, diagnostics);
     }
-    const adopted = { ...job, cleanupIssues: [] };
-    const recovery = await downloadsRecovery(adopted, { staged, intended: journal.intended, original: verified }, true);
-    if (cleanup.length === 0 && job.storage.hasPendingStaging(retentionMarker(journal.file))) {
-        diagnostics.push({ kind: "interrupted-staging-retained" });
-    }
-    diagnostics.push(...recovery.issues, ...adopted.cleanupIssues);
-    if (recovery.path === staged) { return { release: false, diagnostics }; }
-    const possibleCopy = journal.claim ?? journal.recoveryClaim;
-    const diagnostic = { kind: "interrupted-recovery", path: recovery.path,
-        ...(possibleCopy ? { possibleCopy } : {}) };
-    return { release: recovery.release, diagnostics: [diagnostic, ...diagnostics, ...(recovery.release ? [] : [privateCopyPending])] };
+    return recoverVerified(job, staged, journal, { verified, diagnostics, cleanup });
 }
 
 module.exports = { keep, recoverInterrupted };

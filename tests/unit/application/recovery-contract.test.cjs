@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { keep } = require("../../../src/application/recovery.js");
 const { requireOriginal, confirmClaim } = require("../../../src/application/publication-name.js");
-const { OperationError } = require("../../../src/core/errors.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 
 const staged = "/private/staged-0.pdf";
 const destination = "/output/photo.pdf";
@@ -19,7 +19,7 @@ function recoveryPort(options = {}) {
     const events = [];
     const artifact = { path: staged, state: "validated" };
     const job = {
-        workspace: "/private", artifacts: new Map([[staged, artifact]]),
+        workspace: "/private", artifacts: new Map([[staged, artifact]]), destinationNames: { directoryIdentity: () => "1:49" },
         storage: { rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, hasPendingStaging: () => false, downloads: () => "/downloads/", entries: () => ["retain"], remove: (file) => events.push(["remove marker", file]) },
         publication: {
             comparePublishedCopies: () => true,
@@ -48,6 +48,35 @@ function recoveryIssue() {
             detail: { code: "EACCES", state: "denied" } }
     };
 }
+
+test("Stop during Downloads staging reports cleanup without inventing a recovered path", async () => {
+    const { job, paths, files } = recoveryPort();
+    const area = { directory: "/downloads/stage", file: "/downloads/stage/ready.pdf" };
+    const cleanup = { code: "cleanup", stage: "cleanup", message: "Could not remove staging." };
+    job.publication.link = () => ({ state: "cross-device" });
+    job.operations.stagingArea = () => area;
+    job.operations.openStaging = () => true;
+    job.operations.copyBeside = () => { throw new UserCanceled(); };
+    job.operations.closeStaging = () => [cleanup];
+    await assert.rejects(() => keep(job, paths, { reasons: ["Destination denied."] }), (error) => {
+        assert.deepEqual(error.issues.map(({ code, stage }) => [code, stage]), [["canceled", "recovery"], ["cleanup", "cleanup"]]);
+        assert.equal(Object.hasOwn(error, "recovery"), false);
+        return true;
+    });
+    assert.equal(files.has(staged), true);
+});
+
+test("Stop during Downloads staging without cleanup faults remains a plain cancellation", async () => {
+    const { job, paths, files } = recoveryPort();
+    const stopped = new UserCanceled();
+    job.publication.link = () => ({ state: "cross-device" });
+    job.operations.stagingArea = () => ({ directory: "/downloads/stage", file: "/downloads/stage/ready.pdf" });
+    job.operations.openStaging = () => true;
+    job.operations.copyBeside = () => { throw stopped; };
+    job.operations.closeStaging = () => [];
+    await assert.rejects(() => keep(job, paths, { reasons: ["Destination denied."] }), stopped);
+    assert.equal(files.has(staged), true);
+});
 
 test("a verified Downloads claim releases the original and reports only the requested destination failure", async () => {
     const { job, paths, artifact, files, events } = recoveryPort();

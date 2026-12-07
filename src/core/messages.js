@@ -165,7 +165,6 @@ const MESSAGES = Object.freeze({
     stagedFileSizeMismatch: "the staged file is {found} bytes where {expected} were expected",
     pdfWriterFailed: "The PDF could not be written.",
     pdfPageCountMismatch: "The PDF has {found} pages. Expected {expected}.",
-    publicationStoppedPrivate: "Saving stopped. The validated PDF was kept privately.",
     publicationClaimUnverified: "The destination claim could not be verified. The validated original was retained.",
     publicationOriginalUnknown: "The original PDF could not be verified; no trustworthy recovery path is available.",
     publicationOriginalRetained: "The original PDF could not be verified and was not removed.",
