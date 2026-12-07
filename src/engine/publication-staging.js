@@ -49,18 +49,29 @@ function reattachedStaging(area, parent, volume) {
     return rebound;
 }
 
-function stagingOperations(files, mac) {
-    function stagingParent(path) {
-        const observed = files.checked(path);
-        if (observed.kind !== "directory" || !observed.identity) {
-            throw new OperationError(message("destinationDirectoryUnverified", { directory: path }));
-        }
-        return observed.stats;
+function stagingParent(files, path) {
+    const observed = files.checked(path);
+    if (observed.kind !== "directory" || !observed.identity) {
+        throw new OperationError(message("destinationDirectoryUnverified", { directory: path }));
     }
+    return observed.stats;
+}
 
+function confirmedStagingVolume(files, area, path, observed) {
+    const parent = dirname(area.directory);
+    if (!area.volume || !observed.entryIdentity || observed.entryIdentity !== area.fileIdentity || parent !== dirname(path)) { return null; }
+    try {
+        return matchesParent(stagingParent(files, parent), area.parentIdentity, area.volume) ? area.volume.uuid : null;
+    } catch (error) {
+        if (!(error instanceof OperationError) && !nativePathProblem(error)) { throw error; }
+        return null;
+    }
+}
+
+function stagingOperations(files, mac) {
     function requireStagingParent(area) {
         const path = dirname(area.directory);
-        if (!matchesParent(stagingParent(path), area.parentIdentity, area.volume)) {
+        if (!matchesParent(stagingParent(files, path), area.parentIdentity, area.volume)) {
             throw new OperationError(message("destinationChanged", { path }));
         }
     }
@@ -72,7 +83,7 @@ function stagingOperations(files, mac) {
     function stagingArea(file) {
         const parent = dirname(file);
         const directory = `${parent}.ImageFilesToPDF-${randomUUID()}`;
-        return { directory, file: `${directory}/ready.pdf`, parentIdentity: entryIdentity(stagingParent(parent)), volume: null, owned: "" };
+        return { directory, file: `${directory}/ready.pdf`, parentIdentity: entryIdentity(stagingParent(files, parent)), volume: null, owned: "" };
     }
 
     function openStaging(area) {
@@ -114,12 +125,13 @@ function stagingOperations(files, mac) {
 
     async function recoverStaging(area) {
         try {
-            const observed = mac ? reattachedStaging(area, stagingParent(dirname(area.directory)), await stagingVolume(area)) : area;
+            const observed = mac ? reattachedStaging(area, stagingParent(files, dirname(area.directory)), await stagingVolume(area)) : area;
             return closeStaging({ ...observed, file: `${area.directory}/ready.pdf` }, true);
         } catch (error) { return [cleanupIssue(error, area.directory)]; }
     }
 
-    return { stagingArea, stagingVolume, openStaging, closeStaging, recoverStaging, copyBeside };
+    return { stagingArea, stagingVolume, openStaging, closeStaging, recoverStaging, copyBeside,
+        confirmedStagingVolume: (area, path, observed) => confirmedStagingVolume(files, area, path, observed) };
 }
 
 module.exports = { stagingOperations };

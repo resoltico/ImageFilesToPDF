@@ -112,7 +112,7 @@ function confirmOutcome(context, outcome) {
     try {
         if (outcome.actual) {
             context.paths.final = outcome.actual;
-            Object.assign(context, { confirmed: context.claimed });
+            Object.assign(context, { confirmed: context.claimed, volumeUUID: outcome.volumeUUID ?? null });
         }
         else { confirmClaim(context); }
         context.strategy = outcome.strategy;

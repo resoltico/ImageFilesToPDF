@@ -28,11 +28,11 @@ function clearAway(operations, outcome) {
  * and the workspace has to stay with it. The artifact lifecycle retains it
  * until the PDF is confirmed somewhere else.
  */
-async function recoveredDownloads({ job, paths, confirmed, facts, area }, retainJournal) {
+async function recoveredDownloads({ job, paths, confirmed, facts, area, volumeUUID }, retainJournal) {
     const issues = [];
     let release = false;
     try {
-        await job.storage.rememberPublished(paths.final, facts, confirmed);
+        job.storage.rememberPublished(paths.final, facts, confirmed, volumeUUID);
         if (area) { issues.push(...job.operations.closeStaging(area)); }
         if (issues.length === 0) {
             await verifyOriginalForCleanup(job, paths, { original: facts, publicCopy: confirmed });

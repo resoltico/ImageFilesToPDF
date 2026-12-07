@@ -279,8 +279,31 @@ test("a confirmed public name lost before cleanup keeps the private PDF and publ
     job.storage.rememberPublished = (...proof) => events.push(proof);
     const failure = await keep(job, paths, { reasons: ["Destination denied."] });
     assert.equal(failure.recovery, download);
-    assert.deepEqual(events, [[download, original, original]]);
+    assert.deepEqual(events, [[download, original, original, null]]);
     assert.equal(files.get(staged), original);
     assert.equal(files.has(download), false);
     assert.equal(failure.issues.at(-1).message, "The original PDF could not be verified and was not removed.");
+});
+
+test("confirmation carries volume evidence from the owned staging file", () => {
+    const area = { volume: { uuid: "destination volume" }, fileIdentity: "1:2:3" };
+    const observed = { ...original, entryIdentity: area.fileIdentity };
+    const context = {
+        job: {
+            publication: { facts: () => observed, actualPath: () => destination },
+            operations: { confirmedStagingVolume(stage, path, facts) {
+                assert.equal(stage, area);
+                assert.equal(path, destination);
+                assert.equal(facts, observed);
+                return area.volume.uuid;
+            } }
+        },
+        paths: { staged, final: destination },
+        area,
+        facts: original,
+        claimed: observed
+    };
+    confirmClaim(context, observed);
+    assert.equal(context.volumeUUID, area.volume.uuid);
+    assert.equal(context.confirmed, observed);
 });

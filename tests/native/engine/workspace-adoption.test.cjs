@@ -173,9 +173,9 @@ test("adoption retires a settled candidate only after its current journal has no
     const initial = retain();
     const area = { directory: `${root}/.ImageFilesToPDF-${randomUUID()}`, parentIdentity: "1:2:3", owned: "1:4:5", volume: null };
     const original = { identity: "1:2", size: 3, version: "9000", entryIdentity: "1:2:1200" };
-    await store.reclaim(async (unusedDirectory, journal) => {
+    await store.reclaim((unusedDirectory, journal) => {
         assert.deepEqual(journal.staging, []);
-        await store.rememberPublished(initial.intended, original, original);
+        store.rememberPublished(initial.intended, original, original);
         store.rememberStaging(area);
         return { release: true, diagnostics: [] };
     });

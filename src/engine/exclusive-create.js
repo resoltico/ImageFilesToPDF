@@ -38,7 +38,7 @@ async function verifiedCopy(output, size) {
     throw new OperationError(message("publishedPdfIdentityUnverified"));
 }
 
-function exclusiveCreateClaim(directoryIdentity, actualPath) {
+function exclusiveCreateClaim(directoryIdentity, actualPath, volumeForDirectory) {
     return async (from, to, { expected, checkpoint, expectedParent }) => {
         const folder = dirname(to);
         const directory = directoryIdentity(folder);
@@ -49,14 +49,16 @@ function exclusiveCreateClaim(directoryIdentity, actualPath) {
         let output = null;
         let actual = to;
         try {
+            const volumeUUID = volumeForDirectory ? await volumeForDirectory(folder) : null;
             checkpoint();
+            if (volumeForDirectory && !unchanged()) { throw new OperationError(message("destinationChanged", { path: folder })); }
             output = await fs.promises.open(to, CLAIM_FLAGS, DELIVERABLE_MODE);
             if (!unchanged()) { throw new OperationError(message("publishedPdfIdentityUnverified")); }
             await copyForPublication(from, output, expected, checkpoint);
             const claimed = await verifiedCopy(output, expected.size);
             actual = actualPath(to, claimed, directory);
             await output.close();
-            return { state: "created", strategy: "exclusive-create", claimed, actual };
+            return { state: "created", strategy: "exclusive-create", claimed, actual, ...(volumeUUID && claimed.entryIdentity ? { volumeUUID } : {}) };
         } catch (error) {
             if (output) { await cleanOwned(output, { path: actual, unchanged }); }
             return failedClaim(error, output, to);

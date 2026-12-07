@@ -198,6 +198,19 @@ function refuseFirstPrivateRemoval(ownerPrefix = "adopt-") {
     };
 }
 
+function crashAfterPublicationRecord() {
+    const { renameSync } = fs;
+    fs.renameSync = (from, to) => {
+        renameSync(from, to);
+        if (typeof to !== "string" || basename(to) !== "retain" || !basename(dirname(to)).startsWith("run-")) { return; }
+        const journal = JSON.parse(fs.readFileSync(to, "utf8"));
+        if (journal.published && journal.published.path === process.env.IFTP_TEST_FINAL) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, to);
+            process.kill(process.pid, "SIGKILL");
+        }
+    };
+}
+
 function pauseAdoption() {
     const { renameSync } = fs;
     fs.renameSync = (from, to) => {
@@ -235,6 +248,7 @@ const FAULTS = {
     "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
     "refuse-first-private-removal": refuseFirstPrivateRemoval,
     "refuse-live-private-removal": () => refuseFirstPrivateRemoval("run-"),
+    "crash-after-publication-record": crashAfterPublicationRecord,
     "force-recovery-copy-and-refuse-private-removal"() {
         forceCrossDeviceLink(process.env.IFTP_TEST_FINAL);
         refuseFirstPrivateRemoval();

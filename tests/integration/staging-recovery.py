@@ -149,8 +149,10 @@ def run_public_remount(root):
     slot.mkdir()
     notice = "A private PDF copy from an interrupted run could not be safely removed."
 
-    for changed_device in (False, True):
-        base = root / ("changed-device" if changed_device else "same-device")
+    for name in ("same-device", "changed-device", "crash-after-confirmation"):
+        changed_device = name != "same-device"
+        crash = name == "crash-after-confirmation"
+        base = root / name
         home, temp = base / "home", base / "temp"
         downloads = home / "Downloads"
         downloads.mkdir(parents=True)
@@ -163,12 +165,15 @@ def run_public_remount(root):
         def convert(name, initial=False):
             output = public if initial else base / f"{name}.pdf"
             flags = ["--require", FAULT] if initial else []
-            settings = dict(env, IFTP_TEST_FAULT="refuse-live-private-removal",
+            fault = "crash-after-publication-record" if crash else "refuse-live-private-removal"
+            settings = dict(env, IFTP_TEST_FAULT=fault, IFTP_TEST_FINAL=str(public),
                             IFTP_TEST_WITNESS=str(witness)) if initial else env
             result = subprocess.run([NODE, *flags, CLI, "convert", "--output", output, SOURCE],
                                     env=settings, capture_output=True, text=True, timeout=45)
             if initial:
                 assert witness.is_file(), result
+                if crash:
+                    assert result.returncode == -signal.SIGKILL, result
             else:
                 assert result.returncode == 0, result
                 assert "Recovered from an interrupted earlier run" not in result.stdout
@@ -178,7 +183,7 @@ def run_public_remount(root):
         def pending():
             record, = workspace.glob("*/retain")
             journal = json.loads(record.read_text())
-            assert not journal["staging"] and journal["published"]["path"] == str(public)
+            assert journal["published"]["path"] == str(public)
             private = record.parent / journal["file"]
             valid_pdf(private)
             return private, journal["published"]
@@ -191,6 +196,13 @@ def run_public_remount(root):
             assert public.read_bytes() == expected
             before, previous_uuid = public.stat(), volume_uuid(mount)
             assert published["volumeUUID"] == previous_uuid
+            marker, = workspace.glob("*/retain")
+            stage_records = json.loads(marker.read_text())["staging"]
+            assert bool(stage_records) == crash
+            if crash:
+                assert Path(witness.read_text()) == marker
+                stage, = stage_records
+                assert stage["volume"]["uuid"] == previous_uuid
 
         assert notice in convert("offline")
         assert pending()[0].read_bytes() == expected

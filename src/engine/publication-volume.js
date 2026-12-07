@@ -6,6 +6,16 @@ function readVolumeIdentity(mac, path) {
     return mac ? mac.request({ type: "volumeIdentity", path }) : null;
 }
 
+async function claimVolumeUUID(mac, directory) {
+    try { return (await readVolumeIdentity(mac, directory))?.uuid ?? null; }
+    catch (error) {
+        // The helper reports transport failures as ordinary errors.
+        // The exclusive claim can still be confirmed without remount evidence.
+        if (error?.constructor !== Error) { throw error; }
+        return null;
+    }
+}
+
 function publicationVolumeObservations(mac, observe) {
     async function publishedVolume(path, expected) {
         const generation = expected?.entryIdentity;
@@ -24,4 +34,4 @@ function publicationVolumeObservations(mac, observe) {
     return { publishedVolume, rebindPublicCopy };
 }
 
-module.exports = { publicationVolumeObservations, readVolumeIdentity };
+module.exports = { claimVolumeUUID, publicationVolumeObservations, readVolumeIdentity };
