@@ -69,7 +69,7 @@ const confirmedStates = Object.keys(DOCUMENT_OUTPUT);
 // Destination-specific constraints fix the required target kind.
 const target = record({ kind: {}, path });
 const planTarget = record({
-    ...target.properties, occupancy: { enum: Object.values(TARGET_OCCUPANCY) }, claimHint: { enum: Object.keys(CLAIM_HINTS) }
+    ...target.properties, occupancy: { enum: Object.values(TARGET_OCCUPANCY) }, claimHint: { enum: CLAIM_HINTS }
 }, ["kind", "path", "occupancy"]);
 
 const document = {
@@ -121,7 +121,7 @@ const beforeExecution = {
     not: has("elapsedMs")
 };
 const convertResult = {
-    ...record({ ...convertFields, elapsedMs: { ...count, description: "Monotonic milliseconds since conversion started, including setup, selection and review." } }, Object.keys(convertFields)),
+    ...record({ ...convertFields, elapsedMs: { ...count, description: "Monotonic milliseconds of conversion work, from start to receipt, excluding time spent waiting for the user." } }, Object.keys(convertFields)),
     anyOf: [properties(conversionDetails), beforeExecution],
     allOf: [
         complete({ documents: nonempty(properties({ state: value(DOCUMENT_OUTCOME.saved), issues: empty })) }),

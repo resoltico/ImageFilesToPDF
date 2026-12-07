@@ -81,7 +81,7 @@ test("OK on the summary after Details ends the run without revealing", () => {
 test("unsupported-content loader evidence appears in completion Details", () => {
     const app = scriptedApp(["Details", "Back", "OK"]);
     const rejected = [{ path: "/a/misnamed.png", code: "unsupported-content", stage: "inspection",
-        reason: "This file's content is not a supported still image; use JPEG, PNG, HEIC, TIFF, WebP or AVIF.", diagnostic: { loader: "gifload" } }];
+        reason: "This file's content is not a supported still image. Export it as JPEG, PNG, HEIC, TIFF, WebP or AVIF and try again.", diagnostic: { loader: "gifload" } }];
     loaded.showCompletion(app, runOutcome([], rejected));
     assert.match(app.seen[1].message, /loader: gifload/u);
     assert.doesNotMatch(app.seen[0].message, /gifload/u);

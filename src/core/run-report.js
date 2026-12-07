@@ -7,7 +7,7 @@ const { DEFAULT_LOCALE, message, renderDiagnostic, renderingLocale } = require("
 const { displayPath, visibleText } = require("./display-path.js");
 const { EFFECTIVE_SETTINGS, SETTINGS_SCHEMA, PDF_MODE } = require("./settings.js");
 const { modeFor } = require("./conversion-request.js");
-const { targetLine } = require("./plan-diagnostics.js");
+const { targetLine, destinationNotes } = require("./plan-diagnostics.js");
 
 function diagnosticText(entry, renderPath, locale) {
     const text = renderDiagnostic(entry, renderPath, locale);
@@ -114,7 +114,8 @@ function describePlan(plan, { tell, renderPath, locale }) {
     });
     return [tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,
         tell("planDestination"), `  ${EFFECTIVE_SETTINGS.mode.name} — ${modeFor(plan.destination)}`,
-        ...plan.documents.flatMap(({ target, sources }) => [targetLine(target, renderPath, locale), ...sources.map((source) => `  ${renderPath(source)}`)])
+        ...plan.documents.flatMap(({ target, sources }) => [targetLine(target, renderPath, locale), ...sources.map((source) => `  ${renderPath(source)}`)]),
+        ...destinationNotes(plan.documents, renderPath, locale)
     ].join("\n");
 }
 
@@ -134,10 +135,11 @@ function reportSections(result, viewOptions = {}) {
     const sections = summary ? conversionReport(summary, result, view) : planReport(result, view);
     if (requestOnly) { return sections.filter(({ text }) => text); }
     const recovered = result.diagnostics?.flatMap(({ kind, path, possibleCopy }) => {
-        if (kind === "workspace-journal-unreadable") { return [tell("workspaceJournalUnreadable")]; }
-        if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred")]; }
-        if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained")]; }
-        if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained")]; }
+        if (kind === "workspace-journal-unreadable") { return [tell("workspaceJournalUnreadable", { path })]; }
+        if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred", { path })]; }
+        if (kind === "interrupted-downloads-unavailable") { return [tell("interruptedDownloadsUnavailable", { path })]; }
+        if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained", { path })]; }
+        if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained", { path })]; }
         if (kind === "interrupted-save") { return [tell("interruptedSave", { path })]; }
         if (kind === "interrupted-entry-left") { return [tell("publicationEntryLeft", { path })]; }
         if (kind !== "interrupted-recovery") { return []; }

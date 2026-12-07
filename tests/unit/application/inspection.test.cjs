@@ -83,7 +83,7 @@ test("unavailable source facts are refusals with a separate diagnostic", async (
     const result = (await inspectSelection(sample.ports, sample.selection));
     assert.equal(result.images.length, 0);
     assert.equal(result.rejected[1].code, "unreadable");
-    assert.equal(result.rejected[1].reason, "This file cannot be read; check that it still exists and that you have access.");
+    assert.equal(result.rejected[1].reason, "This file cannot be read. Check that it still exists and that you have access, then try again.");
     assert.equal(result.rejected[1].path, "/source/0.png");
     assert.match(result.rejected[1].diagnostic.message, /private\/work/u);
     assert.doesNotMatch(result.rejected[1].reason, /private/u);

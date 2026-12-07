@@ -8,7 +8,7 @@ const { ACTIONS, message, renderDiagnostic } = require("../../core/messages.js")
 const { ISSUE } = require("../../core/outcomes.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
 const { displayPath } = require("../../core/display-path.js");
-const { targetLine } = require("../../core/plan-diagnostics.js");
+const { targetLine, destinationNotes } = require("../../core/plan-diagnostics.js");
 const { showDetails } = require("./details-dialog.js");
 const { appkitBridge } = require("./objc-bridge.js");
 
@@ -52,6 +52,10 @@ function chooseDestination(app, settings, draft,
     }
 }
 
+function formDetails(note, selection, ready) {
+    return ready ? note : [note, selection].filter(Boolean).join("\n\n");
+}
+
 function previewText(plan, selection, diagnostics, locale) {
     const metadata = message(plan.settings.imageMetadata === "strip" ? "previewStripMetadata" : "previewKeepMetadata", {}, displayPath, locale);
     return [
@@ -59,6 +63,7 @@ function previewText(plan, selection, diagnostics, locale) {
         diagnostics?.map((issue) => renderDiagnostic(issue, displayPath, locale)).filter(Boolean).join("\n\n"),
         ...plan.documents.map(({ target, sources }) => [target.kind === "exact-file" && target.occupancy === "occupied" ? "" : targetLine(target, displayPath, locale),
             ...sources.map(displayPath)].filter(Boolean).join("\n")),
+        ...destinationNotes(plan.documents, displayPath, locale),
         describeOmissions(selection ?? {}, displayPath, locale)
     ].filter(Boolean).join("\n\n");
 }
@@ -78,4 +83,4 @@ function confirmPreview(app, plan, issues, { selection, diagnostics, locale } = 
     throw new UserCanceled();
 }
 
-module.exports = { chooseDestination, confirmPreview, previewText, previewIssues };
+module.exports = { chooseDestination, confirmPreview, formDetails, previewText, previewIssues };

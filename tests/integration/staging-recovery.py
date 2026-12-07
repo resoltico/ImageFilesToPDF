@@ -13,7 +13,7 @@ CLI = Path(os.environ.get("IFTP_TEST_CLI", ROOT / "dist/Image-Files-to-PDF.cjs")
 NODE = subprocess.check_output(["node", "-p", "process.execPath"], text=True, timeout=15).strip()
 FAULT = ROOT / "tests/native/faults/preload.cjs"
 SOURCE = ROOT / "tests/integration/fixtures/source-structure/baseline.jpg"
-NOTICE = "Staging entries from an interrupted run could not be safely removed."
+NOTICE = "Files from an interrupted run remain at "
 
 
 def hdi(*args):
@@ -149,7 +149,7 @@ def run_public_remount(root):
     mount, slot = root / "mount", root / "occupied-device-slot"
     mount.mkdir()
     slot.mkdir()
-    notice = "A private PDF copy from an interrupted run could not be safely removed."
+    notice = "An interrupted PDF remains at "
 
     for name in ("same-device", "changed-device", "crash-after-confirmation"):
         changed_device = name != "same-device"

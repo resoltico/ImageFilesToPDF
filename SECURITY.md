@@ -120,8 +120,10 @@ The engine retains private files when it cannot confirm that a writer settled.
 A request stopped before dispatch has no writer. A later conversion can
 exclusively adopt a dead workspace, validate the PDF again, and recover it to
 Downloads. The recovery record holds the intended public name and records the
-identity of staging directories and completed staging files. Recovery removes
-an occupied staging-file entry only when its recorded identity matches. It
+identity of staging directories and completed staging files. If Downloads is
+unavailable, recovery keeps the verified PDF, reports its
+location, and retries when a later conversion runs after Downloads returns.
+Recovery removes an occupied staging-file entry only when its recorded identity matches. It
 preserves the occupant and reports pending cleanup when ownership is unverified.
 Recovery can proceed when staging ownership or removal cannot be confirmed.
 It removes each settled staging entry from the journal and keeps the journal

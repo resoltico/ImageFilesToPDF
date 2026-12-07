@@ -24,9 +24,12 @@ test("a read-only plan queries a publication hint once per target folder", async
     assert.equal(plan.state, "complete");
     assert.deepEqual(inspected, ["/output/"]);
     assert.deepEqual(plan.plan.documents.map(({ target }) => target.claimHint), ["exclusive-create-expected", "exclusive-create-expected"]);
-    assert.match(reportSections(plan, { operation: "plan" })[0].text, /An exclusive-create save is expected on this volume/u);
+    const [{ text }] = reportSections(plan, { operation: "plan" });
+    assert.match(text, /On \/output\/, the PDF can be seen while it is being written\./u);
+    assert.equal(text.match(/If saving fails/gu)?.length, 1);
     hint = "unknown";
-    assert.match(reportSections(await invoke(), { operation: "plan" })[0].text, /The available claim strategy will be checked/u);
+    const [{ text: unknown }] = reportSections(await invoke(), { operation: "plan" });
+    assert.doesNotMatch(unknown, /claim strategy|while it is being written/iu);
     assert.ok(!app.events.some(([event]) => event === "createWorkspace"));
 });
 

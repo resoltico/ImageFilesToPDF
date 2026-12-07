@@ -35,7 +35,7 @@ function recoveryFacts(file) {
         const problem = nativePathProblem(error);
         if (problem === PATH_PROBLEM.missing) { return null; }
         if (!problem) { throw error; }
-        throw new OperationError(message("interruptedValidationDeferred"), {
+        throw new OperationError(message("interruptedValidationDeferred", { path: file }), {
             cause: error, diagnostic: { path: file, code: error.code, message: error.message }
         });
     }

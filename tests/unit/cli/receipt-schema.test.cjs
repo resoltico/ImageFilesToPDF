@@ -34,7 +34,7 @@ test("machine schema validates an actual result and rejects missing or contradic
     }
     assert.equal(receipt.elapsedMs, 50);
     const [, conversion] = JSON.parse(schemaText("result")).oneOf;
-    assert.equal(conversion.properties.elapsedMs.description, "Monotonic milliseconds since conversion started, including setup, selection and review.");
+    assert.equal(conversion.properties.elapsedMs.description, "Monotonic milliseconds of conversion work, from start to receipt, excluding time spent waiting for the user.");
     for (const elapsedMs of [-1, "50", 1.5]) { assert.throws(() => assertReceipt({ ...receipt, elapsedMs })); }
     for (const change of [
         (record) => { delete record.output; },
@@ -61,8 +61,12 @@ test("plans declare an advisory claim strategy and validate filesystem diagnoses
     const issue = { code: "publication", stage: "publication", params: { filesystem: "read-only" }, message: "Read-only volume." };
     const receipt = { ...ENVELOPE, state: "incomplete", operation: "plan", plan, issues: [issue] };
     assertReceipt(receipt);
-    assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "fake" } }] }));
     const [document] = plan.documents;
+    assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
+        target: { ...document.target, claimHint: "unknown" } }] } });
+    assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "fake" } }] }));
+    assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
+        target: { ...document.target, claimHint: "" } }] } }));
     assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
         target: { ...document.target, claimHint: "guaranteed" } }] } }));
 });

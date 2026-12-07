@@ -48,10 +48,10 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
         { staging: [{ ...staging, volume: { uuid: "volume" } }] }, { staging: [{ ...staging, volume: { uuid: "", root: true } }] }
     ]) {
         fs.writeFileSync(file, JSON.stringify(change === null ? change : { ...valid, ...change }));
-        assert.throws(() => readJournal(directory), /recovery record.*could not be read/u);
+        assert.throws(() => readJournal(directory), /Files from an earlier run at .* could not be checked/u);
     }
     fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
-    assert.throws(() => readJournal(directory), /recovery record/u);
+    assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
     fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
     assert.deepEqual(readJournal(directory).published, published);
     const saved = { ...valid,
@@ -61,10 +61,10 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));
-    assert.throws(() => readJournal(directory), /recovery record/u);
+    assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
     fs.unlinkSync(file);
     fs.mkdirSync(file);
-    assert.throws(() => readJournal(directory), /recovery record/u);
+    assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
 });
 
 test("recovery records never accept a linked marker and a failed replacement leaves their bytes intact", (context) => {
@@ -74,10 +74,10 @@ test("recovery records never accept a linked marker and a failed replacement lea
     const alias = path.join(directory, "alias");
     const valid = fixture(directory);
     assert.throws(() => updateJournal(undefined, () => valid), /ownership/u);
-    assert.throws(() => updateJournal(directory, () => valid), /recovery record/u);
+    assert.throws(() => updateJournal(directory, () => valid), /Files from an earlier run at /u);
     writeNew(file, JSON.stringify(valid));
     fs.linkSync(file, alias);
-    assert.throws(() => readJournal(directory), /recovery record/u);
+    assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
     fs.unlinkSync(alias);
 
     const { renameSync } = fs;
@@ -135,7 +135,7 @@ test("private recovery lookup distinguishes absence, operational failure and an 
         return lstatSync(file, ...args);
     });
     assert.throws(() => publication.recoveryFacts(candidate), (error) => {
-        assert.equal(error.message, "An interrupted PDF could not be verified and remains in private storage.");
+        assert.equal(error.message, `An interrupted PDF at ${candidate} could not be checked. Run a conversion after the file is accessible to retry recovery.`);
         assert.deepEqual(error.diagnostic, { path: candidate, code: "EIO", message: fault.message });
         return true;
     });
@@ -293,5 +293,5 @@ test("journals retain valid copy facts without a birth time and refuse malformed
     fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
     assert.deepEqual(readJournal(directory).published, published);
     fs.writeFileSync(file, "{");
-    assert.throws(() => readJournal(directory), /recovery record.*could not be read/u);
+    assert.throws(() => readJournal(directory), /Files from an earlier run at .* could not be checked/u);
 });

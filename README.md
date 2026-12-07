@@ -105,7 +105,9 @@ installing and removing the action.
    filenames, estimated names in a selected directory, and automatic names
    that conversion can number. It also shows observed occupancy. A confirmed
    exact-name conflict requires correction. Conversion checks the final names
-   again.
+   again. Preview groups saving notes by destination folder. The completion
+   time counts conversion work and excludes time spent choosing settings or
+   reviewing the preview.
 5. Progress shows how many images have been captured and checked, the current image during preparation, and the PDF phase during
    writing, validation and saving. **Stop** interrupts a running native command
    and keeps every PDF already saved.
@@ -216,6 +218,8 @@ stem if needed to fit. If Downloads is unavailable, the
 verified PDF can stay in the private workspace. Stop discards unsaved work and
 keeps confirmed saves. An unconfirmed save can keep a private copy for recovery.
 Completion shows the recovery location or explains what could not be confirmed.
+If Downloads is unavailable, completion names the waiting PDF and tells you
+how to retry after Downloads returns.
 On the next conversion, a complete PDF found at the original destination counts
 as saved. The app removes a partial PDF it can verify and recovers the finished
 PDF to Downloads. It reports any files left in place. If the

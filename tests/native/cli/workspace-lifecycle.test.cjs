@@ -68,7 +68,7 @@ async function raceAdoption({ root, downloads, start }) {
 }
 
 function verifyRetainedStage({ root, downloads, workspaces, run }, stage, result) {
-    const retained = /Staging entries from an interrupted run could not be safely removed\./u;
+    const retained = /Files from an interrupted run remain at /u;
     assert.match(result.stdout, retained);
     assert.deepEqual(fs.readdirSync(stage), []);
     const replay = run(["--output", path.join(root, "later.pdf"), image]);
@@ -179,7 +179,7 @@ test("unreadable old staging allows recovery and a new PDF with native detail in
     const result = run(["--output", path.join(root, "new.pdf"), image], fault);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /Recovered from an interrupted earlier run/u);
-    assert.match(result.stdout, /Staging entries from an interrupted run could not be safely removed/u);
+    assert.match(result.stdout, /Files from an interrupted run remain at/u);
     assert.doesNotMatch(result.stdout + result.stderr, /Injected old staging lookup I\/O error/u);
     assert.equal(fs.readFileSync(witness, "utf8"), stage);
     const request = path.join(root, "later.json");
@@ -236,7 +236,7 @@ for (const [description, contents, expectedError] of [
             const output = path.join(root, `new-${attempt}.pdf`);
             const result = run(["--output", output, image], options);
             assert.equal(result.status, 0, result.stdout + result.stderr);
-            assert.match(result.stdout, /Staging entries from an interrupted run could not be safely removed/u);
+            assert.match(result.stdout, /Files from an interrupted run remain at/u);
             assert.doesNotMatch(result.stdout, /Recovered from an interrupted earlier run|could not be verified and remains in private storage/u);
             assert.deepEqual(fs.readdirSync(downloads), []);
             assert.deepEqual(fs.readdirSync(stage), []);
@@ -257,7 +257,7 @@ test("missing private PDF leaves only the pending stage, then retires its journa
     fs.unlinkSync(path.join(workspaces, abandoned, "staged-0.pdf"));
     const first = run(["--output", path.join(root, "first-new.pdf"), image]);
     assert.equal(first.status, 0, first.stdout + first.stderr);
-    assert.match(first.stdout, /Staging entries from an interrupted run could not be safely removed/u);
+    assert.match(first.stdout, /Files from an interrupted run remain at/u);
     assert.doesNotMatch(first.stdout, /could not be verified and remains in private storage/u);
     const [adopted] = fs.readdirSync(workspaces);
     assert.deepEqual(fs.readdirSync(path.join(workspaces, adopted)).sort(), ["owner.json", "retain"]);
@@ -280,7 +280,7 @@ function verifyMachineLookupFailure({ root, run, fault, raw, witness }) {
     assert.equal(receipt.documents[0].state, "saved");
     const deferred = receipt.diagnostics.find(({ kind }) => kind === "interrupted-validation-deferred");
     const [issue] = deferred.issues;
-    assert.equal(issue.message, "An interrupted PDF could not be verified and remains in private storage.");
+    assert.equal(issue.message, `An interrupted PDF at ${deferred.path} could not be checked. Run a conversion after the file is accessible to retry recovery.`);
     assert.equal(issue.diagnostic.code, "EIO");
     assert.equal(issue.diagnostic.message, raw);
     assert.equal(issue.diagnostic.path, fs.readFileSync(witness, "utf8"));
@@ -294,7 +294,7 @@ test("an operational private PDF lookup leaves new conversions independent and r
     const raw = "Injected private candidate lookup I/O error.";
     const first = run(["--output", path.join(root, "first-new.pdf"), image], fault);
     assert.equal(first.status, 0, first.stdout + first.stderr);
-    assert.match(first.stdout, /An interrupted PDF could not be verified and remains in private storage/u);
+    assert.match(first.stdout, /An interrupted PDF at .* could not be checked/u);
     assert.equal((first.stdout + first.stderr).includes(raw), false);
     const firstCandidate = fs.readFileSync(witness, "utf8");
     execFileSync("qpdf", ["--check", firstCandidate], { stdio: "pipe" });
@@ -321,7 +321,7 @@ test("operational validation failure retains a valid private candidate for a lat
         variables: { ...options.variables, IFTP_VALIDATION_REFUSED: "yes" }
     });
     assert.equal(deferred.status, 0, deferred.stdout + deferred.stderr);
-    assert.match(deferred.stdout, /An interrupted PDF could not be verified and remains in private storage/u);
+    assert.match(deferred.stdout, /An interrupted PDF at .* could not be checked/u);
     assert.doesNotMatch(deferred.stdout + deferred.stderr, /input\/output error/u);
     const [recorded] = fs.readdirSync(workspaces);
     execFileSync("qpdf", ["--check", path.join(workspaces, recorded, "staged-0.pdf")], { stdio: "pipe" });

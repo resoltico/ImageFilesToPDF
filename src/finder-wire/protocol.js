@@ -108,7 +108,7 @@ function progressDetail(value) {
 const target = (value) => fields(value, { required: { path,
     kind: targetKind,
     occupancy: (occupancy) => Object.values(TARGET_OCCUPANCY).includes(occupancy)
-}, optional: { claimHint: (hint) => Object.keys(CLAIM_HINTS).includes(hint) } });
+}, optional: { claimHint: (hint) => CLAIM_HINTS.includes(hint) } });
 const plan = (description) => fields(description, {
     required: { settings: effectiveSettings, destination: (value) => validDestination(value),
         documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: paths, target } })) }

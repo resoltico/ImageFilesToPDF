@@ -56,7 +56,7 @@ WALKED="$WORK/album/Images 2026-09-07 at 01.01.01.pdf"
 assert_valid_pdf "$WALKED"
 test "$(pages "$WALKED")" = 2 ||
     fail "the walk took $(pages "$WALKED") pages: hidden, notes or locked leaked in"
-grep -q '"reason":"This item cannot be read (permission denied).","code":"unreadable","stage":"selection"' <<<"$RECEIPT" ||
+grep -q '"reason":"This item cannot be read (permission denied). Allow access to it and try again.","code":"unreadable","stage":"selection"' <<<"$RECEIPT" ||
     fail "the unreadable subfolder was passed over silently: $RECEIPT"
 grep -q '"name":"locked"' <<<"$RECEIPT" ||
     fail "the report did not say which folder was closed: $RECEIPT"

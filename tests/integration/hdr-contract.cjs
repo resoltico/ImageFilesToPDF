@@ -58,7 +58,7 @@ for (const mode of ["combined", "separate"]) {
     const unsupported = convert(mode, "unmapped.png", 1);
     assert.equal(unsupported.rejected[0].code, "unsupported-content");
     assert.equal(unsupported.rejected[0].diagnostic, undefined);
-    assert.equal(unsupported.rejected[0].reason, "This file's content is not a supported still image; use JPEG, PNG, HEIC, TIFF, WebP or AVIF.");
+    assert.equal(unsupported.rejected[0].reason, "This file's content is not a supported still image. Export it as JPEG, PNG, HEIC, TIFF, WebP or AVIF and try again.");
     const damaged = convert(mode, "damaged.jpg", 1);
     assert.equal(damaged.rejected[0].code, "damaged");
     assert.equal(damaged.documents.length, 0);

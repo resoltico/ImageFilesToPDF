@@ -45,9 +45,12 @@ Commit both generated bundles and checksums alongside source changes that affect
 ## Source and ownership boundaries
 
 - `src/core/` declares portable settings, source and output rules, outcome
-  kinds, wording, previews and progress phases.
+  kinds, wording, previews and progress phases. Plan diagnostics group
+  destination notes for both CLI and Finder.
 - `src/application/` owns admission, planning, consent and finalization through one
   workflow. It sequences conversion, publication and recovery through ports.
+  Its monotonic clock excludes the intervals spent awaiting review, settings
+  and preview answers.
 - `src/backend/` implements conversion operations and owns tool arguments, batch
   mechanics and vips and pdfcpu response parsing.
 - `src/engine/` provides Node filesystem, process, platform and workspace ports.

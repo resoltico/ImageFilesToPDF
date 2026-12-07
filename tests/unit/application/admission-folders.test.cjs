@@ -130,7 +130,7 @@ test("a subfolder that could not be read is named, not passed over", async () =>
     assert.deepEqual(rejected, [{
         path: "/Trip/Locked",
         name: "Locked",
-        reason: "This item cannot be read (permission denied).", messageId: "sourcePermissionDenied", messageParams: { formats: "JPEG, PNG, HEIC, TIFF, WebP or AVIF", name: "Locked" }, code: "unreadable", stage: "selection"
+        reason: "This item cannot be read (permission denied). Allow access to it and try again.", messageId: "sourcePermissionDenied", messageParams: { formats: "JPEG, PNG, HEIC, TIFF, WebP or AVIF", name: "Locked" }, code: "unreadable", stage: "selection"
     }]);
 });
 

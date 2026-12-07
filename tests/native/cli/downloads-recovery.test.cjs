@@ -61,7 +61,7 @@ test("adoption retains only unresolved Downloads staging, then clears it without
     const retry = path.join(root, "retry.pdf");
     const later = run(["--output", retry, image]);
     assert.equal(later.status, 0, later.stdout + later.stderr);
-    assert.doesNotMatch(later.stdout, /Recovered from an interrupted earlier run|Staging entries from an interrupted run/u);
+    assert.doesNotMatch(later.stdout, /Recovered from an interrupted earlier run|Files from an interrupted run remain at /u);
     execFileSync("qpdf", ["--check", retry], { stdio: "pipe" });
     assert.equal(fs.existsSync(pending), false);
     assert.deepEqual(fs.readdirSync(downloads), ["first.pdf"]);
@@ -106,8 +106,8 @@ function recoverFirstWithDeferredSecond(area) {
     const recovered = path.join(downloads, "first.pdf");
     const first = convertDuringAdoption(area, "fresh", { fault: "defer-second-and-fail-downloads-stage", final: recovered });
     assert.match(first.stdout, /Recovered from an interrupted earlier run/u);
-    assert.match(first.stdout, /Staging entries from an interrupted run could not be safely removed/u);
-    assert.match(first.stdout, /An interrupted PDF could not be verified and remains in private storage/u);
+    assert.match(first.stdout, /Files from an interrupted run remain at/u);
+    assert.match(first.stdout, /An interrupted PDF at .* could not be checked/u);
     assert.doesNotMatch(first.stdout + first.stderr, /Forced staging cleanup failure/u);
     verifyPdf(recovered);
     const pending = fs.readFileSync(witness, "utf8");
@@ -149,7 +149,7 @@ for (const failRemoval of [false, true]) {
     });
 }
 
-const privateCleanupNotice = /A private PDF copy from an interrupted run could not be safely removed/u;
+const privateCleanupNotice = /An interrupted PDF remains at/u;
 
 function recoverWithPrivateNameBlocked(area, copied = false) {
     const { downloads, workspaces, witness } = area;
