@@ -30,7 +30,7 @@ async function fixture(context) {
     fs.writeFileSync(ownerFile, JSON.stringify({ ...owner, started: "ended-start" }));
     const root = path.dirname(directory).replaceAll("\\", "/");
     function retain() {
-        const journal = { version: 5, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
+        const journal = { version: 6, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
         fs.writeFileSync(`${directory}/retain`, JSON.stringify(journal));
         return journal;
     }
@@ -172,17 +172,17 @@ test("adoption retires a settled candidate only after its current journal has no
     const { store, root, retain, observeWith } = await fixture(context);
     const initial = retain();
     const area = { directory: `${root}/.ImageFilesToPDF-${randomUUID()}`, parentIdentity: "1:2:3", owned: "1:4:5", volume: null };
-    const original = { identity: "1:2", size: 3, version: "9000" };
+    const original = { identity: "1:2", size: 3, version: "9000", entryIdentity: "1:2:1200" };
     await store.reclaim((unusedDirectory, journal) => {
         assert.deepEqual(journal.staging, []);
-        store.rememberPublished(initial.intended, original);
+        store.rememberPublished(initial.intended, original, true);
         store.rememberStaging(area);
         return { release: true, diagnostics: [] };
     });
     assert.equal(fs.readdirSync(root).length, 1);
     observeWith(() => "next-owner-start");
     await store.reclaim((unusedDirectory, journal) => {
-        assert.deepEqual(journal.published, { path: initial.intended, original });
+        assert.deepEqual(journal.published, { path: initial.intended, original, hardLink: true });
         assert.deepEqual(journal.staging, [area]);
         store.forgetStaging(area);
         return { release: true, diagnostics: [] };

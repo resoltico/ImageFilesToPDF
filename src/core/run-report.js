@@ -136,6 +136,7 @@ function reportSections(result, viewOptions = {}) {
     const recovered = result.diagnostics?.flatMap(({ kind, path, possibleCopy }) => {
         if (kind === "workspace-journal-unreadable") { return [tell("workspaceJournalUnreadable")]; }
         if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred")]; }
+        if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained")]; }
         if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained")]; }
         if (kind !== "interrupted-recovery") { return []; }
         return [[tell("interruptedRecovery", { path }), possibleCopy ? tell("interruptedPossibleCopy", { path: possibleCopy }) : ""].filter(Boolean).join("\n")];

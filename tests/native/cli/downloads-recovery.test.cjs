@@ -147,3 +147,97 @@ for (const failRemoval of [false, true]) {
         assert.deepEqual(fs.readdirSync(workspaces), []);
     });
 }
+
+const privateCleanupNotice = /A private PDF copy from an interrupted run could not be safely removed/u;
+
+function recoverWithPrivateNameBlocked(area) {
+    const { downloads, workspaces, witness } = area;
+    abandonedStage(area);
+    const first = convertDuringAdoption(area, "recover", { fault: "refuse-first-private-removal" });
+    assert.match(first.stdout, /Recovered from an interrupted earlier run/u);
+    assert.match(first.stdout, privateCleanupNotice);
+    assert.doesNotMatch(first.stdout + first.stderr, /Forced first private PDF cleanup failure/u);
+    const privateFile = fs.readFileSync(witness, "utf8");
+    const published = path.join(downloads, "first.pdf");
+    verifyPdf(published);
+    const record = JSON.parse(fs.readFileSync(path.join(readAdopted(workspaces).directory, "retain"), "utf8"));
+    assert.equal(record.published.path, published);
+    assert.equal(record.published.hardLink, true);
+    assert.equal(fs.statSync(privateFile, { bigint: true }).ino, fs.statSync(published, { bigint: true }).ino);
+    return { privateFile, published };
+}
+
+function editPublishedLink({ privateFile, published }) {
+    const before = fs.statSync(privateFile, { bigint: true });
+    fs.appendFileSync(published, "\n% Audit edit to the published PDF\n");
+    verifyPdf(published);
+    const current = fs.statSync(privateFile, { bigint: true });
+    assert.equal(current.ino, before.ino);
+    assert.equal(current.ino, fs.statSync(published, { bigint: true }).ino);
+    assert.ok(current.size > before.size);
+}
+
+function verifySettledHardLink(area, published, name) {
+    const expected = fs.readFileSync(published);
+    const retry = convertDuringAdoption(area, name);
+    assert.doesNotMatch(retry.stdout, /Recovered from an interrupted earlier run/u);
+    assert.doesNotMatch(retry.stdout, privateCleanupNotice);
+    assert.deepEqual(fs.readdirSync(area.workspaces), []);
+    assert.deepEqual(fs.readdirSync(area.downloads), ["first.pdf"]);
+    assert.deepEqual(fs.readFileSync(published), expected);
+    verifyPdf(published);
+}
+
+for (const edited of [false, true]) {
+    test(`recovery removes the private hard-link name after ${edited ? "a public edit" : "an unchanged publication"}`, { skip: !POSIX }, (context) => {
+        const area = fixture(context);
+        const names = recoverWithPrivateNameBlocked(area);
+        if (edited) { editPublishedLink(names); }
+        verifySettledHardLink(area, names.published, "retry");
+    });
+}
+
+for (const replacePrivate of [false, true]) {
+    test(`recovery defers an edited hard link when ${replacePrivate ? "the private name is replaced" : "the public name is unavailable"}`, { skip: !POSIX }, (context) => {
+        const area = fixture(context);
+        const names = recoverWithPrivateNameBlocked(area);
+        editPublishedLink(names);
+        const unavailable = replacePrivate ? names.privateFile : names.published;
+        const held = path.join(area.root, "held-original.pdf");
+        fs.renameSync(unavailable, held);
+        if (replacePrivate) { fs.writeFileSync(unavailable, "Unrelated private occupant."); }
+        const retry = convertDuringAdoption(area, "deferred");
+        assert.match(retry.stdout, privateCleanupNotice);
+        assert.doesNotMatch(retry.stdout, /Recovered from an interrupted earlier run/u);
+        const adopted = readAdopted(area.workspaces);
+        const deferredPrivate = path.join(adopted.directory, "staged-0.pdf");
+        assert.ok(adopted.entries.includes("retain"));
+        if (replacePrivate) {
+            assert.equal(fs.readFileSync(deferredPrivate, "utf8"), "Unrelated private occupant.");
+            fs.unlinkSync(deferredPrivate);
+            fs.renameSync(held, deferredPrivate);
+        } else {
+            verifyPdf(deferredPrivate);
+            fs.renameSync(held, names.published);
+        }
+        verifySettledHardLink(area, names.published, "settled");
+    });
+}
+
+test("machine recovery keeps the native private removal failure in diagnostics", { skip: !POSIX }, (context) => {
+    const area = fixture(context);
+    const { root, run, workspaces } = area;
+    recoverWithPrivateNameBlocked(area);
+    const request = path.join(root, "repeat.json");
+    fs.writeFileSync(request, JSON.stringify({
+        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [image],
+        destination: { kind: "file", path: path.join(root, "machine.pdf") }
+    }));
+    const retry = run(["convert", "--request", request], { operation: "machine", fault: "refuse-first-private-removal" });
+    assert.equal(retry.status, 0, retry.stdout + retry.stderr);
+    const receipt = parseReceipt(retry.stdout);
+    const cleanup = receipt.diagnostics.find(({ code }) => code === "cleanup");
+    assert.equal(cleanup?.diagnostic.message, "Forced first private PDF cleanup failure.");
+    assert.ok(receipt.diagnostics.some(({ kind }) => kind === "interrupted-private-copy-retained"));
+    assert.ok(readAdopted(workspaces).entries.includes("retain"));
+});

@@ -228,6 +228,7 @@ const FAULTS = {
     "refuse-old-stage-inspection": refuseOldStageInspection,
     "refuse-private-candidate-lookup": () => refusePrivateCandidateLookup("staged-0.pdf", process.env.IFTP_TEST_WITNESS),
     "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
+    "refuse-first-private-removal": refuseFirstPrivateRemoval,
     "defer-second-and-fail-downloads-stage"() {
         refusePrivateCandidateLookup("staged-1.pdf");
         failStagingCleanup();

@@ -390,7 +390,9 @@ conversions and verify that each retained PDF has its own record. A scoped Downl
 checks that the new stage stays recorded until cleanup succeeds, including
 after the already-cleaned destination goes offline. A paired test leaves
 another PDF deferred, checks the pending staging notice, and verifies cleanup
-of the recovered candidate after a private-file removal failure. Native tests
+of the recovered candidate after a private-file removal failure. Hard-link
+controls cover edited and unchanged public bytes, a replacement private entry,
+and an unavailable public name. Native tests
 verify recovery after a late exact-file collision with free and occupied
 at-limit Downloads names, including a multibyte boundary. The engine keeps
 verified private work when Downloads is absent.

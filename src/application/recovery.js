@@ -12,6 +12,8 @@ const { validateObservedPdf } = require("./staging.js");
 const { INVALID_PDF } = require("../core/pdf-validation.js");
 const { retentionMarker } = require("../core/workspaces.js");
 
+const privateCopyPending = Object.freeze({ kind: "interrupted-private-copy-retained" });
+
 // Remove the private staging copy and its directory after a settled claim.
 function clearAway(operations, outcome) {
     return outcome.staging ? operations.closeStaging(outcome.staging) : [];
@@ -31,7 +33,7 @@ function recoveredDownloads({ job, paths, claimed, facts, area }, retainJournal)
     let release = false;
     try {
         verifyOriginalForCleanup(job, paths, { original: facts, claimedIdentity: claimed.identity, claimedSize: claimed.size });
-        job.storage.rememberPublished(paths.final, facts);
+        job.storage.rememberPublished(paths.final, facts, facts.identity === claimed.identity);
         if (area) { issues.push(...job.operations.closeStaging(area)); }
         if (issues.length === 0) {
             const removed = job.operations.removeFile(paths.staged);
@@ -106,18 +108,30 @@ function discardCandidate(job, staged, diagnostics) {
     return { release: true, diagnostics };
 }
 
-function cleanupPublishedOriginal(job, staged, expected, diagnostics) {
+function isConfirmedHardLink(publication, observed, { original, path, hardLink }) {
+    return hardLink && Boolean(original.entryIdentity) && observed.entryIdentity === original.entryIdentity &&
+        publication.recoveryFacts(path)?.entryIdentity === original.entryIdentity;
+}
+
+function cleanupPublishedOriginal(job, staged, published, diagnostics) {
+    const expected = published.original;
     try {
         const observed = job.publication.recoveryFacts(staged);
         if (observed === null) { return { release: true, diagnostics }; }
-        if (matchesArtifact(observed, expected)) { return discardCandidate(job, staged, diagnostics); }
+        const unchanged = matchesArtifact(observed, expected) &&
+            (!expected.entryIdentity || observed.entryIdentity === expected.entryIdentity);
+        if (unchanged || isConfirmedHardLink(job.publication, observed, published)) {
+            const result = discardCandidate(job, staged, diagnostics);
+            if (!result.release) { result.diagnostics.push(privateCopyPending); }
+            return result;
+        }
         throw new OperationError(message("publicationOriginalRetained"), { diagnostic: { expected, observed } });
     } catch (error) {
         if (!(error instanceof OperationError) || isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
         const issue = issueMessage(ISSUE.cleanup, "cleanup", "publicationOriginalRetained");
         return { release: false, diagnostics: [...diagnostics, {
             ...issue, diagnostic: { ...error.diagnostic, path: staged }
-        }] };
+        }, privateCopyPending] };
     }
 }
 
@@ -131,7 +145,7 @@ async function recoverInterrupted(job, workspace, journal) {
     const cleanup = await recoverStagingEntries(job.operations, journal.staging);
     const diagnostics = cleanup.length > 0 ? [{ kind: "interrupted-staging-retained", issues: cleanup }] : [];
     const staged = `${workspace}/${journal.file}`;
-    if (journal.published) { return cleanupPublishedOriginal(job, staged, journal.published.original, diagnostics); }
+    if (journal.published) { return cleanupPublishedOriginal(job, staged, journal.published, diagnostics); }
     if (journal.discarded) { return discardCandidate(job, staged, diagnostics); }
     const { kind, diagnostic: deferred, verified } = await inspectInterrupted(job, staged, journal.pages);
     if (kind === "absent") { return { release: true, diagnostics }; }
@@ -150,7 +164,7 @@ async function recoverInterrupted(job, workspace, journal) {
     const possibleCopy = journal.claim ?? journal.recoveryClaim;
     const diagnostic = { kind: "interrupted-recovery", path: recovery.path,
         ...(possibleCopy ? { possibleCopy } : {}) };
-    return { release: recovery.release, diagnostics: [diagnostic, ...diagnostics] };
+    return { release: recovery.release, diagnostics: [diagnostic, ...diagnostics, ...(recovery.release ? [] : [privateCopyPending])] };
 }
 
 module.exports = { keep, recoverInterrupted };

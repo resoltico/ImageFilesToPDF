@@ -7,6 +7,7 @@ const RECOVERY_MESSAGES = Object.freeze({
     pdfStructureInvalid: "The private PDF has invalid structure.",
     interruptedValidationDeferred: "An interrupted PDF could not be verified and remains in private storage.",
     stagingCleanupFailed: "A staging entry could not be safely removed.",
+    interruptedPrivateCopyRetained: "A private PDF copy from an interrupted run could not be safely removed.",
     interruptedStagingRetained: "Staging entries from an interrupted run could not be safely removed.",
     interruptedPossibleCopy: "An earlier publication may also have left a copy at {path}.",
     workspaceJournalUnreadable: "An interrupted workspace has a recovery record that could not be read."

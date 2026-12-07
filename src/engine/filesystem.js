@@ -16,8 +16,9 @@ const { readFileBlock } = require("./file-copy.js");
 const { isFileIOError } = require("./file-handles.js");
 const { changedSource, fileFacts, copyExclusive, withVerifiedFile, privateFacts } = require("./file-access.js");
 
-const { BIGINT, checkedPath, identity, sameFile } = require("./path-observation.js");
+const { BIGINT, checkedPath, entryIdentity, identity, sameFile } = require("./path-observation.js");
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const UNKNOWN_BIRTH_TIME = 0n;
 const UNKNOWN_FILE = Object.freeze({ identity: "", size: -1 });
 
 function observationProblem(error) {
@@ -348,6 +349,8 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
 function pdfFacts(file) {
     const stats = fs.lstatSync(file, BIGINT);
     const size = Number(stats.size);
-    return stats.isFile() && Number.isSafeInteger(size) ? { identity: identity(stats), size, version: String(stats.mtimeNs) } : UNKNOWN_FILE;
+    if (!stats.isFile() || !Number.isSafeInteger(size)) { return UNKNOWN_FILE; }
+    return { identity: identity(stats), size, version: String(stats.mtimeNs),
+        entryIdentity: stats.birthtimeNs === UNKNOWN_BIRTH_TIME ? null : entryIdentity(stats) || null };
 }
 module.exports = { localFilesystem, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };

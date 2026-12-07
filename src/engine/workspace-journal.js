@@ -26,8 +26,10 @@ function validStaging(value) {
 }
 
 function validPublished(value) {
-    return absolute(value?.path) && typeof value.original?.identity === "string" && value.original.identity.length > 0 &&
-        Number.isSafeInteger(value.original.size) && value.original.size > 0 && typeof value.original.version === "string";
+    return absolute(value?.path) && typeof value.hardLink === "boolean" &&
+        typeof value.original?.identity === "string" && value.original.identity.length > 0 &&
+        Number.isSafeInteger(value.original.size) && value.original.size > 0 && typeof value.original.version === "string" &&
+        (value.original.entryIdentity === null || validIdentity(value.original.entryIdentity));
 }
 
 function parseJournal(text) {

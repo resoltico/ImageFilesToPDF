@@ -44,7 +44,7 @@ function verifyOriginalForCleanup(job, paths, outcome) {
 
 function settleSaved(job, paths, outcome) {
     verifyOriginalForCleanup(job, paths, outcome);
-    job.storage.rememberPublished(paths.final, outcome.original);
+    job.storage.rememberPublished(paths.final, outcome.original, outcome.original.identity === outcome.claimedIdentity);
     const cleanup = outcome.staging ? job.operations.closeStaging(outcome.staging) : [];
     job.cleanupIssues.push(...cleanup);
     if (cleanup.length === 0 && removeOwned(job, paths.staged)) {

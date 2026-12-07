@@ -121,7 +121,10 @@ It removes each settled staging entry from the journal and keeps the journal
 while cleanup is pending, including for stages created to recover to Downloads. The engine
 preserves those entries and records confirmed recovery with the identity of its
 private copy. It verifies and removes that copy before retiring the candidate's
-record, even when other candidates in the workspace still need recovery. The journal records conclusive invalidity before the private file
+record, even when other candidates in the workspace still need recovery. After
+an edit through a confirmed hard link, the engine unlinks the private name only
+when both names still identify the recorded file generation. If that evidence
+is unavailable, recovery retains the private copy and reports pending cleanup. The journal records conclusive invalidity before the private file
 is discarded, so a later run can retry cleanup without revalidating it. A
 lookup or validation failure leaves the private file eligible for retry while
 new conversions continue. Confirmed absence retires the record once its staging

@@ -13,7 +13,7 @@ const { settings, exactFixture, workflowOptions } = require("../ports/fake-workf
 const workspace = "/state/adopted";
 const staged = `${workspace}/staged-0.pdf`;
 const target = "/photos/out.pdf";
-const facts = { identity: "previous", size: 12, version: "unchanged" };
+const facts = { identity: "previous", size: 12, version: "unchanged", entryIdentity: "1:2:3" };
 const journal = { file: "staged-0.pdf", intended: target, pages: 2, claim: target, staging: [] };
 
 function fixture(error) {
@@ -65,7 +65,7 @@ test("a revalidated interrupted candidate uses the Downloads claim and keeps pos
 
 test("interrupted recovery distinguishes an unknown name, failed cleanup and unavailable Downloads", async () => {
     const { job, claims } = fixture();
-    assert.deepEqual(await recoverInterrupted(fixture().job, workspace, { ...journal, published: { path: target, original: facts } }), { release: true, diagnostics: [] });
+    assert.deepEqual(await recoverInterrupted(fixture().job, workspace, { ...journal, published: { path: target, original: facts, hardLink: true } }), { release: true, diagnostics: [] });
     job.storage.downloads = () => null;
     assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: false, diagnostics: [] });
     assert.deepEqual(claims, []);
@@ -251,12 +251,12 @@ test("adoption keeps the private PDF when recording confirmed recovery fails", a
     assert.equal(files.get("/downloads/out.pdf"), facts);
     assert.equal(files.get(staged), facts);
     assert.deepEqual(removedMarkers, []);
-    assert.equal(result.diagnostics.at(-1).message, "Cannot write the publication record.");
+    assert.ok(result.diagnostics.some(({ message }) => message === "Cannot write the publication record."));
 });
 
 test("cleanup of a published candidate verifies the private copy and never claims it again", async () => {
     const { job, files, claims } = fixture();
-    const published = { ...journal, published: { path: target, original: facts } };
+    const published = { ...journal, published: { path: target, original: facts, hardLink: true } };
     const replacement = { ...facts, version: "changed" };
     files.set(staged, replacement);
     const refused = await recoverInterrupted(job, workspace, published);
@@ -265,6 +265,12 @@ test("cleanup of a published candidate verifies the private copy and never claim
     assert.equal(refused.diagnostics[0].message, "The original PDF could not be verified and was not removed.");
     assert.deepEqual(refused.diagnostics[0].diagnostic, { path: staged, expected: facts, observed: replacement });
     assert.equal(files.get(staged), replacement);
+    const sections = reportSections(runOutcome([], [], [], refused.diagnostics));
+    assert.equal(sections.at(-1).text, "A private PDF copy from an interrupted run could not be safely removed.");
+    const reusedInode = { ...facts, entryIdentity: "1:2:4" };
+    files.set(staged, reusedInode);
+    assert.equal((await recoverInterrupted(job, workspace, published)).release, false);
+    assert.equal(files.get(staged), reusedInode);
     files.set(staged, facts);
     assert.deepEqual(await recoverInterrupted(job, workspace, published), { release: true, diagnostics: [] });
     assert.equal(files.has(staged), false);
@@ -273,7 +279,7 @@ test("cleanup of a published candidate verifies the private copy and never claim
 
 test("cleanup of a published candidate keeps the record when its private lookup fails", async () => {
     const { job, files } = fixture();
-    const published = { ...journal, published: { path: target, original: facts } };
+    const published = { ...journal, published: { path: target, original: facts, hardLink: true } };
     const refused = new OperationError("Private lookup failed.", { diagnostic: { code: "EIO", message: "Native detail." } });
     job.publication.recoveryFacts = () => { throw refused; };
     const outcome = await recoverInterrupted(job, workspace, published);
@@ -283,4 +289,41 @@ test("cleanup of a published candidate keeps the record when its private lookup 
     const bug = new TypeError("Unexpected lookup fault.");
     job.publication.recoveryFacts = () => { throw bug; };
     await assert.rejects(() => recoverInterrupted(job, workspace, published), bug);
+});
+
+test("edited bytes can be unlinked only when both names still prove the recorded hard link", async () => {
+    const changed = { ...facts, size: 15, version: "edited" };
+    for (const [hardLink, publicCopy, sameIdentity, expectedRelease] of [
+        [true, changed, true, true],
+        [false, changed, true, false],
+        [true, null, true, false],
+        [true, { ...changed, entryIdentity: "1:2:4" }, true, false],
+        [true, changed, false, false]
+    ]) {
+        const { job, files, claims } = fixture();
+        const original = sameIdentity ? facts : { ...facts, entryIdentity: null };
+        const published = { path: target, original, hardLink };
+        files.set(staged, changed);
+        if (publicCopy) { files.set(target, publicCopy); }
+        const result = await recoverInterrupted(job, workspace, { ...journal, published });
+        assert.equal(result.release, expectedRelease);
+        assert.equal(files.has(staged), !expectedRelease);
+        assert.equal(files.get(target) ?? null, publicCopy);
+        assert.deepEqual(claims, []);
+    }
+});
+
+test("failed unlink of a verified private name remains a cleanup-only retry", async () => {
+    const { job, files, claims } = fixture();
+    const published = { ...journal, published: { path: target, original: facts, hardLink: true } };
+    const cleanup = { code: "cleanup", diagnostic: { message: "Private unlink refused." } };
+    const { removeFile } = job.operations;
+    job.operations.removeFile = () => ({ state: "failed", issue: cleanup });
+    const first = await recoverInterrupted(job, workspace, published);
+    assert.deepEqual(first, { release: false, diagnostics: [cleanup, { kind: "interrupted-private-copy-retained" }] });
+    assert.equal(files.get(staged), facts);
+    job.operations.removeFile = removeFile;
+    assert.deepEqual(await recoverInterrupted(job, workspace, published), { release: true, diagnostics: [] });
+    assert.equal(files.has(staged), false);
+    assert.deepEqual(claims, []);
 });
