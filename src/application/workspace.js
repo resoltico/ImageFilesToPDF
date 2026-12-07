@@ -3,13 +3,13 @@ const { message } = require("../core/messages.js");
 const { OperationError } = require("../core/errors.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { releaseArtifact } = require("../core/artifacts.js");
-const { retentionMarker, isRetentionMarker } = require("../core/workspaces.js");
+const { RECOVERY_JOURNAL_VERSION, retentionMarker, isRetentionMarker } = require("../core/workspaces.js");
 const { basename } = require("../core/paths.js");
 
 function retainCandidate(job, staged, intended, pages) {
     const file = basename(staged);
     job.storage.write(`${job.workspace}/${retentionMarker(file)}`, JSON.stringify({
-        version: 1, file, intended, pages, claim: null, staging: []
+        version: RECOVERY_JOURNAL_VERSION, file, intended, pages, claim: null, staging: []
     }));
 }
 
@@ -29,8 +29,10 @@ function clearRetention(job) {
 }
 
 function releaseOwnedArtifact(job, path) {
+    const marker = retentionMarker(basename(path));
+    if (job.storage.hasPendingStaging(marker)) { return; }
     releaseArtifact(job.artifacts, path);
-    removeRetention(job, job.storage.entries(job.workspace).filter((entry) => entry === retentionMarker(basename(path))));
+    removeRetention(job, job.storage.entries(job.workspace).filter((entry) => entry === marker));
 }
 
 module.exports = { retainCandidate, clearRetention, releaseOwnedArtifact };

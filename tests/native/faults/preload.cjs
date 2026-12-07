@@ -7,6 +7,7 @@
  */
 
 const fs = require("node:fs");
+const { basename, dirname } = require("node:path");
 const { setImmediate } = require("node:timers");
 
 const childProcess = require("node:child_process");
@@ -84,20 +85,129 @@ function crashAfterDestinationStaging() {
     };
 }
 
-function failStagingCleanup() {
-    const { linkSync, rmdirSync } = fs;
+function crashBeforeStagedLink() {
+    const { linkSync } = fs;
     fs.linkSync = (from, to) => {
-        if (to === process.env.IFTP_TEST_FINAL && !from.includes("/.ImageFilesToPDF-")) {
+        if (to !== process.env.IFTP_TEST_FINAL) { return linkSync(from, to); }
+        if (!from.includes("/.ImageFilesToPDF-")) { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); }
+        fs.writeFileSync(process.env.IFTP_TEST_WITNESS, from);
+        return process.kill(process.pid, "SIGKILL");
+    };
+}
+
+function stopAfterMkdir() {
+    const { linkSync, mkdirSync } = fs;
+    const final = process.env.IFTP_TEST_FINAL;
+    fs.linkSync = (from, to) => {
+        if (to === final) { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); }
+        return linkSync(from, to);
+    };
+    fs.mkdirSync = (directory, ...args) => {
+        const created = mkdirSync(directory, ...args);
+        if (final && dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
+            process.kill(process.pid, "SIGKILL");
+        }
+        return created;
+    };
+}
+
+function denyDestinationStaging() {
+    unsupportedRename();
+    fs.linkSync = () => { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); };
+    const { mkdirSync } = fs;
+    fs.mkdirSync = (directory, ...args) => {
+        if (basename(directory).startsWith(".ImageFilesToPDF-")) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
+            throw Object.assign(new Error("The staging directory was denied."), { code: "EACCES" });
+        }
+        return mkdirSync(directory, ...args);
+    };
+}
+
+function denyStagingCopy(write) {
+    unsupportedRename();
+    fs.linkSync = () => { throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" }); };
+    const { open } = fs.promises;
+    fs.promises.open = async (file, flags, ...options) => {
+        if (flags !== "wx" || basename(file) !== "ready.pdf" || !basename(dirname(file)).startsWith(".ImageFilesToPDF-")) {
+            return open(file, flags, ...options);
+        }
+        fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+        const failure = Object.assign(new Error("The staging file was denied."), { code: "EACCES" });
+        if (!write) { throw failure; }
+        const output = await open(file, flags, ...options);
+        output.write = () => { throw failure; };
+        return output;
+    };
+}
+
+function refuseOldStageInspection() {
+    const { lstatSync } = fs;
+    fs.lstatSync = (file, ...args) => {
+        if (file === process.env.IFTP_TEST_FINAL) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+            throw Object.assign(new Error("Injected old staging lookup I/O error."), { code: "EIO" });
+        }
+        return lstatSync(file, ...args);
+    };
+}
+
+function refusePrivateCandidateLookup(name, witness) {
+    const { lstatSync } = fs;
+    fs.lstatSync = (file, ...args) => {
+        if (typeof file === "string" && basename(file) === name && basename(dirname(file)).startsWith("adopt-")) {
+            if (witness) { fs.writeFileSync(witness, file); }
+            throw Object.assign(new Error("Injected private candidate lookup I/O error."), { code: "EIO" });
+        }
+        return lstatSync(file, ...args);
+    };
+}
+
+function forceCrossDeviceLink(final) {
+    const { linkSync } = fs;
+    fs.linkSync = (from, to) => {
+        if (to === final && !from.includes("/.ImageFilesToPDF-")) {
             throw Object.assign(new Error("Forced cross-device link."), { code: "EXDEV" });
         }
         return linkSync(from, to);
     };
+}
+
+function failStagingCleanup() {
+    const final = process.env.IFTP_TEST_FINAL;
+    forceCrossDeviceLink(final);
+    const { rmdirSync } = fs;
     fs.rmdirSync = (directory, ...args) => {
-        if (directory.includes("/.ImageFilesToPDF-")) {
+        if (final && dirname(directory) === dirname(final) && basename(directory).startsWith(".ImageFilesToPDF-")) {
             fs.writeFileSync(process.env.IFTP_TEST_WITNESS, directory);
             throw Object.assign(new Error("Forced staging cleanup failure."), { code: "EBUSY" });
         }
         return rmdirSync(directory, ...args);
+    };
+}
+
+function refuseFirstPrivateRemoval(ownerPrefix = "adopt-") {
+    const { rmSync } = fs;
+    fs.rmSync = (file, ...args) => {
+        if (typeof file === "string" && basename(file) === "staged-0.pdf" && basename(dirname(file)).startsWith(ownerPrefix)) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, file);
+            throw Object.assign(new Error("Forced first private PDF cleanup failure."), { code: "EBUSY" });
+        }
+        return rmSync(file, ...args);
+    };
+}
+
+function crashAfterPublicationRecord() {
+    const { renameSync } = fs;
+    fs.renameSync = (from, to) => {
+        renameSync(from, to);
+        if (typeof to !== "string" || basename(to) !== "retain" || !basename(dirname(to)).startsWith("run-")) { return; }
+        const journal = JSON.parse(fs.readFileSync(to, "utf8"));
+        if (journal.published && journal.published.path === process.env.IFTP_TEST_FINAL) {
+            fs.writeFileSync(process.env.IFTP_TEST_WITNESS, to);
+            process.kill(process.pid, "SIGKILL");
+        }
     };
 }
 
@@ -128,6 +238,29 @@ function refuseDestination() {
 const FAULTS = {
     "stop-before-writer": stopBeforeWriter,
     "crash-after-destination-staging": crashAfterDestinationStaging,
+    "crash-after-stage-mkdir": stopAfterMkdir,
+    "crash-before-staged-link": crashBeforeStagedLink,
+    "deny-destination-staging": denyDestinationStaging,
+    "deny-staging-open": () => denyStagingCopy(false),
+    "deny-staging-write": () => denyStagingCopy(true),
+    "refuse-old-stage-inspection": refuseOldStageInspection,
+    "refuse-private-candidate-lookup": () => refusePrivateCandidateLookup("staged-0.pdf", process.env.IFTP_TEST_WITNESS),
+    "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
+    "refuse-first-private-removal": refuseFirstPrivateRemoval,
+    "refuse-live-private-removal": () => refuseFirstPrivateRemoval("run-"),
+    "crash-after-publication-record": crashAfterPublicationRecord,
+    "force-recovery-copy-and-refuse-private-removal"() {
+        forceCrossDeviceLink(process.env.IFTP_TEST_FINAL);
+        refuseFirstPrivateRemoval();
+    },
+    "defer-second-and-fail-downloads-stage"() {
+        refusePrivateCandidateLookup("staged-1.pdf");
+        failStagingCleanup();
+    },
+    "defer-second-and-fail-private-removal"() {
+        refusePrivateCandidateLookup("staged-1.pdf");
+        refuseFirstPrivateRemoval();
+    },
     "pause-adoption": pauseAdoption,
     "staging-cleanup-fails": failStagingCleanup,
     "refuse-destination": refuseDestination,

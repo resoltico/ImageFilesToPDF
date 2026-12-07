@@ -60,6 +60,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
                 });
             }
             directories.add(directory);
+            return true;
         },
         closeStaging({ directory, file }) {
             try { fault("closeStaging", [directory]); }
@@ -70,7 +71,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
         },
         copyBeside(from, to, checkpoint) {
             events.push(["copyBeside", from, to]);
-            try { checkpoint?.(); fault("copyBeside", [from, to]); copy(from, to); return files.get(to); }
+            try { checkpoint?.(); fault("copyBeside", [from, to]); copy(from, to); const observed = files.get(to); return { ...observed, entryIdentity: observed.identity }; }
             catch (error) {
                 if (error instanceof UserCanceled) { throw error; }
                 throw new OperationError("The PDF could not be copied.", { diagnostic: { message: error.message } });
@@ -82,6 +83,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
 function workspaceStorage(files, put) {
     return {
         rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined,
+        hasPendingStaging: () => false,
         downloads: () => "/Downloads/",
         entries(directory) {
             const prefix = `${directory}/`;
@@ -184,7 +186,7 @@ function createConversionFixture(options = {}) {
         files.set(to, files.get(from));
         return { state: "created" };
     }
-    const publication = { facts, actualPath: (path) => path, link, rename(from, to) {
+    const publication = { facts, comparePublishedCopies: () => true, recoveryFacts: (path) => files.get(path) ?? null, actualPath: (path) => path, link, rename(from, to) {
             const result = link(from, to);
             if (result.state === "created") { files.delete(from); }
             return result;

@@ -189,3 +189,80 @@ test("a staging open refusal does not record an unowned copy", async () => {
     await assert.rejects(() => publishPdf(job, STAGED, "/a/out.pdf"), (error) => Boolean(error.recovery));
     assert.ok(observed.every((area) => area?.directory.startsWith("/Downloads/")));
 });
+
+test("denied staging falls back to the original and only observed collisions allow numbering", async () => {
+    const { host, job } = crossDevice();
+    const target = "/card/out.pdf";
+    const fallback = [];
+    job.operations.openStaging = () => false;
+    job.operations.copyBeside = () => assert.fail("Staging was unavailable.");
+    job.publication.rename = () => assert.fail("There is no verified staging copy to rename.");
+    job.publication.exclusiveCreate = (from, to, { expected, checkpoint }) => {
+        assert.equal(from, STAGED);
+        checkpoint();
+        fallback.push(to);
+        if (to === target) { return { state: "exists" }; }
+        host.files.set(to, expected);
+        return { state: "created", strategy: "exclusive-create", claimed: expected, actual: to };
+    };
+    const result = await publishPdf(job, STAGED, target);
+    assert.deepEqual(fallback, [target, "/card/out 2.pdf"]);
+    assert.equal(result.path, "/card/out 2.pdf");
+    assert.deepEqual(result.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
+});
+
+test("a final refusal after denied staging preserves its cause and never retries an exact path", async () => {
+    const target = "/card/out.pdf";
+    for (const [result, code] of [
+        [{ state: "exists" }, "output-exists"],
+        [{ state: "denied", filesystem: "read-only" }, "publication"]
+    ]) {
+        const { job } = crossDevice();
+        const facts = job.publication.facts(STAGED);
+        const attempted = [];
+        job.operations.openStaging = () => false;
+        job.publication.exclusiveCreate = (from, to) => { attempted.push(to); return result; };
+        const context = { job, paths: { staged: STAGED }, facts, area: null, from: STAGED, claimed: facts, exactFile: true };
+        await assert.rejects(() => claimAvailable(context, target, () => undefined), ({ issues: [issue] }) => {
+            assert.equal(issue.code, code);
+            if (result.filesystem) { assert.equal(issue.message, "The destination is on a read-only volume."); }
+            return true;
+        });
+        assert.deepEqual(attempted, [target]);
+    }
+});
+
+test("staging copy refusal falls back from the original and keeps failed staging cleanup in the receipt", async () => {
+    const { host, job } = crossDevice();
+    const target = "/card/out.pdf";
+    const issue = { code: "cleanup", stage: "cleanup", message: "Staging could not be removed." };
+    job.operations.copyBeside = () => null;
+    job.operations.closeStaging = () => [issue];
+    job.storage.hasPendingStaging = () => true;
+    const records = [];
+    job.storage.rememberPublished = (path, unusedOriginal, unusedCopy, uuid) => records.push({ path, uuid });
+    job.publication.exclusiveCreate = (from, to, { expected, checkpoint }) => {
+        assert.equal(from, STAGED);
+        assert.equal(to, target);
+        checkpoint();
+        host.files.set(to, expected);
+        return { state: "created", strategy: "exclusive-create", claimed: expected, actual: to, volumeUUID: "card-volume" };
+    };
+    const result = await publishPdf(job, STAGED, target);
+    assert.deepEqual(result.issues, [issue]);
+    assert.equal(result.path, target);
+    assert.deepEqual(records, [{ path: target, uuid: "card-volume" }]);
+    assert.equal(job.artifacts.get(STAGED).state, "validated");
+    assert.equal(host.files.has(STAGED), false);
+    assert.deepEqual(result.diagnostics, [{ kind: "publication-strategy", strategy: "exclusive-create" }]);
+});
+
+test("staging copy refusal cannot authorize a claim from a changed original", async () => {
+    const { host, job } = crossDevice();
+    job.operations.copyBeside = () => {
+        host.files.set(STAGED, { identity: "substitute", size: 1024 });
+        return null;
+    };
+    job.publication.exclusiveCreate = () => assert.fail("A changed original must not be copied.");
+    await assert.rejects(() => publishPdf(job, STAGED, "/card/out.pdf"), ({ recovery }) => recovery === null);
+});

@@ -32,6 +32,7 @@ test("the macOS helper reports an unavailable volume type without creating a pat
     try {
         assert.match(await helper.request({ type: "filesystem", path: scratch.path }), /.+/u);
         assert.equal(await helper.request({ type: "filesystem", path: directory }), null);
+        assert.equal(await helper.request({ type: "volumeIdentity", path: directory }), null);
         assert.equal(fs.existsSync(directory), false);
     } finally { await helper.close(); }
 });
@@ -48,11 +49,15 @@ test("a malformed native reply poisons the helper instead of acknowledging a req
     const { darwinHelper: start } = require("../../../src/engine/platform/darwin.js");
     const rename = { type: "renameExclusive", from: "/staged.pdf", to: "/output.pdf" };
     const packages = { type: "packages", paths: ["/"] };
+    const volume = { type: "volumeIdentity", path: "/" };
     for (const [request, invalid] of [
         [rename, { status: -1, errno: "45" }],
         [rename, { status: 1, errno: 0 }],
         [rename, null],
         [packages, []],
+        [volume, { uuid: "volume", root: "false" }],
+        [volume, { uuid: "", root: false }],
+        [volume, { root: false }],
         [{ type: "filesystem", path: "/" }, { filesystem: "not a native string" }]
     ]) {
         response = invalid;

@@ -355,7 +355,7 @@ verified parent permits saving. Plans check the target folders without creating
 probe files. The advisory `claimHint` reports `exclusive-create-expected` for
 macOS FAT32 and exFAT, and `unknown` when the strategy cannot be predicted.
 Writable FAT32 and exFAT volumes support exclusive create when an atomic claim
-is unavailable. The new file can be visible during copying. Confirmed paths
+is unavailable, including when staging creation or writing is refused. The new file can be visible during copying. Confirmed paths
 use the observed stored spelling. Machine document diagnostics record the
 claim strategy for a confirmed save.
 
@@ -368,7 +368,13 @@ On POSIX, saved and recovered PDFs use `0666 & ~umask`.
 A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
 A later conversion can adopt an interrupted workspace and validate its PDF
 again before recovering it to Downloads. It reports the recovery path and
-any possible earlier public copy. Plans leave workspaces untouched.
+any possible earlier public copy. Staging cleanup can be reported separately
+while the verified PDF is recovered. A corrupt private PDF is discarded.
+Operational lookup and validation failures defer the private PDF while the new
+conversion continues. When a private PDF is absent, any unresolved staging
+entries stay recorded until cleanup can finish, including when a destination
+is offline or a different volume occupies its path. Plans leave workspaces
+untouched.
 
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the

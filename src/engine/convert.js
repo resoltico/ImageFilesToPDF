@@ -58,17 +58,30 @@ function configure(commands, verifiedPathText) {
     let storage = null;
     const writer = (run) => storage.command([], run);
     const destination = destinationOperations(files,
-        mac && { request: (request) => request.type === "filesystem" ? mac.request(request) : writer(() => mac.request(request)) },
+        mac && { request: (request) => request.type === "renameExclusive" ? writer(() => mac.request(request)) : mac.request(request) },
         windows && { move: (from, to) => writer(() => windows.move(from, to)) });
 
     const staging = destination.operations;
-    function openStaging(area) {
+    async function openStaging(area) {
+        const volume = await staging.stagingVolume(area);
+        Object.assign(area, { volume });
+        commands.checkpoint();
         storage.rememberStaging(area);
-        staging.openStaging(area);
+        if (!staging.openStaging(area)) {
+            storage.forgetStaging(area);
+            return false;
+        }
         storage.rememberStaging(area);
+        return true;
     }
     function closeStaging(area) {
         const issues = staging.closeStaging(area);
+        if (issues.length === 0) { storage.forgetStaging(area); }
+        return issues;
+    }
+
+    async function recoverStaging(area) {
+        const issues = await staging.recoverStaging(area);
         if (issues.length === 0) { storage.forgetStaging(area); }
         return issues;
     }
@@ -81,7 +94,7 @@ function configure(commands, verifiedPathText) {
             return storage;
         },
         operations: {
-            ...staging, openStaging, closeStaging,
+            ...staging, openStaging, closeStaging, recoverStaging,
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,

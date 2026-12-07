@@ -371,16 +371,43 @@ Recovery uses the system Downloads folder under the intended name for every
 destination kind when available. Convert can adopt dead workspaces
 exclusively, retry validation, and remove recorded staging directories by
 identity. Native controls cancel before dispatch and kill the engine after
-destination staging opens. Recovery tests distinguish one adopter from
-concurrent conversions and verify that each retained PDF has its own record. Native tests verify recovery after a late
-exact-file collision with free and occupied at-limit Downloads names, including
-a multibyte boundary. The engine keeps verified private work when Downloads is absent.
+destination staging opens, including before its identity is recorded. Tests verify
+that an unverified stage remains intact, a valid PDF reaches Downloads once, and
+cleanup status is reported, including after a staging lookup I/O error. Tests
+check a broken PDF header and page tree, a missing candidate with pending
+staging, and a valid candidate deferred after an operational lookup or validator
+failure. The lookup control verifies that new PDFs are saved during the fault
+and the earlier PDF is recovered once after the fault clears. Real HFS+, FAT32,
+and exFAT images verify mounted-root cleanup and cleanup after detach and
+reattach with an independently observed device-number change. The test crashes
+after journaling the complete staging PDF, then verifies the volume UUID and
+recorded entries after remount. Additional controls distinguish true absence on
+the original volume and preserve an unrelated entry on a replacement volume.
+Crash controls replace the staging file before and after the writer records its
+identity. Recovery keeps either unrelated occupant while the private PDF is
+recovered once. Recovery tests distinguish one adopter from concurrent
+conversions and verify that each retained PDF has its own record. A scoped Downloads fault
+checks that the new stage stays recorded until cleanup succeeds, including
+after the already-cleaned destination goes offline. A paired test leaves
+another PDF deferred, checks the pending staging notice, and verifies cleanup
+of the recovered candidate after a private-file removal failure. Hard-link
+controls cover edited and unchanged public bytes, a replacement private entry,
+and an unavailable public name. Tests also remove or replace the public name
+while the private bytes remain unchanged, using both a hard link and an
+independent copy. Copy controls also truncate or corrupt the public PDF in
+place and verify that cleanup resumes when its original bytes are restored. A real
+HFS+ published copy also exercises offline, wrong-volume, and changed-device
+returns after all staging is settled. Native tests
+verify recovery after a late exact-file collision with free and occupied
+at-limit Downloads names, including a multibyte boundary. The engine keeps
+verified private work when Downloads is absent.
 
 Linux first tries an exclusive hard link. macOS and Windows can also use
 exclusive rename from an owned staging copy. If the atomic primitives report
 unsupported, the engine writes through an exclusive-create file handle and
 verifies the resulting name and file. Native fault injection exercises that
-route on all three platforms. The macOS card tests require publication on real
+route on all three platforms, including refused staging creation, file open and file write. The macOS card
+tests require publication on real
 FAT32 and exFAT volumes, including when FSKit declines both atomic primitives.
 Windows also tests both filesystems through its no-replace same-volume move.
 The engine compares the final file to the held descriptor because the FAT file

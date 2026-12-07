@@ -71,6 +71,8 @@ function confirmClaim(context, observed = observeClaim(context)) {
         throw unconfirmedClaim(job.publication, target);
     }
     paths.final = actualPublicationPath(job.publication, target);
+    const volumeUUID = context.area?.volume ? job.operations.confirmedStagingVolume(context.area, paths.final, observed) : null;
+    Object.assign(context, { confirmed: observed, volumeUUID });
 }
 
 module.exports = { confirmClaim, observeClaim, requireOriginal, unconfirmedClaim };

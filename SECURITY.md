@@ -40,8 +40,8 @@ reserving names. A private staging directory can remain after abrupt termination
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
 macOS and Windows provide an exclusive rename route from the owned staging copy.
-If the atomic primitives are unsupported, the engine exclusively creates the
-final name, copies and flushes the validated PDF through that handle, and checks
+If an atomic claim is unavailable, including when staging creation or writing is refused,
+the engine exclusively creates the final name, copies and flushes the validated PDF through that handle, and checks
 its identity, size and stored basename. On failure it removes the claimed entry
 only when the held handle still identifies it. A newly claimed file can be
 visible while this copy runs.
@@ -113,8 +113,39 @@ The engine retains private files when it cannot confirm that a writer settled.
 A request stopped before dispatch has no writer. A later conversion can
 exclusively adopt a dead workspace, validate the PDF again, and recover it to
 Downloads. The recovery record holds the intended public name and records the
-identity of staging directories so the adopter can safely clean them. It
-preserves any possible public copy.
+identity of staging directories and completed staging files. Recovery removes
+an occupied staging-file entry only when its recorded identity matches. It
+preserves the occupant and reports pending cleanup when ownership is unverified.
+Recovery can proceed when staging ownership or removal cannot be confirmed.
+It removes each settled staging entry from the journal and keeps the journal
+while cleanup is pending, including for stages created to recover to Downloads. The engine
+preserves those entries and records confirmed recovery with the identities of
+the private and public copies. It verifies and removes that copy before retiring the candidate's
+record, even when other candidates in the workspace still need recovery. After
+an edit through a confirmed hard link, the engine unlinks the private name only
+when both names still identify the recorded file generation. Independently
+copied publications also require the recorded public copy at its confirmed
+path and unchanged bytes in the private copy. On macOS, the recorded publication
+volume UUID lets cleanup verify the public inode and birth time after a remount
+changes the device number. The first publication record includes volume
+evidence bound to the claim when available. It can come from the verified
+staging entry or the destination observed before exclusive creation. Before removing the private copy,
+the engine compares both files byte for byte through verified read-only handles.
+If the public name is missing, unrelated, or its contents differ, recovery keeps
+the private copy and reports pending cleanup without publishing another PDF. The journal records conclusive invalidity before the private file
+is discarded, so a later run can retry cleanup without revalidating it. A
+lookup or validation failure leaves the private file eligible for retry while
+new conversions continue. Confirmed absence retires the record once its staging
+entries are clear. A missing staging entry counts as cleared only under the
+recorded destination directory identity. On macOS, interrupted cleanup verifies
+the volume UUID and each recorded inode and birth time. FAT32 and exFAT can
+omit the root directory's birth time or change it when an entry is created.
+The engine uses the root inode without a birth-time check only when macOS
+identifies the recorded and current destination as the root of the same
+verified volume. It checks the current device on every path before removing
+anything, including after a remount changes the device number. Recovery can
+continue independently when identity cannot be verified. It retains unreadable journal records, including earlier development
+formats. Recovery preserves any possible public copy.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#macos) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts

@@ -11,7 +11,7 @@ const { readJournal, rememberStaging, updateJournal, writeNew } = require("../..
 
 function fixture(directory) {
     return {
-        version: 1, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+        version: 8, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
     };
 }
 
@@ -20,22 +20,35 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const directory = scratch.path;
     const file = path.join(directory, "retain");
     const valid = fixture(directory);
-    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), owned: "1:50" };
+    const staging = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "1:50:124" };
+    const original = { identity: "1:2", size: 12, version: "123", entryIdentity: "1:2:456" };
+    const published = { path: valid.intended, original, publicCopy: original, volumeUUID: null };
     assert.equal(readJournal(directory), null);
     for (const change of [
-        null, { version: 2 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
-        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { recoveryClaim: "relative.pdf" }, { staging: undefined }, { staging: [null] },
-        { staging: [{ directory: "relative", owned: "1:50" }] },
-        { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50" }] },
-        { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] }
+        { pages: 0 }, { pages: 1.5 }, { claim: "relative.pdf" }, { published: "relative.pdf" }, { published: { ...published, original: undefined } },
+        { published: { ...published, original: { ...published.original, version: undefined } } },
+        { published: { ...published, publicCopy: undefined } },
+        { published: null }, { published: { ...published, volumeUUID: 1 } }, { published: { ...published, volumeUUID: "" } },
+        { published: { ...published, volumeUUID: "volume", publicCopy: { ...original, entryIdentity: null } } },
+        { published: { ...published, original: { ...published.original, entryIdentity: "unverified" } } },
+        { recoveryClaim: "relative.pdf" }, { discarded: false }, { discarded: true, published }, { staging: undefined }, { staging: [null] },
+        { staging: [{ directory: "relative", owned: "1:50:124" }] },
+        { staging: [{ directory: path.join(directory, "not-staging"), owned: "1:50:124" }] },
+        { staging: [{ ...staging, owned: 50 }] }, { staging: [{ ...staging, fileIdentity: true }] },
+        { staging: [{ ...staging, parentIdentity: undefined }] }, { staging: [{ ...staging, parentIdentity: "" }] },
+        { staging: [{ ...staging, volume: undefined }] }, { staging: [{ ...staging, volume: "" }] },
+        { staging: [{ ...staging, volume: { uuid: "volume" } }] }, { staging: [{ ...staging, volume: { uuid: "", root: true } }] }
     ]) {
         fs.writeFileSync(file, JSON.stringify(change === null ? change : { ...valid, ...change }));
         assert.throws(() => readJournal(directory), /recovery record.*could not be read/u);
     }
     fs.writeFileSync(file, JSON.stringify({ ...valid, claim: valid.intended, staging }));
     assert.throws(() => readJournal(directory), /recovery record/u);
-    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, staging: [{ ...staging, fileIdentity: "1:51" }] };
+    fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
+    assert.deepEqual(readJournal(directory).published, published);
+    const saved = { ...valid, claim: valid.intended, recoveryClaim: valid.intended, discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));
@@ -68,15 +81,208 @@ test("recovery records never accept a linked marker and a failed replacement lea
         assert.deepEqual(readJournal(directory), valid);
         assert.deepEqual(fs.readdirSync(directory), ["retain"]);
     } finally { restore.mock.restore(); }
-    const area = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), owned: "" };
+    const area = { directory: path.join(directory, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"), parentIdentity: "1:49:123", volume: null, owned: "" };
     updateJournal(directory, (record) => rememberStaging(record, area));
-    updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50" }));
-    assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50" }]);
+    updateJournal(directory, (record) => rememberStaging(record, { ...area, owned: "1:50:124" }));
+    assert.deepEqual(readJournal(directory).staging, [{ ...area, owned: "1:50:124" }]);
 });
 
-test("a recorded staging directory that was already removed needs no cleanup", () => {
+test("a recorded staging directory that was already removed needs no cleanup", async () => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
     const { operations } = destinationOperations(localFilesystem());
-    const area = operations.stagingArea(path.join(scratch.path, "output.pdf").replaceAll("\\", "/"));
-    assert.deepEqual(operations.recoverStaging(area), []);
+    const area = operations.stagingArea(path.join(fs.realpathSync.native(scratch.path), "output.pdf").replaceAll("\\", "/"));
+    assert.deepEqual(await operations.recoverStaging(area), []);
+});
+
+test("unavailable staging observations report cleanup without concealing an unexpected fault", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(path.join(fs.realpathSync.native(scratch.path), "output.pdf").replaceAll("\\", "/"));
+    const { lstatSync } = fs;
+    let fault = Object.assign(new Error("Cannot read the staging entry."), { code: "EIO" });
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (file === area.directory) { throw fault; }
+        return lstatSync(file, ...args);
+    });
+    const [issue] = await operations.recoverStaging(area);
+    assert.equal(issue.code, "cleanup");
+    assert.equal(issue.message, "A staging entry could not be safely removed.");
+    assert.deepEqual(issue.diagnostic, { path: area.directory, message: "Cannot read the staging entry." });
+    fault = new TypeError("Invalid filesystem call.");
+    await assert.rejects(() => operations.recoverStaging(area), fault);
+});
+
+test("private recovery lookup distinguishes absence, operational failure and an unexpected fault", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const { publication } = destinationOperations(localFilesystem());
+    const candidate = path.join(scratch.path, "staged-0.pdf");
+    assert.equal(publication.recoveryFacts(candidate), null);
+    fs.writeFileSync(candidate, "PDF fixture");
+    assert.equal(publication.recoveryFacts(candidate).size, 11);
+    const { lstatSync } = fs;
+    let fault = Object.assign(new Error("Cannot read the candidate entry."), { code: "EIO" });
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (file === candidate) { throw fault; }
+        return lstatSync(file, ...args);
+    });
+    assert.throws(() => publication.recoveryFacts(candidate), (error) => {
+        assert.equal(error.message, "An interrupted PDF could not be verified and remains in private storage.");
+        assert.deepEqual(error.diagnostic, { path: candidate, code: "EIO", message: fault.message });
+        return true;
+    });
+    fault = new TypeError("Invalid candidate lookup.");
+    assert.throws(() => publication.recoveryFacts(candidate), (error) => error === fault);
+});
+
+test("the same Mac destination path can refer to a different mounted volume", async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    let volume = "original volume";
+    const mac = { request(request) {
+        assert.deepEqual(request, { type: "volumeIdentity", path: `${base}/` });
+        return Promise.resolve({ uuid: volume, root: false });
+    } };
+    const { operations } = destinationOperations(localFilesystem(), mac);
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    area.volume = await operations.stagingVolume(area);
+    operations.openStaging(area);
+    fs.writeFileSync(area.file, "untouched");
+    const original = fs.lstatSync(area.file, { bigint: true });
+    const recorded = { ...area, fileIdentity: `${original.dev}:${original.ino}:${original.birthtimeNs}` };
+    volume = "different volume";
+    const [issue] = await operations.recoverStaging(recorded);
+    assert.equal(issue.code, "cleanup");
+    assert.equal(fs.readFileSync(area.file, "utf8"), "untouched");
+    volume = "original volume";
+    const away = `${base}/original.pdf`;
+    fs.renameSync(area.file, away);
+    fs.writeFileSync(area.file, "replacement");
+    assert.equal((await operations.recoverStaging(recorded))[0].code, "cleanup");
+    assert.equal(fs.readFileSync(area.file, "utf8"), "replacement");
+    fs.unlinkSync(area.file);
+    fs.renameSync(away, area.file);
+    assert.deepEqual(await operations.recoverStaging(recorded), []);
+    assert.equal(fs.existsSync(area.directory), false);
+});
+
+test("absence is confirmed only within the originally observed staging parent", async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const parent = `${base}/destination`;
+    fs.mkdirSync(parent);
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(`${parent}/out.pdf`);
+    operations.openStaging(area);
+    fs.rmdirSync(area.directory);
+    assert.deepEqual(await operations.recoverStaging(area), []);
+    fs.renameSync(parent, `${base}/original`);
+    fs.mkdirSync(parent);
+    const [issue] = await operations.recoverStaging(area);
+    assert.equal(issue.code, "cleanup");
+    fs.rmdirSync(parent);
+    fs.renameSync(`${base}/original`, parent);
+    assert.deepEqual(await operations.recoverStaging(area), []);
+});
+
+test("Mac staging recovery keeps recorded files when a persistent identity is unavailable", async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { operations } = destinationOperations(localFilesystem(), { request: () => Promise.resolve({ uuid: "original volume", root: false }) });
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    area.volume = await operations.stagingVolume(area);
+    operations.openStaging(area);
+    fs.writeFileSync(area.file, "untouched");
+    const staged = fs.lstatSync(area.file, { bigint: true });
+    const known = { ...area, fileIdentity: `${staged.dev}:${staged.ino}:${staged.birthtimeNs}` };
+    const withoutBirth = (key) => key.replace(/:[^:]+$/u, ":0");
+    for (const [field, value] of Object.entries({
+        parentIdentity: withoutBirth(known.parentIdentity), owned: withoutBirth(known.owned),
+        fileIdentity: withoutBirth(known.fileIdentity), volume: null
+    })) {
+        assert.equal((await operations.recoverStaging({ ...known, [field]: value }))[0].code, "cleanup");
+        assert.equal(fs.readFileSync(area.file, "utf8"), "untouched");
+    }
+    assert.deepEqual(await operations.recoverStaging(known), []);
+});
+
+test("a missing parent birth time requires explicit root evidence on the same volume", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { lstatSync } = fs;
+    let birthtimeNs = 0n;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        const observed = lstatSync(file, ...args);
+        return file === base ? Object.assign(observed, { birthtimeNs }) : observed;
+    });
+    let volume = { uuid: "original volume", root: true };
+    const { operations } = destinationOperations(localFilesystem(), { request: () => Promise.resolve(volume) });
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    area.volume = await operations.stagingVolume(area);
+    assert.match(area.parentIdentity, /:0$/u);
+    operations.openStaging(area);
+    birthtimeNs = 37n;
+    fs.writeFileSync(area.file, "untouched");
+    const file = fs.lstatSync(area.file, { bigint: true });
+    area.fileIdentity = `${file.dev}:${file.ino}:${file.birthtimeNs}`;
+    for (const other of [{ ...area.volume, root: false }, { ...area.volume, uuid: "replacement volume" }]) {
+        volume = other;
+        assert.equal((await operations.recoverStaging(area))[0].code, "cleanup");
+        assert.equal(fs.readFileSync(area.file, "utf8"), "untouched");
+    }
+    ({ volume } = area);
+    const pending = { ...area, volume: { ...area.volume, root: false } };
+    assert.equal((await operations.recoverStaging(pending))[0].code, "cleanup");
+    assert.deepEqual(await operations.recoverStaging(area), []);
+    assert.equal(fs.existsSync(area.directory), false);
+});
+
+test("recovery leaves an entry that appears after the staging-file lookup", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const { operations } = destinationOperations(localFilesystem());
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    operations.openStaging(area);
+    const { lstatSync } = fs;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        const observed = lstatSync(file, ...args);
+        if (file === area.file && !observed) { fs.writeFileSync(file, "late occupant"); }
+        return observed;
+    });
+    const [issue] = await operations.recoverStaging(area);
+    assert.equal(issue.code, "cleanup");
+    assert.equal(fs.readFileSync(area.file, "utf8"), "late occupant");
+});
+
+test("staging recovery distinguishes an unavailable volume from an unexpected native rejection", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const mac = { request: () => Promise.resolve(null) };
+    const { operations } = destinationOperations(localFilesystem(), mac);
+    const area = operations.stagingArea(`${base}/out.pdf`);
+    area.volume = { uuid: "recorded", root: false };
+    operations.openStaging(area);
+    const [pending] = await operations.recoverStaging(area);
+    assert.equal(pending.code, "cleanup");
+    assert.ok(fs.existsSync(area.directory));
+    const { lstatSync } = fs;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        // eslint-disable-next-line no-throw-literal -- A malformed native failure must stay visible.
+        if (file === base) { throw null; }
+        return lstatSync(file, ...args);
+    });
+    await assert.rejects(() => operations.recoverStaging(area), (error) => error === null);
+});
+
+
+test("journals retain valid copy facts without a birth time and refuse malformed JSON", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const directory = scratch.path;
+    const file = path.join(directory, "retain");
+    const valid = fixture(directory);
+    const original = { identity: "1:2", size: 12, version: "123", entryIdentity: null };
+    const published = { path: valid.intended, original, publicCopy: original, volumeUUID: null };
+    fs.writeFileSync(file, JSON.stringify({ ...valid, published }));
+    assert.deepEqual(readJournal(directory).published, published);
+    fs.writeFileSync(file, "{");
+    assert.throws(() => readJournal(directory), /recovery record.*could not be read/u);
 });

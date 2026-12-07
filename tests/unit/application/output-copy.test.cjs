@@ -151,6 +151,6 @@ test("the staged path must match the identity and size checked on the copy handl
         const result = await copyBeside(makeJob(host), { staged: "/a/p.pdf", expected: 1024 }, area);
         assert.match(result.error.message, /ownership could not be verified/u);
         assert.equal(result.area, area);
-        assert.equal(area.fileIdentity, change.identity ?? host.files.get(area.file).identity);
+        assert.equal(area.fileIdentity, host.files.get(area.file).identity);
     }
 });

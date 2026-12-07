@@ -30,7 +30,7 @@ async function fixture(context) {
     fs.writeFileSync(ownerFile, JSON.stringify({ ...owner, started: "ended-start" }));
     const root = path.dirname(directory).replaceAll("\\", "/");
     function retain() {
-        const journal = { version: 1, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
+        const journal = { version: 8, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
         fs.writeFileSync(`${directory}/retain`, JSON.stringify(journal));
         return journal;
     }
@@ -123,6 +123,7 @@ test("adoption refuses to release a workspace replaced inside the recovery callb
 
 test("publication cannot be journaled before a workspace is selected", async (context) => {
     const { store, directory } = await fixture(context);
+    assert.equal(store.hasPendingStaging("retain"), false);
     assert.equal(store.removeWorkspace(directory).state, "removed");
     assert.throws(() => store.rememberClaim("result.pdf"), /workspace.*ownership/iu);
     assert.throws(() => store.write(`${directory}/retain`, "{}"), /workspace.*ownership/iu);
@@ -166,4 +167,26 @@ test("a removed journal between listing and opening does not run the recovery ca
     });
     assert.deepEqual(await store.reclaim(() => assert.fail("A removed journal cannot be recovered.")), []);
     assert.ok(!fs.existsSync(directory));
+});
+
+test("adoption retires a settled candidate only after its current journal has no stages", async (context) => {
+    const { store, root, retain, observeWith } = await fixture(context);
+    const initial = retain();
+    const area = { directory: `${root}/.ImageFilesToPDF-${randomUUID()}`, parentIdentity: "1:2:3", owned: "1:4:5", volume: null };
+    const original = { identity: "1:2", size: 3, version: "9000", entryIdentity: "1:2:1200" };
+    await store.reclaim((unusedDirectory, journal) => {
+        assert.deepEqual(journal.staging, []);
+        store.rememberPublished(initial.intended, original, original);
+        store.rememberStaging(area);
+        return { release: true, diagnostics: [] };
+    });
+    assert.equal(fs.readdirSync(root).length, 1);
+    observeWith(() => "next-owner-start");
+    await store.reclaim((unusedDirectory, journal) => {
+        assert.deepEqual(journal.published, { path: initial.intended, original, publicCopy: original, volumeUUID: null });
+        assert.deepEqual(journal.staging, [area]);
+        store.forgetStaging(area);
+        return { release: true, diagnostics: [] };
+    });
+    assert.deepEqual(fs.readdirSync(root), []);
 });

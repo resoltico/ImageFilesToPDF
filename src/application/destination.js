@@ -10,11 +10,12 @@ const needsStaging = (state) => ["cross-device", "unsupported"].includes(state);
 
 // A failed copy carries its error; a finished one carries the copy's facts.
 async function copyBeside(job, { staged, expected }, area, checkpoint) {
-    try { job.operations.openStaging(area); }
+    try { if (!await job.operations.openStaging(area)) { return null; } }
     catch (error) { return { area: null, error }; }
     try {
         const held = await job.operations.copyBeside(staged, area.file, checkpoint);
-        Object.assign(area, { fileIdentity: held.identity });
+        if (!held) { return { area, unavailable: true }; }
+        Object.assign(area, { fileIdentity: held.entryIdentity });
         const written = job.publication.facts(area.file);
         // An unmeasured or empty original matches nothing, whatever the copy reports.
         if (expected <= 0 || written.size !== expected || !written.identity) {
@@ -32,12 +33,15 @@ async function destinationCopy(context, checkpoint) {
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: null });
     const area = job.operations.stagingArea(paths.final);
     const copied = await copyBeside(job, { staged: paths.staged, expected: facts.size }, area, checkpoint);
+    if (!copied) { return false; }
     Object.assign(context, { area: copied.area });
     if (copied.area) { job.storage.rememberStaging(copied.area); }
     requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: copied.error,
         candidate: copied.area ? { folder: copied.area.directory, identity: copied.identity, size: copied.size } : null });
     if (copied.error) { throw copied.error; }
+    if (copied.unavailable) { return false; }
     Object.assign(context, { from: area.file, claimed: { identity: copied.identity, size: facts.size } });
+    return true;
 }
 
 function requireExactParent({ exactParent, paths, job }) {
@@ -68,24 +72,29 @@ function link(context, checkpoint) {
     return context.job.publication.link(context.from, context.paths.final);
 }
 
+async function atomicClaim(context, checkpoint, copyCheckpoint) {
+    const { job, paths } = context;
+    let outcome = link(context, checkpoint);
+    if (outcome.state !== "cross-device" && !(outcome.state === "unsupported" && job.publication.rename)) { return outcome; }
+    if (!context.area) {
+        requireExactParent(context);
+        if (!await destinationCopy(context, copyCheckpoint)) { return outcome; }
+        outcome = link(context, checkpoint);
+    }
+    if (needsStaging(outcome.state) && job.publication.rename) {
+        requireExactParent(context);
+        checkpoint();
+        requireClaimSource(context);
+        return job.publication.rename(context.from, paths.final);
+    }
+    return outcome;
+}
+
 async function claim(context, checkpoint, copyCheckpoint) {
     const { job, paths } = context;
     context.diagnostic = null;
-    let outcome = link(context, checkpoint);
-    if (outcome.state === "cross-device" || (outcome.state === "unsupported" && job.publication.rename)) {
-        if (!context.area) {
-            requireExactParent(context);
-            await destinationCopy(context, copyCheckpoint);
-            outcome = link(context, checkpoint);
-        }
-        if (needsStaging(outcome.state) && job.publication.rename) {
-            requireExactParent(context);
-            checkpoint();
-            requireClaimSource(context);
-            outcome = await job.publication.rename(context.from, paths.final);
-        }
-    }
-    if (outcome.state === "unsupported") {
+    let outcome = await atomicClaim(context, checkpoint, copyCheckpoint);
+    if (needsStaging(outcome.state)) {
         requireOriginal(job.publication, { staged: paths.staged, expected: context.facts, cause: null });
         if (context.area) {
             job.cleanupIssues.push(...job.operations.closeStaging(context.area));
@@ -101,7 +110,10 @@ async function claim(context, checkpoint, copyCheckpoint) {
 function confirmOutcome(context, outcome) {
     if (outcome.claimed) { Object.assign(context, { claimed: outcome.claimed }); }
     try {
-        if (outcome.actual) { context.paths.final = outcome.actual; }
+        if (outcome.actual) {
+            context.paths.final = outcome.actual;
+            Object.assign(context, { confirmed: context.claimed, volumeUUID: outcome.volumeUUID ?? null });
+        }
         else { confirmClaim(context); }
         context.strategy = outcome.strategy;
     } finally {

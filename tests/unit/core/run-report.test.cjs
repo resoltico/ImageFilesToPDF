@@ -241,3 +241,10 @@ test("other reports stay visible without an invalid-request headline and publish
     const { summarizeRun } = require("../../../src/core/run-summary.js");
     assert.equal(summarizeRun({ ...runOutcome([], [], [clash]), state: "canceled" }).destinationRefusal, undefined);
 });
+
+test("human reports show a stable notice for an unreadable recovery record", () => {
+    const sections = loaded.reportSections(runOutcome([], [], [], [
+        { kind: "workspace-journal-unreadable", path: "/state/adopted", message: "Private diagnostic detail." }
+    ]));
+    assert.equal(sections.at(-1).text, "An interrupted workspace has a recovery record that could not be read.");
+});

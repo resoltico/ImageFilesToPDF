@@ -5,20 +5,35 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
-const { WORKSPACE_RETENTION, retentionMarker } = require("../core/workspaces.js");
+const { RECOVERY_JOURNAL_VERSION, WORKSPACE_RETENTION, retentionMarker } = require("../core/workspaces.js");
 const { basename } = require("../core/paths.js");
 const { BIGINT } = require("./path-observation.js");
 
 const SINGLE_LINK = 1n;
 const JOURNAL_LIMIT = 1048576n;
 const STAGING_NAME = /^\.ImageFilesToPDF-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+const ENTRY_IDENTITY = /^-?\d+:[1-9]\d*:-?\d+$/u;
 const PDF_NAME = /^staged-\d+\.pdf$/u;
 const PRIVATE_FILE_MODE = 0o600;
 
 function absolute(value) { return typeof value === "string" && path.isAbsolute(value) && !value.includes("\0"); }
+function validIdentity(value) { return typeof value === "string" && ENTRY_IDENTITY.test(value); }
 function validStaging(value) {
     return absolute(value?.directory) && STAGING_NAME.test(basename(value.directory)) &&
-        typeof value.owned === "string" && (value.fileIdentity === undefined || typeof value.fileIdentity === "string");
+        validIdentity(value.parentIdentity) &&
+        (value.volume === null || typeof value.volume?.uuid === "string" && value.volume.uuid.length > 0 && typeof value.volume.root === "boolean") &&
+        (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
+}
+
+function validPdfFacts(value) {
+    return typeof value?.identity === "string" && value.identity.length > 0 &&
+        Number.isSafeInteger(value.size) && value.size > 0 && typeof value.version === "string" &&
+        (value.entryIdentity === null || validIdentity(value.entryIdentity));
+}
+
+function validPublished(value) {
+    return absolute(value?.path) && validPdfFacts(value.original) && validPdfFacts(value.publicCopy) &&
+        (value.volumeUUID === null || typeof value.volumeUUID === "string" && value.volumeUUID.length > 0 && Boolean(value.publicCopy.entryIdentity));
 }
 
 function parseJournal(text) {
@@ -27,10 +42,11 @@ function parseJournal(text) {
 }
 
 function validJournal(value, marker) {
-    return !(value?.version !== 1 || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
+    return !(value?.version !== RECOVERY_JOURNAL_VERSION || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
         !absolute(value.intended) || !Number.isSafeInteger(value.pages) || value.pages < 1 ||
         !(value.claim === null || absolute(value.claim)) ||
-        (value.published !== undefined && !absolute(value.published)) ||
+        (value.published !== undefined && !validPublished(value.published)) ||
+        (value.discarded !== undefined && (value.discarded !== true || value.published !== undefined)) ||
         (value.recoveryClaim !== undefined && !absolute(value.recoveryClaim)) ||
         !Array.isArray(value.staging) || !value.staging.every(validStaging));
 }
@@ -67,7 +83,9 @@ function updateJournal(directory, change, marker = WORKSPACE_RETENTION) {
 
 function rememberStaging(record, area) {
     const other = record.staging.filter((entry) => entry.directory !== area.directory);
-    return { ...record, staging: [...other, { directory: area.directory, owned: area.owned, fileIdentity: area.fileIdentity }] };
+    return { ...record, staging: [...other, {
+        directory: area.directory, parentIdentity: area.parentIdentity, volume: area.volume, owned: area.owned, fileIdentity: area.fileIdentity
+    }] };
 }
 
 function forgetStaging(record, area) {

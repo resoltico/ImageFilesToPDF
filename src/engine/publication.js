@@ -1,15 +1,17 @@
 "use strict";
 const { message } = require("../core/messages.js");
 const fs = require("node:fs");
-const { randomUUID } = require("node:crypto");
 const { platform, umask } = require("node:process");
 const { OperationError } = require("../core/errors.js");
+const { nativePathProblem } = require("./paths.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
-const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
 const { basename, dirname } = require("../core/paths.js");
-const { copyPrivate, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE } = require("./filesystem.js");
-const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
+const { pdfFacts, storedNames, identity, UNKNOWN_FILE } = require("./filesystem.js");
+const { filesystemFailure } = require("./filesystem-failure.js");
+const { comparePublishedCopies } = require("./publication-verification.js");
+const { claimVolumeUUID, publicationVolumeObservations } = require("./publication-volume.js");
+const { stagingOperations } = require("./publication-staging.js");
 const { exclusiveCreateClaim } = require("./exclusive-create.js");
 const DELIVERABLE_MODE = 0o666;
 
@@ -27,9 +29,16 @@ function facts(file) {
     catch (error) { if (error.code === "ENOENT" || error.code === "ENOTDIR") { return UNKNOWN_FILE; } throw error; }
 }
 
-function cleanupIssue(error, path) {
-    const [issue] = issuesOf(error, "cleanup");
-    return { ...issue, code: ISSUE.cleanup, diagnostic: { path, message: error.message } };
+function recoveryFacts(file) {
+    try { return pdfFacts(file); }
+    catch (error) {
+        const problem = nativePathProblem(error);
+        if (problem === PATH_PROBLEM.missing) { return null; }
+        if (!problem) { throw error; }
+        throw new OperationError(message("interruptedValidationDeferred"), {
+            cause: error, diagnostic: { path: file, code: error.code, message: error.message }
+        });
+    }
 }
 
 const MAC_RENAME_ERRORS = {
@@ -165,49 +174,14 @@ function destinationOperations(files, mac, windows) {
         return matching[0];
     }
 
-    function stagingArea(file) {
-        const directory = `${dirname(file)}.ImageFilesToPDF-${randomUUID()}`;
-        return { directory, file: `${directory}/ready.pdf`, owned: "" };
-    }
-
-    function openStaging(area) {
-        try { fs.mkdirSync(area.directory, { mode: 0o700 }); }
-        catch (error) { throw classifyPublicationError(error); }
-        area.owned = identity(fs.lstatSync(area.directory, BIGINT));
-        if (!area.owned) { throw new OperationError(message("stagingDirectoryUnverified")); }
-    }
-
-    function closeStaging(area) {
-        try {
-            const stat = fs.lstatSync(area.directory, BIGINT);
-            if (stat.isDirectory() && area.owned && area.owned === identity(stat)) {
-                const file = fs.lstatSync(area.file, { ...BIGINT, throwIfNoEntry: false });
-                if (file && area.fileIdentity && identity(file) !== area.fileIdentity) {
-                    throw new OperationError(message("stagingFileOwnershipLost"));
-                }
-                fs.rmSync(area.file, { force: true });
-                fs.rmdirSync(area.directory);
-                return [];
-            }
-            throw new OperationError(message("stagingDirectoryOwnershipLost"));
-        } catch (error) { return [cleanupIssue(error, area.directory)]; }
-    }
-
-    function recoverStaging(area) {
-        if (!occupant(area.directory)) { return []; }
-        return closeStaging({ ...area, file: `${area.directory}/ready.pdf` });
-    }
-
     const exclusiveRename = windows ? windowsClaim(windows, files.directoryIdentity, facts, (file, directory, held) => {
         parents.set(file, { directory, held });
     }) : macClaim(files, mac, parents);
+    const { rebindPublicCopy } = publicationVolumeObservations(mac, recoveryFacts);
+    const exclusiveCreate = exclusiveCreateClaim(files.directoryIdentity, actualPath, mac && ((folder) => claimVolumeUUID(mac, folder)));
     return {
-        publication: { facts, link, actualPath, exclusiveCreate: exclusiveCreateClaim(files.directoryIdentity, actualPath), ...(windows || mac ? { rename: exclusiveRename } : {}) },
-        operations: { stagingArea, openStaging, closeStaging, recoverStaging,
-            async copyBeside(...args) {
-                try { return await copyPrivate(...args); }
-                catch (error) { throw classifyPublicationError(error); }
-            } },
+        publication: { facts, recoveryFacts, comparePublishedCopies, rebindPublicCopy, link, actualPath, exclusiveCreate, ...(windows || mac ? { rename: exclusiveRename } : {}) },
+        operations: stagingOperations(files, mac),
         destinationNames: {
             directoryIdentity: files.directoryIdentity,
             inspectParent: (directory) => inspectParent(files, directory),

@@ -5,29 +5,26 @@ const { Buffer } = require("node:buffer");
 const { TextDecoder } = require("node:util");
 const { OperationError, diagnosticText, isUserCanceled } = require("../core/errors.js");
 const { failureIssues, ISSUE } = require("../core/outcomes.js");
-const { captureIssue, changedSourceIssue, sourceIssue } = require("../core/source-policy.js");
+const { captureIssue, sourceIssue } = require("../core/source-policy.js");
 const { ordinaryWindowsPath } = require("./path-syntax.js");
 const { WINDOWS, standardize, nativePathProblem } = require("./paths.js");
 const { pictureFacts } = require("../backend/picture-facts.js");
 const { inspectPng } = require("../core/png-count.js");
 const { SIGNATURE_BYTES } = require("../core/raster-signatures.js");
 const { crc32 } = require("node:zlib");
-const { copyHandle, readFileBlock } = require("./file-copy.js");
-const { isFileIOError, useFileHandle } = require("./file-handles.js");
+const { readFileBlock } = require("./file-copy.js");
+const { isFileIOError } = require("./file-handles.js");
+const { changedSource, fileFacts, copyExclusive, withVerifiedFile, privateFacts } = require("./file-access.js");
 
-const { BIGINT, checkedPath, entryVersion, identity, sameFile } = require("./path-observation.js");
+const { BIGINT, checkedPath, entryIdentity, identity, sameFile } = require("./path-observation.js");
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const PRIVATE_FILE_MODE = 0o600;
+const UNKNOWN_BIRTH_TIME = 0n;
 const UNKNOWN_FILE = Object.freeze({ identity: "", size: -1 });
 
 function observationProblem(error) {
     return isUserCanceled(error) ? undefined : nativePathProblem(error);
 }
 
-function changedSource(file) {
-    const issue = changedSourceIssue(file);
-    return new OperationError(message("fileIssue", { path: file, reason: issue.message }), { issues: [issue] });
-}
 
 function sourceObservationFailure(error, file, stage = "inspection", selected = true) {
     const problem = observationProblem(error);
@@ -44,11 +41,6 @@ function expectedCaptureFailure(error) {
     return isFileIOError(error) || (error instanceof OperationError && failureIssues(error)[0].code === ISSUE.operation);
 }
 
-function fileFacts(stats) {
-    const id = stats?.isFile() ? identity(stats) : "";
-    if (!id) { throw new OperationError(message("sourceIdentityUnverified")); }
-    return { identity: id, size: String(stats.size), version: entryVersion(stats) };
-}
 function validMacFacts(record) {
     return typeof record?.package === "boolean" && typeof record.alias === "boolean" && typeof record.hidden === "boolean";
 }
@@ -60,44 +52,6 @@ async function macAttributes(mac, { prefixes, leaf, kind }) {
     const { hidden } = records.at(-1);
     if (records.some((record) => record.alias)) { return { kind: "link", hidden }; }
     return { kind: records.some((record) => record.package) ? "package" : kind, hidden };
-}
-
-async function copyExclusive(input, destination, size, { stage, checkpoint }) {
-    const output = await fs.promises.open(destination, "wx", PRIVATE_FILE_MODE);
-    return useFileHandle(output, destination, stage, async () => {
-        const { prefix, stats } = await copyHandle(input, output, Number(size), checkpoint);
-        return { prefix, output: { identity: fileFacts(stats).identity, size: Number(stats.size) } };
-    });
-}
-async function withVerifiedFile(file, facts, stage, use) {
-    const before = await facts(file);
-    // eslint-disable-next-line no-bitwise -- These are independent native open flags.
-    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
-    const input = await fs.promises.open(file, flags);
-    return useFileHandle(input, file, stage, async () => {
-        const opened = fileFacts(await input.stat(BIGINT));
-        if (!sameFile(before, opened) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
-        const result = await use(input, opened);
-        if (!sameFile(opened, fileFacts(await input.stat(BIGINT))) || !sameFile(opened, await facts(file))) { throw changedSource(file); }
-        return result;
-    });
-}
-function privateFacts(file) { return fileFacts(fs.lstatSync(file, BIGINT)); }
-
-async function copyPrivate(file, destination, checkpoint) {
-    const result = await withVerifiedFile(file, privateFacts, "publication", (input, opened) =>
-        copyExclusive(input, destination, opened.size, { stage: "publication", checkpoint }));
-    return result.output;
-}
-
-async function copyForPublication(file, output, expected, checkpoint) {
-    await withVerifiedFile(file, privateFacts, "publication", async (input, opened) => {
-        if (opened.identity !== expected.identity || Number(opened.size) !== expected.size) {
-            throw new OperationError(message("publicationOriginalUnknown"));
-        }
-        await copyHandle(input, output, expected.size, checkpoint);
-        await output.sync();
-    });
 }
 
 function confirmCopy(destination, expected) {
@@ -392,9 +346,11 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
         sources: sourceOperations(checkedSource, windows?.hydrateCloudFile, checkpoint)
     };
 }
-function pdfFacts(file) {
-    const stats = fs.lstatSync(file, BIGINT);
+function pdfEntryFacts(stats) {
     const size = Number(stats.size);
-    return stats.isFile() && Number.isSafeInteger(size) ? { identity: identity(stats), size, version: String(stats.mtimeNs) } : UNKNOWN_FILE;
+    if (!stats.isFile() || !Number.isSafeInteger(size)) { return UNKNOWN_FILE; }
+    return { identity: identity(stats), size, version: String(stats.mtimeNs),
+        entryIdentity: stats.birthtimeNs === UNKNOWN_BIRTH_TIME ? null : entryIdentity(stats) || null };
 }
-module.exports = { localFilesystem, copyPrivate, copyForPublication, pdfFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };
+function pdfFacts(file) { return pdfEntryFacts(fs.lstatSync(file, BIGINT)); }
+module.exports = { localFilesystem, pdfFacts, pdfEntryFacts, storedNames, identity, BIGINT, UNKNOWN_FILE };

@@ -10,6 +10,7 @@ function fixture() {
     const marker = `${workspace}/retain`;
     const artifacts = new Map();
     const storage = {
+        hasPendingStaging: () => false,
         entries(path) {
             assert.equal(path, workspace);
             return [...files.keys()].map((file) => file.slice(workspace.length + 1));
@@ -28,7 +29,7 @@ test("each retained candidate gets its own record until it is released", () => {
     first.state = "validating";
     second.state = "validated";
     retainCandidate(job, first.path, "/out/result.pdf", 2);
-    const record = JSON.stringify({ version: 1, file: "staged-0.pdf", intended: "/out/result.pdf",
+    const record = JSON.stringify({ version: 8, file: "staged-0.pdf", intended: "/out/result.pdf",
         pages: 2, claim: null, staging: [] });
     assert.deepEqual(events, [["write", marker, record]]);
     retainCandidate(job, second.path, "/out/next.pdf", 1);
