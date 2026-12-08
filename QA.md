@@ -354,8 +354,9 @@ variable detail must be selectable and scrollable.
 ## Platform helpers and recovery
 
 Native command controls use inert processes to verify Stop, deadlines and
-cleanup after an abrupt engine exit. The non-raster admission check witnesses
-whether a native reader received a source path.
+cleanup after an abrupt engine exit. They distinguish delayed clean pipe closure
+from an output pipe that stays open, while Stop keeps its shorter deadline.
+The non-raster admission check witnesses whether a native reader received a source path.
 
 The macOS JPEG regression compares conversion with libvips' own
 `fail-on=warning` result for the synthetic

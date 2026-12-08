@@ -10,6 +10,7 @@
 - Report specific executable, setup-directory and destination errors. Finder protocol failures produce an incomplete receipt with a protocol issue.
 - Stop interrupts native commands and clears settled private work. Refuse non-raster content, inspect repeated files once, and accept JPEG trailers without embedding them.
 - Windows runs no longer time out early during the first image inspection.
+- Native tools no longer report false setup failures when output pipes close slowly after a clean exit; pipes that stay open are still refused.
 - Admit `.jfif`, `.jpe` and `.hif`. Refuse unsupported JPEG coding and identify animated AVIF during review. Report changed, missing and unreadable sources distinctly.
 - Plan and convert report the applicable structural inspection limit for JPEG, WebP, HEIF, AVIF or PNG when verification cannot finish within the limit.
 - Finder puts Destination in the settings form, counts captured images and shows completion actions when available.
