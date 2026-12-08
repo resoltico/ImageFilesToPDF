@@ -6,7 +6,7 @@
 
 ### Action required
 
-- Use request v2 with `image-files-to-pdf/request/destination` and result v3 with `image-files-to-pdf/result/destination`. [Machine interface](HEADLESS.md#machine-interface)
+- Use request v2 with `contract: "image-files-to-pdf/request/destination"` and result v3 with `contract: "image-files-to-pdf/result/destination"`. [Machine interface](HEADLESS.md#machine-interface)
 - Move machine grouping and timestamps into `destination`. Read each planned or converted document's `target` instead of its previous destination fields.
 - Remove `mode` from CLI settings files and omit `--mode` with `--output` or `--output-dir`. Use `--mode` with `--beside-sources` to choose grouping.
 - Handle `operation: null` for unrecognized machine operations and exit 2 for unreadable machine requests.
