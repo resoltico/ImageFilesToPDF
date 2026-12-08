@@ -97,13 +97,17 @@ test("HDR PNG preparation fails visibly for unsupported or unconfirmed native co
         await assert.rejects(() => job.prepare({ ...source, hdrPng }), /color signaling that cannot be converted/u);
         assert.deepEqual(job.ran, []);
     }
-    for (const readColor of [
-        () => "9\n18\n0\n1\n",
-        () => { throw new OperationError('vipsheader: vips_image_get: field "cicp-transfer-characteristics" not found'); }
-    ]) {
+    const missingColor = new OperationError('vipsheader: vips_image_get: field "cicp-transfer-characteristics" not found');
+    const mismatchedColor = () => "9\n18\n0\n1\n";
+    const unavailableColor = () => { throw missingColor; };
+    for (const [readColor, cause] of [[mismatchedColor, undefined], [unavailableColor, missingColor]]) {
         const job = hdrPageJob();
         job.readColor = readColor;
-        await assert.rejects(() => job.prepare(source), /decoder did not report this image’s HDR color signaling/u);
+        await assert.rejects(() => job.prepare(source), (error) => {
+            assert.match(error.message, /decoder did not report this image’s HDR color signaling/u);
+            assert.equal(error.cause, cause);
+            return true;
+        });
         assert.deepEqual(job.removed, ["/w/page-0.png-autorot.v"]);
     }
     for (const error of [new UserCanceled(), new OperationError("Unrelated native failure.")]) {

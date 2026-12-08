@@ -255,16 +255,16 @@ the file-safety rules in full.
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
 Windows. Install Node.js 26.13.1 or later, libvips 8.19.0 or later, and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
-then download and [verify the 7.0.0 tarball](#verify-a-download) from the
+then download and [verify the 7.0.1 tarball](#verify-a-download) from the
 [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases).
 In the download directory, run:
 
 ```sh
-npm install -g ./image-files-to-pdf-7.0.0.tgz
+npm install -g ./image-files-to-pdf-7.0.1.tgz
 ```
 
-If 7.0.0 is available in the npm registry, you can also use
-`npm install -g image-files-to-pdf@7.0.0`. Check the installed version with
+If 7.0.1 is available in the npm registry, you can also use
+`npm install -g image-files-to-pdf@7.0.1`. Check the installed version with
 `image-files-to-pdf --version` and remove the command with
 `npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
@@ -289,9 +289,9 @@ shasum --check --ignore-missing SHA256SUMS
 Paste the complete verified file into Shortcuts. The script's header and
 completion details state its version.
 
-For the CLI, use `Image-Files-to-PDF.cjs` or `image-files-to-pdf-7.0.0.tgz` as
+For the CLI, use `Image-Files-to-PDF.cjs` or `image-files-to-pdf-7.0.1.tgz` as
 the attestation subject. In Windows PowerShell, compare the result of
-`Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.0.tgz` with that
+`Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.1.tgz` with that
 file's entry in `SHA256SUMS`. See [HEADLESS.md](HEADLESS.md) for installing
 and running either artifact.
 

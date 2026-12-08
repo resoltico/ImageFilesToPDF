@@ -2,17 +2,17 @@
 
 Install Node.js 26.13.1 or later, libvips 8.19.0 or later (`vips` and
 `vipsheader`), and stable pdfcpu 0.16.4 or later as described below. Download
-`image-files-to-pdf-7.0.0.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
+`image-files-to-pdf-7.0.1.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
 and [verify it](README.md#verify-a-download). The upstream Node.js installer
 includes npm. Install the verified tarball from the download directory:
 
 ```sh
-npm install -g ./image-files-to-pdf-7.0.0.tgz
+npm install -g ./image-files-to-pdf-7.0.1.tgz
 image-files-to-pdf --version
 ```
 
-If 7.0.0 is available in the npm registry, you can also install it with
-`npm install -g image-files-to-pdf@7.0.0`. Remove the command with
+If 7.0.1 is available in the npm registry, you can also install it with
+`npm install -g image-files-to-pdf@7.0.1`. Remove the command with
 `npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 

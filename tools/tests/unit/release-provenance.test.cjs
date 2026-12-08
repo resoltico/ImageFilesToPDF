@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const repo = "owner/project";
-const ref = "refs/tags/v1.2.3";
+const ref = "refs/heads/main";
 const commit = "a".repeat(40);
 const context = { repo, ref, commit };
 
@@ -24,12 +24,24 @@ function github({ target = commit, signer = `${repo}/.github/workflows/release.y
     };
 }
 
-test("identical payload bytes never substitute for the expected signer, ref, or commit", async () => {
+test("pre-tag verification requires attestations for the exact main commit and signer", async () => {
     const { verifyReleaseSource } = await import("../../release-provenance.mjs");
     const check = (options) => verifyReleaseSource(context, ["same-bytes.tgz"], github(options));
     assert.doesNotThrow(() => check());
     assert.throws(() => check({ signer: `${repo}/.github/workflows/other.yml` }), /refused --signer-workflow/u);
-    assert.throws(() => check({ source: "refs/heads/main" }), /refused --source-ref/u);
+    assert.throws(() => check({ source: "refs/tags/v1.2.3" }), /refused --source-ref/u);
     assert.throws(() => check({ digest: "0".repeat(40) }), /refused --source-digest/u);
-    assert.throws(() => check({ target: "b".repeat(40) }), /no longer points/u);
+    assert.doesNotThrow(() => verifyReleaseSource(context, ["same-bytes.tgz"], (args) => {
+        assert.equal(args[0], "attestation", "An uncreated tag must not be queried.");
+    }));
+    assert.throws(() => verifyReleaseSource({ ...context, ref: "refs/heads/topic" }, ["same-bytes.tgz"], github()), /must come from main/u);
+    assert.throws(() => verifyReleaseSource(context, [], github()), /subjects are required/u);
+});
+
+test("post-tag verification checks the immutable tag independently of the attestation ref", async () => {
+    const { verifyReleaseSource } = await import("../../release-provenance.mjs");
+    const tagged = { ...context, releaseTag: "v1.2.3" };
+    assert.doesNotThrow(() => verifyReleaseSource(tagged, ["same-bytes.tgz"], github()));
+    assert.throws(() => verifyReleaseSource(tagged, ["same-bytes.tgz"], github({ target: "b".repeat(40) })), /does not point/u);
+    assert.throws(() => verifyReleaseSource({ ...context, releaseTag: "main" }, ["same-bytes.tgz"], github()), /versioned release tag/u);
 });

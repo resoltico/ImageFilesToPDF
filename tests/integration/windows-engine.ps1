@@ -110,9 +110,10 @@ try {
         $_.SourceEventArgs.NewEvent.ParentProcessID -eq $node.Id
     })
     $result = Get-Content -LiteralPath $receipt -Raw -Encoding utf8 | ConvertFrom-Json
+    $version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../package.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
     Write-Host "20 images: $($result.documents.Count) documents, $($created.Count) PowerShell processes, $([math]::Round($timer.Elapsed.TotalSeconds,2)) seconds"
     if ($result.state -ne 'complete' -or $result.documents.Count -ne 20 -or $created.Count -ne 1) { throw 'Native process-budget contract failed.' }
-    if ($result.schemaVersion -ne 3 -or $result.toolVersion -ne '7.0.0' -or $result.destination.mode -ne 'separate') { throw 'Missing machine provenance.' }
+    if ($result.schemaVersion -ne 3 -or $result.toolVersion -ne $version -or $result.destination.mode -ne 'separate') { throw 'Missing machine provenance.' }
     $hiddenSkips = @($result.skipped | Where-Object { $_.code -eq 'hidden' })
     if ($result.skipped.Count -ne 2 -or $hiddenSkips[0].path -cne $hiddenFolder -or $hiddenSkips[1].path -cne $hidden) { throw 'Missing native Hidden evidence.' }
     if (Test-Path -LiteralPath (Join-Path $hiddenFolder 'inside.pdf')) { throw 'The scan entered a hidden folder.' }

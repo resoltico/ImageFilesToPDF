@@ -50,7 +50,10 @@ test("the full license is uploaded, attested and verified as a release asset", a
 
     assert.match(workflow, /subject-path: \|\n(?: {12}[^\n]+\n)* {12}release\/LICENSE\n/u);
     assert.match(workflow, /node tools\/release-provenance\.mjs [^\n]+\\\n[^\n]+ release\/LICENSE\n/u);
-    assert.match(workflow, /gh release create [\s\S]*?\n {12}release\/LICENSE \\\n/u);
+    // Publication uploads the whole verified candidate folder, which must contain the license.
+    assert.match(workflow, /node tools\/publish-release\.mjs "\$RELEASE_TAG" [^\n]+ release\n/u);
+    const { CANDIDATE_DOCS } = await import("../../release-candidate.mjs");
+    assert.ok(CANDIDATE_DOCS.includes("LICENSE"));
 });
 
 test("the pending commercial route grants nothing and points to the public license", async () => {

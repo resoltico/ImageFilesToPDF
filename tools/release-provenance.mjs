@@ -14,20 +14,29 @@ export function tagCommit(repo, ref, gh) {
     return annotated.sha;
 }
 
-export function verifyReleaseSource({ repo, ref, commit }, subjects, gh) {
+export function verifyReleaseSource({ repo, ref, commit, releaseTag }, subjects, gh) {
+    if (ref !== "refs/heads/main") { throw new Error("Release attestations must come from main."); }
+    if (subjects.length === 0) { throw new Error("Release attestation subjects are required."); }
+    if (releaseTag !== undefined && !/^v\d+\.\d+\.\d+$/u.test(releaseTag)) {
+        throw new Error("A versioned release tag is required.");
+    }
     for (const subject of subjects) {
         gh(["attestation", "verify", subject, "--repo", repo,
             "--signer-workflow", `${repo}/.github/workflows/release.yml`,
             "--source-ref", ref, "--source-digest", commit], { stdio: "inherit" });
     }
-    if (tagCommit(repo, ref, gh) !== commit) {
-        throw new Error(`Release ref ${ref} no longer points at ${commit}.`);
+    if (releaseTag !== undefined && tagCommit(repo, `refs/tags/${releaseTag}`, gh) !== commit) {
+        throw new Error(`Release tag ${releaseTag} does not point at ${commit}.`);
     }
 }
 
 if (isEntryPoint(import.meta.url)) {
     const { GITHUB_REPOSITORY: repo, GITHUB_REF: ref, GITHUB_SHA: commit } = process.env;
     if (!repo || !ref || !/^[\da-f]{40}$/u.test(commit ?? "")) { throw new Error("GitHub release source identity is required."); }
-    const [, , ...subjects] = process.argv;
-    verifyReleaseSource({ repo, ref, commit }, subjects, (args, options) => execFileSync("gh", args, options));
+    const [, , ...args] = process.argv;
+    const [option, tag, ...tagged] = args;
+    const hasTag = option === "--release-tag";
+    const releaseTag = hasTag ? tag ?? "" : undefined;
+    const subjects = hasTag ? tagged : args;
+    verifyReleaseSource({ repo, ref, commit, releaseTag }, subjects, (command, options) => execFileSync("gh", command, options));
 }

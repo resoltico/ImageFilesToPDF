@@ -26,10 +26,10 @@ when the upstream range excludes affected versions.
 | `npm run build` | Regenerate both standalone bundles and their checksum manifest |
 | `npm test` | Check the selected npm against the pin and run unit and repository tests |
 | `npm run quality` | Check source, repository tests, unit coverage, fuzzing, and artifact freshness |
-| `npm run test:mutation` | Run an explicit local mutation diagnostic; GitHub also runs mutation weekly and for release tags |
+| `npm run test:mutation` | Run an explicit local mutation diagnostic. GitHub also runs mutation weekly and during release qualification |
 | `npm run test:fuzz` | Property tests of trust-boundary parsers at 2,000 cases each; `IFTP_FC_SEED` reproduces a run |
 | `npm run test:integration:macos` | Real macOS/backend/filesystem/renderer suites |
-| `npm run release` | Local build followed by source quality; hosted release tags also run mutation before publishing |
+| `npm run release` | Local build followed by source quality. Hosted release qualification also requires mutation |
 
 For native integration, install the same tools required by CI:
 
@@ -239,14 +239,19 @@ license.
 
 Release publication requires separate authorization. Move the release notes
 from `Unreleased` to the new dated changelog section and leave an empty
-`Unreleased` heading for subsequent work. The tag must match the version
-declarations and that dated section. Push the immutable `v<version>` tag from
-the exact merged `main` commit to start the [release workflow](.github/workflows/release.yml). The shared source gate
-verifies output with a clean rebuild. Release jobs qualify one prepared
-candidate across macOS and the native CLI matrix, verify its digest at each
-handoff, and require complete merged native coverage from the same tag run
-against the matching bundles. Publication attests those bytes and verifies the signer workflow,
-source tag and commit, and checks that the tag still refers to that commit.
+`Unreleased` heading for subsequent work. From `main`, dispatch the
+[release workflow](.github/workflows/release.yml) with the planned `v<version>`
+tag and the exact merged commit SHA. The requested tag must match the version
+declarations and that dated section.
+
+Release qualification includes mutation, source quality, native artifact
+tests, and merged native coverage. The jobs qualify one prepared candidate and
+verify its digest at each handoff. Fix a failed qualification at the same
+planned version and dispatch the workflow for the corrected commit. After all
+checks pass, the workflow creates the immutable tag and publishes the qualified
+artifacts with build attestations. It binds the signer workflow, source commit,
+and tag to the same candidate. If publication fails, rerun the failed jobs to
+publish the same candidate under the same tag.
 
 When `NPM_TRUSTED_PUBLISHING` is `enabled`, the workflow stages that same tarball
 on npm with stage-only trusted publishing. A package maintainer reviews the

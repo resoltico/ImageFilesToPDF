@@ -54,6 +54,7 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/release.mjs",
     "tools/release-candidate.mjs",
     "tools/prepare-candidate.mjs",
+    "tools/publish-release.mjs",
     "tools/release-provenance.mjs",
     "tools/scoped-bundle.mjs",
     "tools/tests/unit/fake-repo.cjs"

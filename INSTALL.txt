@@ -1,4 +1,4 @@
-IMAGE FILES TO PDF 7.0.0 - INSTALLATION
+IMAGE FILES TO PDF 7.0.1 - INSTALLATION
 
 Source, releases and build attestation:
 
@@ -70,7 +70,7 @@ For the CLI, verify its tarball or CJS file in the same way, using that file
 as the attestation subject. In Windows PowerShell, compare the SHA-256
 hash with its SHA256SUMS entry:
 
-    Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.0.tgz
+    Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.1.tgz
 
 Install the CLI
 ===============
@@ -81,14 +81,14 @@ The upstream Node.js installer includes npm. If you use the MacPorts Node.js
 port, install npm separately. In the directory with the verified tarball,
 install the command with npm:
 
-    npm install -g ./image-files-to-pdf-7.0.0.tgz
+    npm install -g ./image-files-to-pdf-7.0.1.tgz
     image-files-to-pdf --version
 
 For HEIC, HEIF and AVIF, use libvips built with libheif 1.23.2 or later and
 the corresponding decoders.
 
-If 7.0.0 is available in the npm registry, you can also install it with
-"npm install -g image-files-to-pdf@7.0.0". Remove the command with
+If 7.0.1 is available in the npm registry, you can also install it with
+"npm install -g image-files-to-pdf@7.0.1". Remove the command with
 "npm uninstall -g image-files-to-pdf". On Windows, use PowerShell 7.4 or
 later to redirect native stdout as bytes. See HEADLESS.md for settings,
 machine request and result schemas, and examples.

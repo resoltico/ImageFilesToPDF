@@ -1,10 +1,6 @@
 name: Qualify source
 description: Restore and qualify the checked-out source and committed artifacts.
 inputs:
-  release-tag:
-    description: Tag to check for a release qualification.
-    required: false
-    default: ""
   mutation-shard:
     description: Optional shard number for a hosted mutation job.
     required: false
@@ -15,12 +11,6 @@ runs:
   steps:
     - uses: ./.github/actions/source-analyzers
     - uses: ./.github/actions/qa-dependencies
-    - name: Check the release tag
-      if: inputs.release-tag != ''
-      shell: bash
-      env:
-        RELEASE_TAG: ${{ inputs.release-tag }}
-      run: node tools/check-tag.mjs "$RELEASE_TAG"
     - name: Verify the source and committed artifacts
       if: inputs.mutation-shard == ''
       shell: bash

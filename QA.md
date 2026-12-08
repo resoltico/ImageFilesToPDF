@@ -185,9 +185,10 @@ artifacts from that attempt. Rerun the whole workflow if a producer or consumer
 needs a retry.
 
 The [Mutation workflow](.github/workflows/mutation.yml) runs weekly and by
-manual dispatch on the default branch. Release tags also call it before
-building a candidate. It splits whole files among four Ubuntu ARM64 jobs;
-each runs the full unit test set with the same Stryker settings. Its verifier
+manual dispatch on the default branch. Hosted release qualification also calls
+it on the merged commit before tagging. It splits whole files among four
+Ubuntu ARM64 jobs, each running the full unit test set with the same Stryker
+settings. Its verifier
 independently instruments the full scope, requires a score of 100, and checks
 that every report matches the exact inventory, sources, tests, and workflow
 attempt. It retains one merged report. An interrupted or incomplete shard
@@ -206,13 +207,15 @@ gate. `native-cli / package` builds the npm test artifact.
 `native-coverage / package` retains its required context and skips all
 packaging. GitHub accepts a skipped job for a required check. The active
 [ruleset](https://github.com/resoltico/ImageFilesToPDF/rules) also requires
-CodeQL results. The [release workflow](.github/workflows/release.yml) checks
-the tagged source and passes one digest-bound candidate through the native
-artifact jobs, attestation and publication. The same tag run collects the
-native matrix from source and verifies its merged coverage before attestation
-or publication. The merge checks that the measured bundles match the
-prepared candidate. The clean reproduction check runs independently of the
-candidate.
+CodeQL results. Dispatch the [release workflow](.github/workflows/release.yml)
+from `main` with the planned tag and expected commit SHA. The workflow passes
+one digest-bound candidate through the native artifact jobs, and collects the
+native coverage matrix from the same source. The coverage gate checks that
+the measured bundles match the candidate. A clean rebuild independently
+reproduces the committed bundles. Publication creates the tag and attests the
+qualified artifacts after the gates pass. To retry a failed publication, rerun
+the failed jobs: they reuse the qualified build by its artifact ID and accept
+a tag or release that already holds the same commit and bytes.
 
 ## Native platform matrix
 

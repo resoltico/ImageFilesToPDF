@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [7.0.0] - 2026-12-08
+## [7.0.1] - 2026-12-08
 
 ### Action required
 
@@ -81,7 +81,7 @@
 
 ### Contributors
 
-- Run source and native checks on pull requests and full mutation testing weekly, on demand and for releases.
+- Run source and native checks on pull requests and full mutation testing weekly, on demand and before tagging releases.
 - Qualify releases against one artifact digest and require complete, same-attempt native coverage and mutation results.
 - Restore hosted QA dependencies in clean environments and reject stale bundles when packing.
 - Run unit and mutation tests through the repository scripts to qualify npm, own fixture scratch and detect incomplete runs.

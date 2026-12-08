@@ -14,6 +14,7 @@ const { Buffer } = require("node:buffer");
 const { once } = require("node:events");
 const { execFileSync, spawn } = require("node:child_process");
 const { deflateSync } = require("node:zlib");
+const { VERSION } = require("../../../src/core/product.js");
 const { deflateTiff } = require("../../integration/lib/damaged-samples.cjs");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
 
@@ -267,7 +268,7 @@ test("a one-time reporting failure retains plan and selection evidence in a vers
     assert.equal(result.stderr, "");
     const receipt = parseReceipt(result.stdout);
     assert.equal(receipt.schemaVersion, 3);
-    assert.equal(receipt.toolVersion, "7.0.0");
+    assert.equal(receipt.toolVersion, VERSION);
     assert.equal(receipt.state, "incomplete");
     assert.equal(path.basename(receipt.plan.documents[0].sources[0]), "visible.png");
     assert.deepEqual(receipt.skipped.map(({ path: skipped, code }) => [path.basename(skipped), code]), [[".hidden.png", "hidden"]]);

@@ -48,7 +48,12 @@ test("hosted qualification artifacts use their current attempt and preserve prev
         assert.equal(input.overwrite, undefined);
     }
     for (const { with: input } of downloads) {
-        assert.ok((input.name ?? input.pattern).endsWith(attemptSuffix), input.name ?? input.pattern);
+        // Publication takes the exact qualified build by its ID, so a retried publication reuses those bytes.
+        if (input["artifact-ids"] === undefined) {
+            assert.ok((input.name ?? input.pattern).endsWith(attemptSuffix), input.name ?? input.pattern);
+        } else {
+            assert.match(input["artifact-ids"], /^\$\{\{ needs\.build\.outputs\.artifact-id \}\}$/u);
+        }
         for (const selector of ["github-token", "run-id", "repository"]) { assert.equal(input[selector], undefined, selector); }
     }
     const linux = read(".github/workflows/native-cli.yml").jobs.linux.steps;

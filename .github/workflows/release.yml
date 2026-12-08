@@ -1,34 +1,66 @@
 name: Release
 
-# Tags only. There is no workflow_dispatch: every step below is about a
-# specific version, and a manual run from a branch has no tag to check.
+run-name: Release ${{ inputs.tag }}
+
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to qualify before creating its tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      expected_sha:
+        description: Full SHA of the candidate on main
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
+  validate:
+    name: Verify the requested release candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Require the exact main commit
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: node tools/check-tag.mjs "$RELEASE_TAG"
+
   mutation:
+    needs: validate
     uses: ./.github/workflows/mutation.yml
 
   quality:
     needs: mutation
     if: always()
-    name: Check the tagged source
+    name: Check the release source
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - name: Require all mutation jobs to finish successfully
         env:
           MUTATION_RESULT: ${{ needs.mutation.result }}
-        run: test "$MUTATION_RESULT" = success
+          MUTATION_ATTEMPT: ${{ needs.mutation.outputs.verified-attempt }}
+        run: |
+          test "$MUTATION_RESULT" = success
+          test "$MUTATION_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -37,18 +69,15 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - uses: ./.github/actions/source-quality
-        with:
-          release-tag: ${{ github.ref_name }}
 
   build:
     name: Prepare the release candidate
     needs: quality
     outputs:
       digest: ${{ steps.candidate.outputs.digest }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +88,6 @@ jobs:
           # No package cache in release jobs: the attested artifact is built from a clean install.
           package-manager-cache: false
       - uses: ./.github/actions/qa-dependencies
-      - run: node tools/check-tag.mjs "$RELEASE_TAG"
       # Independently reproduce the committed bytes without writing to dist/.
       - run: npm run check-dist
       - run: git diff --exit-code HEAD
@@ -71,6 +99,7 @@ jobs:
           git diff --exit-code HEAD
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: release-dist-attempt-${{ github.run_attempt }}
           path: release/
@@ -115,7 +144,7 @@ jobs:
           fi
           IFTP_TEST_TARBALL="$1" npm run test:integration:macos
           node tools/release-candidate.mjs verify release "$CANDIDATE_DIGEST"
-      - name: Collect native coverage from the tagged Mac source
+      - name: Collect native coverage from the release source on macOS
         run: |
           node tools/native-coverage.mjs collect macos-coverage "$RUNNER_TEMP/native-run"
           git diff --exit-code HEAD -- dist/
@@ -164,7 +193,7 @@ jobs:
       - uses: ./.github/actions/native-coverage-gate
 
   publish:
-    name: Attest and publish
+    name: Attest, tag and publish
     needs: [build, qualify, native-cli, native-coverage-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -173,7 +202,7 @@ jobs:
       id-token: write
       attestations: write
     env:
-      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
       CANDIDATE_DIGEST: ${{ needs.build.outputs.digest }}
     steps:
@@ -186,7 +215,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-dist-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: release
       - name: Reverify the downloaded candidate
         run: node tools/release-candidate.mjs verify release "$CANDIDATE_DIGEST"
@@ -212,7 +241,7 @@ jobs:
             release/SHA256SUMS
             release/INSTALL.txt
             release/LICENSE
-      - name: Verify the attestation and source tag before publishing
+      - name: Verify attestations against the qualified commit before tagging
         run: |
           node tools/release-provenance.mjs release/Image-Files-to-PDF.jxa release/Image-Files-to-PDF.cjs \
             "$NPM_TARBALL" release/SHA256SUMS release/INSTALL.txt release/LICENSE
@@ -223,19 +252,8 @@ jobs:
         run: >-
           node tools/release-notes.mjs "$RELEASE_TAG"
           > "$RUNNER_TEMP/release-notes.md"
-      - name: Create the release
-        run: |
-          gh release create "$RELEASE_TAG" \
-            release/Image-Files-to-PDF.jxa \
-            release/Image-Files-to-PDF.cjs \
-            "$NPM_TARBALL" \
-            release/SHA256SUMS \
-            release/INSTALL.txt \
-            release/LICENSE \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --title "Image Files to PDF ${RELEASE_TAG#v}" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
+      - name: Create the immutable tag and publish the verified candidate
+        run: node tools/publish-release.mjs "$RELEASE_TAG" "$RUNNER_TEMP/release-notes.md" release
       - name: Report npm staging
         env:
           NPM_TRUSTED_PUBLISHING: ${{ vars.NPM_TRUSTED_PUBLISHING }}
@@ -263,6 +281,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       CANDIDATE_DIGEST: ${{ needs.build.outputs.digest }}
+      RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -279,7 +298,7 @@ jobs:
           restore-lockfile: "false"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-dist-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: release
       - name: Verify the tarball before staging it
         run: |
@@ -289,7 +308,7 @@ jobs:
             echo "expected one npm tarball" >&2
             exit 1
           fi
-          node tools/release-provenance.mjs "$1"
+          node tools/release-provenance.mjs --release-tag "$RELEASE_TAG" "$1"
           echo "NPM_TARBALL=$PWD/$1" >> "$GITHUB_ENV"
       - name: Stage the version for owner approval
         run: npm stage publish "$NPM_TARBALL" --access public
