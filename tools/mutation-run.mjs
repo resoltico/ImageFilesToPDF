@@ -28,5 +28,19 @@ export async function mutationInputs() {
 }
 
 export async function runMutation(assignment, options) {
-    await new Stryker({ ...options, configFile: "stryker.config.mjs", mutate: [...assignment.keys()].sort() }).runMutationTest();
+    assert.ok(options.tempDirName, "A mutation campaign needs an owned sandbox.");
+    const sandbox = path.resolve(root, options.tempDirName);
+    const temporary = fs.mkdtempSync(path.join(path.dirname(sandbox), "iftp-mutation-tests-"));
+    const variables = ["TMPDIR", "TMP", "TEMP", "IFTP_TEST_TMPDIR"];
+    const previous = new Map(variables.map((name) => [name, process.env[name]]));
+    for (const name of variables) { process.env[name] = temporary; }
+    try {
+        await new Stryker({ ...options, configFile: "stryker.config.mjs", mutate: [...assignment.keys()].sort() }).runMutationTest();
+    } finally {
+        for (const [name, value] of previous) {
+            if (value === undefined) { delete process.env[name]; }
+            else { process.env[name] = value; }
+        }
+        fs.rmSync(temporary, { recursive: true, force: true });
+    }
 }

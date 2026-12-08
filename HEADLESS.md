@@ -356,10 +356,11 @@ determines which names collide. Exclusive publication determines whether the
 verified parent permits saving. Plans check the target folders without creating
 probe files. The advisory `claimHint` reports `exclusive-create-expected` for
 macOS FAT32 and exFAT, and `unknown` when the strategy cannot be predicted.
-Writable FAT32 and exFAT volumes support exclusive create when an atomic claim
-is unavailable, including when staging creation or writing is refused. The new file can be visible during copying. Confirmed paths
-use the observed stored spelling. Machine document diagnostics record the
-claim strategy for a confirmed save.
+Writable FAT32 and exFAT volumes can save PDFs on the volume; a new file can
+be visible during copying. When an atomic claim is unavailable, including if
+staging creation or writing is refused, the engine uses exclusive create for
+the final name. Confirmed paths use the observed stored spelling. Machine
+document diagnostics record the claim strategy for a confirmed save.
 
 When an ordinary save fails, the engine tries to recover the verified PDF to
 Downloads under the intended name. When adding a number, it shortens the stem

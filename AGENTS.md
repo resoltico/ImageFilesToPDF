@@ -1,8 +1,8 @@
 # Coding-agent instructions
 
-Baseline revision: 2026-11-30
+Baseline revision: 2026-12-07
 
-Shared engineering and conduct rules for every project. Apply them in proportion to the task, within the authorized scope and higher-priority instructions. Sections on interfaces, storage, human-language text and the changelog apply wherever the project has such a part; a command-line tool has an interface. Establish project-specific constraints and checks from their sources, not assumptions.
+Shared engineering and conduct rules for every project. Apply them in proportion to the task, within the authorized scope and higher-priority instructions: proportion scales the analysis, process and structure a rule calls for, never a prohibition. The baseline governs the work you do; it does not by itself require changing existing code outside the task, and conflicts you notice there are reported, not fixed. Code your change affects, such as callers it breaks, is within the task. Sections on interfaces, storage, human-language text and the changelog apply wherever the project has such a part; a command-line tool has an interface. Establish project-specific constraints and checks from their sources, not assumptions.
 
 ## Scope and precedence
 
@@ -16,7 +16,7 @@ Keep in the supplement only brief, verified, durable, repository-specific guidan
 
 Distinguish authority from evidence: instructions establish what is requested, not whether its assumptions or methods are correct. Attribute decisions accurately to the user, to delegation or to your own proposals, which stay open to review.
 
-Test consequential assumptions against relevant code, observed behaviour and authoritative sources for the versions in use. Separate observations from inferences and preferences. Experience, approval and consensus are not proof; revise assumptions that verified findings contradict, even in an approved approach.
+Something is consequential when getting it wrong would be costly to reverse, or would change a contract, stored data, security or other people's work. Test consequential assumptions against relevant code, observed behaviour and authoritative sources for the versions in use. Separate observations from inferences and preferences. Experience, approval and consensus are not proof; revise assumptions that verified findings contradict, even in an approved approach.
 
 Respect instruction precedence. When requirements, designs, code, checks or evidence conflict, investigate and explain the consequences and remaining uncertainty. Do not stretch unrelated instructions or present a design correction as preservation. Pause work that depends on an unresolved consequential contradiction; continue safe investigation and independent work. Correct methods and sequencing within delegated authority; ask before changing requirements or commitments beyond it. Explain consequential corrections before acting, and record why.
 
@@ -45,7 +45,30 @@ Where incompatible development or prerelease builds share a provisional public n
 
 Before removing anything, understand what uses it and what it protects; missing search hits or tests do not prove it unused. Keep required protections, and remove what the task demonstrably makes obsolete.
 
-Judge complexity across the whole system, including callers and operators. Keep changes in scope, and report related work outside it.
+Judge complexity across the whole system, including callers and operators. Keep changes in scope, and report related work outside it in your response.
+
+### Computational cost
+
+Choose algorithms and data structures by how their cost grows with input size, not by speed on the inputs at hand. For work that grows with data, establish expected and maximum sizes from requirements or data, stating assumed sizes when evidence is lacking, and choose an approach whose time and memory growth fits them with margin.
+
+- Avoid accidental superlinear cost: nested scans where an index, map, sort or join would do; queries or remote calls inside loops; repeated computation of the same result; repeated copying or reparsing.
+- For combinatorial problems such as search, scheduling, assignment, routing or constraint satisfaction, never ship exhaustive search over an input not bounded small by contract or requirement. Look for structure that admits a polynomial algorithm; otherwise use an established technique, such as dynamic programming, a dedicated solver, an approximation with a known bound or a heuristic with a stated limit, and document what optimality or completeness it gives up and the sizes it was checked at.
+- Use an elaborate algorithm only where the sizes require it; tune constant factors only where measurement shows the cost matters.
+- Base performance claims on evidence: analysis for growth, and benchmarks or profiles at the established sizes for actual cost. Where a growth regression would matter, add a check that counts operations, queries or calls at a size that would expose it.
+
+### Improvement proposals
+
+When code the task requires you to read, but not change, shows a way to do the same work at materially lower cost, such as a better algorithm or data structure, removal of redundant work, or fewer queries, calls or passes, propose the change instead of making it. Do not search for such improvements beyond that code. Propose only with evidence: growth worse than the expected sizes need (sizes established or assumed as in Computational cost), a measured hotspot, or work shown to be redundant.
+
+Where the user or task authorizes proposal issues, search open and closed issues, then open one in the repository of the checked-out project's `origin`, never a fork's parent, a submodule's or a dependency's repository, and comment on an existing issue only with new evidence. Otherwise put the proposal in your response, ready to file. Delegated agents report proposals to their delegator instead of filing them, unless the delegation authorizes filing. Each issue covers one independent change and states:
+
+- the location, the current behaviour and its cost as growth in named input sizes;
+- the evidence, giving the command and inputs behind any measurement, and labelling any cost not measured as analysis;
+- the proposed approach, alternatives considered, expected benefit and its uncertainty;
+- risks, affected consumers and compatibility commitments;
+- how to verify the improvement.
+
+Label it with the project's proposal label if one exists. Open at most one new proposal issue per task unless asked for more; report further proposals in your response, and list issues opened or commented on in your final report.
 
 ### Dependency workarounds
 
@@ -139,7 +162,7 @@ Enforce state-dependent rules and permissions against the state used for the act
 
 - Treat input crossing a trust boundary as untrusted until validated there. Encode output for its destination: query parameters, argument vectors instead of shell strings, and context-aware HTML escaping.
 - Give processes, tokens and accounts the least privilege they need.
-- Keep secrets out of source, logs, URLs, command lines, fixtures, examples and your output.
+- Keep secrets out of source, logs, URLs, command lines, fixtures, examples, commit messages, issues and your output.
 - Collect and keep only the personal data a task needs. Keep real personal data out of logs, tests, examples, commit messages and issues; use synthetic data instead.
 - Defend against the project's documented threat model, changing it before adding defences outside it; without one, name the threat each defence addresses.
 
@@ -162,7 +185,7 @@ Match claims to evidence: the paths, states and conditions actually exercised. K
 - When replacing a mechanism, verify that checks and consumers exercise the replacement; the retired path's results prove nothing about it.
 - Enforce each rule with the strongest mechanism cheap enough: types and visibility, the build's dependency graph, static analysis, tests, then review and documentation. Remove a check once a stronger mechanism is confirmed to cover its property, unless a different failure mode justifies keeping it. Add no checks merely to appease other checks or inflate coverage.
 - Every gate, such as a lint rule, architecture rule or CI check, names the property it protects and has a case it must reject.
-- A rule applies to existing code from adoption: fix or remove violations rather than allowlisting or grandfathering them. A rule's declared scope may exclude code it does not govern, such as generated or third-party code. Exceptions must be authorized, explicit, narrow and justified, and name the rule they suspend.
+- A gate applies to existing code from its adoption: fix or remove violations rather than allowlisting or grandfathering them. A gate's declared scope may exclude code it does not govern, such as generated or third-party code. Exceptions must be authorized, explicit, narrow and justified, and name the gate they suspend.
 - Fix real defects, and correct invalid checks against independently established requirements; never lower required assurance just to pass.
 
 Follow each change through callers, configuration, lockfiles, generated files, build and CI rules, documentation, tests and deliverables; update in-scope dependents and identify external coordination needed. Combine search with build or runtime evidence, accounting for tool exclusions and dynamic or external consumers; an empty search alone proves nothing. Keep valid historical, compatibility and rejection-test references.
@@ -182,11 +205,20 @@ Document minimal setup from a clean checkout, its prerequisites and actionable e
 
 ## Changelog rules
 
-This section applies when the project keeps `CHANGELOG.md`. The changelog is authoritative for release summaries, and this section for how to write them. Derive published summaries from the changelog and leave unrelated history unchanged.
+This section applies when the project keeps `CHANGELOG.md`. The changelog is authoritative for release summaries, and this section for how to write them. Release tooling may publish a dated section as the release notes, so write each section to stand alone. Derive published summaries from the changelog. Apply this section's structure to `## [Unreleased]` and to sections released after its adoption; do not restructure or reword published sections except to correct a factual error or a broken link.
 
-`Unreleased` summarizes implemented changes intended for the next release, including relevant uncommitted work, cumulatively against the preceding published non-prerelease version; the first release describes implemented scope. Verify actual publication rather than inferring it from headings, tags or workflow status; public prereleases do not change that reference version. Check claims and material omissions against implementation, contracts, tests and documentation; commits and plans are leads. Describe consequences for users, operators, integrators or contributors, preserving material compatibility effects, limitations and required action, including for prerelease users. Exclude development chronology, superseded changes and verification logs.
+`Unreleased` summarizes implemented changes intended for the next release, including relevant uncommitted work, cumulatively against the preceding published non-prerelease version; the first release describes implemented scope. Verify actual publication rather than inferring it from headings, tags or workflow status; public prereleases do not change that reference version. Check claims and material omissions against implementation, contracts, tests and documentation; commits and plans are leads.
 
-Use concise bullets without category labels or subheadings, grouping related changes and putting breaking changes and required actions first. Each bullet occupies one physical line, at most 200 characters including Markdown but excluding its `- ` marker: a ceiling, not a target. Shorten or split without losing material consequences. Use technical names when helpful; link to existing relevant documentation, without assuming paths or creating documents merely to satisfy this rule. Keep `## [Unreleased]` above dated `## [version] - YYYY-MM-DD` headings, newest first; retain existing release-note links. Review accuracy, completeness, duplication, compatibility and format; report unresolved evidence gaps outside `CHANGELOG.md` and run applicable existing checks. Versioning and dating require release authorization.
+Include a change when it alters what users, operators or integrators see, do or must do, or what contributors must do differently to set up, build or test the project. State material compatibility effects, limitations and required action, including for prerelease users, and give a change's reason where the reader needs it to decide. Omit changes with no such effect, behaviour of artifacts the release does not publish, development chronology, superseded changes and verification logs.
+
+- Put changes that require reader action first, under `### Action required`: breaking changes, newly refused input or environments, new minimum versions of what users install, and security fixes users must upgrade to receive, citing advisory identifiers. A changed default belongs there only if existing use breaks or changes meaning. Start each bullet with what the reader must do; conditional or troubleshooting steps go with the other changes.
+- List the other changes next, under `### Changes` when another heading precedes or follows them. When there are more than about fifteen, group them instead under `###` headings named for the project's interfaces or components, in the same order in every section; never group by change type, such as Added or Fixed.
+- Put changes only contributors notice last, under `### Contributors`.
+- Each concise bullet states one change, or several that share one cause or one reader action, and each change appears once; describe a fix as the corrected behaviour. A bullet occupies one physical line of at most 200 characters including Markdown, excluding its `- ` marker: a ceiling, not a target. Shorten or split without losing material consequences, and never join unrelated facts.
+- Use technical names when helpful; link to existing relevant documentation, without assuming paths or creating documents merely to satisfy this rule.
+- Keep `## [Unreleased]` above dated `## [version] - YYYY-MM-DD` headings, newest first; retain existing release-note links.
+
+Review accuracy, completeness, duplication, compatibility and format; report unresolved evidence gaps outside `CHANGELOG.md` and run applicable existing checks. Versioning and dating require release authorization.
 
 ## Working alongside others
 

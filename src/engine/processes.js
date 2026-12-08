@@ -9,6 +9,8 @@ const { windowsNative } = require("./platform/win32.js");
 
 const DEFAULT_COMMAND_BUDGET_MS = 30000;
 const DRAIN_LIMIT_MS = 1000;
+// A clean exit can precede pipe closure on a busy host; termination keeps the shorter limit.
+const EXIT_DRAIN_LIMIT_MS = 5000;
 const OUTPUT_LIMIT = 8388608;
 const WINDOWS_UNITS = 32766;
 const POSIX_BYTES = 122880;
@@ -101,7 +103,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         drain ??= setTimeout(() => {
             release();
             abandonOutput("The native command did not drain its output.");
-        }, DRAIN_LIMIT_MS);
+        }, EXIT_DRAIN_LIMIT_MS);
     }
     abortListener = () => terminate("The native command was stopped.", "canceled");
     output = captureOutput(child, terminate);

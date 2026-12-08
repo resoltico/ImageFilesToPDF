@@ -25,10 +25,11 @@ when the upstream range excludes affected versions.
 | --- | --- |
 | `npm run build` | Regenerate both standalone bundles and their checksum manifest |
 | `npm test` | Check the selected npm against the pin and run unit and repository tests |
-| `npm run quality` | Check source, repository tests, unit coverage, fuzzing, mutation, and artifact freshness |
+| `npm run quality` | Check source, repository tests, unit coverage, fuzzing, and artifact freshness |
+| `npm run test:mutation` | Run an explicit local mutation diagnostic; GitHub also runs mutation weekly and for release tags |
 | `npm run test:fuzz` | Property tests of trust-boundary parsers at 2,000 cases each; `IFTP_FC_SEED` reproduces a run |
 | `npm run test:integration:macos` | Real macOS/backend/filesystem/renderer suites |
-| `npm run release` | Local build followed by the full quality gate; does not publish |
+| `npm run release` | Local build followed by source quality; hosted release tags also run mutation before publishing |
 
 For native integration, install the same tools required by CI:
 
@@ -161,7 +162,7 @@ production layer they import (`core`, `backend`, `application`, then `engine`, `
 layer values may serve as fixtures. A repository test enforces placement for
 `require()`, `require.resolve()` and dynamic `import()`. Mutation testing runs unit files. All
 production sources and applicable build rules must remain discoverable by their
-gates. Coverage and mutation are both 100% for the unit scope in the
+gates. Unit coverage and the hosted mutation campaigns both require 100% for the unit scope in the
 [pure module declaration](tools/pure-modules.mjs): the pure modules and the
 Finder action, which is tested through the fakes in `tests/unit/ports`. The
 engine, command line and serve adapters require line and function coverage,
@@ -211,7 +212,10 @@ test image run the Node floor itself, and Linux and Windows CI install exactly
 the oldest pdfcpu accepted (`MINIMUM_PDFCPU_VERSION`); raising a floor raises
 them with it. Linux CI also installs the libvips floor (`MINIMUM_VIPS_VERSION`).
 Windows uses a pinned newer libvips build for its supported architectures.
-The local unit gate owns worker temporary files and removes them after the workers stop, including on interruption.
+Run fixture-bearing unit tests through `npm test` or `npm run test:unit`, and
+mutation tests through `npm run test:mutation`. Their runners own and remove
+worker temporary files, including after interrupted workers. A direct test or
+Stryker run without an owned temporary directory refuses to create fixtures.
 `packageManager` pins npm and `engines.npm` holds installs to it.
 `tools/lint/consistency.mjs` holds these, and every floor the documents state,
 to their owners. Homebrew on macOS CI stays unpinned, as a compatibility probe.

@@ -184,10 +184,9 @@ test("a throw during private cleanup still reports the already confirmed Downloa
 });
 
 test("a real Downloads hard link remains authoritative if closing the claim removes the private name", async () => {
-    const { mkdtempDisposableSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, linkSync, statSync } = require("node:fs");
-    const { tmpdir } = require("node:os");
+    const { mkdirSync, writeFileSync, readFileSync, unlinkSync, linkSync, statSync } = require("node:fs");
     const { join } = require("node:path");
-    using work = mkdtempDisposableSync(join(tmpdir(), "iftp-closed-claim-"));
+    using work = require("../fixture-temporary.cjs").temporaryDirectory("iftp-closed-claim-");
     const output = join(work.path, "downloads");
     mkdirSync(output);
     const privatePath = join(work.path, "staged.pdf");

@@ -23,6 +23,7 @@ const { IssueError, OperationError } = require("../../../src/core/errors.js");
 
 const node = (script) => [process.execPath, "-e", script];
 const DRAIN_MS = 1000;
+const EXIT_DRAIN_MS = 5000;
 const WITNESS_MS = 10000;
 const POLL_MS = 20;
 const FIXTURE_WATCHDOG_MS = 35000;
@@ -247,7 +248,7 @@ async function checkDrain(context, response, observed, { attempt, retained, aliv
         assert.ok(descendantAlive, "The writer must still be alive when testing its retained pipe.");
         assert.deepEqual(attempt, { bytes: LATE_OUTPUT.length });
         assert.equal(observed.closed, false);
-        context.mock.timers.tick(DRAIN_MS);
+        context.mock.timers.tick(EXIT_DRAIN_MS);
         const result = await response;
         assert.equal(result.error, "The native command did not drain its output.");
         assert.equal(result.settlement, "uncertain");
@@ -291,7 +292,7 @@ test("the drain deadline retains collected output and refuses uncertain writes o
         const response = commands.request(argv);
         child.stdout.write("prior evidence");
         child.emit("exit", 0, null);
-        context.mock.timers.tick(DRAIN_MS - 1);
+        context.mock.timers.tick(EXIT_DRAIN_MS - 1);
         assert.equal(child.stdout.destroyed, false);
         assert.equal(child.stderr.destroyed, false);
         context.mock.timers.tick(1);
@@ -307,6 +308,31 @@ test("the drain deadline retains collected output and refuses uncertain writes o
     } finally { commands.close(); }
 });
 
+test("a successful native command may close its output after one second", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const child = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null,
+        stdout: new PassThrough(), stderr: new PassThrough(), unref: context.mock.fn(), kill: context.mock.fn() });
+    context.mock.method(childProcess, "spawn", () => child);
+    const commands = freshProcesses().commandSession();
+    try {
+        const response = commands.request(node(""));
+        let settled = false;
+        response.then(() => { settled = true; });
+        child.emit("message", { outcome: { status: 0, signal: null } });
+        child.emit("exit", 0, null);
+        context.mock.timers.tick(DRAIN_MS + 1);
+        await Promise.resolve();
+        assert.equal(settled, false, "a clean exit must have time to drain its pipes");
+        assert.ok(!child.stdout.destroyed && !child.stderr.destroyed);
+        child.stdout.end();
+        child.stderr.end();
+        child.emit("close", 0, null);
+        const result = await response;
+        assert.equal(result.error, "");
+        assert.equal(result.settlement, "settled");
+    } finally { commands.close(); }
+});
+
 test("late output overflow preserves the first error and the existing drain deadline", async (context) => {
     context.mock.timers.enable({ apis: ["setTimeout"] });
     const child = Object.assign(new EventEmitter(), {
@@ -319,7 +345,7 @@ test("late output overflow preserves the first error and the existing drain dead
         const response = commands.request(node(""));
         child.emit("error", new Error("first failure"));
         child.emit("exit", 1, null);
-        context.mock.timers.tick(DRAIN_MS - 1);
+        context.mock.timers.tick(EXIT_DRAIN_MS - 1);
         child.stdout.write(Buffer.alloc(9 * 1024 * 1024));
         child.emit("error", new Error("later failure"));
         assert.deepEqual(child.kill.mock.calls.map(({ arguments: args }) => args), [["SIGKILL"]]);

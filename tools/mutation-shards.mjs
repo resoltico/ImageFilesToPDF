@@ -93,7 +93,8 @@ async function runShard(shard, output, plan) {
     fs.mkdirSync(output, { recursive: true });
     assert.equal(fs.readdirSync(output).length, 0, "Mutation output directory must be empty.");
     const reportPath = path.join(output, reportFile);
-    await runMutation(files, { reporters: ["json", "clear-text", "progress"], jsonReporter: { fileName: reportPath } });
+    await runMutation(files, { tempDirName: path.resolve(output, "sandbox"),
+        reporters: ["json", "clear-text", "progress"], jsonReporter: { fileName: reportPath } });
     const reportText = fs.readFileSync(reportPath, "utf8");
     const evidence = { subject: plan.subject, shard, reportDigest: digest(reportText) };
     const report = verifyShardReport(plan, { evidence, reportText });

@@ -145,7 +145,7 @@ const scratch = fs.mkdtempSync(path.join(scratchRoot, "iftp-unit-gate-"));
 try {
     const temporary = path.join(scratch, "worker-temp");
     fs.mkdirSync(temporary);
-    const env = { ...qaEnvironment(), TMPDIR: temporary, TMP: temporary, TEMP: temporary };
+    const env = { ...qaEnvironment(), TMPDIR: temporary, TMP: temporary, TEMP: temporary, IFTP_TEST_TMPDIR: temporary };
     if (gate === "mutation") {
         const campaign = path.join(scratch, "campaign");
         fs.mkdirSync(campaign);
