@@ -19,18 +19,19 @@ Installing the tools
 macOS
 -----
 
-Install libvips 8.16.1 or later with vips and vipsheader, and stable
+Install libvips 8.19.0 or later with vips and vipsheader, and stable
 pdfcpu 0.16.4 or later.
 
 Homebrew supports macOS 15 and later on Apple Silicon.
 
     brew install node vips pdfcpu
 
-MacPorts provides vips and pdfcpu. Check "port info nodejs26" against the
-runtime requirement above. Use the upstream Node.js installer if the port
-is below the minimum or unavailable for your macOS version.
+MacPorts provides pdfcpu. The current vips port is below the required version.
+Use the upstream build instructions below for libvips. Check "port info nodejs26"
+against the runtime requirement above. Use the upstream Node.js installer if
+the port is below the minimum or unavailable for your macOS version.
 
-    sudo port install vips pdfcpu
+    sudo port install pdfcpu
 
 Upstream downloads include the Node.js macOS installer, libvips sources and
 build instructions, and pdfcpu release binaries.
@@ -52,33 +53,45 @@ Linux and Windows
 
 On Linux, use distribution packages or upstream releases. On Windows, use
 upstream installers and executable distributions or your choice of package
-manager. On both platforms put the executable directories on PATH.
+manager. On both platforms put the executable directories on PATH. The CLI
+platform and codec requirements are in HEADLESS.md.
 
 Verify a download
 =================
 
-The release workflow attests every release file. With GitHub CLI installed,
-from the download folder:
+The release workflow attests every release file. Download SHA256SUMS with the
+files you need. With GitHub CLI installed, verify the Quick Action and
+check the manifest from the download directory:
 
     gh attestation verify Image-Files-to-PDF.jxa --repo resoltico/ImageFilesToPDF
     shasum --check --ignore-missing SHA256SUMS
 
+For the CLI, verify its tarball or CJS file in the same way, using that file
+as the attestation subject. In Windows PowerShell, compare the SHA-256
+hash with its SHA256SUMS entry:
+
+    Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.0.tgz
+
 Install the CLI
 ===============
 
-Install Node.js 26.13.1 or later, libvips 8.16.1 or later, and
-stable pdfcpu 0.16.4 or later,
-and put vips, vipsheader and pdfcpu on PATH. Then install the command with npm,
-which comes with Node.js:
+Install Node.js 26.13.1 or later, libvips 8.19.0 or later, and
+stable pdfcpu 0.16.4 or later. Put vips, vipsheader and pdfcpu on PATH.
+The upstream Node.js installer includes npm. If you use the MacPorts Node.js
+port, install npm separately. In the directory with the verified tarball,
+install the command with npm:
 
-    npm install -g image-files-to-pdf
+    npm install -g ./image-files-to-pdf-7.0.0.tgz
+    image-files-to-pdf --version
 
-Update with "npm install -g image-files-to-pdf@latest" and remove with
-"npm uninstall -g image-files-to-pdf". On Windows use PowerShell 7.4 or later
-for UTF-8 stdout redirection. See HEADLESS.md in the repository for settings and
-platform prerequisites. Machine commands accept request schema v2 with contract
-image-files-to-pdf/request/destination and emit result schema v3 with
-contract image-files-to-pdf/result/destination.
+For HEIC, HEIF and AVIF, use libvips built with libheif 1.23.2 or later and
+the corresponding decoders.
+
+If 7.0.0 is available in the npm registry, you can also install it with
+"npm install -g image-files-to-pdf@7.0.0". Remove the command with
+"npm uninstall -g image-files-to-pdf". On Windows, use PowerShell 7.4 or
+later to redirect native stdout as bytes. See HEADLESS.md for settings,
+machine request and result schemas, and examples.
 
     image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
 
@@ -103,16 +116,18 @@ before you paste it.
 Use it
 ======
 
-Select images or folders in Finder and run Image Files to PDF. Review any items
-that cannot be included, then choose the page settings in the conversion
-form. Open the Destination row and choose Beside Sources for automatic
-placement or Save to… to choose an existing folder. In combined mode, enter the complete PDF filename in the form. Review the
-engine preview in the form, then click Create. Changes to the draft switch
-the action back to Preview. Preview and completion list repeated entries and count
-hidden skips. Separate results pair each PDF with its source. An explicit filename refuses occupation. Generated names can receive numbers. The originals stay
-untouched. If saved settings cannot be read, choose Use Defaults or Cancel.
-Only confirmed page settings are remembered. Destination choices apply to
-one run.
+Select images or folders in Finder and run Image Files to PDF. Review any
+items that cannot be included, then choose the page settings and open the
+Destination row. Choose Beside Sources for automatic placement or Save to…
+to pick an existing folder. When saving a combined PDF to a picked folder,
+enter the complete PDF filename in the form.
+
+Review the engine preview, then click Create. Changes switch the action
+back to Preview. Correct any confirmed exact-name conflict before continuing.
+Separate results pair each PDF with its source. Generated names can receive
+numbers. The originals stay untouched. If saved settings cannot be read,
+choose Use Defaults or Cancel. The action remembers accepted page settings.
+Destination choices apply to one run.
 
 With Beside Sources, exactly one admitted image produces a PDF named after the image in either mode,
 for example photo.pdf, then photo 2.pdf if occupied. A combined PDF of two or
@@ -120,14 +135,14 @@ more images uses the name Images YYYY-MM-DD at HH.MM.SS.pdf. HDR JPEG photos
 are converted as standard-range images without their gain maps.
 
 Finder and the CLI strip metadata by default. Choose Keep in Finder or pass
---image-metadata preserve to keep eligible JPEGs byte for byte. Older Finder
-settings require Use Defaults or Cancel. Choose Keep again to opt in.
+--image-metadata preserve to keep eligible JPEGs byte for byte.
 
 If a save fails, the action can recover the verified PDF to Downloads under
 the intended name. If that name is taken, the action fits a numbered name in
-Downloads. If Downloads is unavailable, or Stop occurred before saving,
-the verified PDF can remain in a private workspace. Completion reports the
-actual location or any remaining uncertainty.
+Downloads. If Downloads is unavailable, the verified PDF can remain in a
+private workspace. Stop discards unsaved work and keeps confirmed saves.
+When publication is uncertain, the engine can retain a private copy for
+recovery. Completion reports confirmed locations and unresolved issues.
 
 README.md in the repository describes the settings, supported images and output
 in full. HEADLESS.md describes command-line use.
@@ -142,10 +157,9 @@ Remove it
        defaults delete com.resoltico.ImageFilesToPDF
 
 A message that the domain does not exist means there is nothing to remove.
-3. Inspect ~/Library/Application Support/Image Files to PDF. It may contain
-   workspaces, retained PDFs and cached engines from earlier versions. Copy
-   any PDFs you want to keep before deleting this folder. Your source images
-   and PDFs saved to other locations stay until you remove them.
+3. Inspect ~/Library/Application Support/Image Files to PDF/Workspaces for
+   retained PDFs. Copy any PDFs you want to keep before deleting the private
+   workspace folder.
 
 vips and pdfcpu may be used by other software. If nothing needs them, follow
 your installation method's removal instructions.

@@ -40,6 +40,14 @@ test("PNG ImageIO frame count overrides vips and rejects animation", async () =>
     await assert.rejects(() => inspectCaptured(job, { path: "/owned", prefix: host.sources.prefix() }, "/user.png"), (error) => error.issues[0].code === "multiple-images");
 });
 
+test("captured PNG inspection carries its structural HDR signal to page preparation", async () => {
+    const host = createConversionFixture(); const job = makeJob(host);
+    const hdrPng = 0x09100001;
+    job.sources.pngPictures = () => ({ kind: "still", count: 1, hdrPng });
+    const result = await inspectCaptured(job, { path: "/owned", prefix: host.sources.prefix() }, "/user.png");
+    assert.equal(result.hdrPng, hdrPng);
+});
+
 test("printable comments cannot forge orientation, frame count or ICC presence", async () => {
     const forged = `${base}orientation: 6\nn-pages: 2\nicc-profile-data: 480 bytes of binary data\n`;
     const host = createConversionFixture({ faults: { run([,operation, field]) {

@@ -92,6 +92,8 @@ const MESSAGES = Object.freeze({
     operationCheckingHeader: "checking the image header",
     operationCheckingHeaders: "checking image headers",
     operationNormalizingImage: "normalizing the image",
+    hdrPngEncodingUnsupported: "This HDR PNG uses color signaling that cannot be converted to sRGB. Export it as a full-range BT.2020 HDR PNG or an sRGB PNG and try again.",
+    hdrPngDecoderUnavailable: "The installed libvips PNG decoder did not report this image’s HDR color signaling. Use a libvips build with PNG cICP support or export the image as an sRGB PNG.",
     operationFlattening: "flattening transparency",
     operationCheckingImageData: "checking image data",
     artifactPreparedImage: "prepared image",

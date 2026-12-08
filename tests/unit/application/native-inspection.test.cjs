@@ -80,25 +80,47 @@ test("headers confirm just the reported optional fields in their original order 
     ]);
 });
 
-test("malformed combined dumps fall back to labeled and trimmed scalar calls", async () => {
+test("malformed combined dumps batch the required scalar fields and confirm optional fields separately", async () => {
     const { inspect, commands } = fixture([jpeg], {
         read(flag, args) {
             if (flag === "-a") { throw new OperationError("Ambiguous metadata"); }
             if (args[0] === "orientation") { return "6\n"; }
-            if (Object.hasOwn(fields, args[0])) { return `${fields[args[0]]}\n`; }
+            if (args[0] === "width") { return " 64\r\n48\r\n3\r\njpegload\r\nsrgb\r\n"; }
             throw new OperationError(`vips_image_get: field "${args[0]}" not found`);
         }
     });
     const result = await inspect();
-    assert.equal(result.images[0].admission.image.orientation, 6);
-    assert.equal(result.images[0].admission.image.format, "JPEG");
+    const { width, height, bands, orientation, format, interpretation } = result.images[0].admission.image;
+    assert.deepEqual([width, height, bands, orientation, format, interpretation], [48, 64, 3, 6, "JPEG", "srgb"]);
     assert.deepEqual(commands, [
         ["checking image headers", TOOL, "-a", jpeg],
         ["checking the image header", TOOL, "-a", jpeg],
-        ...Object.keys(fields).map((field) => ["checking image metadata", TOOL, "-f", field, jpeg]),
+        ["checking image metadata", TOOL, "-f", "width", "-f", "height", "-f", "bands", "-f", "vips-loader", "-f", "interpretation", jpeg],
         ...["orientation", "n-pages", "icc-profile-data"].map((field) => ["checking optional image metadata", TOOL, "-f", field, jpeg]),
         ["checking optional image metadata", "/tools/vipsheader", "-f", "format", "/images/one.jpg"]
     ]);
+});
+
+test("fallback reads required fields separately only when the full command exceeds the argument budget", async () => {
+    const received = [];
+    const { inspect, commands } = fixture([jpeg], {
+        fits(argv) { received.push(argv); return argv.length <= 4; },
+        read(flag, args) {
+            if (flag === "-a") { throw new OperationError("Ambiguous metadata"); }
+            assert.deepEqual(args.slice(1), [jpeg]);
+            const [field] = args;
+            if (Object.hasOwn(fields, field)) { return `${fields[field]}\n`; }
+            throw new OperationError(`vips_image_get: field "${field}" not found`);
+        }
+    });
+    const result = await inspect();
+    const { width, height, bands, orientation, format, interpretation } = result.images[0].admission.image;
+    assert.deepEqual([width, height, bands, orientation, format, interpretation], [64, 48, 3, 1, "JPEG", "srgb"]);
+    assert.deepEqual(received.filter((argv) => argv.length > 4), [
+        [TOOL, "-f", "width", "-f", "height", "-f", "bands", "-f", "vips-loader", "-f", "interpretation", jpeg]
+    ]);
+    assert.deepEqual(commands.filter(([label]) => label === "checking image metadata"),
+        ["width", "height", "bands", "vips-loader", "interpretation"].map((field) => ["checking image metadata", TOOL, "-f", field, jpeg]));
 });
 
 test("header faults and content refusals retain their types, command and diagnostics", async () => {

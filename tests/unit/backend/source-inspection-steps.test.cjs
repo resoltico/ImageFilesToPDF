@@ -1,7 +1,7 @@
 "use strict";
 
 /*
- * Reading an image's facts one field at a time, and which header failures are
+ * Reading required and optional image facts, and which header failures are
  * the image's rather than the run's.
  */
 
@@ -17,15 +17,29 @@ const { scalarFacts, parsedHeader, optionalField } = inspectModule(require.resol
 const absentField = (field) => new OperationError("vipsheader failed", { diagnostic: { message: `vipsheader: vips_image_get: field "${field}" not found` } });
 
 test("an absent optional field is not a present one", async () => {
-    const values = { width: "30", height: "20", bands: "3", "vips-loader": "pngload", interpretation: "srgb" };
-    const app = { run(argv, description, traits) {
-        assert.deepEqual(traits, { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }, description);
+    const app = { fits: () => true, run(argv, description, traits) {
+        assert.deepEqual(traits, { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }, description);
         const [, , field] = argv;
-        if (Object.hasOwn(values, field)) { return Promise.resolve(values[field]); }
+        if (field === "width") { return Promise.resolve("30\n20\n3\npngload\nsrgb\n"); }
         return Promise.reject(absentField(field));
     } };
     const facts = await scalarFacts(app, "/v/vipsheader", "/w/input-0");
     assert.deepEqual([facts.icc, facts.orientation, facts.pages], [false, 1, undefined]);
+});
+
+test("an incomplete or ambiguous required field response stops before any optional lookup", async () => {
+    const record = "30\n20\n3\npngload\nsrgb\n";
+    for (const text of ["30\n20\n3\npngload\n", `\n${record}`, `${record}\n`, `${record}orientation: 6\n`, record.replace("20", " ")]) {
+        const app = { fits: () => true, run([, , field]) {
+            assert.equal(field, "width");
+            return text;
+        } };
+        await assert.rejects(() => scalarFacts(app, "/v/vipsheader", "/w/input-0"),
+            (error) => error.issues[0].code === "unexaminable" && /incomplete or ambiguous/u.test(error.diagnostic.message));
+    }
+    const missing = absentField("height");
+    const app = { fits: () => true, run([, , field]) { assert.equal(field, "width"); throw missing; } };
+    await assert.rejects(() => scalarFacts(app, "/v/vipsheader", "/w/input-0"), (error) => error === missing);
 });
 
 test("failure to read an optional field keeps its cause unless absence was confirmed", async () => {
@@ -47,7 +61,7 @@ test("an absent-field diagnostic does not hide a software fault, Stop or failed 
 test("a header failure that is the run's, not the image's, is not swallowed", async () => {
     for (const failure of [new UserCanceled(), new Error("helper crashed")]) {
         const app = { run(unused, description, traits) {
-            assert.deepEqual(traits, { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }, description);
+            assert.deepEqual(traits, { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }, description);
             return Promise.reject(failure);
         } };
         await assert.rejects(() => parsedHeader(app, "/v/vipsheader", "/w/input-0"), (error) => error === failure);
@@ -73,8 +87,8 @@ test("private batch metadata and field confirmation run as read-only probes", as
     const facts = await decoder.inspectBatch({ pictures: () => ({ kind: "still", count: 1 }) }, paths.map((path) => ({ source: { path, prefix: [0xff, 0xd8, 0xff] } })));
     assert.deepEqual(facts.map(({ orientation }) => orientation), [6, 3]);
     assert.deepEqual(runs, [
-        [["/v/vipsheader", "-a", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }],
-        [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1" }, timeoutMs: 60000 }]
+        [["/v/vipsheader", "-a", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }],
+        [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }]
     ]);
 });
 
@@ -154,6 +168,7 @@ test("a missing source observed after a header failure retains its refusal code 
     let present = true;
     const decoder = imageInspection({
         toolPath: (value) => value,
+        fits: () => true,
         run() { present = false; throw new OperationError("Unclassified header error."); }
     }, { vipsheader: "/v/vipsheader" });
     const checked = await decoder.inspectOne({ pictures: () => ({ kind: "still", count: 1 }) }, {

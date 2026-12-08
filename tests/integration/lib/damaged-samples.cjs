@@ -17,5 +17,34 @@ function damagedSamples(folder) {
     return files;
 }
 
+// A little-endian grayscale TIFF with one 16×16 Deflate-compressed strip.
+function deflateTiff(strip) {
+    const long = 4, short = 3;
+    const stripOffsets = 273;
+    const entries = [
+        // ImageWidth, ImageLength, BitsPerSample and Compression (Deflate).
+        [256, long, 16], [257, long, 16], [258, short, 8], [259, short, 8],
+        // PhotometricInterpretation (black is zero), StripOffsets and SamplesPerPixel.
+        [262, short, 1], [stripOffsets, long, 0], [277, short, 1],
+        // RowsPerStrip and StripByteCounts.
+        [278, long, 16], [279, long, strip.length]
+    ];
+    const directory = 8;
+    const entrySize = 12;
+    const header = Buffer.alloc(directory + 2 + entries.length * entrySize + 4);
+    header.write("II");
+    header.writeUInt16LE(42, 2);
+    header.writeUInt32LE(directory, 4);
+    header.writeUInt16LE(entries.length, directory);
+    entries.forEach(([tag, type, value], index) => {
+        const offset = directory + 2 + entrySize * index;
+        header.writeUInt16LE(tag, offset);
+        header.writeUInt16LE(type, offset + 2);
+        header.writeUInt32LE(1, offset + 4);
+        header.writeUInt32LE(tag === stripOffsets ? header.length : value, offset + 8);
+    });
+    return Buffer.concat([header, strip]);
+}
+
 if (require.main === module) { damagedSamples(process.argv[2]); }
-module.exports = { damagedSamples };
+module.exports = { damagedSamples, deflateTiff };

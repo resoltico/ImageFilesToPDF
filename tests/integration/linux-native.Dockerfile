@@ -3,8 +3,22 @@
 # architecture by its own stage, each pinned by checksum.
 FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libvips-tools=8.16.1-1+deb13u2 libheif-plugin-x265 libheif-plugin-libde265 libheif-plugin-aomenc libheif-plugin-dav1d \
+    g++ meson pkg-config libexpat1-dev libglib2.0-dev libexif-dev libheif-dev \
+    libjpeg-dev liblcms2-dev libpng-dev librsvg2-dev libtiff-dev libwebp-dev \
+    libheif-plugin-x265 libheif-plugin-libde265 libheif-plugin-aomenc libheif-plugin-dav1d \
     qpdf poppler-utils python3 xz-utils git && rm -rf /var/lib/apt/lists/*
+
+# Debian stable ships an older libvips. Build the exact floor with Debian's codecs.
+ADD --checksum=sha256:a2eb91459bd12bbe25c5a76e186efb410f56291bec4b8939a40f80228c153464 \
+    https://github.com/libvips/libvips/releases/download/v8.19.0/vips-8.19.0.tar.xz /tmp/vips.tar.xz
+# Older libheif releases make libvips block HEIF in the engine's trusted-loader mode.
+RUN pkg-config --print-errors --exists 'libheif >= 1.23.2' && \
+    mkdir /tmp/vips && tar -xJf /tmp/vips.tar.xz -C /tmp/vips --strip-components=1 && \
+    meson setup /tmp/vips/build /tmp/vips --libdir=lib \
+    -Dexamples=false -Dman=false -Dpo=false -Dtests=false \
+    -Dheif=enabled -Djpeg=enabled -Dlcms=enabled -Dpng=enabled -Drsvg=enabled -Dtiff=enabled -Dwebp=enabled && \
+    meson compile -C /tmp/vips/build && meson install -C /tmp/vips/build && ldconfig && \
+    rm -rf /tmp/vips /tmp/vips.tar.xz
 
 FROM base AS pdfcpu-arm64
 ADD --checksum=sha256:8625744a60b5f008183822e194a376ea920a3df67f283f8f1afb1677a36d0101 \

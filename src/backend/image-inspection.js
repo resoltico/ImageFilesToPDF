@@ -5,7 +5,7 @@ const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { rasterFormat } = require("../core/raster-signatures.js");
 const { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata,
     optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("./metadata.js");
-const { buildHeaderArgv, buildFieldArgv, headerGroups, SOURCE_HEADER_OPTIONS } = require("./headers.js");
+const { buildHeaderArgv, buildFieldsArgv, headerGroups, SOURCE_HEADER_OPTIONS } = require("./headers.js");
 
 function expectedHeaderFailure(caught) {
     const error = caught;
@@ -65,12 +65,13 @@ async function qualifiedFacts(sources, path, facts, structure) {
         const { frame } = proof;
         const pdfJpeg = frame && frame.width === facts.width && frame.height === facts.height && frame.channels === facts.bands;
         const jpeg = pdfJpeg ? { pdfJpeg: true } : {};
-        return { ...facts, pages: proof.count, ...jpeg, ...(proof.primaryEnd === undefined ? {} : { primaryEnd: proof.primaryEnd }) };
+        return { ...facts, pages: proof.count, ...jpeg, ...(proof.primaryEnd === undefined ? {} : { primaryEnd: proof.primaryEnd }),
+            ...(proof.hdrPng === undefined ? {} : { hdrPng: proof.hdrPng }) };
     } catch (error) { return { ...facts, ...failedInspection(error) }; }
 }
 
 async function optionalField(app, tool, path, field) {
-    try { return await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingOptionalMetadata"), SOURCE_HEADER_OPTIONS); }
+    try { return await app.run(buildFieldsArgv(tool, [field], [path]), message("operationCheckingOptionalMetadata"), SOURCE_HEADER_OPTIONS); }
     catch (error) {
         expectedHeaderFailure(error);
         if (fieldAbsent(diagnosticText(error), field)) { return undefined; }
@@ -79,10 +80,15 @@ async function optionalField(app, tool, path, field) {
 }
 
 async function scalarFacts(app, tool, path) {
-    const fields = {};
-    for (const field of REQUIRED_FIELDS) {
-        fields[field] = (await app.run(buildFieldArgv(tool, field, [path]), message("operationCheckingMetadata"), SOURCE_HEADER_OPTIONS)).trim();
+    const request = async (argv, count) => scalarValues(await app.run(argv, message("operationCheckingMetadata"), SOURCE_HEADER_OPTIONS), count);
+    const argv = buildFieldsArgv(tool, REQUIRED_FIELDS, [path]);
+    const values = [];
+    if (app.fits(argv)) {
+        values.push(...await request(argv, REQUIRED_FIELDS.length));
+    } else {
+        for (const field of REQUIRED_FIELDS) { values.push(...await request(buildFieldsArgv(tool, [field], [path]), 1)); }
     }
+    const fields = Object.fromEntries(REQUIRED_FIELDS.map((field, index) => [field, values[index]]));
     for (const field of OPTIONAL_FIELDS) {
         const value = await optionalField(app, tool, path, field);
         if (value !== undefined) { fields[field] = value; }
@@ -130,7 +136,7 @@ async function confirmBatch(app, tool, paths, parsed) {
     for (const field of OPTIONAL_FIELDS) {
         const indices = parsed.flatMap((entry, index) => entry.optional.includes(field) ? [index] : []);
         if (indices.length > 0) {
-            const text = await app.run(buildFieldArgv(tool, field, indices.map((index) => paths[index])), message("operationCheckingOptionalMetadata"), SOURCE_HEADER_OPTIONS);
+            const text = await app.run(buildFieldsArgv(tool, [field], indices.map((index) => paths[index])), message("operationCheckingOptionalMetadata"), SOURCE_HEADER_OPTIONS);
             const values = scalarValues(text, indices.length);
             indices.forEach((index, position) => { raw[index] = optionalValue(raw[index], field, values[position]); });
         }

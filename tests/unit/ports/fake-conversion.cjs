@@ -31,11 +31,19 @@ function pdfOutput({ files }, argv) {
 }
 
 function toolOutput(fixture, put, argv) {
-    const [tool, operation, field] = argv;
+    const [tool, operation] = argv;
     if (tool.endsWith("/vipsheader")) {
-        const paths = argv.slice(operation === "-f" ? 3 : 2);
-        const text = headerField(fixture, operation === "-f" ? field : operation);
-        if (operation === "-f") { return paths.map(() => text).join("\n"); }
+        if (operation === "-f") {
+            const fields = [];
+            let index = 1;
+            while (argv[index] === "-f") {
+                fields.push(argv[index + 1]);
+                index += 2;
+            }
+            return argv.slice(index).flatMap(() => fields.map((field) => headerField(fixture, field))).join("\n");
+        }
+        const paths = argv.slice(2);
+        const text = headerField(fixture, operation);
         return paths.length === 1 ? text : paths.map((path) =>
             `${path}: ${fixture.width ?? 600}x${fixture.height ?? 400} uchar, 3 bands, srgb, ${fixture.loader ?? "pngload"}\n${text.split("\n").filter(Boolean).map((line) => `${path}: ${line}`).join("\n")}`).join("\n");
     }

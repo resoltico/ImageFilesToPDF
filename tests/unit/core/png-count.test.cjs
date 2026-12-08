@@ -59,6 +59,29 @@ test("a static PNG and each valid APNG default-image arrangement count as images
         frame(2, Buffer.alloc(0)), frame(3), end), 2);
 });
 
+test("valid HDR color signaling survives the structurally verified PNG scan", () => {
+    for (const [transfer, range, hdrPng] of [[16, 1, 0x09100001], [18, 0, 0x09120000], [13, 1, undefined]]) {
+        const cicp = chunk("cICP", Buffer.from([9, transfer, 0, range]));
+        const palette = chunk("PLTE", Buffer.from([0, 0, 0]));
+        const bytes = Buffer.concat([signature, head, cicp, palette, still, end]);
+        const proof = inspectPng(reader(bytes), bytes.length);
+        assert.deepEqual(proof, { kind: "still", count: 1, ...(hdrPng === undefined ? {} : { hdrPng }) });
+    }
+});
+
+test("PNG color signaling must precede the palette and pixels with one valid checksum and layout", () => {
+    const color = chunk("cICP", Buffer.from([9, 16, 0, 1]));
+    const badChecksum = Buffer.from(color);
+    badChecksum[badChecksum.length - 1] = (badChecksum.at(-1) + 1) % 256;
+    for (const chunks of [
+        [color, color, still], [chunk("PLTE"), color, still], [still, color],
+        [chunk("cICP", Buffer.from([9, 16, 0])), still], [badChecksum, still],
+        [chunk("cICP", Buffer.from([9, 16, 1, 1])), still], [chunk("cICP", Buffer.from([9, 16, 0, 2])), still]
+    ]) {
+        assert.throws(() => images(head, ...chunks, end), /structure could not be verified/u);
+    }
+});
+
 test("truncated reads, signatures, chunk lengths and framing fail closed", () => {
     for (const size of [-1, 3, 8.5, 8]) { assert.throws(() => inspectPng(reader(Buffer.alloc(0)), size), /structure could not be verified/u); }
     assert.throws(() => inspectPng(reader(Buffer.alloc(8)), 8), /structure could not be verified/u);

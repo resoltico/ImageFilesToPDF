@@ -2,7 +2,7 @@
 const { rgbOf } = require("../core/color.js");
 const DAMAGE_THRESHOLD = "warning";
 const FAIL_ON_DAMAGE = `--fail-on=${DAMAGE_THRESHOLD}`;
-const SOURCE_VIPS_ENV = { VIPS_BLOCK_UNTRUSTED: "1" };
+const SOURCE_VIPS_ENV = { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined };
 const RENDER_BASE_MS = 30000;
 const RENDER_MS_PER_MEGAPIXEL = 250;
 const PIXELS_PER_MEGAPIXEL = 1000000;
@@ -27,7 +27,7 @@ function buildThumbnailArgv(vipsPath, inputPath, outputPath, options) {
     const { placement, source, background, quality, intermediate, grayscale } = options;
     const saver = intermediate ? outputPath : `${outputPath}[keep=none${outputPath.endsWith(".jpg") ? `,Q=${quality},background=${backgroundVector(background)}` : ""}]`;
     const argv = [vipsPath, "thumbnail", inputPath, saver, String(placement.widthPixels), `--height=${placement.heightPixels}`, "--size=down", FAIL_ON_DAMAGE];
-    if (source.bands !== 1 && !grayscale || source.icc) { argv.push("--export-profile=srgb"); }
+    if (source.bands !== 1 && !grayscale || source.icc) { argv.push("--output-profile=srgb"); }
     return argv;
 }
 

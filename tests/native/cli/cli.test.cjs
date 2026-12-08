@@ -13,6 +13,8 @@ const test = require("node:test");
 const { Buffer } = require("node:buffer");
 const { once } = require("node:events");
 const { execFileSync, spawn } = require("node:child_process");
+const { deflateSync } = require("node:zlib");
+const { deflateTiff } = require("../../integration/lib/damaged-samples.cjs");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
 
 const CLI = path.resolve(__dirname, "../../../src/cli/entry.js");
@@ -289,6 +291,32 @@ test("an unexpected command teardown failure is carried in the machine receipt",
     const receipt = parseReceipt(result.stdout);
     assert.equal(receipt.state, "invalid-request");
     assert.ok(receipt.issues.some((issue) => /command teardown failed/u.test(issue.message)));
+});
+
+test("a TIFF with corrupt pixel data reports damage and its intact sibling converts", async (context) => {
+    const { folder, file } = requestFile(context);
+    const intact = path.join(folder, "intact.tiff");
+    const damaged = path.join(folder, "damaged.tiff");
+    fs.writeFileSync(intact, deflateTiff(deflateSync(Buffer.alloc(16 * 16))));
+    fs.writeFileSync(damaged, deflateTiff(Buffer.from("broken strip data")));
+    fs.writeFileSync(file, JSON.stringify({
+        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [damaged, intact],
+        destination: { kind: "beside-sources", mode: "separate" }
+    }));
+    const options = { entry: process.env.IFTP_TEST_CLI ?? CLI, timeout: 60000,
+        env: { HOME: folder, USERPROFILE: folder, LOCALAPPDATA: folder, XDG_STATE_HOME: folder } };
+    const plan = await run(["machine", "plan", "--request", file], options);
+    assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+    assert.equal(parseReceipt(plan.stdout).plan.documents.length, 2);
+
+    const result = await run(["machine", "convert", "--request", file], options);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    const [failure, success] = parseReceipt(result.stdout).documents;
+    assert.equal(failure.state, "failed");
+    assert.deepEqual(failure.issues.map(({ code, stage }) => [code, stage]), [["damaged", "preparation"]]);
+    assert.equal(success.state, "saved");
+    execFileSync("qpdf", ["--check", success.output], { stdio: "pipe" });
+    assert.equal(fs.existsSync(path.join(folder, "damaged.pdf")), false);
 });
 
 test("neutral mattes embed one grayscale channel at the source depth and colored mattes embed RGB", async (context) => {

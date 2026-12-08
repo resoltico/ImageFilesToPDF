@@ -179,9 +179,10 @@ ESLint uses `js.configs.all`; exceptions and tuned rules are justified in
 the active ESLint limits: 25 statements, 80 lines per function, 400 lines per
 module and four parameters. Split by responsibility, not implementation order.
 
-Alpha PNG/TIFF normalization uses an image-sized lossless `.v` intermediate
-between thumbnail and flatten: one source decode and one final PNG encode.
-JPEG re-encoding uses the quality setting; pass-through JPEGs keep their bytes.
+Normalization writes private `.v` intermediates for operations that need a
+separate raster, such as flattening transparency and converting HDR PNG colors.
+The final PNG preserves the normalized sample depth. JPEG re-encoding uses the
+quality setting. Eligible pass-through JPEGs retain their original image bytes.
 
 `tools/scoped-bundle.mjs` uses the pinned esbuild to build both distributions.
 JXA is an IIFE for the Safari 16.6 JavaScriptCore of the macOS 13.5 floor
@@ -210,8 +211,8 @@ owned by `src/core/data-locations.js`.
 CI tests on the floors it promises. `.node-version`, `mise.toml` and the Linux
 test image run the Node floor itself, and Linux and Windows CI install exactly
 the oldest pdfcpu accepted (`MINIMUM_PDFCPU_VERSION`); raising a floor raises
-them with it. Linux CI also installs the libvips floor (`MINIMUM_VIPS_VERSION`).
-Windows uses a pinned newer libvips build for its supported architectures.
+them with it. Linux CI builds the libvips floor (`MINIMUM_VIPS_VERSION`) from
+upstream source. Windows uses a pinned libvips build for its supported architectures.
 Run fixture-bearing unit tests through `npm test` or `npm run test:unit`, and
 mutation tests through `npm run test:mutation`. Their runners own and remove
 worker temporary files, including after interrupted workers. A direct test or
@@ -236,10 +237,11 @@ First-party source, tests, tools and docs are covered by the canonical root
 its license and corresponding-source notice, and releases include the complete
 license.
 
-Release publication requires separate authorization. A `v<version>` tag must
-match the version declarations and the newest dated changelog heading. Push the
-tag from the exact merged `main` commit to start the
-[release workflow](.github/workflows/release.yml). The shared source gate
+Release publication requires separate authorization. Move the release notes
+from `Unreleased` to the new dated changelog section and leave an empty
+`Unreleased` heading for subsequent work. The tag must match the version
+declarations and that dated section. Push the immutable `v<version>` tag from
+the exact merged `main` commit to start the [release workflow](.github/workflows/release.yml). The shared source gate
 verifies output with a clean rebuild. Release jobs qualify one prepared
 candidate across macOS and the native CLI matrix, verify its digest at each
 handoff, and require complete merged native coverage from the same tag run

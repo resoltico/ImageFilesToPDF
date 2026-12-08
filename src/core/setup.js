@@ -7,7 +7,7 @@ const { RUN_OUTCOME } = require("./outcomes.js");
 const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("./installation-guide.js");
 
 const MINIMUM_PDFCPU_VERSION = "0.16.4";
-const MINIMUM_VIPS_VERSION = "8.16.1";
+const MINIMUM_VIPS_VERSION = "8.19.0";
 
 function setupIssue(code, wording, params, rendered = params) {
     return { ...issueMessage(code, "setup", wording, rendered), params, ...(rendered === params ? {} : { messageParams: rendered }) };

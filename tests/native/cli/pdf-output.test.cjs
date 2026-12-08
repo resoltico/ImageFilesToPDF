@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -38,7 +38,7 @@ function chunk(type, data) {
     return Buffer.concat([length, body, crc]);
 }
 
-function rasterFixture(file, channels, values, { depth = 8, width = 2, height = 1 } = {}) {
+function rasterFixture(file, channels, values, { depth = 8, width = 2, height = 1, colorChunks = [] } = {}) {
     const header = Buffer.alloc(13);
     header.writeUInt32BE(width);
     header.writeUInt32BE(height, 4);
@@ -53,7 +53,7 @@ function rasterFixture(file, channels, values, { depth = 8, width = 2, height = 
         else { pixels[offset] = values[index]; }
     }
     fs.writeFileSync(file, Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"),
-        chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]));
+        chunk("IHDR", header), ...colorChunks, chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]));
 }
 
 function point(file, horizontal) {
@@ -113,6 +113,100 @@ test("lossless normalization preserves gray and RGB ushort samples and scales th
         assert.match(qpdf(`--show-object=${id}`, pdf).toString(), /\/BitsPerComponent 16/u);
         assert.deepEqual(ushortSamples(objectStream(pdf, id)), expected);
     }
+});
+
+function srgbCodeFromPq(code, maximum) {
+    // SMPTE ST 2084 EOTF to absolute luminance, then BT.2408 SDR reference white and IEC 61966-2-1 sRGB.
+    const power = (code / maximum) ** (32 / 2523);
+    const luminance = 10000 * (Math.max(0, power - 3424 / 4096) / (2413 / 128 - (2392 / 128) * power)) ** (16384 / 2610);
+    const linear = Math.min(1, luminance / 203);
+    return maximum * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055);
+}
+
+function embeddedIcc(file) {
+    const png = fs.readFileSync(file);
+    for (let offset = 8; offset < png.length;) {
+        const length = png.readUInt32BE(offset);
+        const end = offset + length + 12;
+        if (png.toString("ascii", offset + 4, offset + 8) === "iCCP") { return png.subarray(offset, end); }
+        offset = end;
+    }
+    return assert.fail("The native fixture backend did not embed its sRGB ICC profile.");
+}
+
+function cicpRgbWithIcc(dir, cicp, values) {
+    const input = path.join(dir, "plain.png");
+    const profile = path.join(dir, "profile.png");
+    rasterFixture(input, 3, [0, 0, 0, 0, 0, 0], { depth: 16 });
+    execFileSync("vips", ["copy", input, `${profile}[profile=srgb]`]);
+    const icc = embeddedIcc(profile);
+    const hdr = path.join(dir, "hdr.png");
+    rasterFixture(hdr, 3, values, { depth: 16, colorChunks: [cicp, icc] });
+    return hdr;
+}
+
+function assertHdrSamples(png, { channels, depth, expected }) {
+    const pdf = `${png}.pdf`;
+    convert(pdf, [png], ["--background", "#000000"]);
+    const [id] = pdfObjects(pdf).images;
+    const details = qpdf(`--show-object=${id}`, pdf).toString();
+    assert.match(details, new RegExp(`/BitsPerComponent ${depth}\\b`, "u"));
+    assert.match(details, channels === 3 ? /\/ColorSpace \/DeviceRGB/u : /\/ColorSpace \/DeviceGray/u);
+    const data = objectStream(pdf, id);
+    const actual = depth === 16 ? ushortSamples(data) : [...data];
+    assert.equal(actual.length, expected.length);
+    const tolerance = depth === 16 ? 4 : 1;
+    actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance, `${png}: ${value} vs ${expected[index]}`));
+}
+
+test("HDR PNG conversion honors PQ over ICC and preserves output sample depth and opacity", (context) => {
+    const dir = area(context);
+    const cicp = chunk("cICP", Buffer.from([9, 16, 0, 1]));
+    // The first pixel represents sRGB [70, 130, 200] encoded with BT.2020 primaries and the ST 2084 PQ curve.
+    // The second pixel exceeds SDR reference white and clips to white.
+    const reference = [25298, 28043, 33877, 52000, 52000, 52000];
+    const hdr = cicpRgbWithIcc(dir, cicp, reference);
+    const probe = spawnSync("vipsheader", ["-f", "cicp-transfer-characteristics", hdr], { encoding: "utf8" });
+    if (probe.status !== 0) {
+        assert.match(probe.stderr, /field "cicp-transfer-characteristics" not found/u);
+        const pdf = `${hdr}.pdf`;
+        const result = spawnSync(process.execPath, [cli, "convert", "--output", pdf, hdr], { encoding: "utf8" });
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /Use a libvips build with PNG cICP support/u);
+        assert.equal(fs.existsSync(pdf), false);
+        return;
+    }
+    assert.equal(probe.stdout.trim(), "16");
+
+    for (const [file, channels, depth, values, expected] of [
+        [hdr, 3, 16, reference, [17990, 33410, 51400, 65535, 65535, 65535]],
+        ["gray-alpha16", 2, 16, [32800, 32768, 0, 65535], [srgbCodeFromPq(32800, 65535) * (32768 / 65535), 0]],
+        ["grey8", 1, 8, [128, 200], [srgbCodeFromPq(128, 255), 255]]
+    ]) {
+        const png = file === hdr ? hdr : path.join(dir, `${file}.png`);
+        if (file !== hdr) { rasterFixture(png, channels, values, { depth, colorChunks: [cicp] }); }
+        assertHdrSamples(png, { channels, depth, expected });
+    }
+});
+
+test("narrow-range HDR PNG is refused before a PDF target is offered", (context) => {
+    const dir = area(context);
+    const png = path.join(dir, "narrow-hdr.png");
+    const pdf = path.join(dir, "unpublished.pdf");
+    const cicp = chunk("cICP", Buffer.from([9, 16, 0, 0]));
+    rasterFixture(png, 1, [16384, 32768], { depth: 16, colorChunks: [cicp] });
+    const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [png],
+        destination: { kind: "file", path: pdf } };
+    for (const action of ["plan", "convert"]) {
+        const run = spawnSync(process.execPath, [cli, "machine", action, "--request", "-"],
+            { input: JSON.stringify(request), encoding: "utf8" });
+        assert.equal(run.status, 1, run.stderr);
+        const [issue] = JSON.parse(run.stdout).rejected;
+        assert.equal(issue.stage, "inspection");
+        assert.equal(issue.code, "unsupported-content");
+        assert.match(issue.reason, /Export it as a full-range BT\.2020 HDR PNG or an sRGB PNG/u);
+    }
+    assert.equal(fs.existsSync(pdf), false);
 });
 
 test("exact centered page rectangles honor per-axis sampling bounds", (context) => {
@@ -187,7 +281,6 @@ test("JPEG plan and conversion distinguish the header budget from unsupported co
     assert.deepEqual(objectStream(pdf, pdfObjects(pdf).images[0], false), fs.readFileSync(lower));
     for (const action of ["plan", "convert"]) {
         const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [higher], destination: { kind: "file", path: path.join(dir, "refused.pdf") } };
-        const { spawnSync } = require("node:child_process");
         const result = spawnSync(process.execPath, [cli, "machine", action, "--request", "-"], { input: JSON.stringify(request), encoding: "utf8" });
         assert.equal(result.status, 1, result.stderr);
         const [refusal] = JSON.parse(result.stdout).rejected;

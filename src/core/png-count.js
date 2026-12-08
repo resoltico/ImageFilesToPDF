@@ -8,10 +8,23 @@ const MAX_CHUNK_LENGTH = 0x7fffffff;
 const MAX_CHUNKS = INSPECTION_BUDGETS["png-chunk-budget"];
 const CHUNK_HEADER = 8;
 const CRC_BYTES = 4;
-const CONTROL_SIZE = { acTL: 8, fcTL: 26, IEND: 0, IHDR: 13 };
+const CONTROL_SIZE = { acTL: 8, cICP: 4, fcTL: 26, IEND: 0, IHDR: 13 };
 const WORD = 4;
 const FRAME_FIELDS = { width: 4, height: 8, xOffset: 12, yOffset: 16, dispose: 24, blend: 25 };
 const LAST_DISPOSE_OP = 2;
+const CICP_TRANSFER = { pq: 16, hlg: 18 };
+// The HDR transform supports full-range RGB with these H.273 primaries.
+const SUPPORTED_HDR_PRIMARIES = new Set(Object.values({
+    bt709: 1, bt470m: 4, bt470bg: 5, bt601: 6, smpte240: 7, genericFilm: 8,
+    bt2020: 9, dciP3: 11, displayP3: 12, ebu3213: 22
+}));
+
+function hdrPngValues(color) {
+    const bytes = new Uint8Array(CONTROL_SIZE.cICP);
+    new DataView(bytes.buffer).setUint32(0, color);
+    const [primaries, , , fullRange] = bytes;
+    return SUPPORTED_HDR_PRIMARIES.has(primaries) && fullRange === 1 ? bytes : null;
+}
 
 function requirePng(ok) {
     if (!ok) { throw new OperationError(message("pngStructureUnverified"), { evidence: "damaged-source" }); }
@@ -96,6 +109,15 @@ function observeChunk(reader, offset, chunk, state) {
     } else if (type === "fcTL") {
         requirePng(state.declared > state.frames);
         frameControl(control(), state);
+    } else if (type === "cICP") {
+        requirePng(!state.idat && !state.palette && state.cicp === undefined);
+        const data = control();
+        const [, transfer, matrix, range] = data;
+        requirePng(matrix === 0 && range <= 1);
+        state.cicp = unsignedWord(data, 0);
+        if (transfer === CICP_TRANSFER.pq || transfer === CICP_TRANSFER.hlg) { state.hdrPng = state.cicp; }
+    } else if (type === "PLTE") {
+        state.palette = true;
     } else if (type === "IDAT") {
         imageData(state, length);
     } else if (type === "fdAT") {
@@ -115,11 +137,11 @@ function inspectPng(reader, fileSize) {
             controlData(reader, offset, chunk, CONTROL_SIZE.IEND);
             requirePng(chunk.end === fileSize && state.imageData && state.frames === state.declared && completedFrame(state));
             const count = state.frames + Number(!state.defaultFrame);
-            return { kind: state.declared > 0 ? "sequence" : "still", count };
+            return { kind: state.declared > 0 ? "sequence" : "still", count, ...(state.hdrPng === undefined ? {} : { hdrPng: state.hdrPng }) };
         }
         observeChunk(reader, offset, chunk, state);
         offset = chunk.end;
     }
     return { kind: "budget", code: "png-chunk-budget" };
 }
-module.exports = { inspectPng };
+module.exports = { inspectPng, hdrPngValues };

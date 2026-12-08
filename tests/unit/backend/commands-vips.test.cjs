@@ -5,13 +5,13 @@ const { buildThumbnailArgv, buildFlattenArgv, buildDecodeArgv, hasAlphaBand } = 
 const options = { placement: { widthPixels: 600, heightPixels: 300 }, source: { bands: 3, icc: false }, background: "#8E79E0", quality: 85, intermediate: false };
 
 test("normalization is image-sized, down-only, color-managed and damage-sensitive", () => {
-    assert.deepEqual(buildThumbnailArgv("vips", "input", "image.jpg", options), ["vips", "thumbnail", "input", "image.jpg[keep=none,Q=85,background=142 121 224]", "600", "--height=300", "--size=down", "--fail-on=warning", "--export-profile=srgb"]);
+    assert.deepEqual(buildThumbnailArgv("vips", "input", "image.jpg", options), ["vips", "thumbnail", "input", "image.jpg[keep=none,Q=85,background=142 121 224]", "600", "--height=300", "--size=down", "--fail-on=warning", "--output-profile=srgb"]);
     const png = buildThumbnailArgv("vips", "input", "image.png", options);
     assert.equal(png[3], "image.png[keep=none]");
     const intermediate = buildThumbnailArgv("vips", "input", "image.v", { ...options, intermediate: true });
     assert.equal(intermediate[3], "image.v");
-    assert.ok(!buildThumbnailArgv("vips", "in", "gray.png", { ...options, source: { bands: 1, icc: false } }).includes("--export-profile=srgb"));
-    assert.ok(buildThumbnailArgv("vips", "in", "gray.png", { ...options, source: { bands: 1, icc: true } }).includes("--export-profile=srgb"));
+    assert.ok(!buildThumbnailArgv("vips", "in", "gray.png", { ...options, source: { bands: 1, icc: false } }).includes("--output-profile=srgb"));
+    assert.ok(buildThumbnailArgv("vips", "in", "gray.png", { ...options, source: { bands: 1, icc: true } }).includes("--output-profile=srgb"));
 });
 
 test("lossless alpha intermediate is flattened once and metadata is removed at final encode", () => {

@@ -58,7 +58,7 @@ assert_pixel "$WORK/custom.png" 0 0 199 218 232 6 \
 # four. A two-band image takes only the first number of a background triple,
 # so the color would arrive as its red alone -- were it not that the resize
 # stage converts to sRGB before anything is flattened onto it. Measured:
-# thumbnail --export-profile=srgb turns this fixture from 2 bands to 4.
+# thumbnail --output-profile=srgb turns this fixture from 2 bands to 4.
 #
 # Nothing else in the suite is grayscale: the alpha fixture is a rendered SVG,
 # which is always RGBA, so this path went unexercised while being the one the

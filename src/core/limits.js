@@ -40,8 +40,14 @@ const SAMPLE_BYTES = Object.freeze({ uchar: 1, char: 1, ushort: 2, short: 2,
     uint: 4, int: 4, float: 4, double: 8, complex: 8, dpcomplex: 16 });
 const MAX_SAMPLE_BYTES = Math.max(...Object.values(SAMPLE_BYTES));
 
-function decodedSourceBytes({ width, height, bands, sampleFormat }) {
-    return width * height * bands * (Object.hasOwn(SAMPLE_BYTES, sampleFormat) ? SAMPLE_BYTES[sampleFormat] : MAX_SAMPLE_BYTES);
+const RGB_BANDS = 3;
+const GREY_ALPHA_BANDS = 2;
+
+function decodedSourceBytes({ width, height, bands, sampleFormat, hdrPng }) {
+    const source = bands * (Object.hasOwn(SAMPLE_BYTES, sampleFormat) ? SAMPLE_BYTES[sampleFormat] : MAX_SAMPLE_BYTES);
+    // HDR color transforms promote grayscale to RGB and keep alpha at float precision.
+    const working = hdrPng === undefined ? source : Math.max(bands, RGB_BANDS + Number(bands === GREY_ALPHA_BANDS)) * SAMPLE_BYTES.float;
+    return width * height * Math.max(source, working);
 }
 
 const MINIMUM_QUALITY = 1;
