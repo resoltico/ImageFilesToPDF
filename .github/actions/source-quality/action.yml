@@ -13,13 +13,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install source analyzers
-      shell: bash
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y shellcheck
-        GOBIN="$RUNNER_TEMP/iftp-bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-        echo "$RUNNER_TEMP/iftp-bin" >> "$GITHUB_PATH"
+    - uses: ./.github/actions/source-analyzers
     - uses: ./.github/actions/qa-dependencies
     - name: Check the release tag
       if: inputs.release-tag != ''
