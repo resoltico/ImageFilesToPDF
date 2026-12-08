@@ -149,7 +149,7 @@ test("Finder tool search skips unavailable system paths and preserves unexpected
     skip: WINDOWS
 }, async (context) => {
     const executable = execFileSync("sh", ["-c", "command -v vipsheader"], { encoding: "utf8" }).trim();
-    const commands = { checkpoint() { return undefined; }, request: () => ({ status: 0, stdout: "vips-8.16.1" }) };
+    const commands = { checkpoint() { return undefined; }, request: () => ({ status: 0, stdout: "vips-8.19.0" }) };
     const chosen = { vipsheader: executable };
     const { readdirSync, lstatSync } = fs;
     const missing = context.mock.method(fs, "readdirSync", (target, ...args) => {

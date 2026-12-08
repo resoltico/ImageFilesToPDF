@@ -8,7 +8,7 @@ const PROBE_WIDTH = "10";
 const VIPSHEADER_PROBE_IMAGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQDu8EAAGkAQTwPW3IAAAAAElFTkSuQmCC";
 
 function buildVipsProbeArgv(vipsPath, { input, output }) {
-    return [vipsPath, "thumbnail", input, output, PROBE_WIDTH, "--size=down", "--export-profile", "srgb", FAIL_ON_DAMAGE];
+    return [vipsPath, "thumbnail", input, output, PROBE_WIDTH, "--size=down", "--output-profile", "srgb", FAIL_ON_DAMAGE];
 }
 
 function buildVipsheaderProbeArgv(vipsheaderPath, input) {

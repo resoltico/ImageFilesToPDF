@@ -7,12 +7,12 @@ const SOURCE_HEADER_OPTIONS = { readOnly: true, env: SOURCE_VIPS_ENV, timeoutMs:
 
 function buildHeaderArgv(tool, paths) { return [tool, "-a", ...paths]; }
 
-function buildFieldArgv(tool, field, paths) { return [tool, "-f", field, ...paths]; }
+function buildFieldsArgv(tool, fields, paths) { return [tool, ...fields.flatMap((field) => ["-f", field]), ...paths]; }
 
 /** Control characters in filenames require an isolated, unprefixed header response. */
 function headerGroups(tool, paths, fits) {
     const within = (group) => fits(buildHeaderArgv(tool, group)) &&
-        OPTIONAL_FIELDS.every((field) => fits(buildFieldArgv(tool, field, group)));
+        OPTIONAL_FIELDS.every((field) => fits(buildFieldsArgv(tool, [field], group)));
     const groups = [];
     let group = [];
     for (const path of paths) {
@@ -30,4 +30,4 @@ function headerGroups(tool, paths, fits) {
     return groups;
 }
 
-module.exports = { buildFieldArgv, buildHeaderArgv, headerGroups, SOURCE_HEADER_OPTIONS };
+module.exports = { buildFieldsArgv, buildHeaderArgv, headerGroups, SOURCE_HEADER_OPTIONS };

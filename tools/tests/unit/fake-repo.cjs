@@ -4,8 +4,7 @@
  * A fake repository, so the consistency checks are exercised against
  * controlled contents rather than only against the real tree.
  *
- * Every default here uses single-digit version components, which is what most
- * cases want; the width cases in consistency-versions.test.cjs override them.
+ * The default project version is 1.2.3. The version-width cases override it.
  */
 function fakeRepo(overrides = {}) {
     const files = {
@@ -27,7 +26,7 @@ function fakeRepo(overrides = {}) {
         ".node-version": "26.8.1\n",
         "mise.toml": '[tools]\nnode = "26.8.1"\n',
         "tests/integration/linux-native.Dockerfile": "FROM node:26.8.1-trixie-slim AS base\n" +
-            "RUN apt-get install libvips-tools=8.16.1-1\n" +
+            "ADD https://github.com/libvips/libvips/releases/download/v8.16.1/vips-8.16.1.tar.xz /tmp/vips.tar.xz\n" +
             "ADD https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Linux_arm64.tar.xz /tmp/p\n",
         "tests/integration/windows-tools.ps1": "Add-Tool 'https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Windows_x86_64.zip'\n",
         "src/core/setup.js": 'const MINIMUM_PDFCPU_VERSION = "0.16.4";\nconst MINIMUM_VIPS_VERSION = "8.16.1";\n',

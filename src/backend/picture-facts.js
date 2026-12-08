@@ -182,15 +182,16 @@ function heifPictures(reader, size, { pages, beforeHeader }) {
         const span = length === 1 ? Number(view(read(reader, offset + 8, 8)).getBigUint64(0)) : length || size - offset;
         if (span < (length === 1 ? 16 : 8) || span > size - offset) { return { kind: "malformed" }; }
         if (type === "moov") { return { kind: "sequence", count: pages > 1 ? pages : null }; }
+        // libheif can select a mini box ahead of the ordinary metadata layout.
+        if (type === "mini") { return { kind: "ambiguous" }; }
         if (type === "ftyp") { fileType = true; }
         if (type === "meta") { metadata = true; }
         offset += span;
     }
     if (offset < size) { return { kind: "budget", code: "heif-box-budget" }; }
-    if (beforeHeader) { return { kind: metadata && fileType ? "header-required" : "malformed" }; }
-    if (!metadata || !fileType) { return { kind: "ambiguous" }; }
-    if (!pages) { return { kind: "ambiguous" }; }
-    return { kind: pages === 1 ? "still" : "multiple", count: pages };
+    if (!metadata || !fileType) { return { kind: beforeHeader ? "malformed" : "ambiguous" }; }
+    if (beforeHeader) { return { kind: "header-required" }; }
+    return pages ? { kind: pages === 1 ? "still" : "multiple", count: pages } : { kind: "ambiguous" };
 }
 
 function tiffHeader(reader, size) {

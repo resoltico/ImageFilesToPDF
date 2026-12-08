@@ -8,6 +8,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { conversionOperations } = require("../../../src/backend/conversion.js");
+const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 
 function pageJob() {
     const removed = [];
@@ -28,6 +29,89 @@ function pageJob() {
 }
 
 const PAGE = { path: "/w/page-0.png", placement: { widthPixels: 10, heightPixels: 10, relativeScale: 1 } };
+
+function hdrPageJob() {
+    const job = pageJob();
+    job.tools.vipsheader = "/v/vipsheader";
+    const { run } = job.operations;
+    job.operations.run = async (argv, label, options) => {
+        await run(argv, label, options);
+        return argv[0] === job.tools.vipsheader ? job.readColor() : "";
+    };
+    job.readColor = () => "9\n16\n0\n1\n";
+    const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+    job.prepare = (source) => prepare({ captured: { path: "/w/input" }, source: { width: 10, height: 10, hdrPng: 0x09100001, ...source },
+        page: PAGE, settings: job.settings, remove: job.operations.removeFile });
+    return job;
+}
+
+test("HDR PNG preparation checks native signaling and converts before the matte at the source depth", async () => {
+    for (const [interpretation, bands, depth, background, prefix, suffix] of [
+        ["grey16", 2, 16, "#FFFFFF", ["colourspace"], ["colourspace", "flatten"]],
+        ["grey16", 2, 16, "#8E79E0", ["colourspace"], ["flatten"]],
+        ["b-w", 1, 8, "#FFFFFF", [], ["colourspace"]],
+        ["rgb16", 3, 16, "#FFFFFF", [], []]
+    ]) {
+        const job = hdrPageJob();
+        job.settings.background = background;
+        await job.prepare({ interpretation, bands, icc: true });
+        const names = job.ran.map((argv) => argv[1]);
+        assert.deepEqual(names, ["autorot", ...prefix, "-f", "CICP2scRGB", "scRGB2CICP", ...suffix, "copy"]);
+        const rotated = "/w/page-0.png-autorot.v";
+        const promoted = "/w/page-0.png-rgb16.v";
+        const confirmed = prefix.length ? promoted : rotated;
+        if (prefix.length) { assert.deepEqual(job.ran[1].slice(2), [rotated, promoted, "rgb16"]); }
+        const [header] = job.ran.filter((argv) => argv[0] === job.tools.vipsheader);
+        assert.deepEqual(header.slice(1), ["-f", "cicp-colour-primaries", "-f", "cicp-transfer-characteristics",
+            "-f", "cicp-matrix-coefficients", "-f", "cicp-full-range-flag", confirmed]);
+        const { readOnly, timeoutMs } = job.traits[names.indexOf("-f")];
+        assert.deepEqual({ readOnly, timeoutMs }, { readOnly: true, timeoutMs: 30250 });
+        assert.deepEqual(job.ran[names.indexOf("CICP2scRGB")].slice(2), [confirmed, "/w/page-0.png-CICP2scRGB.v"]);
+        assert.deepEqual(job.ran[names.indexOf("scRGB2CICP")].slice(-3), [
+            "--colour-primaries=bt709", "--transfer-characteristics=srgb", `--depth=${depth}`
+        ]);
+        if (suffix.includes("colourspace")) {
+            const restore = job.ran[names.lastIndexOf("colourspace")];
+            assert.deepEqual(restore.slice(2), ["/w/page-0.png-scRGB2CICP.v", "/w/page-0.png-colourspace.v", interpretation]);
+        }
+        if (background === "#8E79E0") {
+            assert.deepEqual(job.ran[names.indexOf("flatten")].slice(2), ["/w/page-0.png-scRGB2CICP.v",
+                "/w/page-0.png-flatten.v", "--background=36494 31097 57568", "--max-alpha=65535"]);
+        }
+        assert.equal(job.ran.at(-1).at(-1), `${PAGE.path}[keep=none,bitdepth=${depth}]`);
+        assert.equal(new Set(job.removed).size, job.removed.length);
+    }
+});
+
+test("an opaque non-HDR grayscale image with a profile keeps the ICC transform's RGB output", async () => {
+    const job = hdrPageJob();
+    await job.prepare({ interpretation: "grey16", bands: 1, icc: true, hdrPng: undefined });
+    assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "icc_transform", "copy"]);
+    assert.equal(job.ran.at(-1)[2], "/w/page-0.png-icc_transform.v");
+});
+
+test("HDR PNG preparation fails visibly for unsupported or unconfirmed native color signaling", async () => {
+    const source = { interpretation: "rgb16", bands: 3 };
+    for (const hdrPng of [0x09100000, 0xff100001]) {
+        const job = hdrPageJob();
+        await assert.rejects(() => job.prepare({ ...source, hdrPng }), /color signaling that cannot be converted/u);
+        assert.deepEqual(job.ran, []);
+    }
+    for (const readColor of [
+        () => "9\n18\n0\n1\n",
+        () => { throw new OperationError('vipsheader: vips_image_get: field "cicp-transfer-characteristics" not found'); }
+    ]) {
+        const job = hdrPageJob();
+        job.readColor = readColor;
+        await assert.rejects(() => job.prepare(source), /decoder did not report this image’s HDR color signaling/u);
+        assert.deepEqual(job.removed, ["/w/page-0.png-autorot.v"]);
+    }
+    for (const error of [new UserCanceled(), new OperationError("Unrelated native failure.")]) {
+        const job = hdrPageJob();
+        job.readColor = () => { throw error; };
+        await assert.rejects(() => job.prepare(source), (caught) => caught === error);
+    }
+});
 
 test("only an image with alpha leaves an intermediate file to remove", async () => {
     const opaque = pageJob();
@@ -110,7 +194,7 @@ test("16-bit opaque gray stays gray and only the axis requiring reduction is sca
     assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "resize", "autorot", "resize"]);
     assert.deepEqual(job.ran.filter((argv) => argv[1] === "resize").map((argv) => argv.slice(-2)),
         [["1", "--vscale=0.5"], ["0.5", "--vscale=1"]]);
-    assert.deepEqual(env, ["1", undefined, "1", undefined].map((block) => ({ VIPS_CONCURRENCY: "2", VIPS_DISC_THRESHOLD: "32m", VIPS_BLOCK_UNTRUSTED: block })));
+    assert.deepEqual(env, ["1", undefined, "1", undefined].map((block) => ({ VIPS_CONCURRENCY: "2", VIPS_DISC_THRESHOLD: "32m", VIPS_BLOCK_UNTRUSTED: block, ...(block ? { VIPS_UNLIMITED: undefined } : {}) })));
 });
 
 test("16-bit RGB alpha flattens without conversion through grayscale, and JPEG encoding stays in the JPEG path", async () => {
@@ -136,7 +220,7 @@ test("a neutral matte keeps grayscale alpha images in their existing sample spac
             remove: job.operations.removeFile });
         assert.deepEqual(job.ran.map((argv) => argv[1]), operations);
         assert.ok(job.ran[1].includes(value));
-        assert.ok(!job.ran[0].includes("--export-profile=srgb"));
+        assert.ok(!job.ran[0].includes("--output-profile=srgb"));
     }
 });
 
@@ -178,6 +262,6 @@ test("an RGB image with alpha keeps the color transform and all matte channels o
         source: { interpretation: "srgb", bands: 4, width: 10, height: 10 }, page: PAGE, settings: job.settings,
         remove: job.operations.removeFile });
     const [thumbnail, flatten] = job.ran;
-    assert.ok(thumbnail.includes("--export-profile=srgb"));
+    assert.ok(thumbnail.includes("--output-profile=srgb"));
     assert.ok(flatten.includes("--background=255 255 255"));
 });

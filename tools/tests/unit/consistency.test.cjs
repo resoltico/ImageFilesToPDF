@@ -150,8 +150,13 @@ test("CI installs exactly the oldest pdfcpu accepted, on Linux and Windows", asy
 test("Linux CI installs the accepted libvips floor and each install guide states it", async () => {
     const { checkVipsVersion, checkStatedFloors } = await loadConsistency();
     assert.equal(await checkVipsVersion(fakeRepo()), "8.16.1");
-    await assert.rejects(() => checkVipsVersion(fakeRepo({ "tests/integration/linux-native.Dockerfile": "RUN apt-get install libvips-tools=8.18.8-1" })),
+    const linuxImage = (tag, archive = tag) => fakeRepo({
+        "tests/integration/linux-native.Dockerfile": `ADD https://github.com/libvips/libvips/releases/download/v${tag}/vips-${archive}.tar.xz /tmp/vips.tar.xz\n`
+    });
+    await assert.rejects(() => checkVipsVersion(linuxImage("8.18.8")),
         /libvips versions disagree[\s\S]*Dockerfile: 8\.18\.8/u);
+    await assert.rejects(() => checkVipsVersion(linuxImage("8.16.1", "8.18.8")),
+        /could not find the declared value in tests\/integration\/linux-native\.Dockerfile/u);
     await assert.rejects(() => checkStatedFloors(fakeRepo({ "INSTALL.txt": "Install libvips." })),
         /INSTALL\.txt does not state the libvips floor/u);
 });

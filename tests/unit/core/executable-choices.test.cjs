@@ -43,7 +43,7 @@ test("setup wording distinguishes each cause and names the version only when a r
         [{ cause: "not-executable" }, "vips cannot be run as an executable."],
         [{ cause: "timed-out" }, "vips did not finish its capability check before the deadline."],
         [{ cause: "unrecognized-output" }, "vips returned unrecognized results in its capability check."],
-        [{ cause: "too-old", found: "8.16.0", minimum: "8.16.1" }, "vips 8.16.0 is too old. Version 8.16.1 or later is required."],
+        [{ cause: "too-old", found: "8.18.8", minimum: "8.19.0" }, "vips 8.18.8 is too old. Version 8.19.0 or later is required."],
         [{ cause: "failed" }, "vips could not complete its capability check."]
     ];
     for (const [failure, text] of cases) {
@@ -55,7 +55,7 @@ test("setup wording distinguishes each cause and names the version only when a r
 });
 
 test("installation guidance applies only to a missing or below-floor tool found automatically", () => {
-    const old = { cause: "too-old", found: "8.16.0", minimum: "8.16.1" };
+    const old = { cause: "too-old", found: "8.18.8", minimum: "8.19.0" };
     const automatic = setupToolProblem("tool-unusable", "vips", undefined, old);
     assert.deepEqual(setupFailure([automatic], "darwin").issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
     const explicit = setupToolProblem("tool-unusable", "vips", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: "/old/vips" }, old);

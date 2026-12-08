@@ -3,13 +3,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const commandLengthOf = (argv) => argv.reduce((bytes, value) => bytes + Buffer.byteLength(value) + 1, 0);
-const { buildHeaderArgv, buildFieldArgv, headerGroups: groupHeaders } = require("../../../src/backend/headers.js");
+const { buildHeaderArgv, buildFieldsArgv, headerGroups: groupHeaders } = require("../../../src/backend/headers.js");
 
 const headerGroups = (tool, paths, budget = 131072) => groupHeaders(tool, paths, (args) => commandLengthOf(args) <= budget);
 
 test("header commands preserve complete paths and field requests", () => {
     assert.deepEqual(buildHeaderArgv("header", ["/a b.png", "/c.jpg"]), ["header", "-a", "/a b.png", "/c.jpg"]);
-    assert.deepEqual(buildFieldArgv("header", "orientation", ["/a b.png"]), ["header", "-f", "orientation", "/a b.png"]);
+    assert.deepEqual(buildFieldsArgv("header", ["orientation"], ["/a b.png"]), ["header", "-f", "orientation", "/a b.png"]);
+    assert.deepEqual(buildFieldsArgv("header", ["width", "height"], ["/a b.png"]), ["header", "-f", "width", "-f", "height", "/a b.png"]);
 });
 
 test("ordinary paths share a batch, while newline/CR names are isolated", () => {

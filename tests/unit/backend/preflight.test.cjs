@@ -15,7 +15,7 @@ test("the vips probe uses the flags the pipeline depends on", () => {
 
     assert.ok(argv.includes("--size=down"));
     assert.ok(argv.includes("--fail-on=warning"));
-    assert.ok(argv.includes("--export-profile"));
+    assert.ok(argv.includes("--output-profile"));
     assert.ok(argv.includes("srgb"));
     assert.deepEqual(argv.slice(2, 4), ["/sample/é.png", "/sample/qualified.png"]);
 });

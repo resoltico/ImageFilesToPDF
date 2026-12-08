@@ -7,7 +7,7 @@ const { failedRun } = require("../../../src/core/outcomes.js");
 
 function standardProbe([program, action]) {
     if (program.endsWith("pdfcpu")) { return { status: 0, stdout: "version: v0.16.4" }; }
-    return { status: 0, stdout: action === "--version" ? "vips-8.16.1" : "1" };
+    return { status: 0, stdout: action === "--version" ? "vips-8.19.0" : "1" };
 }
 
 function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) {
@@ -34,7 +34,7 @@ test("setup probes every required tool with the real input and flags before pass
     assert.deepEqual(budgets, [15000, 15000, 15000, 15000, 15000]);
     assert.deepEqual(argv, [
         ["/tools/vips", "--version"], ["/tools/vipsheader", "--version"], ["/tools/pdfcpu", "version"],
-        ["/tools/vips", "thumbnail", "/form/é.png", "/form/output.png", "10", "--size=down", "--export-profile", "srgb", "--fail-on=warning"],
+        ["/tools/vips", "thumbnail", "/form/é.png", "/form/output.png", "10", "--size=down", "--output-profile", "srgb", "--fail-on=warning"],
         ["/tools/vipsheader", "-f", "width", "/form/é.png"]
     ]);
 });
@@ -187,7 +187,7 @@ test("advisory planning qualifies only its image header capability", async () =>
     const calls = [];
     result.run = (argv) => {
         calls.push(argv);
-        return argv[1] === "--version" ? { status: 0, stdout: "vips-8.18.8" } : run(argv);
+        return argv[1] === "--version" ? { status: 0, stdout: "vips-8.19.0" } : run(argv);
     };
     const inspection = { ...result, withSample: () => assert.fail("Advisory planning must not create a sample.") };
     assert.deepEqual(await checkRequiredTools(inspection, "inspection"), { vipsheader: "/tools/vipsheader" });
@@ -237,7 +237,7 @@ test("an unexpected probe fault escapes setup only after the remaining probes se
 
 test("advisory header inspection requires a version banner and a successful command independently", async () => {
     const valid = "vips-12.18.25\n";
-    for (const stdout of [valid, "vips-8.16.1-build\n"]) {
+    for (const stdout of [valid, "vips-8.19.0-build\n"]) {
         const successful = fixture({ run: () => ({ status: 0, stdout }) });
         assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
     }
@@ -246,7 +246,7 @@ test("advisory header inspection requires a version banner and a successful comm
         { status: 0, stdout: valid, error: "spawn failed" },
         { status: 0, stdout: `unexpected ${valid}` },
         { status: 0, stdout: "vips-8.18.x" },
-        { status: 0, stdout: "vips-8.16.1unexpected" }
+        { status: 0, stdout: "vips-8.19.0unexpected" }
     ]) {
         const { result } = fixture({ run: () => response });
         await assert.rejects(() => checkRequiredTools(result, "inspection"), ({ issues }) =>
@@ -258,13 +258,13 @@ test("setup refuses below-floor libvips tools before opening samples", async () 
     for (const [capability, oldTool] of [["inspection", "vipsheader"], [undefined, "vips"], [undefined, "vipsheader"]]) {
         const { result, argv } = fixture({ run: ([tool, action]) => {
             if (action === "--version") {
-                return { status: 0, stdout: tool.endsWith(`/${oldTool}`) ? "vips-8.16.0" : "vips-8.16.1" };
+                return { status: 0, stdout: tool.endsWith(`/${oldTool}`) ? "vips-8.18.8" : "vips-8.19.0" };
             }
             return { status: 0, stdout: tool.endsWith("/pdfcpu") ? "version: v0.16.4" : "1" };
         } });
         await assert.rejects(() => checkRequiredTools(result, capability), ({ issues }) =>
             issues[0].code === "tool-unusable" && issues[0].params.name === oldTool &&
-            issues[0].message.includes("8.16.1"));
+            issues[0].message.includes("8.19.0"));
         assert.deepEqual(argv.filter(([tool]) => tool.endsWith(`/${oldTool}`)), [[`/tools/${oldTool}`, "--version"]]);
     }
 });

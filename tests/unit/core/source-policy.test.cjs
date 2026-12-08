@@ -80,6 +80,26 @@ test("source budget uses the decoded sample size before normalization", () => {
     }
 });
 
+test("HDR PNG admission budgets the float RGB channels and the original alpha channel", () => {
+    const hdr = { format: "PNG", width: 16384, height: 4096, bands: 2, pages: 1, orientation: 1,
+        sampleFormat: "ushort", hdrPng: 0x09100001 };
+    assert.deepEqual(sourceIssues(hdr), []);
+    assert.equal(sourceIssues({ ...hdr, width: hdr.width + 1 })[0].code, "source-budget");
+    assert.deepEqual(sourceIssues({ ...hdr, width: hdr.width + 1, bands: 1 }), []);
+    assert.deepEqual(sourceIssues({ ...hdr, width: hdr.width + 1, hdrPng: undefined }), []);
+});
+
+test("known unsupported HDR color is refused during shared source admission", () => {
+    const png = { ...image, format: "PNG", sampleFormat: "ushort" };
+    for (const hdrPng of [0x09100000, 0xff100001]) {
+        const [issue] = sourceIssues({ ...png, hdrPng });
+        assert.equal(issue.code, "unsupported-content");
+        assert.equal(issue.stage, "inspection");
+        assert.equal(issue.messageId, "hdrPngEncodingUnsupported");
+        assert.match(issue.message, /Export it as a full-range BT\.2020 HDR PNG or an sRGB PNG/u);
+    }
+});
+
 test("admission refusal words distinguish coding, changes, disappearance and unknown tool errors", () => {
     const expected = {
         "unsupported-jpeg-coding": "This JPEG uses an unsupported coding method. Convert it to an 8-bit Huffman JPEG or PNG and try again.",

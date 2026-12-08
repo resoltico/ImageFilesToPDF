@@ -110,7 +110,7 @@ function optionalValue(raw, field, value) {
 }
 
 function scalarValues(text, expected) {
-    const lines = normalized(text).trim().split("\n");
+    const lines = normalized(text).replace(/\n$/u, "").split("\n");
     if (lines.length !== expected || lines.some((line) => line.trim() === "")) { throw metadataError("metadataScalarResponseAmbiguous"); }
     return lines.map((line) => line.trim());
 }
@@ -126,6 +126,7 @@ function decodingDamage(text) {
     return /^(?:(?:VipsJpeg|jpegload): .*?(?:truncat|premature end|corrupt jpeg|invalid jpeg|invalid sos)|(?:VipsPng|pngload): .*?(?:end of stream\b|read error|crc error)|webp: unable to parse image)/imu.test(diagnostic) ||
         /^\(vips(?:header)?(?:\.exe)?:\d+\): VIPS-WARNING \*\*: \d{2}:\d{2}:\d{2}\.\d{3}: (?:not enough data|Premature end of JPEG file)[ \t]*$/mu.test(diagnostic) ||
         /^heif: Invalid input: No 'meta' box: Cannot read full meta box \(2\.104\)[ \t]*$/mu.test(diagnostic) ||
+        /^tiff2vips: Decoding error at scanline \d+(?:, \S[^\n]*)?[ \t]*$/mu.test(diagnostic) ||
         /^magickload: Magick: (?:[^\n]+: )?Can not read TIFF directory count\.(?: `TIFFFetchDirectory' @ error\/tiff\.c\/TIFFErrors\/\d+ \(null\))?[ \t]*$/mu.test(diagnostic);
 }
 

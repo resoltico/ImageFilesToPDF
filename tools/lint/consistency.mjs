@@ -116,7 +116,7 @@ export async function checkPdfcpuVersion(read = readFromDisk) {
     ]);
 }
 
-// Debian runs the libvips floor. Windows and macOS exercise newer codec builds.
+// Linux builds the libvips floor. Windows and macOS exercise distinct codec builds.
 async function vipsFloor(read) {
     return extract(await read("src/core/setup.js"), /const MINIMUM_VIPS_VERSION = "(?<value>[\d.]+)"/u, "src/core/setup.js");
 }
@@ -124,7 +124,7 @@ async function vipsFloor(read) {
 export async function checkVipsVersion(read = readFromDisk) {
     return assertAll("libvips versions", [
         await vipsFloor(read),
-        extract(await read(LINUX_IMAGE), /libvips-tools=(?<value>\d+\.\d+\.\d+)-/u, LINUX_IMAGE)
+        extract(await read(LINUX_IMAGE), /github\.com\/libvips\/libvips\/releases\/download\/v(?<value>\d+\.\d+\.\d+)\/vips-\k<value>\.tar\.xz(?=\s)/u, LINUX_IMAGE)
     ]);
 }
 

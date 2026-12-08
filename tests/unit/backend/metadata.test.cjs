@@ -217,14 +217,19 @@ test("damage texts are matched exactly, at a line end or the end of the text", (
 test("measured decoder damage requires the diagnostic's complete prefix or exact line", () => {
     const heif = "heif: Invalid input: No 'meta' box: Cannot read full meta box (2.104)";
     const tiff = "magickload: Magick: Can not read TIFF directory count.";
+    const deflate = "tiff2vips: Decoding error at scanline 0, incorrect header check";
     const damaged = [
         "vips: VipsPng: end of stream", "vips.exe:VipsPng: end of stream",
         "vipsheader:\t VipsJpeg: truncated", "(vips.exe:123): VIPS-WARNING **: 15:00:00.123: Premature end of JPEG file",
-        `${heif} \t\nNext diagnostic.`, `${tiff} \t\nNext diagnostic.`
+        `${heif} \t\nNext diagnostic.`, `${tiff} \t\nNext diagnostic.`, `vips.exe: ${deflate}\r\ntiff2vips: read error`,
+        "tiff2vips: Decoding error at scanline 24", "tiff2vips: Decoding error at scanline 24 \t"
     ];
     const inconclusive = [
         "A path contained VipsPng: end of stream", "prefix (vips:123): VIPS-WARNING **: 15:00:00.123: not enough data",
-        `prefix ${heif}`, `${heif} extra`, `prefix ${tiff}`, `${tiff} extra`
+        `prefix ${heif}`, `${heif} extra`, `prefix ${tiff}`, `${tiff} extra`,
+        `A path contained ${deflate}`, "tiff2vips: read error", "tiff2vips: Cumulated memory limit exceeded",
+        "tiff2vips: Decoding error at scanline 0, ", "tiff2vips: Decoding error at scanline ",
+        "tiff2vips: Decoding error at scanline 24junk"
     ];
     for (const detail of damaged) { assert.equal(decodingDamage(detail), true, detail); }
     for (const detail of inconclusive) { assert.equal(decodingDamage(detail), false, detail); }

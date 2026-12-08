@@ -4,6 +4,7 @@ const { ISSUE } = require("./outcomes.js");
 const { issueMessage } = require("./messages.js");
 const { basename } = require("./paths.js");
 const { SUPPORTED_FORMATS, supportedFormatList } = require("./formats.js");
+const { hdrPngValues } = require("./png-count.js");
 const FIRST_TURNED = 5;
 const LAST_ORIENTATION = 8;
 
@@ -58,6 +59,9 @@ function sourceIssues(descriptor) {
         return [sourceIssue("damaged")];
     }
     if (descriptor.pages !== 1) { return [sourceIssue("multiple-images", descriptor)]; }
+    if (descriptor.hdrPng !== undefined && !hdrPngValues(descriptor.hdrPng)) {
+        return [issueMessage("unsupported-content", "inspection", "hdrPngEncodingUnsupported")];
+    }
     if (decodedSourceBytes(descriptor) > MAX_DECODED_SOURCE_BYTES) { return [sourceIssue("source-budget")]; }
     return [];
 }
