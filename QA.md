@@ -320,6 +320,15 @@ Required lifecycle cases:
 - Supported still formats, loader and type checks, animated and multi-image
   refusal, corrupt or unknown metadata, EXIF orientation, ICC profiles, alpha and
   scaling.
+- Required header fields use one scalar request when the full header is
+  ambiguous. A missing optional field leaves its default, and incomplete
+  required responses refuse the image.
+- A corrupt compressed TIFF strip reports damage during preparation. Its
+  intact counterpart converts.
+- A HEIF file with both ordinary image metadata and a mini box is refused
+  before a native header read.
+- HDR PNG PDF samples follow the CICP signal, including when a fallback ICC
+  profile is present. Verify sample depth and opacity independently.
 - Strict settings types, unknown fields, timestamp presence, canonical defaults
   and equal results from the form and the command line. Finder retry probes
   verify field highlighting, draft retention, and persistence after acceptance.
@@ -361,11 +370,11 @@ cleanup after an abrupt engine exit. They distinguish delayed clean pipe closure
 from an output pipe that stays open, while Stop keeps its shorter deadline.
 The non-raster admission check witnesses whether a native reader received a source path.
 
-The macOS JPEG regression compares conversion with libvips' own
+The macOS JPEG regression compares conversion with the installed libvips
 `fail-on=warning` result for the synthetic
 [decoder warning fixture](tests/integration/fixtures/jpeg-warning-not-forwarded.jpg).
-MozJPEG 4.1.5's `djpeg` reports extraneous scan data for this fixture. Homebrew
-libvips 8.18.8 can decode it without reporting the warning.
+The fixture has extraneous scan data. Some decoder builds accept it silently,
+so the check derives the expected refusal from the installed decoder's response.
 
 The engine uses one persistent PowerShell helper on Windows and one persistent
 osascript helper on macOS. The Windows process-budget check counts process

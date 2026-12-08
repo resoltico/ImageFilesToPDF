@@ -5,18 +5,18 @@ one image on each page. Combine a selection into one PDF or make one PDF per
 image. Both interfaces center each image without cropping or enlargement and
 leave the originals untouched.
 
-Source and releases: https://github.com/resoltico/ImageFilesToPDF
+[Source and releases](https://github.com/resoltico/ImageFilesToPDF)
 
 ## Finder and CLI compared
 
 | Capability | Finder Quick Action | Command line |
 | --- | --- | --- |
 | Platform | macOS with Shortcuts | macOS, Linux, and Windows |
-| Input | Finder files and folders | Explicit paths or local file URLs |
+| Input | Files and folders passed by Shortcuts, or the current Finder selection | File and folder paths or local file URLs |
 | Folder depth | Recursive | One level by default, with optional recursion |
 | Page order | Natural order by full path | Natural order by full path, or given order for explicit files |
-| Eligible JPEG metadata | Stripped by default | Stripped by default |
-| Destination | Folder picker with inline PDF filename, or Beside Sources | Exact filename, existing output folder, or beside sources |
+| Eligible JPEG metadata | Strip by default, with a Keep setting | `strip` by default, with `--image-metadata preserve` |
+| Destination | **Save to…** opens a folder picker. Combined mode also takes a PDF filename. **Beside Sources** uses automatic placement. | Exact filename, existing output directory, or automatic placement beside sources |
 | Review and reporting | Interactive preview and confirmation, with a completion summary | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
 
 Both use the same conversion engine. See [the CLI guide](HEADLESS.md) for
@@ -25,7 +25,10 @@ commands and machine results.
 ## Requirements
 
 - macOS 13.5 or later with Shortcuts and Node.js 26.13.1 or later.
-- libvips 8.16.1 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
+- libvips 8.19.0 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
+
+HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
+the corresponding decoders. See [codec requirements](HEADLESS.md#codec-requirements).
 
 The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list).
 Finder execution on macOS 13.5–14 has not been tested.
@@ -41,10 +44,11 @@ is identified by path.
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
   `brew install node vips pdfcpu`. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
-- **MacPorts** provides the backends with `sudo port install vips pdfcpu`.
-  Check `port info nodejs26` against the 26.13.1 minimum. Use the
-  upstream Node.js installer if the port is below the minimum or unavailable
-  for your macOS version. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/)
+- **MacPorts** provides pdfcpu with `sudo port install pdfcpu`. The current
+  `vips` port is below the required version, so use the upstream build instructions
+  below for libvips. Check `port info nodejs26` against the 26.13.1 minimum. Use
+  the upstream Node.js installer if the port is below the minimum or unavailable
+  for your macOS version. [MacPorts vips](https://ports.macports.org/port/vips/) · [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/)
 - **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.13.1),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu release binaries](https://github.com/pdfcpu/pdfcpu/releases).
@@ -93,36 +97,36 @@ installing and removing the action.
 1. Select images or folders in Finder and run **Image Files to PDF**. If the
    shortcut receives no files, it uses the current Finder selection.
 2. If some selected items cannot be included, a review lists each one with its
-   reason and folder; choose **Continue** or **Cancel**.
+   reason and folder. Choose **Continue** or **Cancel**.
 3. In the conversion form, choose the settings and open the **Destination** row.
-   Choose **Beside Sources** or **Save to…**, which opens the native folder picker. In combined
-   mode, enter the complete PDF filename in the form. A mode change clears an
-   explicit destination.
+   Choose **Beside Sources** for automatic placement or **Save to…** to pick
+   an existing folder. When saving a combined PDF to a picked folder, enter
+   the complete PDF filename in the form. A mode change clears an explicit
+   destination.
 4. Review the engine's proposed PDFs, page order, and metadata policy in the
    form. **Preview** checks the current draft. **Create** saves a draft the
    engine has previewed. Changing the draft switches the action back to
-   **Preview**. Invalid fields are marked as you edit and disable Preview until corrected. The preview identifies exact
-   filenames, estimated names in a selected directory, and automatic names
-   that conversion can number. It also shows observed occupancy. A confirmed
-   exact-name conflict requires correction. Conversion checks the final names
-   again. Preview groups saving notes by destination folder. The completion
-   time counts conversion work and excludes time spent choosing settings or
-   reviewing the preview.
-5. Progress shows how many images have been captured and checked, the current image during preparation, and the PDF phase during
-   writing, validation and saving. **Stop** interrupts a running native command
-   and keeps every PDF already saved.
-6. Completion pairs separate PDFs with their source images and summarizes hidden skips as a count.
-   **Show in Finder** reveals every saved or recovered PDF; **Details** shows
-   technical diagnostics when available, and **Back** returns to the summary. The dialog offers each action only when it can be used.
+   **Preview**. Invalid fields are marked as you edit and disable **Preview**.
+   The preview shows exact filenames, estimates for a selected directory,
+   automatic names, and whether a target appears occupied. Correct any
+   confirmed exact-name conflict before continuing. Saving notes are grouped
+   by destination folder.
+5. Progress shows how many images have been captured and checked, which image
+   is being prepared, and whether the PDF is being written, validated or
+   saved. **Stop** interrupts a running native command and keeps confirmed saves.
+6. Completion pairs separate PDFs with their sources and counts hidden skips.
+   The elapsed time excludes time spent choosing settings or reviewing the
+   preview. When available, **Show in Finder** reveals saved or recovered PDFs.
+   **Details** shows diagnostics and **Back** returns to the summary.
 
 Confirmed settings and chosen executable locations are remembered for the next
 run in the preferences domain `com.resoltico.ImageFilesToPDF`, shared by every
 installed copy of the action. If saved settings are unreadable or invalid, the
-action offers **Use Defaults** or **Cancel**. This includes the previous preference format, which could save the old keep-metadata default automatically. Choose **Keep** in the new form to opt in again. The action saves the current record only
-after the engine accepts the settings submitted with **Create**. If the engine
-refuses a setting, the action reopens your submitted choices and shows the
-reason. Explicit destinations are per-run choices. Reset both preferences with the
-following command.
+action offers **Use Defaults** or **Cancel**. The action remembers page
+settings once the engine accepts them with **Create**. If the engine refuses
+a setting, the action reopens the form with your choices and the reason.
+Explicit destinations apply to one run. Reset page settings and chosen tools
+with the following command.
 
 ```sh
 defaults delete com.resoltico.ImageFilesToPDF
@@ -155,49 +159,65 @@ requires a supported filename extension and one decodable still image. JPEG incl
 `.jpg`, `.jpeg`, `.jfif` and `.jpe`. HEIC/HEIF includes `.heic`, `.heif` and `.hif`. The
 content need not match the extension, so a PNG named `photo.jpg` is accepted as
 PNG. The engine checks the raster signature and applicable structure before
-passing a source to libvips. JPEG admission requires an 8-bit Huffman
+passing a source to libvips. HEIF files that mix ordinary image metadata and
+a mini box are refused during review. JPEG admission requires an 8-bit Huffman
 baseline, extended sequential or progressive frame. JPEGs using arithmetic
 coding, 12-bit samples or lossless JPEG coding are refused during review.
 It refuses documents, vectors, camera RAW, empty files, damaged images and
 animated containers, including one-frame animations. Decoder warnings that
 libvips reports count as damage. JPEG data after the primary end-of-image marker
 is ignored unless it belongs to a verified MPF index. HDR JPEGs are converted
-to standard range without their gain maps.
+to standard range without their gain maps. Full-range HDR PNGs with supported
+PQ or HLG color signals are converted to standard-range sRGB at their sample
+depth. The conversion clips colors and highlights outside the sRGB range.
+This requires a libvips build that reads PNG `cICP` metadata. Re-export
+unsupported HDR PNG encodings as sRGB PNG.
 
 Selected folders are searched recursively. The search skips dot-hidden and
-macOS-hidden entries,
-packages, links and regular files with unsupported names. It reports visible
-pipes, sockets and devices, and entries it cannot read or examine. A
-hidden image or folder selected directly is assessed. A selected link or
-package is refused. Ancestor links are resolved once and the reported path uses the resolved folder. Overlapping selections, case aliases and hard links are
-deduplicated by identity before content inspection. Preview and completion list duplicates and skipped
-entries. Pages follow the full path in natural order, so `2` comes before
-`10`, whatever order the items were selected in.
+macOS-hidden entries, packages, links and regular files with unsupported
+names. It reports visible pipes, sockets, devices and entries it cannot
+examine. A hidden image or folder selected directly is assessed. A selected
+link or package is refused. Ancestor links are resolved once and reports use
+the resolved path. Overlapping selections, case aliases and hard links are
+deduplicated by identity before content inspection. Preview and completion
+report duplicates and skips. Finder orders pages naturally by full path, so
+`2` comes before `10`.
 
-With **Beside Sources**, a PDF made from images found in a selected folder is saved in that folder; one
-made from an image selected directly is saved beside it. With overlapping selected folders,
-the outermost selected folder whose scan finds the image owns that output, including
-when the folders were selected through different spellings. A combined PDF goes where
-the first image's PDF would go. When exactly one image can be included, either
-mode names the PDF after it, as in `photo.pdf`, with no date-time suffix. A combined
-PDF of two or more images is named `Images YYYY-MM-DD at HH.MM.SS.pdf` in local
-time. Separate PDFs take their images' names. Generated names replace characters forbidden by Windows and card filesystems on every platform. Beside Sources and selected folders use numbered names when an exclusive claim finds an existing entry, as in `photo 2.pdf`. Long stems are shortened at grapheme boundaries to leave room for numbering. An explicit PDF file keeps its exact basename. On POSIX, saved and recovered PDFs use the process's file creation mask. See [Names and saving](HEADLESS.md#names-and-saving).
+With **Beside Sources**, images found in a selected folder produce PDFs in
+that folder. PDFs for images selected directly go beside their sources. If
+selected folders overlap, the outermost selected folder whose scan finds the
+image determines the destination. A combined PDF uses the first image's
+destination. A single image uses its own name, as in `photo.pdf`. A combined
+PDF with two or more images uses `Images YYYY-MM-DD at HH.MM.SS.pdf` in local
+time. Separate PDFs take their images' names.
+
+Automatic placement and separate outputs in a selected folder use numbered
+names on collision, as in `photo 2.pdf`. Generated names replace characters
+that Windows and card filesystems forbid. Long stems are shortened at
+grapheme boundaries to leave room for numbering. An explicit PDF file keeps
+its exact basename. Saved and recovered PDFs on POSIX use the process's file
+creation mask. See [Names and saving](HEADLESS.md#names-and-saving).
 
 A standard-range RGB JPEG without an embedded color profile, upright, and no
-larger than the maximum resolution allows is embedded unchanged with `preserve`. With `strip`, those JPEGs are re-encoded at the selected quality. Images requiring normalization are rotated upright,
-converted from their color profile to sRGB (untagged grayscale stays grayscale),
-flattened onto the page background where transparent, and downsampled where
-needed. PNG and TIFF are then stored losslessly at their normalized 8- or 16-bit depth; JPEG, HEIC/HEIF, WebP and AVIF
-are re-encoded as JPEG at the JPEG quality setting. Transparent grayscale PNG and TIFF keep their normalized sample depth and grayscale when flattened onto white or another neutral gray. A combined PDF is saved only
-if every image converts. In separate mode, ordinary conversion failures affect
-only their image; Stop, software faults and mandatory cleanup failures end the
-remaining work.
+larger than the maximum resolution allows is embedded unchanged with
+`preserve`. With `strip`, those JPEGs are re-encoded at the selected quality.
+Normalization rotates images upright, converts supported profiles to sRGB,
+flattens transparency onto the page background, and downsamples as needed.
+Untagged grayscale stays grayscale. PNG and TIFF are stored losslessly at
+their normalized 8- or 16-bit depth. JPEG, HEIC/HEIF, WebP and AVIF are
+re-encoded as JPEG at the chosen quality. Transparent grayscale PNG and TIFF
+keep their sample depth and grayscale on white or another neutral gray.
+
+A combined PDF is saved only if every admitted image converts. In separate
+mode, ordinary conversion failures affect only their image. Stop, software
+faults and mandatory cleanup failures end the remaining work.
 
 The page keeps the image’s physical aspect ratio even when downsampling a
 very thin image. An axis shorter than one sample at the requested resolution
 keeps one sample, so its effective ppi can exceed the limit. The embedded
-raster is bounded by the selected paper size and resolution. A source
-estimated to exceed 1 GiB when decoded is refused before normalization.
+raster is bounded by the selected paper size and resolution. A source is
+refused before normalization if its estimated decoded raster or HDR
+conversion raster exceeds 1 GiB.
 
 ## Privacy and safety
 
@@ -225,7 +245,7 @@ PDF to Downloads. It reports any files left in place. If the
 destination is offline or has been replaced, the cleanup record stays until
 the original destination can be verified. Recovery discards a conclusively
 invalid private PDF and defers unreadable candidates while the new conversion
-continues. When an earlier recovery record cannot be read, the next conversion
+continues. When a recovery record cannot be read, the next conversion
 checks its PDFs, recovers valid ones to Downloads as `Recovered PDF.pdf` with
 numbering, and reports the result once. [SECURITY.md](SECURITY.md) describes
 the file-safety rules in full.
@@ -233,17 +253,20 @@ the file-safety rules in full.
 ## Command line
 
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
-Windows. Install Node.js 26.13.1 or later, libvips 8.16.1 or later, and stable pdfcpu
+Windows. Install Node.js 26.13.1 or later, libvips 8.19.0 or later, and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
-then install the command with npm, which comes with Node.js:
+then download and [verify the 7.0.0 tarball](#verify-a-download) from the
+[GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases).
+In the download directory, run:
 
 ```sh
-npm install -g image-files-to-pdf
+npm install -g ./image-files-to-pdf-7.0.0.tgz
 ```
 
-Update with `npm install -g image-files-to-pdf@latest` and remove with
-`npm uninstall -g image-files-to-pdf`. If npm reports a permission error for a
-global install, follow npm's guide to
+If 7.0.0 is available in the npm registry, you can also use
+`npm install -g image-files-to-pdf@7.0.0`. Check the installed version with
+`image-files-to-pdf --version` and remove the command with
+`npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
 ```sh
@@ -263,11 +286,14 @@ gh attestation verify Image-Files-to-PDF.jxa --repo resoltico/ImageFilesToPDF
 shasum --check --ignore-missing SHA256SUMS
 ```
 
-The checksum verifies the downloaded file, not a copy pasted into Shortcuts. The
-script's header and completion details state its version.
+Paste the complete verified file into Shortcuts. The script's header and
+completion details state its version.
 
-Verify the command-line file `Image-Files-to-PDF.cjs` the same way; it is the
-command npm installs, described in [HEADLESS.md](HEADLESS.md).
+For the CLI, use `Image-Files-to-PDF.cjs` or `image-files-to-pdf-7.0.0.tgz` as
+the attestation subject. In Windows PowerShell, compare the result of
+`Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.0.tgz` with that
+file's entry in `SHA256SUMS`. See [HEADLESS.md](HEADLESS.md) for installing
+and running either artifact.
 
 ## Development and license
 

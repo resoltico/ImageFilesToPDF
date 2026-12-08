@@ -2,101 +2,91 @@
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-08
+
 ### Action required
 
-- Update machine clients to request v2 and result v3, including mandatory destination contract identifiers. [Command line](HEADLESS.md)
-- Move automatic grouping and timestamps into `destination`; machine plan and conversion documents now use `target`.
-- Move `mode` out of CLI settings files; choose grouping with `--mode`, `--beside-sources` or `destination.mode` in a machine request.
-- Handle a null `operation` in machine usage errors and exit 2 for unreadable machine requests.
-- Install libvips 8.16.1 or later before using this version. [Installation](README.md#installing-the-tools)
-- Use smaller sources when an image is estimated to exceed 1 GiB decoded; those sources are now refused.
-- Choose `--image-metadata preserve` or Keep in Finder if eligible JPEG metadata is needed; Strip is now the default.
-- Do not use Stop to retain unsaved PDFs; Stop now discards them and keeps confirmed saves.
-- Interpret `elapsedMs` as active processing time; time spent choosing settings is excluded.
+- Use request v2 with `image-files-to-pdf/request/destination` and result v3 with `image-files-to-pdf/result/destination`. [Machine interface](HEADLESS.md#machine-interface)
+- Move machine grouping and timestamps into `destination`. Read each planned or converted document's `target` instead of its previous destination fields.
+- Remove `mode` from CLI settings files and omit `--mode` with `--output` or `--output-dir`. Use `--mode` with `--beside-sources` to choose grouping.
+- Handle `operation: null` for unrecognized machine operations and exit 2 for unreadable machine requests.
+- Interpret `elapsedMs` as active conversion time, including setup and inspection but excluding time spent choosing settings.
+- Replace earlier Finder Quick Actions with the complete JXA. If prompted about older preferences, choose Use Defaults to continue or Cancel to keep them for review.
+- Choose Keep in Finder if eligible JPEG metadata is needed. Strip is now the default in Finder.
+- Read confirmed output paths for generated names. Images with the same stem now receive numeric suffixes even when their extensions differ.
+- Use reported Downloads recovery paths for failed explicit saves. Explicit destinations now use Downloads recovery.
+- Use Stop to discard unsaved PDFs. Confirmed saves stay in place.
+- Install libvips 8.19.0 or later for decoder fixes including CVE-2026-35590, CVE-2026-35591 and CVE-2026-69242. [Installation](README.md#installing-the-tools)
+- Use libvips built with libheif 1.23.2 or later and the required decoders for HEIC, HEIF and AVIF. [Codec requirements](HEADLESS.md#codec-requirements)
+- Re-export JPEGs with arithmetic coding, 12-bit samples or lossless JPEG coding as a supported still image.
+- Re-export HDR PNGs as sRGB if the decoder cannot read their color signals or the HDR encoding is unsupported. [Images and PDFs](README.md#images-and-pdfs)
+- Re-export HEIF files with conflicting ordinary metadata and mini boxes as a single still image in a supported format.
+- Use smaller sources when an image is estimated to exceed 1 GiB during decoding or HDR color conversion.
+- Export a simpler image if a JPEG, WebP, HEIF, AVIF or PNG exceeds its structural inspection limit. The refusal identifies the limit.
 
-### Images and PDFs
+### Changes
 
-- Refuse non-raster content before passing a source to the image reader.
-- Inspect repeated source files once per run.
-- Accept JPEG trailers without embedding them in PDFs.
 - Accept `.jfif`, `.jpe` and `.hif` sources.
-- Identify unsupported JPEG coding and animated AVIF during review.
+- Inspect repeated source identities once per run.
+- Normalize and write large PDFs one page at a time.
 - Report changed, missing and unreadable sources distinctly.
-- Plan and convert name the applicable JPEG, WebP, HEIF, AVIF or PNG inspection limit when structural verification cannot finish within it.
-- Correct transparency mattes and PDF margin colors; lossless pages preserve normalized 16-bit samples and grayscale on neutral mattes.
-- Very thin images retain their physical proportions.
-- Large conversions prepare one page at a time and verify the completed PDF before saving.
-- Refuse JPEGs with multiple primary images and animations, including one-frame APNG, before rendering.
-- Animated-image refusals explain how to export one frame and try again.
-- Supported Ultra HDR auxiliary data stays out of PDFs.
-- Eligible JPEGs retain their original bytes and metadata when preservation is enabled.
+- Count pages that embed source metadata in machine receipts and mention their PDFs in human reports.
+- Salvage a verified PDF from an unreadable recovery record to Downloads as `Recovered PDF.pdf`, with numbering if occupied. An earlier public copy may also exist.
+- Check explicit destination folders before rendering and identify missing, non-folder, read-only and unwritable destinations.
+- Save to writable FAT32 and exFAT cards even when some save methods are unavailable. A file created in place may be visible during the write.
+- Update one progress line on interactive CLI terminals.
+- Pair separate PDFs with sources, count hidden skips and explain blocked destinations in human reports.
+- Report the reason an executable or setup directory is unusable, including the detected and required tool versions when applicable.
+- Qualify only `vipsheader` for CLI plans and all three required tools for conversions.
+- Accept genuine U+FFFD in directory scans, UTF-8 machine requests and percent-encoded file URLs.
+- Handle terminal hangup and quit signals as Stop.
+- Include guidance and examples for the installed version in the npm package.
+- Choose the destination in the Finder settings form and show a note for each destination in preview.
+- Count captured images in Finder and offer available completion actions.
+- Explain refusals, recovery and Stop with next-step guidance shared across Finder and the CLI.
 
-### Saving and recovery
+### Fixed
 
-- Generated PDF names in selected folders and beside sources number on verified collision and shorten long stems at grapheme boundaries.
-- Generated names replace Windows-forbidden characters and C0/C1 or bidi controls on every platform.
-- Resolve ancestor links for source and destination paths, refuse selected source links, and deduplicate folder aliases by identity.
-- Natural sorting compares decimal digits across writing systems.
-- Overlapping folder selections save beside the outermost selected folder that finds the image, including alternate path spellings.
-- Check destination folders before rendering and report missing, non-folder or unwritable targets; plans distinguish read-only cards from permission failures.
-- New PDFs honor the POSIX `umask`.
-- Save PDFs to writable FAT32 and exFAT cards even when some save methods are unavailable; a new file may be visible while it is written.
-- Interrupted saves remove verified partial copies; complete interrupted PDFs are reported as saved at their destinations.
-- Failed saves recover verified PDFs to Downloads, numbering names on collision and shortening long stems as needed.
-- An interrupted run recovers valid PDFs once even if its record is unreadable; damaged copies are discarded.
-- Salvaged PDFs from unreadable records use `Recovered PDF.pdf`, numbered when that name is occupied.
-- An unreadable private PDF is kept for retry while new conversions continue.
-- If cleanup must wait for Downloads or the original volume, the app reports what remains and retries later; changed destination entries are left in place.
-- If a public name is missing, replaced or no longer matches, the verified private PDF stays available for recovery.
-- Private work stays guarded while a native writer may still be active.
+- Accept JPEG trailers without embedding them in PDFs.
+- Convert supported HDR PNG colors to standard-range sRGB while preserving sample depth.
+- Composite transparency over the chosen matte and preserve transparent grayscale on neutral mattes.
+- Retain normalized 16-bit samples in lossless PDF images.
+- Report corrupt compressed TIFF pixel data as image damage when the decoder identifies it.
+- Preserve the physical proportions of very thin images.
+- Resolve ancestor links for source and destination paths and deduplicate folder aliases by identity.
+- Sort decimal digits naturally across writing systems.
+- Use the outermost selected folder for images it finds, including when a child selection uses another path spelling.
+- Replace Windows-forbidden characters and C0/C1 or bidirectional formatting controls in generated names.
+- Recover a verified PDF under its intended name whenever Downloads is available, adding collision numbers and shortening stems as needed.
+- Restore valid PDFs from interrupted runs once, discard invalid copies and keep unreadable private PDFs eligible for retry.
+- Preserve confirmed saves and recovery paths through later source, close, reporting or shutdown faults.
+- Report completed interrupted saves at their confirmed destinations and remove only verified partial copies.
+- Retry deferred cleanup when Downloads or the destination volume returns and preserve changed destination entries.
+- Keep a verified private PDF when its public copy is missing, replaced or no longer matches.
+- Allow clean native exits time to drain output without false setup failures.
+- Give Windows native tools their full execution budget for the first image inspection.
+- Name the file that contains a rejected settings value.
+- Refuse a Windows folder whose native listing exceeds the transport limit and continue checking other branches.
+- Mark Finder field errors while editing and require consent for the current preview.
+- Report Finder protocol failures as incomplete results and preserve final paths already received.
 
-### Command line
+### Security
 
-- Receipts count pages embedding original source metadata, and human reports show a notice for those PDFs.
-- Machine plans report whether each target name is already occupied.
-- Report specific executable, setup-directory and destination errors instead of a generic setup failure.
-- Windows native tools receive their full execution budget for the first image inspection.
-- Native tools no longer report false setup failures when output pipes close slowly after a clean exit; pipes that stay open are still refused.
-- Human reports pair separate PDFs with sources, count hidden skips and explain blocked destinations.
-- Elapsed time includes setup and inspection while excluding time spent choosing settings.
-- Interactive terminals update one status line.
-- Settings errors name the file that contains the rejected value.
-- CLI plans need only `vipsheader`; conversion checks all required tools before work.
-- Encoded file URLs let machine requests accept genuine U+FFFD names, which directory scans also retain.
-- Scans refuse source names that cannot be represented in UTF-8.
-- Stop handles terminal hangup and quit signals without per-file cleanup messages.
-- Source faults and failed file closes report separately.
-- Receipts retain confirmed saves and verified recovery paths through later source, close or shutdown faults.
-- Windows refuses an oversized directory listing as one branch and continues checking other selections.
-- The npm package includes guidance and examples for its installed version.
-- CLI and Finder share completion counts and Stop wording.
-- Stop, recovery and refusal reports explain the next step without repeated text.
-
-### Finder
-
-- Destination appears in the Finder settings form.
-- Finder counts captured images and offers completion actions when available.
-- Unusable saved settings receive an explanation; saving current settings removes obsolete preference records.
-- For older saved settings, Use Defaults resets the choices and Cancel keeps them for review.
-- Finder marks field errors while editing and requires consent for the current preview.
-- Finder distinguishes Stop from a failure that prevents later work.
-- Previews show one note per destination.
-- Finder protocol failures produce an incomplete receipt with a protocol issue.
-- Finder rejects an engine file that changes before launch and clears its private engine file after confirmed shutdown.
-- Finder streams final paths before report details; a broken connection preserves received paths and reports uncertainty about the rest.
+- Check raster signatures and source structure before invoking image decoders.
+- Keep native loader limits enabled for source reads even when the environment sets `VIPS_UNLIMITED`.
+- Refuse JPEGs with multiple primary images and detect animations before rendering, including single-frame APNG.
+- Refuse directory entries that cannot be represented in UTF-8 without changing their names.
+- Reject a Finder engine file that changes before launch and clear the private engine file after confirmed shutdown.
+- Keep private work guarded while native writers may still be active.
 
 ### Contributors
 
-- Packing refuses stale bundles and leaves an earlier tarball intact on failure.
-- Pull requests run source and native checks; GitHub runs full mutation weekly, by manual dispatch, and for release tags.
-- The mutation verifier requires all four shards and a 100% same-attempt report.
-- Release checks bind to the candidate bytes, and native coverage records name their producers.
-- Hosted QA uses clean dependency restores and same-attempt artifacts; rerun the whole workflow to retry a required check.
-- Local unit gates report a mismatched npm version before running tests.
-- Local QA rejects filtered or incomplete runs.
-- Mutation reports identify their inputs and distinguish hit-limit timeouts from other timeouts.
-- Unit and mutation test fixtures stay in owned scratch directories; direct unowned runs refuse to create fixtures.
-- Coding-agent guidance now requires cost-growth review and changelog sections for required actions, components and contributor changes.
+- Run source and native checks on pull requests and full mutation testing weekly, on demand and for releases.
+- Qualify releases against one artifact digest and require complete, same-attempt native coverage and mutation results.
+- Restore hosted QA dependencies in clean environments and reject stale bundles when packing.
+- Run unit and mutation tests through the repository scripts to qualify npm, own fixture scratch and detect incomplete runs.
+- Use minimatch 11.0.11 in development tooling to address GHSA-2mvf-44v5-7m6v.
+- Use qpdf 12.4.3 in Windows QA to address GHSA-248r-xqc3-9538 and GHSA-xx67-gh88-599v.
 
 ## [6.0.0] - 2026-12-02
 

@@ -2,9 +2,10 @@
 
 ## Reporting
 
-Report a suspected vulnerability privately through the repository's
-[private vulnerability reporting](https://github.com/resoltico/ImageFilesToPDF/security/advisories/new),
-not as a public issue. This is a personal project without a support commitment.
+Use the repository's
+[private vulnerability reporting](https://github.com/resoltico/ImageFilesToPDF/security/advisories/new)
+for suspected vulnerabilities. This is a personal project without a support
+commitment.
 
 ## File-safety boundary
 
@@ -17,9 +18,10 @@ cannot verify. Explicitly selected hidden images are assessed individually.
 The Quick Action inspects the selection before showing settings. The CLI
 validates its request and settings before tool setup, reclamation or conversion.
 Invalid Finder client messages close the session with a protocol issue and
-preserve any results already confirmed. Native error and tool output are
-recorded in diagnostics.
-Both re-inspect and render private captured bytes. Finder shows the capture count during this second check. The Node adapter opens a
+preserve any results already confirmed. Native errors and tool output are
+recorded in diagnostics. Both interfaces re-inspect and render private
+captured bytes. Finder shows the capture count during this second check.
+The Node adapter opens a
 regular source by handle, checks its identity, size and version against the
 named path before and after the copy, and writes an exclusively created private
 file. POSIX opens use no-follow and nonblocking flags where available. On Windows the engine uses `lstat` along the path and compares the open handle
@@ -81,9 +83,9 @@ The engine creates a guard before starting a workspace-writing command and
 removes it after the writer and its streams close with known settlement.
 A deadline or damaged writer transport can leave settlement uncertain and
 the guard in place. Startup checks the recorded owner before considering
-retention. It reclaims recognized work after the owner has ended when there is
-no retained PDF. A later run leaves retained PDFs and workspaces of uncertain
-ownership in place without reporting them as its own.
+retention. It reclaims recognized work after the owner has ended if nothing
+needs recovery. Workspaces of uncertain ownership remain in place. Recovery
+of confirmed interrupted work follows the rules below.
 
 ## Embedded image metadata
 
@@ -103,8 +105,10 @@ require an explicit choice to use defaults. Cancel leaves the record in place.
 
 The engine matches a supported raster signature before a native tool reads a
 source. Structural inspection detects unsupported JPEG coding and sequences
-where the bytes establish them before a header-tool result is used.
-Source-reading libvips commands block untrusted loaders. The engine
+where the bytes establish them before a header-tool result is used. It refuses
+HEIF files with competing ordinary metadata and mini-box layouts.
+Source-reading libvips commands block untrusted loaders and leave the libvips
+decoder limits enabled, regardless of an inherited `VIPS_UNLIMITED` setting. The engine
 allows its own private libvips intermediates to be read by the native loader.
 Decoder warnings that libvips reports count as damage. A damaged JPEG can
 still pass when libvips does not report its decoder warning.
@@ -117,7 +121,26 @@ before the engine releases the group. A lost acknowledgement keeps the writer gu
 On Windows, job registration has a separate helper deadline. The tool's
 execution deadline starts when the protected launcher receives its arguments.
 The engine retains private files when it cannot confirm that a writer settled.
-A request stopped before dispatch has no writer. A later conversion can
+A request stopped before dispatch has no writer.
+
+Finder checks the chosen executable locations and uses the
+[macOS directory search](README.md#macos) for automatic discovery. It reads
+the system path files as data. The CLI searches `PATH` and accepts
+`IMAGE_FILES_TO_PDF_VIPS`, `IMAGE_FILES_TO_PDF_VIPSHEADER` and
+`IMAGE_FILES_TO_PDF_PDFCPU` for explicit executable paths. Both entry points
+trust the installed or chosen tools and verify their required capabilities.
+
+The action runs with your user permissions. pdfcpu runs with `--conf disable`,
+so it reads no personal configuration, fonts or certificate stores. The
+conversion engine makes no network requests. Windows can ask a selected
+placeholder's registered Cloud Files provider to supply its bytes before
+admission. Installing tools and verifying attestations need network access.
+Diagnostics can contain source and output paths and the underlying commands.
+Review them before sharing.
+
+## Interrupted work and recovery
+
+A later conversion can
 exclusively adopt a dead workspace, validate the PDF again, and recover it to
 Downloads. The recovery record holds the intended public name and records the
 identity of staging directories and completed staging files. If Downloads is
@@ -157,24 +180,9 @@ continue independently when identity cannot be verified. After exclusively
 adopting a dead workspace, the engine creates a fresh current-format record
 for an unreadable recovery marker before validating each staged PDF. It
 recovers structurally valid PDFs to Downloads under `Recovered PDF.pdf` with
-numbering, discards invalid ones and reports the result once. An earlier
-public copy described only by the lost record cannot be confirmed, so this
-recovery can create a duplicate. Recovery preserves any possible public copy.
-Finder checks the chosen executable locations and uses the
-[macOS directory search](README.md#macos) for automatic discovery. It reads
-the system path files as data. The CLI searches `PATH` and accepts
-`IMAGE_FILES_TO_PDF_VIPS`, `IMAGE_FILES_TO_PDF_VIPSHEADER` and
-`IMAGE_FILES_TO_PDF_PDFCPU` for explicit executable paths. Both entry points
-trust the installed or chosen tools and verify their required capabilities.
-
-The action runs with your user permissions and trusts the installed `vips`,
-`pdfcpu` and supporting system tools. pdfcpu runs with `--conf disable`, so it reads
-no personal configuration, fonts or certificate stores. Image Files to PDF makes
-no network requests. Windows can ask a selected placeholder's registered Cloud
-Files provider to supply its bytes before admission. Installing tools and
-verifying attestations need network access.
-Diagnostics can contain source and output paths and the underlying commands; review
-them before sharing.
+numbering, discards invalid ones and reports the result once. If a public copy
+can be identified only from the unreadable record, recovery preserves any
+possible public copy and can produce a duplicate.
 
 ## Distribution integrity
 
@@ -190,5 +198,4 @@ sending the selection. It releases its owned file after confirmed child shutdown
 Other invocations and interrupted files remain outside that cleanup.
 
 [README.md](README.md#verify-a-download) describes download verification.
-Checksums and attestations do not verify a copy pasted into Shortcuts; replace it
-with the complete verified file when installing a build.
+Verify the JXA file before pasting its complete contents into Shortcuts.

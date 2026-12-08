@@ -1,22 +1,24 @@
 # Command line
 
-Install Node.js 26.13.1 or later, libvips 8.16.1 or later (`vips` and `vipsheader`), and stable
-pdfcpu 0.16.4 or later as described below, then install the
-`image-files-to-pdf` command with npm, which comes with Node.js:
+Install Node.js 26.13.1 or later, libvips 8.19.0 or later (`vips` and
+`vipsheader`), and stable pdfcpu 0.16.4 or later as described below. Download
+`image-files-to-pdf-7.0.0.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
+and [verify it](README.md#verify-a-download). The upstream Node.js installer
+includes npm. Install the verified tarball from the download directory:
 
 ```sh
-npm install -g image-files-to-pdf
+npm install -g ./image-files-to-pdf-7.0.0.tgz
+image-files-to-pdf --version
 ```
 
-Update with `npm install -g image-files-to-pdf@latest` and remove with
-`npm uninstall -g image-files-to-pdf`. If npm reports a permission error for a
-global install, follow npm's guide to
+If 7.0.0 is available in the npm registry, you can also install it with
+`npm install -g image-files-to-pdf@7.0.0`. Remove the command with
+`npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
-Each release also attaches `Image-Files-to-PDF.cjs`, the file npm installs as
-the command. It runs as `node Image-Files-to-PDF.cjs` wherever the tools are
-installed, but npm is the supported install: it puts the command on `PATH`,
-adds the Windows launchers, and handles updates and removal.
+You can run the verified `Image-Files-to-PDF.cjs` directly with
+`node Image-Files-to-PDF.cjs`. Installing with npm puts the command on
+`PATH`, adds the Windows launchers, and handles removal.
 
 See [the platform matrix](QA.md#native-platform-matrix) for the tested operating
 systems, architectures, and filesystems.
@@ -27,8 +29,9 @@ systems, architectures, and filesystems.
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
   `brew install node vips pdfcpu`.
-- **MacPorts** provides the backends with `sudo port install vips pdfcpu`.
-  See [macOS setup](README.md#macos) for choosing a Node.js installation.
+- **MacPorts** provides pdfcpu. See [macOS setup](README.md#macos) for choosing
+  a Node.js installation and building libvips. If you use the MacPorts Node.js
+  port, install npm separately. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/details/)
 - **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.13.1),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu binaries](https://github.com/pdfcpu/pdfcpu/releases).
@@ -38,8 +41,11 @@ Put the executable directories on `PATH`.
 ### Linux
 
 Use distribution packages or upstream releases for Node.js 26.13.1 or later,
-libvips 8.16.1 or later with the codecs you need, and stable pdfcpu 0.16.4 or later for your
+libvips 8.19.0 or later with the codecs you need, and stable pdfcpu 0.16.4 or later for your
 architecture. Put the executable directories on `PATH`.
+
+Debian 13's `libvips-tools` package is below the required version. On Debian 13,
+build libvips from upstream source. [Debian libvips-tools](https://packages.debian.org/trixie/libvips-tools)
 
 ### Windows
 
@@ -52,6 +58,13 @@ engine uses the built-in Windows PowerShell 5.1 helper for platform queries.
 npm installs `.ps1` and `.cmd` launchers. Use `image-files-to-pdf.cmd` in
 PowerShell if its execution policy blocks the `.ps1` launcher. On a Windows
 console, Ctrl+C stops conversion through the `.cmd` launcher and returns exit 1.
+
+### Codec requirements
+
+HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
+the corresponding decoders. libvips marks the loader untrusted when built
+against older libheif versions, and the engine blocks untrusted loaders. The
+Windows **all** build may lack an HEVC decoder for HEIC. [libvips loader change](https://github.com/libvips/libvips/releases/tag/v8.18.6)
 
 See [the platform matrix](QA.md#native-platform-matrix) for tested combinations.
 For Finder, follow [the shortcut installation instructions](INSTALL.txt).
@@ -164,14 +177,15 @@ fields and wrong types. Each supplied layer must be valid before precedence appl
 | `quality` | JPEG quality | `--quality` | 1–100, for JPEG re-encoding | 82 |
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
 
-Animated PNG, WebP and HEIF/AVIF sequences are refused, including one-frame animations.
-The engine verifies raster signatures and source structure before using
-header-tool results. Supported JPEG extensions include `.jpg`, `.jpeg`, `.jfif`
-and `.jpe`. HEIF extensions include `.heic`, `.heif` and `.hif`. JPEG must use
-8-bit Huffman coding with SOF0, SOF1 or SOF2. Unsupported JPEG coding is refused
-during admission with `unsupported-jpeg-coding`. Decoder warnings that libvips reports count as damage. A JPEG can
-carry a trailer such as a motion-photo video. Data after its primary
-end-of-image marker stays out of the PDF unless it belongs to a verified MPF index.
+The [source and color rules](README.md#images-and-pdfs) apply to both
+interfaces. The engine verifies raster signatures and source structure before
+using header-tool results. It refuses animated PNG and WebP files and
+HEIF/AVIF sequences, including one-frame animations. HEIF files with
+competing ordinary metadata and mini-box layouts are also refused.
+Unsupported JPEG coding produces `unsupported-jpeg-coding` during admission.
+Decoder warnings that libvips reports count as damage. A JPEG can carry
+a trailer such as a motion-photo video. Data after its primary end-of-image
+marker stays out of the PDF unless it belongs to a verified MPF index.
 
 Structural inspection refuses an image when it reaches the applicable limit
 before completing its safety check. JPEG uses `jpeg-header-budget` at 4,096
@@ -193,11 +207,11 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 
 ## Machine interface
 
-Use the dedicated JSON interface from scripts. These commands expose the
-installed schemas. The provisional 7.0.0 build accepts request schema v2 with
+Use the dedicated JSON interface from scripts. The running command exposes its
+request and result schemas. It accepts request schema v2 with
 `contract: "image-files-to-pdf/request/destination"` and emits result schema v3
-with `contract: "image-files-to-pdf/result/destination"`. Require both fields
-at each boundary. Move automatic grouping and any timestamp into `destination`.
+with `contract: "image-files-to-pdf/result/destination"`. Validate both
+`schemaVersion` and `contract` at each boundary.
 
 ```sh
 image-files-to-pdf machine schema request
@@ -257,8 +271,14 @@ executable and its check cause. Check causes distinguish `missing`,
 The `too-old` cause includes the detected and minimum releases. Raw native
 messages and tool output appear in diagnostics.
 
-Each handled machine operation writes one newline-terminated JSON result with
-`schemaVersion: 3`, `contract: "image-files-to-pdf/result/destination"`, and `toolVersion`, the product version printed by `--version`. Require the contract identifier to distinguish this result from earlier development artifacts. Both plan and convert have required top-level selection arrays. A plan includes destination intent and effective page settings. A conversion receipt reports destination and effective page settings together once execution starts. Before execution, both fields may be null. The result names the parsed `operation` as `plan` or `convert`. Usage errors without a recognized operation use `operation: null` and omit plan and conversion fields.
+Each handled machine operation writes one newline-terminated JSON result.
+Its `toolVersion` is the product version printed by `--version`. Both plan
+and convert have top-level selection arrays. A plan includes destination
+intent and effective page settings. A conversion receipt reports destination
+and effective page settings together once execution starts. Before execution,
+both fields are null. The result names the parsed `operation` as `plan` or
+`convert`. Usage errors without a recognized operation use `operation: null`
+and omit plan and conversion fields.
 
 | Field | Contents |
 | --- | --- |
@@ -281,9 +301,7 @@ and omission arrays. A separate advisory plan can differ if sources change.
 A plan contains effective settings, ordered documents and destination intent,
 or `plan: null` if planning did not produce a description. Each planned
 document has `sources` and a `target` object with `kind`, `path` and `occupancy`.
-Clients updating from result v2 should read `target` in place of each
-document's `intended`. Read observed `occupancy` in plan targets in place of
-the prior `provisionalNames` flag. A conversion's
+A conversion's
 `settings` is null until execution starts and then preserves the complete
 normalized settings passed to execution. Confirmed saved and recovered
 documents always have settings. Conversions also carry ordered document
@@ -350,7 +368,8 @@ preflight, the validated PDF follows the Downloads recovery rule. An explicit
 directory stays fixed while
 each PDF uses the sanitized image stem and retries with a number after a verified
 collision. Automatic placement uses the same numbering rule. Generated stems
-replace Windows-forbidden characters and C0/C1 controls on every platform.
+replace Windows-forbidden characters, C0/C1 controls and bidirectional
+formatting controls on every platform.
 An explicit `--output` basename keeps its exact spelling. The filesystem
 determines which names collide. Exclusive publication determines whether the
 verified parent permits saving. Plans check the target folders without creating
