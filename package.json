@@ -21,7 +21,7 @@
     "test": "node tools/unit-gate.mjs test",
     "test:coverage": "node tools/unit-gate.mjs coverage",
     "check-dist": "node tools/check-dist.mjs",
-    "quality": "npm run quality:source && npm run test:mutation",
+    "quality": "npm run quality:source",
     "quality:source": "npm run lint && npm run lint:js && npm test && npm run test:coverage && npm run test:fuzz && npm run check-dist",
     "release": "npm run build && npm run quality",
     "test:integration:macos": "bash tests/integration/macos-suite.sh",

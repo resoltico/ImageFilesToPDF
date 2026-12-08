@@ -2,6 +2,9 @@ name: Mutation
 
 on:
   workflow_call:
+  schedule:
+    - cron: "31 3 * * 4"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,4 +34,37 @@ jobs:
           name: mutation-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: reports/mutation/shard/
           if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Require all mutation shards to finish successfully
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
+        run: test "$SHARD_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: ./.github/actions/qa-dependencies
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-shard-*-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mutation-shard-downloads
+      - name: Verify the full mutation report
+        run: |
+          node tools/attempt-artifacts.mjs mutation-shard "$RUNNER_TEMP/mutation-shard-downloads" "$RUNNER_TEMP/mutation-shards"
+          node tools/mutation-shards.mjs verify "$RUNNER_TEMP/mutation-shards"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-attempt-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: reports/mutation/
           retention-days: 14

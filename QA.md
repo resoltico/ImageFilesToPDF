@@ -38,7 +38,7 @@ workers finish. Direct unowned invocations refuse to create these fixtures.
 `quality` checks syntax, executable registry, host globals, dynamic imports,
 toolchain and metadata consistency, document links and settings tables,
 ShellCheck and actionlint, ESLint, unit and repository tests, unit coverage,
-fuzzing, mutation, distribution bytes, and compiled dependency boundaries.
+fuzzing, distribution bytes, and compiled dependency boundaries.
 Local lint allows absent static tools unless `IFTP_REQUIRE_STATIC_TOOLS=1`.
 The shared PR and tag source gate requires both tools. The repository tests add forbidden imports to isolated
 copies and require the production builder to reject peer and application-to-backend dependencies.
@@ -75,7 +75,7 @@ runtime error. Simplify the code that admits an equivalent mutant. The catalog
 tests check issue construction and explicit progress phase identifiers at the
 application boundary.
 
-The local mutation gate independently checks the selected sources, tests,
+The opt-in local mutation gate (`npm run test:mutation`) independently checks the selected sources, tests,
 runner configuration and complete mutant inventory before accepting its score.
 It accepts only the optional `--concurrency N` setting. Each run that produces
 a report keeps its available outputs and an evidence record in a fresh
@@ -180,21 +180,24 @@ clean dependency restores. Native artifact jobs exercise the generated bundles
 for the run's source tree. Separate native coverage jobs run against the
 corresponding source. Local runs provide preflight and diagnostic evidence.
 Link to the hosted run and attempt for each candidate when reporting completion
-of the recurring matrix. Package, mutation and native evidence handoffs select
+of the recurring matrix. Package and native evidence handoffs select
 artifacts from that attempt. Rerun the whole workflow if a producer or consumer
 needs a retry.
 
-Hosted mutation testing splits whole files among four jobs on Ubuntu ARM64.
-Each job runs the full unit test set with the same Stryker settings. The required source job
-independently instruments the full scope and verifies that the reports match
-the exact mutation inventory, sources, tests, and workflow attempt. It keeps
-one merged report and requires a score of 100. An interrupted or incomplete
-shard fails the source job. Rerun all jobs to keep the reports in one attempt.
-Locally, `npm run quality` still runs the full mutation campaign in one job.
+The [Mutation workflow](.github/workflows/mutation.yml) runs weekly and by
+manual dispatch on the default branch. Release tags also call it before
+building a candidate. It splits whole files among four Ubuntu ARM64 jobs;
+each runs the full unit test set with the same Stryker settings. Its verifier
+independently instruments the full scope, requires a score of 100, and checks
+that every report matches the exact inventory, sources, tests, and workflow
+attempt. It retains one merged report. An interrupted or incomplete shard
+fails the campaign; rerun the whole workflow to keep reports in one attempt.
+Pull requests and default local `npm run quality` do not run mutation, so a
+merged change may wait until the weekly campaign for mutation feedback.
 
 [Branch protection](https://github.com/resoltico/ImageFilesToPDF/settings/branches)
 tracks the required Quality workflow checks on `main`. The top-level
-`source-quality` job uses the same local qualification action as the release
+`source-quality` job uses the same source qualification action as the release
 workflow. Required checks cover source quality, macOS integration and
 coverage, Linux arm64 and x86-64 artifacts and coverage, Windows arm64
 artifact, cards, arguments and console checks and their coverage counterparts,
@@ -529,8 +532,8 @@ directory using synthetic inputs. Compare before and after inventories of the
 host's Downloads entries and `iftp-*` temporary directories. After the run,
 verify that its native helper processes have exited. Interrupt a test gate
 after its workers start and verify that the gate removes its scratch directory.
-Count `iftp-request-test-*` folders before and after `npm run quality`; the
-count must not grow.
+Count `iftp-request-test-*` folders before and after `npm run quality` and an
+explicit `npm run test:mutation`; neither count may grow.
 
 Use inert mismatched input to verify refusal before the image reader. Use
 controlled helper stand-ins to verify Stop and engine-death cleanup. Check that
