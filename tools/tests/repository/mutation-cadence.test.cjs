@@ -24,6 +24,7 @@ function requireWeeklyMutation({ mutation, quality }) {
     const { verify } = mutation.jobs;
     assert.equal(verify.needs, "shard");
     assert.equal(verify.if, "always()");
+    assert.ok(verify.steps.some(({ uses }) => uses === "./.github/actions/source-analyzers"));
     assert.ok(verify.steps.some(({ run }) => run?.includes('test "$SHARD_RESULT" = success')));
     assert.ok(verify.steps.some(({ with: inputs }) => /mutation-shard-\*-attempt-\$\{\{ github\.run_attempt \}\}/u.test(inputs?.pattern ?? "")));
     assert.ok(verify.steps.some(({ run }) => run?.includes("tools/attempt-artifacts.mjs mutation-shard") &&
@@ -37,6 +38,7 @@ function requireFastQuality({ quality, sourceAction, packageScripts }) {
     assert.equal(quality.jobs["source-quality"].needs, undefined);
     assert.equal(packageScripts.quality, "npm run quality:source");
     assert.ok(sourceAction.runs.steps.some(({ run }) => run === "npm run quality:source"));
+    assert.ok(sourceAction.runs.steps.some(({ uses }) => uses === "./.github/actions/source-analyzers"));
     assert.ok(sourceAction.runs.steps.some(({ run }) => run?.includes("tools/mutation-shards.mjs run")));
     assert.doesNotMatch(JSON.stringify(sourceAction), /mutation-shard-downloads|mutation-shards\.mjs verify/u);
 }
@@ -63,10 +65,14 @@ test("weekly mutation owns its report while PR quality stays source-only and rel
         (copy) => { delete copy.mutation.on.workflow_dispatch; },
         (copy) => { delete copy.mutation.jobs.verify; },
         (copy) => { copy.mutation.jobs.verify.needs = undefined; },
+        (copy) => { copy.mutation.jobs.verify.steps = copy.mutation.jobs.verify.steps.filter(({ uses }) =>
+            uses !== "./.github/actions/source-analyzers"); },
         (copy) => { copy.mutation.jobs.verify.steps = copy.mutation.jobs.verify.steps.filter(({ run }) =>
             !run?.includes("tools/mutation-shards.mjs verify")); },
         (copy) => { copy.quality.jobs.mutation = { uses: "./.github/workflows/mutation.yml" }; },
         (copy) => { copy.packageScripts.quality = "npm run quality:source && npm run test:mutation"; },
+        (copy) => { copy.sourceAction.runs.steps = copy.sourceAction.runs.steps.filter(({ uses }) =>
+            uses !== "./.github/actions/source-analyzers"); },
         (copy) => { delete copy.release.jobs.mutation; }
     ]) {
         const copy = globalThis.structuredClone(current);

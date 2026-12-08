@@ -1,0 +1,11 @@
+name: Install source analyzers
+description: Install the pinned static analyzers used in source and mutation evidence.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y shellcheck
+        GOBIN="$RUNNER_TEMP/iftp-bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+        echo "$RUNNER_TEMP/iftp-bin" >> "$GITHUB_PATH"
