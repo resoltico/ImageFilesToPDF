@@ -9,6 +9,7 @@ const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { setTimeout } = require("node:timers/promises");
 const { windowsNative } = require("../../../src/engine/platform/win32.js");
+const helperScript = require("../../../src/engine/platform/windows-helper.js");
 const { windowsHelperArgs } = require("../../../src/engine/platform/windows-helper.js");
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
@@ -35,6 +36,20 @@ function literal(pathname) { return `'${pathname.replaceAll("'", "''")}'`; }
 function command(script) {
     return execFileSync(powershell(), ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" }).trim();
 }
+
+test("Windows accepts a PowerShell helper that answers and takes more than one second to exit after EOF",
+    { skip: !onWindows, timeout: 15000 }, async (context) => {
+        const { WINDOWS_HELPER } = inspectModule(require.resolve("../../../src/engine/platform/windows-helper.js"), ["WINDOWS_HELPER"]);
+        const marker = path.join(temporary(context), "after-eof");
+        const slowExit = windowsHelperArgs(`${WINDOWS_HELPER}\n[Threading.Thread]::Sleep(1500)\n[IO.File]::WriteAllText(${literal(marker)}, 'finished')\n`);
+        context.mock.method(helperScript, "windowsHelperArgs", () => slowExit);
+        const { windowsNative: start } = inspectModule(require.resolve("../../../src/engine/platform/win32.js"), ["windowsNative"]);
+        const native = start({ stopped: () => false });
+        try {
+            assert.match(await native.startTime(process.pid), /^\d+$/u);
+        } finally { await native.close(); }
+        assert.equal(fs.readFileSync(marker, "utf8"), "finished");
+    });
 
 function acl(root) {
     // Windows PowerShell can inherit PowerShell 7's module path in CI.

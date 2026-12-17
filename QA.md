@@ -390,6 +390,9 @@ after a forced termination.
 The command tests hold Windows job registration beyond the tool's execution
 budget, verify that arguments wait for registration, and exercise both the
 execution deadline and the helper's separate registration deadline.
+On normal Windows shutdown, the engine waits up to five seconds for PowerShell
+to exit and close its pipes after EOF. A native test delays that exit past one
+second after a completed reply. An unresponsive helper still has a bounded shutdown.
 
 The durable workspace root is `~/Library/Application Support/Image Files to PDF/Workspaces`
 on macOS, `${XDG_STATE_HOME:-$HOME/.local/state}/image-files-to-pdf/workspaces`
