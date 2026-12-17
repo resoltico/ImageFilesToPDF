@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
 const test = require("node:test");
@@ -49,6 +50,37 @@ test("publishing waits for the tagged candidate coverage matrix to pass", async 
     const bypass = parse(stringify(release));
     bypass.jobs["native-coverage-gate"].steps.at(-1)["continue-on-error"] = true;
     assert.throws(() => checkRelease(bypass, action), /all merge steps are required/u);
+});
+
+test("Quality uses one macOS runner and rejects missing or stale macOS coverage", async () => {
+    const { jobs } = await read(".github/workflows/quality.yml");
+    const { "macos-integration": mac, "macos-coverage": receipt, "native-coverage-gate": gate } = jobs;
+    assert.deepEqual(Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26").map(([name]) => name),
+        ["macos-integration"]);
+    assert.equal(mac.strategy, undefined);
+    const integration = mac.steps.findIndex((step) => step.run === "npm run test:integration:macos");
+    const coverage = mac.steps.findIndex((step) => /native-coverage\.mjs collect macos-coverage/u.test(step.run));
+    const upload = mac.steps.findIndex((step) => step.with?.name === `native-coverage-macos-coverage-attempt-\${{ github.run_attempt }}`);
+    assert.ok(integration >= 0 && integration < coverage && coverage < upload);
+    assert.equal(mac.steps[upload].with["if-no-files-found"], "error");
+    assert.ok([integration, coverage, upload].every((index) => !mac.steps[index].if && !mac.steps[index]["continue-on-error"]));
+    assert.equal(receipt.needs, "macos-integration");
+    assert.equal(receipt.if, "always()");
+    assert.ok(gate.needs.includes("macos-coverage"));
+    const [check] = receipt.steps;
+    assert.deepEqual(check.env, {
+        MACOS_RESULT: `\${{ needs.macos-integration.result }}`,
+        COVERAGE_ATTEMPT: `\${{ needs.macos-integration.outputs.coverage-attempt }}`,
+        COVERAGE_ARTIFACT_ID: `\${{ needs.macos-integration.outputs.coverage-artifact-id }}`
+    });
+    if (process.platform === "win32") { return; }
+    const valid = { MACOS_RESULT: "success", COVERAGE_ATTEMPT: "2", GITHUB_RUN_ATTEMPT: "2", COVERAGE_ARTIFACT_ID: "123" };
+    for (const [changes, status] of [[{}, 0], [{ MACOS_RESULT: "cancelled" }, 1],
+        [{ COVERAGE_ATTEMPT: "1" }, 1], [{ COVERAGE_ARTIFACT_ID: "" }, 1]]) {
+        const run = spawnSync("bash", ["-e", "-c", check.run], { env: { ...process.env, ...valid, ...changes } });
+        assert.ifError(run.error);
+        assert.equal(run.status, status);
+    }
 });
 
 function checkStagingToolchain({ steps }) {

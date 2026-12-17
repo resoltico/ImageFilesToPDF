@@ -35,22 +35,6 @@ jobs:
           package-manager-cache: false
       - uses: ./.github/actions/source-quality
 
-  matrices:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      macos: ${{ steps.matrix.outputs.macos }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - id: matrix
-        run: node tools/native-matrix.mjs coverage >> "$GITHUB_OUTPUT"
-
   native-cli:
     uses: ./.github/workflows/native-cli.yml
 
@@ -60,18 +44,12 @@ jobs:
       coverage: true
 
   macos-integration:
-    # The artifact entry keeps the name "macos-integration", which branch
-    # protection requires; the coverage entry runs the same suite on the source.
-    name: ${{ matrix.name }}
-    needs: matrices
-    strategy:
-      fail-fast: false
-      # The hosted macOS runner can leave the second matrix job queued until it
-      # is cancelled. Run both checks in one attempt for the coverage gate.
-      max-parallel: 1
-      matrix: ${{ fromJSON(needs.matrices.outputs.macos) }}
+    # Run both suites on one hosted Mac so coverage never needs a second runner allocation.
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 75
+    outputs:
+      coverage-attempt: ${{ steps.coverage.outputs.attempt }}
+      coverage-artifact-id: ${{ steps.coverage-artifact.outputs.artifact-id }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -91,24 +69,22 @@ jobs:
       - run: node tools/check-pdfcpu.mjs
       - uses: ./.github/actions/qa-dependencies
       - name: Verify the Finder client and CLI on macOS
-        if: '!matrix.coverage'
         run: npm run test:integration:macos
         env:
           IFTP_FORM_PREVIEWS: ${{ runner.temp }}/iftp-form-previews
       - name: Qualify native coverage on macOS
-        if: matrix.coverage
-        env:
-          PRODUCER: ${{ matrix.name }}
+        id: coverage
         run: |
-          node tools/native-coverage.mjs collect "$PRODUCER" "$RUNNER_TEMP/native-run"
+          node tools/native-coverage.mjs collect macos-coverage "$RUNNER_TEMP/native-run"
           git diff --exit-code HEAD -- dist/
-      - if: matrix.coverage
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - id: coverage-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-coverage-${{ matrix.name }}-attempt-${{ github.run_attempt }}
+          name: native-coverage-macos-coverage-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-run/coverage.json
           if-no-files-found: error
-      - if: always() && !matrix.coverage
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-form-previews-attempt-${{ github.run_attempt }}
@@ -116,10 +92,26 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  macos-coverage:
+    needs: macos-integration
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require macOS coverage collected and uploaded in this attempt
+        env:
+          MACOS_RESULT: ${{ needs.macos-integration.result }}
+          COVERAGE_ATTEMPT: ${{ needs.macos-integration.outputs.coverage-attempt }}
+          COVERAGE_ARTIFACT_ID: ${{ needs.macos-integration.outputs.coverage-artifact-id }}
+        run: |
+          test "$MACOS_RESULT" = success
+          test "$COVERAGE_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"
+          test -n "$COVERAGE_ARTIFACT_ID"
+
   # Every line, branch and function of the engine, command line and serve ran
   # in the native suites on some platform.
   native-coverage-gate:
-    needs: [native-coverage, macos-integration]
+    needs: [native-coverage, macos-coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -179,6 +179,8 @@ pushes to `main`, a weekly schedule, and manual dispatch. Source checks use
 clean dependency restores. Native artifact jobs exercise the generated bundles
 for the run's source tree. Separate native coverage jobs run against the
 corresponding source. Local runs provide preflight and diagnostic evidence.
+On macOS, one hosted runner executes both suites. The `macos-coverage` check
+requires the coverage artifact from that runner in the current workflow attempt.
 Link to the hosted run and attempt for each candidate when reporting completion
 of the recurring matrix. Package and native evidence handoffs select
 artifacts from that attempt. Rerun the whole workflow if a producer or consumer
