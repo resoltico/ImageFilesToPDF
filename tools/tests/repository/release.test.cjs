@@ -4,13 +4,14 @@ const test = require("node:test");
 const { readFile } = require("node:fs/promises");
 
 // The banner names the version package.json declares; the consistency gate keeps the other declarations in agreement.
-const { version } = require("../../../package.json");
+const { engines, version } = require("../../../package.json");
+const minimumNode = engines.node.slice(">=".length);
 
 function checkBanner(release) {
     assert.ok(release.startsWith(`/*\n * Image Files to PDF ${version}\n`), "the banner names the declared version");
     assert.match(release, /SPDX-License-Identifier: AGPL-3\.0-only/u);
     assert.match(release, /Corresponding Source: https:\/\/github\.com\/resoltico\/ImageFilesToPDF/u);
-    assert.match(release, /Requires macOS 13\.5 or later, Node\.js 26\.13\.1 or later/u);
+    assert.ok(release.includes(`Requires macOS 13.5 or later, Node.js ${minimumNode} or later`));
 }
 
 test("artifact is standalone, scoped, licensed, deterministic, and current", async () => {
@@ -25,9 +26,9 @@ test("artifact is standalone, scoped, licensed, deterministic, and current", asy
     assert.deepEqual(await renderArtifacts(), artifacts);
     assert.equal(await readFile(nodeArtifactPath, "utf8"), artifacts[nodeArtifactName]);
     assert.match(artifacts[nodeArtifactName], /^#!\/usr\/bin\/env node\n/u);
-    assert.match(artifacts[nodeArtifactName], /Requires Node\.js 26\.13\.1 or later/u);
+    assert.ok(artifacts[nodeArtifactName].includes(`Requires Node.js ${minimumNode} or later`));
     const { MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
-    assert.equal(require("../../../package.json").engines.node, `>=${MINIMUM_NODE_VERSION}`);
+    assert.equal(engines.node, `>=${MINIMUM_NODE_VERSION}`);
     assert.equal(await readFile(artifactPath, "utf8"), release);
     assert.equal(await readFile(manifestPath, "utf8"), renderManifest(artifacts));
 });

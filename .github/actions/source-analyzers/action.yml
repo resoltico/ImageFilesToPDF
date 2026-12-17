@@ -1,5 +1,5 @@
 name: Install source analyzers
-description: Install the pinned static analyzers used in source and mutation evidence.
+description: Install the static analyzers used by source qualification.
 runs:
   using: composite
   steps:

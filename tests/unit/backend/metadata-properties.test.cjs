@@ -28,8 +28,8 @@ function declared(run) {
     }
 }
 
-test("any header text becomes metadata or the declared inspection refusal", () => {
-    fc.assert(fc.property(HEADER, fc.string({ unit: "binary", maxLength: 16 }), (text, path) => {
+test("any header text becomes metadata or the declared inspection refusal", async () => {
+    await fc.assert(fc.property(HEADER, fc.string({ unit: "binary", maxLength: 16 }), (text, path) => {
         const read = declared(() => readMetadata(text, path));
         if (read) {
             for (const name of ["width", "height", "bands", "orientation"]) {
@@ -40,16 +40,16 @@ test("any header text becomes metadata or the declared inspection refusal", () =
     }));
 });
 
-test("a batch of header blocks is read in order or refused as ambiguous", () => {
+test("a batch of header blocks is read in order or refused as ambiguous", async () => {
     const paths = fc.uniqueArray(fc.string({ unit: "grapheme-ascii", minLength: 1, maxLength: 8 }).filter((path) => !path.includes("\n")), { minLength: 1, maxLength: 3 });
-    fc.assert(fc.property(paths, HEADER, (names, text) => {
+    await fc.assert(fc.property(paths, HEADER, (names, text) => {
         const read = declared(() => readMetadataBatch(text, names));
         if (read) { assert.equal(read.length, names.length); }
     }));
 });
 
-test("any failure text is classified into one of the three codes", () => {
-    fc.assert(fc.property(fc.string({ unit: "binary" }), (text) => {
+test("any failure text is classified into one of the three codes", async () => {
+    await fc.assert(fc.property(fc.string({ unit: "binary" }), (text) => {
         assert.ok(["not-an-image", "damaged", "unknown"].includes(headerFailureCode(text)));
     }));
 });

@@ -21,10 +21,14 @@ function requireWeeklyMutation({ mutation, quality }) {
     assert.match(fields[4], /^[0-6]$/u);
     assert.notEqual(fields[4], quality.on.schedule[0].cron.split(/\s+/u)[4]);
     assert.deepEqual(mutation.jobs.shard.strategy.matrix.shard, [1, 2, 3, 4]);
-    const { verify } = mutation.jobs;
+    const { shard, verify } = mutation.jobs;
     assert.equal(verify.needs, "shard");
     assert.equal(verify.if, "always()");
-    assert.ok(verify.steps.some(({ uses }) => uses === "./.github/actions/source-analyzers"));
+    for (const job of [shard, verify]) {
+        assert.deepEqual(job.steps.filter(({ uses }) => uses?.startsWith("./")).map(({ uses }) => uses),
+            ["./.github/actions/qa-dependencies"]);
+    }
+    assert.ok(shard.steps.some(({ run }) => run?.includes("tools/mutation-shards.mjs run")));
     assert.ok(verify.steps.some(({ run }) => run?.includes('test "$SHARD_RESULT" = success')));
     assert.ok(verify.steps.some(({ with: inputs }) => /mutation-shard-\*-attempt-\$\{\{ github\.run_attempt \}\}/u.test(inputs?.pattern ?? "")));
     assert.ok(verify.steps.some(({ run }) => run?.includes("tools/attempt-artifacts.mjs mutation-shard") &&
@@ -39,8 +43,6 @@ function requireFastQuality({ quality, sourceAction, packageScripts }) {
     assert.equal(packageScripts.quality, "npm run quality:source");
     assert.ok(sourceAction.runs.steps.some(({ run }) => run === "npm run quality:source"));
     assert.ok(sourceAction.runs.steps.some(({ uses }) => uses === "./.github/actions/source-analyzers"));
-    assert.ok(sourceAction.runs.steps.some(({ run }) => run?.includes("tools/mutation-shards.mjs run")));
-    assert.doesNotMatch(JSON.stringify(sourceAction), /mutation-shard-downloads|mutation-shards\.mjs verify/u);
 }
 
 function requireReleaseMutation({ release }) {
@@ -65,8 +67,8 @@ test("weekly mutation owns its report while PR quality stays source-only and rel
         (copy) => { delete copy.mutation.on.workflow_dispatch; },
         (copy) => { delete copy.mutation.jobs.verify; },
         (copy) => { copy.mutation.jobs.verify.needs = undefined; },
-        (copy) => { copy.mutation.jobs.verify.steps = copy.mutation.jobs.verify.steps.filter(({ uses }) =>
-            uses !== "./.github/actions/source-analyzers"); },
+        (copy) => { copy.mutation.jobs.verify.steps.push({ uses: "./.github/actions/source-analyzers" }); },
+        (copy) => { copy.mutation.jobs.shard.steps.push({ uses: "./.github/actions/source-quality" }); },
         (copy) => { copy.mutation.jobs.verify.steps = copy.mutation.jobs.verify.steps.filter(({ run }) =>
             !run?.includes("tools/mutation-shards.mjs verify")); },
         (copy) => { copy.quality.jobs.mutation = { uses: "./.github/workflows/mutation.yml" }; },

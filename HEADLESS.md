@@ -1,6 +1,6 @@
 # Command line
 
-Install Node.js 26.13.1 or later, libvips 8.19.0 or later (`vips` and
+Install Node.js 26.15.0 or later, libvips 8.19.0 or later (`vips` and
 `vipsheader`), and stable pdfcpu 0.16.4 or later as described below. Download
 `image-files-to-pdf-7.0.1.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
 and [verify it](README.md#verify-a-download). The upstream Node.js installer
@@ -32,7 +32,7 @@ systems, architectures, and filesystems.
 - **MacPorts** provides pdfcpu. See [macOS setup](README.md#macos) for choosing
   a Node.js installation and building libvips. If you use the MacPorts Node.js
   port, install npm separately. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/details/)
-- **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.13.1),
+- **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.15.0),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu binaries](https://github.com/pdfcpu/pdfcpu/releases).
 
@@ -40,7 +40,7 @@ Put the executable directories on `PATH`.
 
 ### Linux
 
-Use distribution packages or upstream releases for Node.js 26.13.1 or later,
+Use distribution packages or upstream releases for Node.js 26.15.0 or later,
 libvips 8.19.0 or later with the codecs you need, and stable pdfcpu 0.16.4 or later for your
 architecture. Put the executable directories on `PATH`.
 
@@ -50,7 +50,7 @@ build libvips from upstream source. [Debian libvips-tools](https://packages.debi
 ### Windows
 
 Use upstream installers and binary distributions or a package manager of your
-choice. Use Node.js 26.13.1 or later, the libvips **all** distribution with
+choice. Use Node.js 26.15.0 or later, the libvips **all** distribution with
 the codecs you need, and stable pdfcpu 0.16.4 or later for your architecture
 or supported emulation. Put the executable directories on `PATH`. The
 engine uses the built-in Windows PowerShell 5.1 helper for platform queries.

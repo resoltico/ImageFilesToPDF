@@ -143,14 +143,17 @@ export function mutationMetrics(report) {
 
 export function timeoutMetrics(report) {
     const timeouts = Object.values(report.files).flatMap(({ mutants }) => mutants.filter(({ status }) => status === "Timeout"));
-    const hitLimit = timeouts.filter(({ statusReason }) => /^Hit limit reached \(\d+\/\d+\)$/u.test(statusReason ?? "")).length;
+    const hitLimit = timeouts.filter(({ statusReason }) => {
+        const hit = /^Hit limit reached \((?<count>\d+)\/(?<limit>\d+)\)$/u.exec(statusReason ?? "");
+        return hit !== null && Number(hit.groups.count) > Number(hit.groups.limit);
+    }).length;
     return { hitLimit, wallOrUnclassified: timeouts.length - hitLimit };
 }
 
 export function assertMutationQuality(report) {
     const metrics = mutationMetrics(report);
-    if (metrics.mutationScore !== thresholds.break || metrics.totalInvalid > 0) {
-        const { hitLimit, wallOrUnclassified } = timeoutMetrics(report);
+    const { hitLimit, wallOrUnclassified } = timeoutMetrics(report);
+    if (metrics.mutationScore !== thresholds.break || metrics.totalInvalid > 0 || wallOrUnclassified > 0) {
         const summary = [`score ${metrics.mutationScore}%`, `${metrics.survived} survived`, `${metrics.noCoverage} uncovered`,
             `${metrics.runtimeErrors} runtime errors`, `${metrics.compileErrors} compile errors`,
             `${hitLimit} hit-limit timeouts`, `${wallOrUnclassified} wall or unclassified timeouts`].join(", ");

@@ -13,8 +13,8 @@ const { message } = require("../../../src/core/messages.js");
 const { encodeHelperRequest, readHelperReply, windowsReply } = require("../../../src/engine/platform/helper-codec.js");
 const { ordinaryWindowsPath, windowsToolPath, windowsOutputName, isDriveAbsolute } = require("../../../src/engine/path-syntax.js");
 
-test("a helper request survives encoding, and the ASCII form is ASCII", () => {
-    fc.assert(fc.property(fc.jsonValue({ noUnicodeString: false }), fc.boolean(), (request, ascii) => {
+test("a helper request survives encoding, and the ASCII form is ASCII", async () => {
+    await fc.assert(fc.property(fc.jsonValue(), fc.boolean(), (request, ascii) => {
         const line = encodeHelperRequest(request, ascii);
         // The macOS helper rebuilds each character from one byte and ends a request at a newline, so the
         // ASCII form holds only bytes below 0x80 and no line break; JSON already escapes the other controls.
@@ -23,9 +23,9 @@ test("a helper request survives encoding, and the ASCII form is ASCII", () => {
     }));
 });
 
-test("a helper reply line parses or is refused in the catalog's words", () => {
+test("a helper reply line parses or is refused in the catalog's words", async () => {
     const refusals = new Set([message("platformHelperReplyNotJson"), message("windowsHelperInvalidReply")]);
-    fc.assert(fc.property(fc.oneof(fc.string({ unit: "binary" }), fc.json()), (line) => {
+    await fc.assert(fc.property(fc.oneof(fc.string({ unit: "binary" }), fc.json()), (line) => {
         try {
             const reply = windowsReply(readHelperReply(line));
             assert.equal(typeof reply.ok, "boolean");
@@ -35,8 +35,8 @@ test("a helper reply line parses or is refused in the catalog's words", () => {
     }));
 });
 
-test("Windows path syntax answers every string without an exception", () => {
-    fc.assert(fc.property(fc.string({ unit: "binary" }), (value) => {
+test("Windows path syntax answers every string without an exception", async () => {
+    await fc.assert(fc.property(fc.string({ unit: "binary" }), (value) => {
         assert.equal(typeof ordinaryWindowsPath(value), "boolean");
         assert.equal(typeof isDriveAbsolute(value), "boolean");
         assert.ok(windowsToolPath(value).startsWith("\\\\?\\"));

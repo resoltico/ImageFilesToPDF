@@ -23,7 +23,6 @@ function diagnosticBudget() {
             const encoded = JSON.stringify(value, function measure(key, entry) {
                 if (key === "stack") { return undefined; }
                 if (entry && typeof entry === "object") {
-                    // eslint-disable-next-line no-invalid-this -- JSON.stringify binds the property holder.
                     const level = (depth.get(this) ?? 0) + 1;
                     if (level > DIAGNOSTIC_DEPTH) { throw DIAGNOSTIC_LIMIT; }
                     depth.set(entry, level);

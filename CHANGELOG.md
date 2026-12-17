@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Action required
+
+- Install Node.js 26.15.0 or later before using the CLI or Finder action. [Installation](README.md#installing-the-tools)
+
+### Contributors
+
+- Use the Node.js 26.15.0 toolchain and restore the refreshed development dependencies with `npm ci --ignore-scripts`.
+- Local and hosted mutation gates reject wall-clock and unclassified timeouts. [QA](QA.md#automated-gates)
+
 ## [7.0.1] - 2026-12-08
 
 ### Action required
