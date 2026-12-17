@@ -40,12 +40,15 @@ if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(numRuns) || numRuns < 1
 fc.configureGlobal({ seed, numRuns });
 
 if (process.env.IFTP_FC_FUZZ === "1") {
-    const assertProperty = fc.assert;
-    fc.assert = (property, options) => {
-        if (options !== undefined) {
-            throw new Error("Fuzz properties use the gate's seed and case count. Run a direct test to replay with other options.");
+    // fast-check exports an immutable ES module namespace. Publish a guarded view for the CommonJS test files.
+    require.cache[require.resolve("fast-check")].exports = {
+        ...fc,
+        assert(property, options) {
+            if (options !== undefined) {
+                throw new Error("Fuzz properties use the gate's seed and case count. Run a direct test to replay with other options.");
+            }
+            return fc.assert(property, { seed, numRuns });
         }
-        return assertProperty(property, { seed, numRuns });
     };
 }
 

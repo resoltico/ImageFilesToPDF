@@ -5,6 +5,7 @@ import path from "node:path";
 import { isEntryPoint, root } from "./repository.mjs";
 import { mutationInputs, runMutation } from "./mutation-run.mjs";
 import { qaEnvironment } from "./qa-environment.mjs";
+import { runSelectedNpm } from "./selected-npm.mjs";
 import { mutationWeights } from "./mutation-weights.mjs";
 import {
     assertMutationQuality, digest, strykerVersion,
@@ -42,19 +43,16 @@ function checkoutDigest() {
     return digest(JSON.stringify(files.map((file) => [file, digest(fs.readFileSync(path.join(root, file)))])));
 }
 
-function toolchain() {
+export function mutationToolchain() {
     const { node } = process.versions;
-    const npm = command("npm", ["--version"]);
+    const npm = runSelectedNpm(["--version"], root).trim();
     assert.equal(node, read(".node-version").trim(), "Mutation Node version differs from the repository pin.");
     assert.equal(pinned.packageManager, `npm@${npm}`, "Mutation npm version differs from the repository pin.");
-    return {
-        node, npm, stryker: strykerVersion, platform: process.platform, arch: process.arch,
-        shellcheck: command("shellcheck", ["--version"]), actionlint: command("actionlint", ["--version"])
-    };
+    return { node, npm, stryker: strykerVersion, platform: process.platform, arch: process.arch };
 }
 
 function subject() {
-    return { ...workflowIdentity(), inputDigest: checkoutDigest(), toolchain: toolchain() };
+    return { ...workflowIdentity(), inputDigest: checkoutDigest(), toolchain: mutationToolchain() };
 }
 
 function partition(files) {

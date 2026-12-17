@@ -7,11 +7,11 @@ Source, releases and build attestation:
 Requirements
 ============
 
-macOS 13.5 or later with Shortcuts and Node.js 26.13.1 or later.
+macOS 13.5 or later with Shortcuts and Node.js 26.15.0 or later.
 The Finder floor comes from the Node.js platform requirements. Finder execution
 on macOS 13.5–14 has not been tested.
 
-    https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list
+    https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list
 
 Installing the tools
 ====================
@@ -36,7 +36,7 @@ the port is below the minimum or unavailable for your macOS version.
 Upstream downloads include the Node.js macOS installer, libvips sources and
 build instructions, and pdfcpu release binaries.
 
-    https://nodejs.org/en/blog/release/v26.13.1
+    https://nodejs.org/en/blog/release/v26.15.0
     https://www.libvips.org/install.html
     https://github.com/pdfcpu/pdfcpu/releases
 
@@ -75,7 +75,7 @@ hash with its SHA256SUMS entry:
 Install the CLI
 ===============
 
-Install Node.js 26.13.1 or later, libvips 8.19.0 or later, and
+Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and
 stable pdfcpu 0.16.4 or later. Put vips, vipsheader and pdfcpu on PATH.
 The upstream Node.js installer includes npm. If you use the MacPorts Node.js
 port, install npm separately. In the directory with the verified tarball,

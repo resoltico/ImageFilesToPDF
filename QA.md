@@ -2,14 +2,14 @@
 
 ## Scope and limits
 
-The Finder action requires macOS 13.5 or later and Node.js 26.13.1 or later.
+The Finder action requires macOS 13.5 or later and Node.js 26.15.0 or later.
 The JXA client has an ES2022 syntax ceiling and targets Safari 16.6, the
 JavaScriptCore that macOS 13.5 ships. The compiled Finder graph determines
 which sources receive syntax and built-in checks. The embedded engine runs in Node.
-The [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list)
+The [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list)
 set the macOS floor. Finder execution on macOS 13.5–14 remains unverified. The
 MacPorts installation route remains unverified on a host with MacPorts. The CLI
-also requires Node.js 26.13.1 or later.
+also requires Node.js 26.15.0 or later.
 
 Unit tests establish portable rules, application sequencing and adapter calls.
 Native suites establish behavior for the actual generated artifact and host used.
@@ -179,19 +179,22 @@ pushes to `main`, a weekly schedule, and manual dispatch. Source checks use
 clean dependency restores. Native artifact jobs exercise the generated bundles
 for the run's source tree. Separate native coverage jobs run against the
 corresponding source. Local runs provide preflight and diagnostic evidence.
+On macOS, one hosted runner executes both suites. The `macos-coverage` check
+requires the coverage artifact from that runner in the current workflow attempt.
 Link to the hosted run and attempt for each candidate when reporting completion
 of the recurring matrix. Package and native evidence handoffs select
 artifacts from that attempt. Rerun the whole workflow if a producer or consumer
 needs a retry.
 
-The [Mutation workflow](.github/workflows/mutation.yml) runs weekly and by
-manual dispatch on the default branch. Hosted release qualification also calls
+The [Mutation workflow](.github/workflows/mutation.yml) runs weekly on the
+default branch and can be dispatched for a candidate branch. Hosted release qualification also calls
 it on the merged commit before tagging. It splits whole files among four
 Ubuntu ARM64 jobs, each running the full unit test set with the same Stryker
-settings. Its verifier
-independently instruments the full scope, requires a score of 100, and checks
-that every report matches the exact inventory, sources, tests, and workflow
-attempt. It retains one merged report. An interrupted or incomplete shard
+settings. Its verifier independently instruments the full scope and checks
+that every report matches the exact inventory, sources, tests, toolchain, and
+workflow attempt. The gate requires a score of 100 with zero wall-clock or
+unclassified timeouts. Instrumentation hit-limit detections are counted
+separately. The workflow retains one merged report. An interrupted or incomplete shard
 fails the campaign; rerun the whole workflow to keep reports in one attempt.
 Pull requests and default local `npm run quality` do not run mutation, so a
 merged change may wait until the weekly campaign for mutation feedback.

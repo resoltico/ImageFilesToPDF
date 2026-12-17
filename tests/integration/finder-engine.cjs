@@ -169,8 +169,8 @@ function verifyRejectedRuntimes(probe, fixture) {
         const { receipt: rejected, events: rejectedEvents } = invoke(probe, fixture, { node });
         assert.equal(rejected.state, "setup-failed");
         const issue = rejected.issues.find(({ code }) => code === "runtime-unavailable");
-        assert.match(issue.message, /26\.13\.1.*Found .*installation guide .*#macos/su);
-        assert.deepEqual(issue.params, { minimum: "26.13.1", found: [{ path: node, version: version.slice(1) }] });
+        assert.match(issue.message, /26\.15\.0.*Found .*installation guide .*#macos/su);
+        assert.deepEqual(issue.params, { minimum: "26.15.0", found: [{ path: node, version: version.slice(1) }] });
         assert.deepEqual(rejectedEvents, []);
         process.stdout.write(`Finder refused unsupported Node ${version} with its executable path, version and installation guide.\n`);
     }
@@ -181,7 +181,7 @@ function verifyMissingRuntimes(probe, fixture, folder) {
     assert.equal(missing.state, "setup-failed");
     assert.equal(missing.issues[0].code, "runtime-unavailable");
     assert.match(missing.issues[0].message, /installation guide .*#macos/u);
-    assert.deepEqual(missing.issues[0].params, { minimum: "26.13.1", found: [] });
+    assert.deepEqual(missing.issues[0].params, { minimum: "26.15.0", found: [] });
     const silent = path.join(folder, "silent-node");
     fs.writeFileSync(silent, "#!/bin/sh\nexit 2\n", { mode: 0o700 });
     const { receipt: noVersion } = invoke(probe, fixture, { node: silent });

@@ -2,12 +2,19 @@
 
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 
 const SHARDS = ["1", "2", "3", "4"];
 const SOURCE = "const enabled = true;\nconst locked = false;\n";
 const MUTATOR = "BooleanLiteral";
-const SUBJECT = { commit: "a".repeat(40), digest: "b".repeat(64), testDigest: "c".repeat(64) };
+const SUBJECT = { commit: "a".repeat(40), runId: "123", attempt: "1",
+    inputDigest: "b".repeat(64), planDigest: "c".repeat(64), toolchain: { node: "26.0.0" } };
+const packages = require("../../../package.json");
+const stryker = packages.devDependencies["@stryker-mutator/core"];
 const THRESHOLDS = { high: 100, low: 100, break: 100 };
 const CHECKS = new Map([
     ["tests/unit/alpha.test.cjs", "// alpha checks\n"],
@@ -52,17 +59,32 @@ function reportFor(shard) {
     const firstTest = reverse ? "1" : "0";
     const secondTest = reverse ? "0" : "1";
     return {
-        schemaVersion: "1.0", framework: { name: "StrykerJS", version: "10.1.1" },
+        schemaVersion: "1.0", framework: { name: "StrykerJS", version: stryker },
         thresholds: { ...THRESHOLDS }, config: configuration(file), projectRoot: "/fixture",
         testFiles: tests,
         files: { [file]: { language: "javascript", source: SOURCE, mutants: expectedMutants().map((entry, index) => {
             const timeout = reverse && index === 1;
             const coverage = [index === 0 ? firstTest : secondTest];
             return { ...entry, status: timeout ? "Timeout" : "Killed",
-                coveredBy: coverage, ...(timeout ? {} : { killedBy: coverage }) };
+                coveredBy: coverage, ...(timeout ? { statusReason: "Hit limit reached (101/100)" } : { killedBy: coverage }) };
         }) } }
     };
 }
+
+test("mutation evidence can identify its toolchain with an empty executable search path", () => {
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-mutation-toolchain-"));
+    try {
+        const npm = packages.packageManager.slice("npm@".length);
+        const entry = path.join(temporary, "npm-cli.cjs");
+        fs.writeFileSync(entry, `console.log(${JSON.stringify(npm)});\n`);
+        const output = execFileSync(process.execPath, ["--input-type=module", "--eval",
+            'import { mutationToolchain } from "./tools/mutation-shards.mjs"; console.log(JSON.stringify(mutationToolchain()));'],
+        { cwd: path.join(__dirname, "../../.."), encoding: "utf8", env: { ...process.env, PATH: "", "npm_execpath": entry } });
+        assert.deepEqual(JSON.parse(output), {
+            node: process.versions.node, npm, stryker, platform: process.platform, arch: process.arch
+        });
+    } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+});
 
 function record(shard, report = reportFor(shard)) {
     const reportText = JSON.stringify(report);
@@ -145,7 +167,8 @@ test("mutation evidence binds each report to the complete subject and exact repo
     const { plan, records } = fixture();
     const [first, ...rest] = records;
     for (const field of Object.keys(SUBJECT)) {
-        const stale = { ...first, evidence: { ...first.evidence, subject: { ...SUBJECT, [field]: "d".repeat(SUBJECT[field].length) } } };
+        const value = field === "toolchain" ? { ...SUBJECT.toolchain, node: "26.0.1" } : "different";
+        const stale = { ...first, evidence: { ...first.evidence, subject: { ...SUBJECT, [field]: value } } };
         assert.throws(() => verifyMutationReports(plan, [stale, ...rest]), /The mutation evidence subject changed/u);
     }
     const tampered = { ...first, reportText: `${first.reportText}\n` };
@@ -197,9 +220,14 @@ test("dynamic timeouts require covering tests and report their distinct observed
     assert.throws(() => verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]),
         /dynamic mutation timeout has no covering test evidence/u);
     timeout.coveredBy = ["1"];
-    timeout.statusReason = "Hit limit reached (100/100)";
     const merged = verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]);
-    assert.deepEqual(timeoutMetrics(merged), { hitLimit: 1, wallOrUnclassified: 1 });
+    assert.deepEqual(timeoutMetrics(merged), { hitLimit: 2, wallOrUnclassified: 0 });
+    for (const reason of [undefined, "The runner stopped.", "Hit limit reached", "Hit limit reached (100/100)",
+        ["Hit limit reached (101/100)"], "Hit limit reached (9007199254740992/100)"]) {
+        timeout.statusReason = reason;
+        assert.throws(() => verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]),
+            /score 100%.*1 wall or unclassified timeouts/u);
+    }
 });
 
 test("a failed mutation report remains available for retention without entering exception output", async () => {

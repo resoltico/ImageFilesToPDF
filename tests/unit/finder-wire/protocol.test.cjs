@@ -1,5 +1,6 @@
 "use strict";
 const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
+const { MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -88,7 +89,7 @@ test("UTF-8 JSON lines preserve input text and omit receipt stack fields at ever
 });
 
 test("the client refuses a mismatched engine version or runtime before starting", () => {
-    const hello = { type: "hello", version: "4.0.0", runtime: "26.13.1", identity: "paired" };
+    const hello = { type: "hello", version: "4.0.0", runtime: MINIMUM_NODE_VERSION, identity: "paired" };
     assert.doesNotThrow(() => loaded.requireHello(hello, "4.0.0", "paired"));
     for (const mismatch of [null, { type: "phase" }, { ...hello, version: "3.0.0" }, { ...hello, runtime: "26.0.0" }, { ...hello, identity: "another" }]) {
         assert.throws(() => loaded.requireHello(mismatch, "4.0.0", "paired"), /expected version/u);

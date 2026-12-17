@@ -2,11 +2,13 @@
 
 const { besideSources, pageSettings } = require("../../../src/core/conversion-request.js");
 const { PassThrough, Writable } = require("node:stream");
+const { clearTimeout, setTimeout } = require("node:timers");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { previewContext } = require("./preview-context.cjs");
 const { PREVIEW, scriptedChild, hooks, session } = require("./finder-engine-fixture.cjs");
 
 const line = (event) => `${JSON.stringify(event)}\n`;
+const EXCHANGE_TIMEOUT_MS = 3000;
 
 async function serverFrames(serve, receipt, cutoff = Infinity) {
     const written = [];
@@ -33,10 +35,20 @@ async function serverFrames(serve, receipt, cutoff = Infinity) {
         interaction.acceptSettings(DEFAULT_SETTINGS);
         return receipt;
     }
-    const status = await serve({ input, output, errors: new PassThrough(), convertRun });
-    output.end();
-    input.end();
-    return { status, written };
+    const errors = new PassThrough();
+    let timer = null;
+    try {
+        const deadline = new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error("The in-memory Finder exchange did not settle.")), EXCHANGE_TIMEOUT_MS);
+        });
+        const status = await Promise.race([serve({ input, output, errors, convertRun }), deadline]);
+        return { status, written };
+    } finally {
+        clearTimeout(timer);
+        input.destroy();
+        output.destroy();
+        errors.destroy();
+    }
 }
 
 function paired(written, status) {

@@ -24,13 +24,13 @@ commands and machine results.
 
 ## Requirements
 
-- macOS 13.5 or later with Shortcuts and Node.js 26.13.1 or later.
+- macOS 13.5 or later with Shortcuts and Node.js 26.15.0 or later.
 - libvips 8.19.0 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. See [codec requirements](HEADLESS.md#codec-requirements).
 
-The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.13.1/BUILDING.md#platform-list).
+The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list).
 Finder execution on macOS 13.5–14 has not been tested.
 The action is a single JavaScript for Automation (JXA) file with the embedded
 conversion engine. Setup checks all three backend commands before inspecting images.
@@ -46,10 +46,10 @@ is identified by path.
   `brew install node vips pdfcpu`. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
 - **MacPorts** provides pdfcpu with `sudo port install pdfcpu`. The current
   `vips` port is below the required version, so use the upstream build instructions
-  below for libvips. Check `port info nodejs26` against the 26.13.1 minimum. Use
+  below for libvips. Check `port info nodejs26` against the 26.15.0 minimum. Use
   the upstream Node.js installer if the port is below the minimum or unavailable
   for your macOS version. [MacPorts vips](https://ports.macports.org/port/vips/) · [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/)
-- **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.13.1),
+- **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.15.0),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu release binaries](https://github.com/pdfcpu/pdfcpu/releases).
   Put the executables in a searched directory or select them with **Choose…**.
@@ -253,7 +253,7 @@ the file-safety rules in full.
 ## Command line
 
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
-Windows. Install Node.js 26.13.1 or later, libvips 8.19.0 or later, and stable pdfcpu
+Windows. Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
 then download and [verify the 7.0.1 tarball](#verify-a-download) from the
 [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases).

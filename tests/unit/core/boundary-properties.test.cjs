@@ -19,9 +19,9 @@ const { rasterFormat, PNG_SIGNATURE, SIGNATURE_BYTES } = require("../../../src/c
 const { readTimestamp, makeTimestamp } = require("../../../src/core/timestamps.js");
 const { normalizeColor } = require("../../../src/core/color.js");
 
-test("any settings value is validated without an exception", () => {
+test("any settings value is validated without an exception", async () => {
     const candidate = fc.oneof(fc.anything(), fc.dictionary(fc.constantFrom(...SETTINGS_FIELDS, "extra"), fc.jsonValue()));
-    fc.assert(fc.property(candidate, (input) => {
+    await fc.assert(fc.property(candidate, (input) => {
         const result = validateSettings(input);
         assert.ok(Array.isArray(result.issues));
         if (result.issues.length === 0) { assert.deepEqual(Object.keys(result.settings).sort(), [...SETTINGS_FIELDS].sort()); }
@@ -29,10 +29,10 @@ test("any settings value is validated without an exception", () => {
     }));
 });
 
-test("system path files yield only unique absolute directories, in file order", () => {
+test("system path files yield only unique absolute directories, in file order", async () => {
     const content = fc.array(fc.oneof(fc.string({ unit: "binary" }), fc.constant("/usr/bin"), fc.constant("~/x"), fc.constant("")), { maxLength: 6 }).map((lines) => lines.join("\n"));
     const names = fc.uniqueArray(fc.string({ minLength: 1, maxLength: 6 }), { maxLength: 5 });
-    fc.assert(fc.property(content, names, fc.array(content, { maxLength: 5 }), (defaults, fileNames, contents) => {
+    await fc.assert(fc.property(content, names, fc.array(content, { maxLength: 5 }), (defaults, fileNames, contents) => {
         const fragments = Object.fromEntries(fileNames.map((name, index) => [name, contents[index] ?? ""]));
         const reversed = Object.fromEntries(Object.entries(fragments).reverse());
         const found = searchDirectories({ systemPaths: { defaults, fragments }, conventional: ["/opt/x/bin"] });
@@ -43,30 +43,30 @@ test("system path files yield only unique absolute directories, in file order", 
     }));
 });
 
-test("a file's leading bytes classify it, and a required signature means damage", () => {
+test("a file's leading bytes classify it, and a required signature means damage", async () => {
     const bytes = fc.uint8Array({ maxLength: SIGNATURE_BYTES }).map((value) => [...value]);
-    fc.assert(fc.property(bytes, (prefix) => {
+    await fc.assert(fc.property(bytes, (prefix) => {
         assert.ok([null, "PNG", "JPEG", "TIFF", "WebP", "HEIF"].includes(rasterFormat(prefix)));
         assert.equal(rasterFormat([...PNG_SIGNATURE, ...prefix]), "PNG");
     }));
 });
 
-test("a timestamp is read back only when it names a real local time", () => {
-    fc.assert(fc.property(fc.oneof(fc.string({ unit: "binary" }), fc.stringMatching(/^\d{8}_\d{6}$/u)), (value) => {
+test("a timestamp is read back only when it names a real local time", async () => {
+    await fc.assert(fc.property(fc.oneof(fc.string({ unit: "binary" }), fc.stringMatching(/^\d{8}_\d{6}$/u)), (value) => {
         try {
             assert.equal(readTimestamp(value), value);
         } catch (error) {
             assert.equal(error.message, message("timestampInvalid", { form: "YYYYMMDD_HHMMSS" }));
         }
     }));
-    fc.assert(fc.property(fc.date({ min: new Date(1000, 0, 1), max: new Date(9999, 11, 31), noInvalidDate: true }), (date) => {
+    await fc.assert(fc.property(fc.date({ min: new Date(1000, 0, 1), max: new Date(9999, 11, 31), noInvalidDate: true }), (date) => {
         const stamp = makeTimestamp(date);
         assert.equal(readTimestamp(stamp), stamp);
     }));
 });
 
-test("a colour is normalized to #RRGGBB or refused", () => {
-    fc.assert(fc.property(fc.oneof(fc.string({ unit: "binary" }), fc.stringMatching(/^#?[\da-fA-F]{6}$/u)), (value) => {
+test("a colour is normalized to #RRGGBB or refused", async () => {
+    await fc.assert(fc.property(fc.oneof(fc.string({ unit: "binary" }), fc.stringMatching(/^#?[\da-fA-F]{6}$/u)), (value) => {
         try {
             assert.match(normalizeColor(value), /^#[\dA-F]{6}$/u);
         } catch (error) {

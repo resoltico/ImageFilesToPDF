@@ -187,7 +187,7 @@ quality setting. Eligible pass-through JPEGs retain their original image bytes.
 `tools/scoped-bundle.mjs` uses the pinned esbuild to build both distributions.
 JXA is an IIFE for the Safari 16.6 JavaScriptCore of the macOS 13.5 floor
 (`tools/finder-floor.mjs`). It exports `run(input, parameters)` and embeds the
-engine as text. Both entry points require Node.js 26.13.1 or later. The CLI
+engine as text. Both entry points require Node.js 26.15.0 or later. The CLI
 preamble checks the runtime before parsing the Node bundle, whose external
 imports are limited to Node built-ins. The two artifacts
 have a shared checksum manifest.

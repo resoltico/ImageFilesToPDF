@@ -8,16 +8,11 @@ const LINUX = [
 
 const WINDOWS_ARM = "windows-11-arm";
 const WINDOWS = ["artifact", "console", "arguments", "cards", "npm"];
-const MACOS = [
-    { name: "macos-integration", coverage: false },
-    { name: "macos-coverage", coverage: true }
-];
 
 export function nativeMatrices(coverage) {
     const matrices = {
         linux: { include: LINUX },
-        windows: { check: coverage ? WINDOWS.filter((check) => check !== "npm") : WINDOWS, runner: [WINDOWS_ARM] },
-        macos: { include: MACOS }
+        windows: { check: coverage ? WINDOWS.filter((check) => check !== "npm") : WINDOWS, runner: [WINDOWS_ARM] }
     };
     for (const [platform, { runner = [], include = [] }] of Object.entries(matrices)) {
         assertNamedRunners(`${platform} native matrix`, [...runner, ...include.map((row) => row.runner)]);
@@ -26,11 +21,11 @@ export function nativeMatrices(coverage) {
 }
 
 export function coverageProducers() {
-    const { linux, windows, macos } = nativeMatrices(true);
+    const { linux, windows } = nativeMatrices(true);
     return new Map([
         ...linux.include.map(({ name, arch }) => [name, { platform: "linux", arch, suite: "linux" }]),
         ...windows.check.map((check) => [`windows-${check}`, { platform: "win32", arch: "arm64", suite: check }]),
-        ...macos.include.filter(({ coverage }) => coverage).map(({ name }) => [name, { platform: "darwin", arch: "arm64", suite: "macos" }])
+        ["macos-coverage", { platform: "darwin", arch: "arm64", suite: "macos" }]
     ]);
 }
 

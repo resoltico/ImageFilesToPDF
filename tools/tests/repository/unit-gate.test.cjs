@@ -50,13 +50,13 @@ test("ambient selectors and run counts do not reduce the fuzz workload or reach 
         const assert = require("node:assert/strict");
         const test = require("node:test");
         const fc = require("fast-check");
-        test("ran the complete property budget", () => {
+        test("ran the complete property budget", async () => {
             assert.equal(process.env.NODE_OPTIONS, undefined);
             assert.equal(process.env.NODE_COMPILE_CACHE, undefined);
             assert.equal(process.env.NODE_DISABLE_COMPILE_CACHE, "1");
             assert.equal(process.env.NODE_V8_COVERAGE, undefined);
             let cases = 0;
-            fc.assert(fc.property(fc.integer(), () => { cases += 1; return true; }));
+            await fc.assert(fc.property(fc.integer(), () => { cases += 1; return true; }));
             assert.equal(cases, 2000);
         });
     `);

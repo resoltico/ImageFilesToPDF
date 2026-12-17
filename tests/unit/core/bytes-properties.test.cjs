@@ -36,15 +36,15 @@ const CUTTING = TEXT.chain((text) => fc.tuple(
     fc.nat({ max: trueBytes(text) })
 ));
 
-test("a length in bytes is the length the platform measures", () => {
-    fc.assert(fc.property(TEXT, (text) => {
+test("a length in bytes is the length the platform measures", async () => {
+    await fc.assert(fc.property(TEXT, (text) => {
         assert.equal(utf8Length(text), trueBytes(text), JSON.stringify(text));
     }));
 });
 
-test("what is kept is a beginning of what was given", () => {
+test("what is kept is a beginning of what was given", async () => {
     // Cut anywhere else and the name is not the name that was asked for.
-    fc.assert(fc.property(CUTTING, ([text, budget]) => {
+    await fc.assert(fc.property(CUTTING, ([text, budget]) => {
         assert.ok(
             text.startsWith(truncateToBytes(text, budget)),
             `${JSON.stringify(text)} at ${budget}`
@@ -52,8 +52,8 @@ test("what is kept is a beginning of what was given", () => {
     }));
 });
 
-test("what is kept fits the budget it was given", () => {
-    fc.assert(fc.property(CUTTING, ([text, budget]) => {
+test("what is kept fits the budget it was given", async () => {
+    await fc.assert(fc.property(CUTTING, ([text, budget]) => {
         assert.ok(
             trueBytes(truncateToBytes(text, budget)) <= budget,
             `${JSON.stringify(text)} at ${budget}`
@@ -63,13 +63,13 @@ test("what is kept fits the budget it was given", () => {
 
 const segmenter = new Intl.Segmenter("en-US", { granularity: "grapheme" });
 
-test("a kept prefix ends at a grapheme boundary", () => {
+test("a kept prefix ends at a grapheme boundary", async () => {
     // Asserted as whole characters taken from the front, not as a round trip
     // through a buffer: an invalid sequence comes back from one as U+FFFD
     // rather than as damage, so that assertion cannot see the fault it is
     // about. Measured -- against a version cutting on bytes, the round trip
     // passes and this fails.
-    fc.assert(fc.property(CUTTING, ([text, budget]) => {
+    await fc.assert(fc.property(CUTTING, ([text, budget]) => {
         const kept = truncateToBytes(text, budget);
 
         assert.ok(text.startsWith(kept), JSON.stringify(kept));
@@ -78,7 +78,7 @@ test("a kept prefix ends at a grapheme boundary", () => {
     }));
 });
 
-test("as much is kept as the budget allows", () => {
+test("as much is kept as the budget allows", async () => {
     // A budget short of the whole text by at least a byte, so something is
     // always cut -- built that way rather than drawn and discarded.
     const SHORT = fc.string({ unit: "binary", minLength: 1 }).chain((text) => fc.tuple(
@@ -86,7 +86,7 @@ test("as much is kept as the budget allows", () => {
         fc.nat({ max: trueBytes(text) - 1 })
     ));
 
-    fc.assert(fc.property(SHORT, ([text, budget]) => {
+    await fc.assert(fc.property(SHORT, ([text, budget]) => {
         const kept = truncateToBytes(text, budget);
         const next = segmenter.segment(text).containing(kept.length).segment;
 

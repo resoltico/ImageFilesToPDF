@@ -1,26 +1,12 @@
 name: Qualify source
 description: Restore and qualify the checked-out source and committed artifacts.
-inputs:
-  mutation-shard:
-    description: Optional shard number for a hosted mutation job.
-    required: false
-    default: ""
-
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/source-analyzers
     - uses: ./.github/actions/qa-dependencies
     - name: Verify the source and committed artifacts
-      if: inputs.mutation-shard == ''
       shell: bash
       env:
         IFTP_REQUIRE_STATIC_TOOLS: "1"
       run: npm run quality:source
-    - name: Run the mutation shard
-      if: inputs.mutation-shard != ''
-      shell: bash
-      env:
-        IFTP_REQUIRE_STATIC_TOOLS: "1"
-        MUTATION_SHARD: ${{ inputs.mutation-shard }}
-      run: node tools/mutation-shards.mjs run "$MUTATION_SHARD" reports/mutation/shard

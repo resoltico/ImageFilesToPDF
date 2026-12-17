@@ -11,7 +11,7 @@
   "homepage": "https://github.com/resoltico/ImageFilesToPDF",
   "author": "Ervins Strauhmanis",
   "engines": {
-    "node": ">=26.13.1",
+    "node": ">=26.15.0",
     "npm": ">=12.2.3"
   },
   "scripts": {
@@ -34,17 +34,17 @@
     "@eslint/js": "10.0.1",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/tap-runner": "10.1.1",
-    "acorn": "8.19.0",
+    "acorn": "8.19.2",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
-    "eslint": "10.16.0",
-    "fast-check": "4.11.0",
+    "eslint": "10.17.0",
+    "fast-check": "5.0.1",
     "yaml": "2.9.1"
   },
   "overrides": {
-    "qs": "6.17.1",
-    "minimatch": "11.0.11",
-    "glob": "15.0.2"
+    "qs": "6.17.2",
+    "minimatch": "11.0.13",
+    "glob": "15.0.5"
   },
   "copyright": "2026 Ervins Strauhmanis",
   "packageManager": "npm@12.2.3"
