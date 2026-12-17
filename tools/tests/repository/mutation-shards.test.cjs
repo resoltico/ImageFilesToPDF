@@ -222,7 +222,8 @@ test("dynamic timeouts require covering tests and report their distinct observed
     timeout.coveredBy = ["1"];
     const merged = verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]);
     assert.deepEqual(timeoutMetrics(merged), { hitLimit: 2, wallOrUnclassified: 0 });
-    for (const reason of [undefined, "The runner stopped.", "Hit limit reached", "Hit limit reached (100/100)"]) {
+    for (const reason of [undefined, "The runner stopped.", "Hit limit reached", "Hit limit reached (100/100)",
+        ["Hit limit reached (101/100)"], "Hit limit reached (9007199254740992/100)"]) {
         timeout.statusReason = reason;
         assert.throws(() => verifyMutationReports(plan, [first, record("2", secondReport), third, fourth]),
             /score 100%.*1 wall or unclassified timeouts/u);

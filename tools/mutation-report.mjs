@@ -144,8 +144,10 @@ export function mutationMetrics(report) {
 export function timeoutMetrics(report) {
     const timeouts = Object.values(report.files).flatMap(({ mutants }) => mutants.filter(({ status }) => status === "Timeout"));
     const hitLimit = timeouts.filter(({ statusReason }) => {
-        const hit = /^Hit limit reached \((?<count>\d+)\/(?<limit>\d+)\)$/u.exec(statusReason ?? "");
-        return hit !== null && Number(hit.groups.count) > Number(hit.groups.limit);
+        const hit = typeof statusReason === "string" && /^Hit limit reached \((?<count>\d+)\/(?<limit>\d+)\)$/u.exec(statusReason);
+        if (!hit) { return false; }
+        const count = Number(hit.groups.count);
+        return Number.isSafeInteger(count) && count > Number(hit.groups.limit);
     }).length;
     return { hitLimit, wallOrUnclassified: timeouts.length - hitLimit };
 }
