@@ -6,6 +6,10 @@
 
 - Install Node.js 26.15.0 or later before using the CLI or Finder action. [Installation](README.md#installing-the-tools)
 
+### Fixed
+
+- On Windows, allow the platform helper time to exit after a completed conversion before reporting a shutdown failure.
+
 ### Contributors
 
 - Use the Node.js 26.15.0 toolchain and restore the refreshed development dependencies with `npm ci --ignore-scripts`.

@@ -7,6 +7,8 @@ const { helperSession } = require("../line-helper.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
+// Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
+const SHUTDOWN_LIMIT_MS = 5000;
 
 function windowsNative(commands) {
     const root = env.SystemRoot;
@@ -17,7 +19,9 @@ function windowsNative(commands) {
 
     async function ask(type, values, options) {
         try {
-            native ??= helperSession(executable, windowsHelperArgs(), { detached: false, validate: windowsReply });
+            native ??= helperSession(executable, windowsHelperArgs(), {
+                detached: false, validate: windowsReply, shutdownTimeoutMs: SHUTDOWN_LIMIT_MS
+            });
             return await native.request({ type, ...values }, options);
         } catch (error) {
             if (!["move", "releaseCommand"].includes(type) && commands.stopped()) { throw new UserCanceled(); }

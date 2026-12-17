@@ -93,7 +93,7 @@ function helperReplies(child, terminate, validate) {
     };
 }
 
-async function settle(child, closed, terminate) {
+async function settle(child, closed, terminate, timeoutMs) {
     let timer = null;
     const timeout = new Promise((unused, reject) => {
         timer = setTimeout(() => {
@@ -103,13 +103,13 @@ async function settle(child, closed, terminate) {
             child.stdin.destroy();
             child.unref();
             reject(new Error("The platform helper did not settle after shutdown."));
-        }, DRAIN_LIMIT_MS);
+        }, timeoutMs);
     });
     try { await Promise.race([closed, timeout]); }
     finally { clearTimeout(timer); }
 }
 
-function helperSession(file, args, { detached, ascii = false, validate = (reply) => reply }) {
+function helperSession(file, args, { detached, ascii = false, validate = (reply) => reply, shutdownTimeoutMs = DRAIN_LIMIT_MS }) {
     const child = spawn(file, args, { stdio: ["pipe", "pipe", "pipe"], detached, windowsHide: true });
     const closed = once(child, "close");
     const terminate = () => { if (child.exitCode === null && child.signalCode === null) { child.kill("SIGKILL"); } };
@@ -140,7 +140,7 @@ function helperSession(file, args, { detached, ascii = false, validate = (reply)
             try {
                 await tail;
                 child.stdin.end();
-                await settle(child, closed, terminate);
+                await settle(child, closed, terminate, shutdownTimeoutMs);
             } finally { process.off("exit", terminate); }
         }
     };
