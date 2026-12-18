@@ -12,6 +12,7 @@ const test = require("node:test");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 const { createFoundation, withFoundation } = require("../ports/fake-foundation.cjs");
 const { UserCanceled, OperationError } = require("../../../src/core/errors.js");
+const { runQuickAction } = require("../../../src/finder/quick-action/main.js");
 const MAIN = require.resolve("../../../src/finder/quick-action/main.js");
 const loaded = {};
 test.before(() => {
@@ -86,6 +87,30 @@ test("a failure is reported as a failed run, carrying what the engine had done",
     assert.equal(odd.reports[0].issues.length, 1);
     // A run that threw is still a receipt of the run, carrying what was remembered.
     assert.ok(odd.reports[0].diagnostics.includes("memory"));
+});
+
+test("a host fault opening the conversion form closes progress and reports the failure", () => {
+    const fixture = ports({
+        // eslint-disable-next-line no-throw-literal -- A host bridge may throw null.
+        conversionForm() { throw null; },
+        runEngine() { assert.fail("The engine started after the form failed."); }
+    });
+    runQuickAction(["/a.png"], fixture);
+    assert.deepEqual(fixture.events, ["close", ["result", "setup-failed"]]);
+    assert.equal(fixture.reports[0].issues[0].stage, "setup");
+});
+
+test("a tool chooser failure reports a recovered document as well as the fault", () => {
+    const document = { state: "recovered", recovery: "/Downloads/Recovered.pdf", issues: [] };
+    const outcome = { ...completeRun(), documents: [document] };
+    const fixture = ports({
+        chooseExecutable() { throw new OperationError("tool chooser failed", { outcome }); },
+        runEngine: missingNode
+    });
+    runQuickAction(["/a.png"], fixture);
+    assert.deepEqual(fixture.events, ["pause", "close", ["result", "incomplete"]]);
+    assert.deepEqual(fixture.reports[0].documents, [document]);
+    assert.equal(fixture.reports[0].issues[0].message, "tool chooser failed");
 });
 
 test("what the panel and the remembered tools recorded goes into the report", () => {

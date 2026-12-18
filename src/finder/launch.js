@@ -62,7 +62,6 @@ function launchFinder(input, uiSource = globalThis.iftpEmbeddedFinderUI.finderUI
     // The selection is a JSON literal in the stdin script. Nothing from Finder
     // is passed through a shell, inherited as an environment value, or put in argv.
     const source = `${uiSource}\nglobalThis.iftpFinderInputs = ${selection};\n`;
-    ObjC.import("Foundation");
     startInterface($, source);
 }
 

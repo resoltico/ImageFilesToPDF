@@ -16,14 +16,17 @@ function withUI(options, exercise) {
     const trace = [];
     const dialog = { displayDialog(text, details) { trace.push([text, details]); } };
     ns.NSApplication.sharedApplication.activateIgnoringOtherApps = (force) => trace.push(["activate", force, state.policy]);
-    globalThis.ObjC = options.noAppKit ? { import(name) {
-        if (name === "AppKit") { throw new Error("nothing found to import"); }
-    } } : objc;
+    let foundationLoaded = false;
+    globalThis.ObjC = { ...objc, import(name) {
+        if (name === "Foundation") { foundationLoaded = true; }
+        if (name === "AppKit" && options.noAppKit) { throw new Error("nothing found to import"); }
+    } };
     globalThis.$ = ns;
     globalThis.Application = { currentApplication: () => dialog };
     globalThis.iftpFinderInputs = options.items;
     require.cache[startup] = { id: startup, filename: startup, loaded: true,
         exports: { acknowledgeStartup: () => {
+            assert.equal(foundationLoaded, true, "The handshake needs Foundation, including when AppKit is unavailable.");
             trace.push(["ready", state.policy]);
             if (options.startupError) { throw options.startupError; }
         } } };
