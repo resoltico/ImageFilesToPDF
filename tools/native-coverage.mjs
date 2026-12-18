@@ -21,7 +21,7 @@ const coverageInputs = ["tools/native-coverage.mjs", "tools/native-coverage-hook
 const suiteInputs = [".gitattributes", ".node-version", ".npmrc", "package.json", "package-lock.json",
     ".github/workflows/native-cli.yml", ".github/workflows/quality.yml", ".github/workflows/release.yml",
     ".github/actions/native-coverage-gate/action.yml", ".github/actions/qa-dependencies/action.yml",
-    "tools/attempt-artifacts.mjs", "tools/qa-environment.mjs", "tools/native-matrix.mjs", "tools/native-suites.mjs",
+    "tools/attempt-artifacts.mjs", "tools/quality-coverage-artifacts.mjs", "tools/qa-environment.mjs", "tools/native-matrix.mjs", "tools/native-suites.mjs",
     "tools/runner-policy.mjs", "tools/check-pdfcpu.mjs",
     "tools/build-probe.mjs", "tools/scoped-bundle.mjs", "tools/finder-floor.mjs", "tools/embedded-engine.mjs"];
 function currentSubject() {

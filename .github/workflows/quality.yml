@@ -48,7 +48,6 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 75
     outputs:
-      coverage-attempt: ${{ steps.coverage.outputs.attempt }}
       coverage-artifact-id: ${{ steps.coverage-artifact.outputs.artifact-id }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -73,11 +72,9 @@ jobs:
         env:
           IFTP_FORM_PREVIEWS: ${{ runner.temp }}/iftp-form-previews
       - name: Qualify native coverage on macOS
-        id: coverage
         run: |
           node tools/native-coverage.mjs collect macos-coverage "$RUNNER_TEMP/native-run"
           git diff --exit-code HEAD -- dist/
-          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - id: coverage-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -98,14 +95,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require macOS coverage collected and uploaded in this attempt
+      - name: Require macOS coverage collected and uploaded by the successful job
         env:
           MACOS_RESULT: ${{ needs.macos-integration.result }}
-          COVERAGE_ATTEMPT: ${{ needs.macos-integration.outputs.coverage-attempt }}
           COVERAGE_ARTIFACT_ID: ${{ needs.macos-integration.outputs.coverage-artifact-id }}
         run: |
           test "$MACOS_RESULT" = success
-          test "$COVERAGE_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"
           test -n "$COVERAGE_ARTIFACT_ID"
 
   # Every line, branch and function of the engine, command line and serve ran
@@ -114,6 +109,9 @@ jobs:
     needs: [native-coverage, macos-coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,4 +120,10 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: ./.github/actions/native-coverage-gate
+      - uses: ./.github/actions/qa-dependencies
+      - name: Verify the complete native coverage matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/quality-coverage-artifacts.mjs "$RUNNER_TEMP/native-coverage"
+          node tools/native-coverage.mjs gate "$RUNNER_TEMP/native-coverage"

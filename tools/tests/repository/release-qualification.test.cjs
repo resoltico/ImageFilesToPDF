@@ -36,11 +36,10 @@ function checkRelease(release, mergeAction) {
 }
 
 test("publishing waits for the tagged candidate coverage matrix to pass", async () => {
-    const [release, quality, action] = await Promise.all([
-        read(".github/workflows/release.yml"), read(".github/workflows/quality.yml"), read(".github/actions/native-coverage-gate/action.yml")
+    const [release, action] = await Promise.all([
+        read(".github/workflows/release.yml"), read(".github/actions/native-coverage-gate/action.yml")
     ]);
     checkRelease(release, action);
-    assert.ok(quality.jobs["native-coverage-gate"].steps.some((step) => step.uses === gateAction));
     const missing = parse(stringify(release));
     missing.jobs.publish.needs = ["build", "qualify", "native-cli"];
     assert.throws(() => checkRelease(missing, action), /publication needs the merged gate/u);
@@ -52,7 +51,7 @@ test("publishing waits for the tagged candidate coverage matrix to pass", async 
     assert.throws(() => checkRelease(bypass, action), /all merge steps are required/u);
 });
 
-test("Quality uses one macOS runner and rejects missing or stale macOS coverage", async () => {
+test("Quality requires coverage from one macOS runner and verifies retained evidence before merging", async () => {
     const { jobs } = await read(".github/workflows/quality.yml");
     const { "macos-integration": mac, "macos-coverage": receipt, "native-coverage-gate": gate } = jobs;
     assert.deepEqual(Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26").map(([name]) => name),
@@ -67,16 +66,17 @@ test("Quality uses one macOS runner and rejects missing or stale macOS coverage"
     assert.equal(receipt.needs, "macos-integration");
     assert.equal(receipt.if, "always()");
     assert.ok(gate.needs.includes("macos-coverage"));
+    const merge = gate.steps.find((step) => step.run?.includes("tools/quality-coverage-artifacts.mjs"));
+    assert.match(merge.run, /quality-coverage-artifacts\.mjs[^\n]*\n[^\n]*native-coverage\.mjs gate/u);
+    assert.ok(!merge.if && !merge["continue-on-error"]);
     const [check] = receipt.steps;
     assert.deepEqual(check.env, {
         MACOS_RESULT: `\${{ needs.macos-integration.result }}`,
-        COVERAGE_ATTEMPT: `\${{ needs.macos-integration.outputs.coverage-attempt }}`,
         COVERAGE_ARTIFACT_ID: `\${{ needs.macos-integration.outputs.coverage-artifact-id }}`
     });
     if (process.platform === "win32") { return; }
-    const valid = { MACOS_RESULT: "success", COVERAGE_ATTEMPT: "2", GITHUB_RUN_ATTEMPT: "2", COVERAGE_ARTIFACT_ID: "123" };
-    for (const [changes, status] of [[{}, 0], [{ MACOS_RESULT: "cancelled" }, 1],
-        [{ COVERAGE_ATTEMPT: "1" }, 1], [{ COVERAGE_ARTIFACT_ID: "" }, 1]]) {
+    const valid = { MACOS_RESULT: "success", COVERAGE_ARTIFACT_ID: "123" };
+    for (const [changes, status] of [[{}, 0], [{ MACOS_RESULT: "cancelled" }, 1], [{ COVERAGE_ARTIFACT_ID: "" }, 1]]) {
         const run = spawnSync("bash", ["-e", "-c", check.run], { env: { ...process.env, ...valid, ...changes } });
         assert.ifError(run.error);
         assert.equal(run.status, status);

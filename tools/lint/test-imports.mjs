@@ -51,6 +51,7 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/node-boot.mjs",
     "tools/npm-package.mjs",
     "tools/pure-modules.mjs",
+    "tools/quality-coverage-artifacts.mjs",
     "tools/release.mjs",
     "tools/release-candidate.mjs",
     "tools/prepare-candidate.mjs",
