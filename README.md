@@ -95,7 +95,9 @@ installing and removing the action.
 ## Use it
 
 1. Select images or folders in Finder and run **Image Files to PDF**. If the
-   shortcut receives no files, it uses the current Finder selection.
+   shortcut receives no files, it uses the current Finder selection. Shortcuts
+   finishes when the conversion interface starts. Continue in the Image Files
+   to PDF windows.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder. Choose **Continue** or **Cancel**.
 3. In the conversion form, choose the settings and open the **Destination** row.

@@ -16,13 +16,18 @@ function checkBanner(release) {
 
 test("artifact is standalone, scoped, licensed, deterministic, and current", async () => {
     const { renderArtifacts, artifactName, nodeArtifactName, nodeArtifactPath, artifactPath, manifestPath, renderManifest } = await import("../../../tools/release.mjs");
-    const { parseScript, commentsIn } = await import("../../../tools/javascript.mjs");
+    const { parseScript } = await import("../../../tools/javascript.mjs");
+    const { embeddedFinderUIIn, embeddedEngineIn } = await import("../../../tools/embedded-engine.mjs");
     const artifacts = await renderArtifacts();
     const release = artifacts[artifactName];
     checkBanner(release);
-    const tree = parseScript(release, 2022);
-    assert.ok(tree.body.some((node) => node.type === "FunctionDeclaration" && node.id.name === "run"));
-    assert.equal(commentsIn(release, 2022).length, 2, "the first-party banner and the Unicode data notice");
+    const ui = embeddedFinderUIIn(release, 2022);
+    assert.ok(ui);
+    for (const program of [release, ui.source]) {
+        const tree = parseScript(program, 2022);
+        assert.ok(tree.body.some((node) => node.type === "FunctionDeclaration" && node.id.name === "run"));
+    }
+    assert.ok(embeddedEngineIn(release, 2022));
     assert.deepEqual(await renderArtifacts(), artifacts);
     assert.equal(await readFile(nodeArtifactPath, "utf8"), artifacts[nodeArtifactName]);
     assert.match(artifacts[nodeArtifactName], /^#!\/usr\/bin\/env node\n/u);

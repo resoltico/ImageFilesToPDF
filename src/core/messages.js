@@ -4,6 +4,7 @@ const { DIAGNOSTIC_MESSAGES } = require("./diagnostic-messages.js");
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
 const { RECOVERY_MESSAGES } = require("./recovery-messages.js");
 const { INSPECTION_MESSAGES } = require("./inspection-messages.js");
+const { FINDER_STARTUP_MESSAGES } = require("./finder-startup-messages.js");
 
 const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
 
@@ -204,6 +205,7 @@ const MESSAGES = Object.freeze({
     engineFileWriteFailed: "The private engine file could not be written.",
     engineFileUnverified: "The private engine file could not be verified against the embedded engine.",
     engineFileCleanupFailed: "The private engine file or its invocation directory could not be removed.",
+    ...FINDER_STARTUP_MESSAGES,
     engineMessageOrder: "The engine message arrived out of order.",
     engineRequestInvalid: "The engine request was invalid.",
     engineMessageIncomplete: "The engine sent an incomplete message.",

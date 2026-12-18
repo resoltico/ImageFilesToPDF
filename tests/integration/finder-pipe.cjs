@@ -60,7 +60,6 @@ async function buildHarness(entry, bundle) {
         stdin: { resolveDir: root, contents: `
             const { runQuickAction } = require("./src/finder/quick-action/main.js");
             const { engineSession } = require("./src/finder/quick-action/engine-client.js");
-            const { collectInvocation } = require("./src/finder/quick-action/input.js");
             const { DEFAULT_SETTINGS } = require("./src/core/settings.js");
             const bundle = ${JSON.stringify(bundle)};
             function run([mode, node, home, image, refused, pidFile, childrenFile, marker, running, expected, vips]) {
@@ -85,8 +84,8 @@ async function buildHarness(entry, bundle) {
                 const progress = { diagnostics: [], close() {}, pause() {},
                     progress(event) { if (mode === "progress" && event.type === "progress" && event.phase === "progressPreparing") pending = true; },
                     stopped() { if (pending && !killed && $.NSFileManager.defaultManager.fileExistsAtPath(running)) { killEngine(); return true; } return false; } };
-                runQuickAction([[image, refused], {}], {
-                    application: () => app, openProgress: () => progress, collect: collectInvocation,
+                runQuickAction([image, refused], {
+                    application: () => app, openProgress: () => progress,
                     review() { if (mode === "review") killEngine(); },
                     settings() { return DEFAULT_SETTINGS; },
                     runEngine(items, hooks) { return engineSession(bundle, items, { ...hooks, preview: (plan, issues) => issues.length === 0 },

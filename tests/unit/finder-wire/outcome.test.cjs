@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
-const { engineFrames, FRAME_BYTES } = require("../../../src/finder-wire/frames.js");
+const { FRAME_BYTES } = require("../../../src/finder-wire/frame-size.js");
+const { engineFrames } = require("../../../src/finder-wire/frames.js");
 const loaded = {};
 test.before(() => {
     Object.assign(loaded, require("../../../src/finder-wire/outcome.js"));

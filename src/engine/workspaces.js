@@ -11,7 +11,7 @@ const { standardize, nativePathProblem } = require("./paths.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
 const { setupEnvironmentError } = require("./filesystem-failure.js");
-const { MAC_PS } = require("./executables.js");
+const { MAC_PS } = require("../core/system-executables.js");
 const { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
 const TAG = "image-files-to-pdf-workspace";

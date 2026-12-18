@@ -35,13 +35,20 @@ test("the standalone artifact preserves licensing and its matching source locati
 
 test("the Unicode data permission notice travels with each standalone bundle", async () => {
     const [cli, finder] = await Promise.all(["dist/Image-Files-to-PDF.cjs", "dist/Image-Files-to-PDF.jxa"].map(read));
-    for (const [bundle, copies] of [[cli, 1], [finder, 2]]) {
-        const notices = bundle.split("UNICODE LICENSE V3").slice(1);
-        assert.equal(notices.length, copies);
-        for (const notice of notices) {
-            assert.match(notice, /Copyright (?:©|\\xA9) [\d-]+ Unicode, Inc\./u);
-            assert.ok(notice.includes("authorization of the copyright holder."));
-        }
+    const { embeddedFinderUIIn, embeddedEngineIn } = await import("../../embedded-engine.mjs");
+    const ui = embeddedFinderUIIn(finder, 2022);
+    const engine = embeddedEngineIn(finder, 2022);
+    assert.ok(ui && engine);
+    // The Node launcher preserves the guarded program's source as a string.
+    assert.equal(cli.split("UNICODE LICENSE V3").length, 2);
+    assert.match(cli, /Copyright © [\d-]+ Unicode, Inc\./u);
+    assert.ok(cli.includes("authorization of the copyright holder."));
+    const { commentsIn } = await import("../../javascript.mjs");
+    for (const bundle of [finder, ui.source, engine.source]) {
+        const notices = commentsIn(bundle, "latest").filter(({ text }) => text.includes("UNICODE LICENSE V3"));
+        assert.equal(notices.length, 1);
+        assert.match(notices[0].text, /Copyright © [\d-]+ Unicode, Inc\./u);
+        assert.ok(notices[0].text.includes("authorization of the copyright holder."));
     }
 });
 

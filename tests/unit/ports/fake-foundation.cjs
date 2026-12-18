@@ -20,13 +20,12 @@ const { Buffer } = require("node:buffer");
 const { TextDecoder } = require("node:util");
 
 const NIL = Object.freeze({ isNil: () => true });
-let active = null;
 
 function wrapped(js) {
     return { js, isNil: () => false };
 }
 
-function dataOf(bytes) {
+function dataOf(bytes, state) {
     const data = {
         bytes: Buffer.from(bytes),
         isNil: () => false,
@@ -35,9 +34,9 @@ function dataOf(bytes) {
         appendData(other) { data.bytes = Buffer.concat([data.bytes, other.bytes]); },
         setLength(size) { data.bytes = data.bytes.subarray(0, size); },
         writeToFileOptionsError(path, options) {
-            active.writes.push(path);
-            if (active.writeFails || (options === 2 && active.files.has(path))) { return false; }
-            active.files.set(path, { content: data.bytes.toString("utf8"), owner: active.uid });
+            state.writes.push(path);
+            if (state.writeFails || (options === 2 && state.files.has(path))) { return false; }
+            state.files.set(path, { content: data.bytes.toString("utf8"), owner: state.uid });
             return true;
         }
     };
@@ -106,8 +105,8 @@ function readingHandle(state, { armError, closeError } = {}) {
             if (!handle.announced) { throw new Error("availableData would block: no data was announced"); }
             handle.announced = false;
             const chunk = handle.chunks.shift();
-            if (chunk === undefined) { handle.ended = true; return dataOf([]); }
-            return dataOf(chunk);
+            if (chunk === undefined) { handle.ended = true; return dataOf([], state); }
+            return dataOf(chunk, state);
         }
     });
     state.handles.push(handle);
@@ -212,7 +211,7 @@ function dataClasses(state) {
         },
         NSData: { dataWithContentsOfFile(path) {
             const file = state.files.get(path);
-            return file && !file.unreadable ? dataOf(Buffer.from(file.content ?? "", "utf8")) : NIL;
+            return file && !file.unreadable ? dataOf(Buffer.from(file.content ?? "", "utf8"), state) : NIL;
         } },
         NSUserDefaults: { alloc: { initWithSuiteName(domain) {
             state.defaults[domain.js] ??= {};
@@ -270,9 +269,8 @@ function createFoundation(options = {}) {
         defaults: options.defaults ?? {},
         signal: 0, renameFails: options.renameFails ?? false, writeFails: options.writeFails ?? false
     };
-    active = state;
     const $ = (value) => (value === undefined ? NIL : Object.assign(wrapped(value), {
-        dataUsingEncoding: () => dataOf(Buffer.from(String(value), "utf8"))
+        dataUsingEncoding: () => dataOf(Buffer.from(String(value), "utf8"), state)
     }));
     let uuid = 0;
     Object.assign($, {
@@ -306,7 +304,7 @@ function createFoundation(options = {}) {
         } } },
         NSTask: processes(state)
     });
-    Object.defineProperty($.NSMutableData, "data", { get: () => dataOf([]) });
+    Object.defineProperty($.NSMutableData, "data", { get: () => dataOf([], state) });
     Object.defineProperty($.NSUUID, "UUID", { get() { uuid += 1; return { UUIDString: wrapped(`UUID-${uuid}`) }; } });
     Object.defineProperty($.NSPipe, "pipe", { get: () => ({}) });
     const functions = {

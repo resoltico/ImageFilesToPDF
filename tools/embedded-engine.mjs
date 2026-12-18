@@ -1,13 +1,24 @@
-import { parseScript } from "./javascript.mjs";
+import { parseScript, syntaxNodes } from "./javascript.mjs";
 
-function* syntaxNodes(value) {
-    if (!value || typeof value !== "object") { return; }
-    if (typeof value.type === "string") { yield value; }
-    for (const child of Object.values(value)) { yield* syntaxNodes(child); }
+export const FINDER_UI_FIELD = "finderUI";
+
+export function embeddedFinderUIIn(text, ecmaVersion) {
+    let ui = null;
+    for (const node of syntaxNodes(parseScript(text, ecmaVersion))) {
+        if (node.type === "Property" && (node.key.name ?? node.key.value) === FINDER_UI_FIELD &&
+            node.value.type === "Literal" && typeof node.value.value === "string") {
+            if (ui !== null) { throw new Error("The Finder artifact has more than one embedded UI."); }
+            const { value: source, start, end } = node.value;
+            ui = { source, start, end };
+        }
+    }
+    return ui;
 }
 
 export function embeddedEngineIn(text, ecmaVersion) {
-    const tree = parseScript(text, ecmaVersion);
+    const ui = embeddedFinderUIIn(text, ecmaVersion);
+    if (ui === null) { return null; }
+    const tree = parseScript(ui.source, ecmaVersion);
     for (const node of syntaxNodes(tree)) {
         if (node.type === "ObjectExpression") {
             const properties = new Map(node.properties.filter((property) => property.value?.type === "Literal")
@@ -16,7 +27,7 @@ export function embeddedEngineIn(text, ecmaVersion) {
             const source = properties.get("source");
             const identity = properties.get("identity");
             if (/^engine-.+\.cjs$/u.test(filename?.value ?? "") && typeof source?.value === "string") {
-                return { filename: filename.value, source: source.value, identity: identity?.value, start: source.start, end: source.end };
+                return { filename: filename.value, source: source.value, identity: identity?.value };
             }
         }
     }

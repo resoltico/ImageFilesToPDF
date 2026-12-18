@@ -59,8 +59,10 @@ Commit both generated bundles and checksums alongside source changes that affect
   `src/serve/` runs the engine's UTF-8 JSON-lines session.
 - `src/finder-wire/` owns the private message grammar, framing and conversation
   states used by Finder and the engine's session adapter.
-- `src/finder/` collects Shortcuts and Finder input, presents AppKit interfaces,
-  remembers page settings, and invokes the embedded engine.
+- `src/finder/` takes a snapshot of Shortcuts or Finder input. The launcher
+  hands it to a separate system `/usr/bin/osascript` process. That process
+  presents AppKit interfaces, remembers page settings, and invokes the embedded
+  engine. Shortcuts returns after it receives the startup acknowledgment.
 
 The production build checks compiled dependencies. It rejects peer adapter
 imports and dependencies from the application to the backend. The source gate
@@ -185,9 +187,10 @@ The final PNG preserves the normalized sample depth. JPEG re-encoding uses the
 quality setting. Eligible pass-through JPEGs retain their original image bytes.
 
 `tools/scoped-bundle.mjs` uses the pinned esbuild to build both distributions.
-JXA is an IIFE for the Safari 16.6 JavaScriptCore of the macOS 13.5 floor
-(`tools/finder-floor.mjs`). It exports `run(input, parameters)` and embeds the
-engine as text. Both entry points require Node.js 26.15.0 or later. The CLI
+The Finder JXA bundle exports `run(input, parameters)` to Shortcuts. It embeds
+the JXA interface, which embeds the Node engine. Both JXA programs target
+Safari 16.6 JavaScriptCore on the macOS 13.5 floor
+(`tools/finder-floor.mjs`). The Finder and CLI require Node.js 26.15.0 or later. The CLI
 preamble checks the runtime before parsing the Node bundle, whose external
 imports are limited to Node built-ins. The two artifacts
 have a shared checksum manifest.

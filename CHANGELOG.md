@@ -6,8 +6,13 @@
 
 - Install Node.js 26.15.0 or later before using the CLI or Finder action. [Installation](README.md#installing-the-tools)
 
+- Run any steps that use the PDF after conversion finishes. The Shortcuts action now returns when the conversion interface starts.
+
 ### Fixed
 
+- Finder’s forms and final report run in a separate system process to keep them responsive.
+- Stop in the Finder progress panel accepts mouse clicks during conversion.
+- Finder reports diagnostic failures even when a run is stopped or finds no usable images.
 - On Windows, allow the platform helper time to exit after a completed conversion before reporting a shutdown failure.
 
 ### Contributors

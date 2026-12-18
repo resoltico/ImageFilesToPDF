@@ -26,6 +26,7 @@ for suite in macos background selection publication volumes cards damaged form c
     fi
 done
 python3 "$ROOT/tests/integration/staging-recovery.py"
+node "$ROOT/tests/integration/finder-launch.cjs"
 node "$ROOT/tests/integration/finder-engine.cjs"
 node "$ROOT/tests/integration/finder-pipe.cjs"
 node "$ROOT/tests/integration/native-cli.cjs" --case-set full

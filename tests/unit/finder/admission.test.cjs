@@ -3,8 +3,8 @@ const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
-const { finderSelection } = inspectModule(require.resolve("../../../src/finder/quick-action/input.js"), ["finderSelection"]);
+const { snapshotSelection } = require("../../../src/finder/input.js");
+const { finderSelection } = inspectModule(require.resolve("../../../src/finder/input.js"), ["finderSelection"]);
 const { collectImageFiles } = require("../ports/fake-selection.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 
@@ -68,7 +68,7 @@ test("Quick Action input falls back to the Finder selection", async () => {
 
     globalThis.finderItems = ["/a/fromfinder.png"];
     assert.deepEqual(
-        (await collectImageFiles(app, collectInvocation(app, []).inputItems)).images.map((record) => record.path),
+        (await collectImageFiles(app, snapshotSelection([]))).images.map((record) => record.path),
         ["/a/fromfinder.png"]
     );
     globalThis.finderItems = [];
@@ -84,18 +84,6 @@ test("finderSelection asks Finder, by name, for its selection", () => {
     assert.deepEqual(globalThis.applicationsAsked, ["Finder"]);
 
     globalThis.finderItems = [];
-});
-
-test("an interactive invocation defers its settings", () => {
-    // Nothing is asked here: the dialogs come after the preflight and after
-    // there is known to be something to convert.
-    const app = createFakeApp();
-    const invocation = collectInvocation(app, ["/a/1.png"], false);
-
-    assert.equal(Object.hasOwn(invocation, "settings"), false);
-    assert.equal(invocation.timestamp, "");
-    assert.deepEqual(invocation.inputItems, ["/a/1.png"]);
-    assert.equal(app.listPrompts.length, 0, "no dialog before the checks");
 });
 
 test("every rejection is retained for the bounded detail surface", () => {

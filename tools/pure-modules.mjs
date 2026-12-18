@@ -9,7 +9,6 @@ const DECLARED_FILES = [
     "src/cli/grammar.js",
     "src/cli/paths.js",
     "src/cli/schemas.js",
-    "src/engine/executables.js",
     "src/engine/file-copy.js",
     "src/engine/filesystem-failure.js",
     "src/engine/path-syntax.js",

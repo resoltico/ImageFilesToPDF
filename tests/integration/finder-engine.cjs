@@ -39,7 +39,6 @@ async function buildHarness(folder, engineBundle, plugins = []) {
         const { consentEditor } = require("./tests/integration/lib/finder-consent.js");
         const { runQuickAction } = require("./src/finder/quick-action/main.js");
         const { engineSession } = require("./src/finder/quick-action/engine-client.js");
-        const { collectInvocation } = require("./src/finder/quick-action/input.js");
         const { executableMemory } = require("./src/finder/quick-action/executable-choice.js");
         const { answerSettings } = require("./tests/integration/lib/settings-answers.js");
         const { progressText } = require("./src/core/progress.js");
@@ -64,7 +63,7 @@ async function buildHarness(folder, engineBundle, plugins = []) {
                 }, stopped() { return false; } };
             const selected = alternate ? { ...bundle, filename: "engine-wrong.cjs", source: alternate } : bundle;
             const ports = {
-                application: () => null, openProgress: () => progress, collect: collectInvocation,
+                application: () => null, openProgress: () => progress,
                 review(app, context) { events.push(["review", context.rejected.length]); },
                 settings(app, context, exchange) {
                     events.push(["settings", context.count]);
@@ -99,7 +98,7 @@ async function buildHarness(folder, engineBundle, plugins = []) {
                 };
             }
             const items = consent ? [consent.source] : (settingsScenario ? [photos + "/visible.png"] : [photos, refused]);
-            const returned = runQuickAction([items, {}], ports);
+            const returned = runQuickAction(items, ports);
             if (returned !== undefined) throw new Error("The Finder handler returned a Shortcuts result.");
             return JSON.stringify({ receipt, events, progressEvents, offers, engineReceipt, settingsProbe, previews, consentEvents });
         }

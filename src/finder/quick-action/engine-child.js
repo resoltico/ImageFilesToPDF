@@ -1,7 +1,8 @@
 "use strict";
 const { OperationError, errorMessage } = require("../../core/errors.js");
 const { message } = require("../../core/messages.js");
-const { FRAME_BYTES, frameError } = require("../../finder-wire/frames.js");
+const { FRAME_BYTES } = require("../../finder-wire/frame-size.js");
+const { frameError } = require("../../finder-wire/frames.js");
 
 const POLL_SECONDS = 0.05;
 const SHUTDOWN_SECONDS = 10;

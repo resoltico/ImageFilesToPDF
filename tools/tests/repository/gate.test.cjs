@@ -9,16 +9,27 @@ const test = require("node:test");
  * is caught here too.
  */
 
-test("the artifact names no executable the source does not", async () => {
-    // The external surface is written down in one module. This asserts the
-    // artifact contains exactly what that module names, which is a property
-    // of src/ that check-dist carries through to dist/.
-    const { MAC_PS, MAC_OSASCRIPT } = await import("../../../src/engine/executables.js");
+test("the Finder launcher, UI and engine name only their declared executables", async () => {
+    const { MAC_PS, MAC_OSASCRIPT } = await import("../../../src/core/system-executables.js");
     const { executablePathsIn } =
         await import("../../../tools/lint/source-rules.mjs");
-    const { renderRelease } = await import("../../../tools/release.mjs");
-
-    assert.deepEqual(executablePathsIn(await renderRelease()), [MAC_PS, MAC_OSASCRIPT].sort());
+    const { embeddedFinderUIIn, embeddedEngineIn } = await import("../../../tools/embedded-engine.mjs");
+    const { parseScript, syntaxNodes } = await import("../../../tools/javascript.mjs");
+    const { ECMASCRIPT_TARGET, renderRelease } = await import("../../../tools/release.mjs");
+    const literals = (source) => [...syntaxNodes(parseScript(source, ECMASCRIPT_TARGET))]
+        .filter((node) => node.type === "Literal" && typeof node.value === "string");
+    const pathsIn = (source) => [...new Set(literals(source)
+        .flatMap(({ value }) => executablePathsIn(JSON.stringify(value))))].sort();
+    const release = await renderRelease();
+    const ui = embeddedFinderUIIn(release, ECMASCRIPT_TARGET);
+    const engine = embeddedEngineIn(release, ECMASCRIPT_TARGET);
+    assert.ok(ui && engine);
+    const systemExecutables = [MAC_PS, MAC_OSASCRIPT].sort();
+    const launcherPaths = pathsIn(release);
+    assert.ok(launcherPaths.includes(MAC_OSASCRIPT));
+    assert.ok(launcherPaths.every((file) => systemExecutables.includes(file)));
+    assert.deepEqual(pathsIn(ui.source), []);
+    assert.deepEqual(pathsIn(engine.source), systemExecutables);
 });
 
 test("the committed artifact is within the language target", async () => {

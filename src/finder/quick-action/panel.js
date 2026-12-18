@@ -155,35 +155,17 @@ function makeBar(ns, rect, color) {
 }
 
 const PAINT_SECONDS = 0.01;
-
-const POLICY_ACCESSORY = 1;
-const POLICY_PROHIBITED = 2;
+// AppKit's event types fit in this exact integer. The bridge's unsigned
+// NSEventMaskAny value fails to round-trip through nextEventMatchingMask.
+const EVENT_MASK = Number.MAX_SAFE_INTEGER;
 
 function sharedApplication(ns) {
     return ns.NSApplication.sharedApplication;
 }
 
-function policyOf(ns) {
-    return Number(perform(sharedApplication(ns), "activationPolicy"));
-}
-
-function setPolicy(ns, policy) {
-    sharedApplication(ns).setActivationPolicy(policy);
-}
-
-function allowWindows(ns) {
-    const policy = policyOf(ns);
-
-    if (policy === POLICY_PROHIBITED) {
-        setPolicy(ns, POLICY_ACCESSORY);
-    }
-
-    return () => setPolicy(ns, policy);
-}
-
 function paint(ns, panel) {
     const app = sharedApplication(ns);
-    const event = app.nextEventMatchingMaskUntilDateInModeDequeue(ns.NSEventMaskAny, ns.NSDate.distantPast, ns.NSDefaultRunLoopMode, true);
+    const event = app.nextEventMatchingMaskUntilDateInModeDequeue(EVENT_MASK, ns.NSDate.distantPast, ns.NSDefaultRunLoopMode, true);
     if (event && !event.isNil()) { app.sendEvent(event); }
     perform(panel, "display");
     ns.NSRunLoop.currentRunLoop.runModeBeforeDate(
@@ -274,7 +256,7 @@ function build(ns, objc) {
     return view;
 }
 
-function panelSink(view, ns, now, restore) {
+function panelSink(view, ns, now) {
     let total = 0;
     let armedAt = now();
 
@@ -317,7 +299,6 @@ function panelSink(view, ns, now, restore) {
         close() {
             hide(view.panel);
             closeWindow(view.panel);
-            restore();
         }
     };
 }
@@ -328,7 +309,7 @@ function openPanel(bridge = appkitBridge(globalThis.ObjC, globalThis.$), now = D
     }
 
     const view = build(bridge.ns, bridge.objc);
-    return panelSink(view, bridge.ns, now, allowWindows(bridge.ns));
+    return panelSink(view, bridge.ns, now);
 }
 
-module.exports = { allowWindows, build, openPanel };
+module.exports = { build, openPanel };

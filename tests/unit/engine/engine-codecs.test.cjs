@@ -5,7 +5,7 @@ const { Buffer } = require("node:buffer");
 const { gunzipSync } = require("node:zlib");
 const { encodeHelperRequest, readHelperReply, windowsReply } = require("../../../src/engine/platform/helper-codec.js");
 const { windowsHelperArgs } = require("../../../src/engine/platform/windows-helper.js");
-const { MAC_PS, MAC_OSASCRIPT } = require("../../../src/engine/executables.js");
+const { MAC_PS, MAC_OSASCRIPT } = require("../../../src/core/system-executables.js");
 const { absoluteOr, linuxDownload } = require("../../../src/engine/platform/linux-paths.js");
 
 test("XDG directories use only absolute values and the documented home expansion", () => {

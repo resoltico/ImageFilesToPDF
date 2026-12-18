@@ -115,21 +115,24 @@ test("the artifact is what is checked, not the sources it came from", async () =
     // is what produces the file a Mac will run.
     const { checkLanguageTarget } = await loadTarget();
 
+    const artifact = (ui) => `const payload = { finderUI: ${JSON.stringify(ui)} };\n`;
     assert.equal(
-        await checkLanguageTarget(() => Promise.resolve("const a = 1;\n")),
+        await checkLanguageTarget(() => artifact("const a = 1;\n")),
         "ES2022, macOS 13.5+"
     );
     await assert.rejects(
-        () => checkLanguageTarget(() => Promise.resolve("Object.groupBy(a, b);\n")),
+        () => checkLanguageTarget(() => artifact("Object.groupBy(a, b);\n")),
         /JavaScriptCore target/u
     );
+    await assert.rejects(() => checkLanguageTarget(() => "const a = 1;"), /no embedded UI/u);
 });
 
 test("only executable Finder code is subject to the JavaScriptCore built-in target", async () => {
     const { checkLanguageTarget } = await loadTarget();
-    const engine = 'const embedded = { filename: "engine-test.cjs", source: "Promise.withResolvers();" };';
-    await assert.doesNotReject(() => checkLanguageTarget(() => engine));
-    await assert.rejects(() => checkLanguageTarget(() => `${engine}\nPromise.withResolvers();`), /JavaScriptCore target/u);
+    const ui = 'const embedded = { filename: "engine-test.cjs", source: "Promise.withResolvers();" };';
+    const artifact = `const payload = { finderUI: ${JSON.stringify(ui)} };`;
+    await assert.doesNotReject(() => checkLanguageTarget(() => artifact));
+    await assert.rejects(() => checkLanguageTarget(() => `${artifact}\nPromise.withResolvers();`), /JavaScriptCore target/u);
 });
 
 test("the built-in guard matches syntax and ignores comments and strings", async () => {

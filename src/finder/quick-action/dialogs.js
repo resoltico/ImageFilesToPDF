@@ -7,7 +7,7 @@ const { readColor } = require("./settings-model.js");
 const { chooseRequired, askUntil, promptInteger } = require("./prompts.js");
 
 /*
- * The interactive front end when the form cannot be shown: the same six
+ * The interactive front end when the form cannot be shown: the same seven
  * questions, one at a time. What the run reports afterwards is completion.js.
  *
  * It opens on the answers it is given, which are the last run's when there

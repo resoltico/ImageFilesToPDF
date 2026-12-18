@@ -10,7 +10,7 @@ const TOOL_ENTRIES = [
     "tools/release.mjs",
     "tests/integration/form-probe.js"
 ];
-const FINDER_ENTRY = "src/entry.js:run";
+const FINDER_ENTRIES = ["src/entry.js:run", "src/finder/ui-entry.js:run"];
 const keyOf = (file, symbol) => `${file}:${symbol}`;
 const nameOf = (node) => node.name ?? node.value;
 
@@ -69,7 +69,7 @@ function recordImports(file, nodes, sources, used) {
 }
 
 export function checkProductionExports(sources, consumers = new Map()) {
-    const used = new Set([FINDER_ENTRY]);
+    const used = new Set(FINDER_ENTRIES);
     const declarations = [];
     for (const [file, source] of [...sources, ...consumers]) {
         const nodes = [...syntaxNodes(parseScript(source, "latest", file.endsWith(".mjs") ? "module" : "script"))];

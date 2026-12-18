@@ -2,8 +2,8 @@
 const { previewContext } = require("../ports/preview-context.cjs");
 
 /*
- * The Finder controller's own decisions, with every port a stand-in: what a
- * Finder item becomes, when a run is reported, and how a missing tool is
+ * The Finder controller's own decisions, with every port a stand-in: when
+ * a run is reported, and how a missing tool is
  * offered for choosing until a run no longer needs one.
  */
 
@@ -15,7 +15,7 @@ const { UserCanceled, OperationError } = require("../../../src/core/errors.js");
 const MAIN = require.resolve("../../../src/finder/quick-action/main.js");
 const loaded = {};
 test.before(() => {
-    Object.assign(loaded, inspectModule(MAIN, ["runQuickAction", "rawItem", "finder", "progressObserver"]));
+    Object.assign(loaded, inspectModule(MAIN, ["runQuickAction", "finder", "progressObserver"]));
 });
 
 
@@ -23,14 +23,13 @@ const completeRun = () => ({ state: "complete", documents: [], rejected: [], iss
 const missingNode = () => ({ state: "setup-failed", documents: [], rejected: [],
     issues: [{ code: "runtime-unavailable", stage: "setup", params: {}, message: "Node is missing." }], diagnostics: [] });
 
-function ports(overrides = {}) {
+function ports(overrides = {}, diagnostics = []) {
     const events = [];
     const reports = [];
     return {
         events, reports,
         application: () => "app",
-        openProgress: () => ({ diagnostics: ["panel"], pause: () => events.push("pause"), close: () => events.push("close"), progress: () => undefined, stopped: () => false }),
-        collect: (app, input) => ({ inputItems: input }),
+        openProgress: () => ({ diagnostics, pause: () => events.push("pause"), close: () => events.push("close"), progress: () => undefined, stopped: () => false }),
         review: () => events.push("review"),
         settings: () => { events.push("settings"); return {}; },
         noImages: (app, rejected) => { events.push(["noImages", rejected]); return "no images"; },
@@ -39,14 +38,6 @@ function ports(overrides = {}) {
         ...overrides
     };
 }
-
-test("a Finder item is its URL when it has one, and its text otherwise", () => {
-    assert.equal(loaded.rawItem("/a.png"), "/a.png");
-    assert.equal(loaded.rawItem({ url: () => "/b.png" }), "/b.png");
-    assert.equal(loaded.rawItem({ url: "not callable", toString: () => "item" }), "item");
-    assert.equal(loaded.rawItem(null), "null");
-    assert.equal(loaded.rawItem({ url() { throw new Error("gone"); }, toString: () => "unreachable item" }), "unreachable item");
-});
 
 test("the production ports are the application, and the engine with the embedded bundle", () => {
     const saved = globalThis.Application;
@@ -76,11 +67,9 @@ test("a canceled or empty-handed run says nothing; a run with documents is repor
     const kept = ports({ runEngine: () => ({ ...completeRun(), state: "canceled", documents: [{}] }) });
     loaded.runQuickAction(["/a.png"], kept);
     assert.deepEqual(kept.events, ["close", ["result", "canceled"]]);
-    for (const overrides of [{ runEngine() { throw new UserCanceled(); } }, { collect() { throw new UserCanceled(); } }]) {
-        const canceled = ports(overrides);
-        assert.equal(loaded.runQuickAction(["/a.png"], canceled), undefined);
-        assert.deepEqual(canceled.events, ["close"]);
-    }
+    const canceled = ports({ runEngine() { throw new UserCanceled(); } });
+    assert.equal(loaded.runQuickAction(["/a.png"], canceled), undefined);
+    assert.deepEqual(canceled.events, ["close"]);
 });
 
 test("a failure is reported as a failed run, carrying what the engine had done", () => {
@@ -88,29 +77,22 @@ test("a failure is reported as a failed run, carrying what the engine had done",
     const failing = ports({ runEngine() { throw new OperationError("engine failed", { outcome }); } });
     loaded.runQuickAction(["/a.png"], failing);
     assert.deepEqual(failing.events, ["close", ["result", "incomplete"]]);
-    const collecting = ports({ collect() { throw new Error("no selection"); } });
-    loaded.runQuickAction([], collecting);
-    assert.deepEqual(collecting.events.at(-1), ["result", "setup-failed"]);
-    // JavaScript for Automation can throw values that are not errors.
-    for (const overrides of [
+    const odd = ports({
         // eslint-disable-next-line no-throw-literal -- A host bridge may throw null.
-        { runEngine() { throw null; } },
-        // eslint-disable-next-line no-throw-literal -- A host bridge may throw null.
-        { collect() { throw null; } }
-    ]) {
-        const odd = ports({ ...overrides, executableMemory: () => ({ recalled: {}, diagnostics: ["memory"], remember: () => undefined }) });
-        loaded.runQuickAction(["/a.png"], odd);
-        assert.equal(odd.reports[0].issues.length, 1);
-        // A run that threw is still a receipt of the run, carrying what was remembered.
-        assert.equal(odd.reports[0].diagnostics.includes("memory"), Object.hasOwn(overrides, "runEngine"));
-    }
+        runEngine() { throw null; },
+        executableMemory: () => ({ recalled: {}, diagnostics: ["memory"], remember: () => undefined })
+    });
+    loaded.runQuickAction(["/a.png"], odd);
+    assert.equal(odd.reports[0].issues.length, 1);
+    // A run that threw is still a receipt of the run, carrying what was remembered.
+    assert.ok(odd.reports[0].diagnostics.includes("memory"));
 });
 
 test("what the panel and the remembered tools recorded goes into the report", () => {
-    const plain = ports();
+    const plain = ports({}, ["panel"]);
     loaded.runQuickAction(["/a.png"], plain);
     assert.deepEqual(plain.reports[0].diagnostics, ["panel"]);
-    const remembering = ports({ executableMemory: () => ({ recalled: {}, diagnostics: ["memory"], remember: () => undefined }) });
+    const remembering = ports({ executableMemory: () => ({ recalled: {}, diagnostics: ["memory"], remember: () => undefined }) }, ["panel"]);
     loaded.runQuickAction(["/a.png"], remembering);
     assert.deepEqual(remembering.reports[0].diagnostics, ["memory", "panel"]);
 });
@@ -132,7 +114,7 @@ test("a run that throws for want of a tool still offers the choice", () => {
 test("no images is its own report, and a canceled result report stays silent", () => {
     const none = ports({ runEngine: () => ({ ...completeRun(), issues: [{ code: "no-images" }], rejected: ["r"] }) });
     assert.equal(loaded.runQuickAction([], none), "no images");
-    assert.deepEqual(none.events.at(-1), ["noImages", { state: "complete", documents: [], rejected: ["r"], issues: [{ code: "no-images" }], diagnostics: ["panel"] }]);
+    assert.deepEqual(none.events.at(-1), ["noImages", { state: "complete", documents: [], rejected: ["r"], issues: [{ code: "no-images" }], diagnostics: [] }]);
     assert.equal(loaded.runQuickAction([], ports({ result() { throw new UserCanceled(); } })), undefined);
 });
 
@@ -252,6 +234,26 @@ test("the Finder saves only an explicit acceptance and retains the previous subm
     });
     loaded.runQuickAction(["/input.png"], fixture);
     assert.deepEqual(persisted, [final]);
+});
+
+test("stopping reports a progress surface that failed to close", () => {
+    const progress = loaded.progressObserver(() => ({
+        close() { throw new Error("could not close"); }
+    }));
+    const fixture = ports({ openProgress: () => progress, runEngine: () => ({ ...completeRun(), state: "canceled" }) });
+    loaded.runQuickAction(["/input.png"], fixture);
+    assert.equal(fixture.reports[0]?.state, "canceled");
+    assert.deepEqual(fixture.reports[0].diagnostics.map(({ message }) => message), ["Error: could not close"]);
+});
+
+test("canceling before an engine result retains an independent progress failure", () => {
+    const progress = loaded.progressObserver(() => ({
+        close() { throw new Error("could not close"); }
+    }));
+    const fixture = ports({ openProgress: () => progress, conversionForm() { throw new UserCanceled(); } });
+    loaded.runQuickAction(["/input.png"], fixture);
+    assert.equal(fixture.reports[0]?.state, "canceled");
+    assert.deepEqual(fixture.reports[0].diagnostics.map(({ message }) => message), ["Error: could not close"]);
 });
 
 test("a canceled run with an independent transport issue reports the failure", () => {

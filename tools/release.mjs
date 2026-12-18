@@ -10,10 +10,15 @@ import { root } from "./repository.mjs";
 import { parseScript } from "./javascript.mjs";
 import { artifactName, manifestPath, nodeArtifactName } from "./artifact-files.mjs";
 import { guardedBundle } from "./node-boot.mjs";
+import { FINDER_UI_FIELD } from "./embedded-engine.mjs";
 
 const HASH_PREFIX_LENGTH = 12;
 const WIRE_PAIRING = "finder-wire/2";
 const ENGINE_DEFINE = "globalThis.iftpEmbeddedEngine";
+const UI_DEFINE = "globalThis.iftpEmbeddedFinderUI";
+const LAUNCHER_ENTRY = "src/entry.js";
+const UI_ENTRY = "src/finder/ui-entry.js";
+const SHARED_FRAME_SIZE = "src/finder-wire/frame-size.js";
 
 export { MINIMUM_MACOS } from "./finder-floor.mjs";
 import { MINIMUM_MACOS } from "./finder-floor.mjs";
@@ -39,6 +44,14 @@ export function digestOf(release) {
     return createHash("sha256").update(release).digest("hex");
 }
 
+function embeddedDefinition(name, value) {
+    return { [name]: JSON.stringify(value) };
+}
+
+function isFinderUI(file) {
+    return file === UI_ENTRY || file.startsWith("src/finder/quick-action/");
+}
+
 export async function renderArtifacts(base = root) {
     const files = await sourceFiles("src", base);
     const manifest = JSON.parse(await readFile(path.join(base, MANIFEST), "utf8"));
@@ -53,17 +66,20 @@ export async function renderArtifacts(base = root) {
         nodeBundle("src/serve/entry.js", base, minimumNode, definitions)
     ]);
     const engineBundle = { filename: `engine-${meta.version}-${createHash("sha256").update(engine.source).digest("hex").slice(0, HASH_PREFIX_LENGTH)}.cjs`, source: engine.source, identity };
-    const jxa = await scopedBundle("src/entry.js", base, { [ENGINE_DEFINE]: JSON.stringify(engineBundle) });
-    checkCompiledDependencies(jxa.edges, `<define:${ENGINE_DEFINE}>`);
+    const ui = await scopedBundle(UI_ENTRY, base, embeddedDefinition(ENGINE_DEFINE, engineBundle));
+    const jxa = await scopedBundle(LAUNCHER_ENTRY, base, embeddedDefinition(UI_DEFINE, { [FINDER_UI_FIELD]: ui.source }));
+    checkCompiledDependencies(jxa.edges, `<define:${UI_DEFINE}>`);
+    checkCompiledDependencies(ui.edges, `<define:${ENGINE_DEFINE}>`);
     checkCompiledDependencies([...node.edges, ...engine.edges]);
-    assertSourceDiscovery(files, [...jxa.inputs, ...node.inputs, ...engine.inputs]);
-    if (jxa.inputs.some((file) => !file.startsWith("src/core/") && !file.startsWith("src/finder/") && !file.startsWith("src/finder-wire/") &&
-        file !== "src/entry.js" && file !== MANIFEST && file !== `<define:${ENGINE_DEFINE}>`) ||
-        [...node.inputs, ...engine.inputs].some((file) => file.startsWith("src/finder/") || file === "src/entry.js") ||
+    assertSourceDiscovery(files, [...jxa.inputs, ...ui.inputs, ...node.inputs, ...engine.inputs]);
+    if (jxa.inputs.some((file) => isFinderUI(file) || (file.startsWith("src/finder-wire/") && file !== SHARED_FRAME_SIZE)) ||
+        ui.inputs.includes(LAUNCHER_ENTRY) ||
+        [...node.inputs, ...engine.inputs].some((file) => file.startsWith("src/finder/") || file === LAUNCHER_ENTRY) ||
         node.inputs.some((file) => file.startsWith("src/serve/")) || engine.inputs.includes("src/cli/entry.js")) {
         throw new Error("an artifact includes the other runtime's adapter");
     }
-    await Promise.all(jxa.inputs.filter((file) => file.startsWith("src/")).map(async (file) => {
+    const finderInputs = new Set([...jxa.inputs, ...ui.inputs].filter((file) => file.startsWith("src/")));
+    await Promise.all([...finderInputs].map(async (file) => {
         try {
             parseScript(await readFile(path.join(base, file), "utf8"), ECMASCRIPT_TARGET);
         } catch (error) {

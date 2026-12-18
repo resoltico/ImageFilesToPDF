@@ -7,7 +7,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
+const { snapshotSelection } = require("../../../src/finder/input.js");
 const { collectImageFiles } = require("../ports/fake-selection.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 
@@ -28,7 +28,7 @@ const PARAMETERS = { toString: () => "[object Object]" };
 
 async function quickAction(app, paths) {
     const selection = paths.map(selectedFile);
-    const { inputItems } = collectInvocation(app, [selection, PARAMETERS], false);
+    const inputItems = snapshotSelection([selection, PARAMETERS]);
 
     return (await collectImageFiles(app, inputItems)).images;
 }
@@ -43,7 +43,7 @@ test("a Quick Action reports the files it will not convert", async () => {
     // file the user asked for and must not be reported as one.
     const app = createFakeApp();
     const selection = ["/a/photo.jpg", "/a/anim.gif"].map(selectedFile);
-    const { inputItems } = collectInvocation(app, [selection, PARAMETERS], false);
+    const inputItems = snapshotSelection([selection, PARAMETERS]);
     const { images, rejected } = (await collectImageFiles(app, inputItems));
 
     assert.deepEqual(images.map((record) => record.originalName), ["photo.jpg"]);
@@ -52,8 +52,4 @@ test("a Quick Action reports the files it will not convert", async () => {
         !rejected.some((entry) => entry.name.includes("object Object")),
         "host metadata is not a rejection"
     );
-});
-
-test("interactive envelopes produce an explicitly interactive request", () => {
-    assert.deepEqual(collectInvocation(createFakeApp(), [["/a/photo.png"], {}]), { timestamp: "", inputItems: ["/a/photo.png"] });
 });

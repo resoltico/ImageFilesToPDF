@@ -49,7 +49,7 @@ function checkWhitespace(relativePath, content) {
  * directly rather than only through a file on disk.
  */
 /*
- * Fixed system executable paths belong in the engine's executable registry.
+ * Fixed system executable paths belong in the shared executable registry.
  * Node and conversion tools are discovered at run time.
  *
  * A rule about where code lives, checked where the code is written. The
@@ -58,7 +58,7 @@ function checkWhitespace(relativePath, content) {
  * is a byte-for-byte render of src/, so nothing can be true of one and not
  * the other.
  */
-const EXECUTABLES_MODULE = "src/engine/executables.js";
+const EXECUTABLES_MODULE = "src/core/system-executables.js";
 
 const ABSOLUTE_EXECUTABLE =
     /"(?<path>\/(?:s?bin|usr\/s?bin|usr\/local\/bin|opt\/(?:homebrew|local)\/bin)\/[\w.-]+)"/gu;

@@ -17,7 +17,7 @@ function importTarget(node) {
     return null;
 }
 
-// Native harnesses read and exercise the embedded engine in the shipped artifact.
+// Native harnesses read and exercise the embedded UI and engine in the shipped artifact.
 const NATIVE_BUILD_ENTRIES = new Set(["tools/embedded-engine.mjs"]);
 
 const REPOSITORY_TEST_INPUTS = new Set([
@@ -27,6 +27,7 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/coverage.mjs",
     "tools/coverage-evidence.mjs",
     "tools/dependency-rules.mjs",
+    "tools/embedded-engine.mjs",
     "tools/javascript.mjs",
     "tools/lint/boundaries.mjs",
     "tools/lint/composite-actions.mjs",
