@@ -18,10 +18,9 @@ const { verifyRaceRecovery } = require("./lib/exact-machine.cjs");
 const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-redesign-"));
 const workspace = path.join(temporary, "case");
-fs.mkdirSync(workspace);
 const home = path.join(temporary, "home");
 const configHome = path.join(home, ".config");
-for (const folder of [path.join(home, "Downloads"), configHome]) { fs.mkdirSync(folder, { recursive: true }); }
+for (const folder of [workspace, path.join(home, "Downloads"), configHome]) { fs.mkdirSync(folder, { recursive: true }); }
 fs.writeFileSync(path.join(configHome, "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
 const environment = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, "Local"),
     XDG_CONFIG_HOME: configHome, XDG_STATE_HOME: path.join(home, "state") };
