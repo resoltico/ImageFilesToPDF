@@ -41,7 +41,7 @@ fuzzing, distribution bytes, and compiled dependency boundaries.
 Local lint allows absent static tools unless `IFTP_REQUIRE_STATIC_TOOLS=1`.
 The shared PR and tag source gate requires both tools. The repository tests add forbidden imports to isolated
 copies and require the production builder to reject peer and application-to-backend dependencies.
-The source gate still rejects AppKit globals outside Finder and dynamic imports
+The source gate rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
 Native harnesses may import the declared artifact reader. The export gate checks the importing module and
@@ -139,8 +139,8 @@ run directory.
 The snapshot covers source, suites, shared fixtures, bundles, toolchain inputs,
 and producer workflows. The merge checks every producer, its suite results,
 and the shared snapshot before combining ranges and decision evidence.
-Earlier tests and raw captures from another invocation are refused even when
-the product source is identical.
+The merge requires test results and raw captures from the declared invocation,
+including when another invocation used identical source.
 
 For a diagnostic sample, run `source RUNNER` to create the source runner and
 its `RUNNER.subject.json`. Set `IFTP_COVERAGE_RUN` to the contents of that
@@ -186,8 +186,9 @@ of the recurring matrix. To recover from a macOS cancellation, rerun
 reuse retained Linux and Windows coverage from their original successful
 executions. The gate checks GitHub job history, archive IDs and digests, and
 the coverage report's source binding. Rerun the producer if its artifact is
-missing or expired. Other package and release qualification handoffs still
-require their declared attempts.
+missing or expired. Package and release candidate consumers download the
+producer's exact artifact ID. Mutation and Release native coverage require
+evidence from one workflow attempt.
 
 The [Mutation workflow](.github/workflows/mutation.yml) runs weekly on the
 default branch and can be dispatched for a candidate branch. Hosted release qualification also calls
@@ -213,15 +214,10 @@ gate. `native-cli / package` builds the npm test artifact.
 `native-coverage / package` retains its required context and skips all
 packaging. GitHub accepts a skipped job for a required check. The active
 [ruleset](https://github.com/resoltico/ImageFilesToPDF/rules) also requires
-CodeQL results. Dispatch the [release workflow](.github/workflows/release.yml)
-from `main` with the planned tag and expected commit SHA. The workflow passes
-one digest-bound candidate through the native artifact jobs, and collects the
-native coverage matrix from the same source. The coverage gate checks that
-the measured bundles match the candidate. A clean rebuild independently
-reproduces the committed bundles. Publication creates the tag and attests the
-qualified artifacts after the gates pass. To retry a failed publication, rerun
-the failed jobs: they reuse the qualified build by its artifact ID and accept
-a tag or release that already holds the same commit and bytes.
+CodeQL results. The release workflow independently reproduces the committed
+bundles and qualifies one digest-bound candidate. Native coverage is collected
+from the same source and checked against the candidate before publication.
+See [release instructions](CONTRIBUTING.md#documentation-and-releases).
 
 ## Native platform matrix
 

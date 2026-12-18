@@ -33,6 +33,10 @@ able to race ancestor replacement, same-account attackers, and filesystems
 without trustworthy identities and version facts are outside the trust boundary.
 Convert stable sources in directories you trust.
 
+Keep the native image decoders patched, including those bundled with libvips.
+See [codec requirements](HEADLESS.md#codec-requirements) for HEIF and AVIF
+decoder security updates.
+
 The engine resolves ancestor links once at admission, then verifies directory
 identities along the resolved path. The source leaf remains no-follow. A
 selected destination folder is an ancestor of the output. Advisory plans

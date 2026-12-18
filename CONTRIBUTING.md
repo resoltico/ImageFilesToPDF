@@ -240,29 +240,29 @@ First-party source, tests, tools and docs are covered by the canonical root
 its license and corresponding-source notice, and releases include the complete
 license.
 
-Release publication requires separate authorization. Move the release notes
-from `Unreleased` to the new dated changelog section and leave an empty
-`Unreleased` heading for subsequent work. From `main`, dispatch the
-[release workflow](.github/workflows/release.yml) with the planned `v<version>`
-tag and the exact merged commit SHA. The requested tag must match the version
-declarations and that dated section.
+Release publication requires separate authorization. Prepare one release
+commit with the version declarations, rebuilt distribution and dated changelog
+section. Leave an empty `Unreleased` heading for subsequent work. Use the exact
+commit on `main` when dispatching the [release workflow](.github/workflows/release.yml).
+Supply the matching `v<version>` tag and full commit SHA. The workflow qualifies
+the candidate before it creates the tag.
 
 Release qualification includes mutation, source quality, native artifact
 tests, and merged native coverage. The jobs qualify one prepared candidate and
-verify its digest at each handoff. Fix a failed qualification at the same
-planned version and dispatch the workflow for the corrected commit. After all
-checks pass, the workflow creates the immutable tag and publishes the qualified
-artifacts with build attestations. It binds the signer workflow, source commit,
-and tag to the same candidate. If publication fails, rerun the failed jobs to
-publish the same candidate under the same tag.
+verify its digest at each handoff. Keep the planned version when correcting a
+failed qualification and dispatch the workflow for the corrected commit on
+`main`. For a transient qualification failure on the same commit, rerun the
+entire workflow so all qualification evidence comes from one attempt.
+After qualification succeeds, the workflow attests the candidate,
+creates the immutable tag, and publishes its artifacts. If publication fails
+after qualification, rerun the failed publication jobs. They reuse the
+qualified candidate by artifact ID.
 
-When `NPM_TRUSTED_PUBLISHING` is `enabled`, the workflow stages that same tarball
-on npm with stage-only trusted publishing. A package maintainer reviews the
-stage and approves it with two-factor authentication. Verify that the GitHub
-release and the approved npm version are both public. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
-
-Verify the public tag's commit, npm's dist-tag, and the downloaded GitHub and
-npm tarballs separately. Their bytes must match the candidate.
+When `NPM_TRUSTED_PUBLISHING` is `enabled`, the workflow stages the same
+tarball on npm after the GitHub release is public. A package maintainer reviews
+and approves the staged version with two-factor authentication. Verify the
+public GitHub tag and npm dist-tag. Verify the downloaded tarball from each
+service against the candidate digest. [npm staged publishing](https://docs.npmjs.com/staged-publishing/)
 
 Set up the npm trusted publisher close to a release. npm expires a new connection
 if its first publish does not succeed within two days. If staging fails with

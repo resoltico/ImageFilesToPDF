@@ -1,6 +1,6 @@
 {
   "name": "image-files-to-pdf",
-  "version": "7.0.1",
+  "version": "8.0.0",
   "private": true,
   "description": "Image conversion to PDF through a Node CLI and macOS Finder Quick Action",
   "license": "AGPL-3.0-only",
@@ -43,8 +43,8 @@
   },
   "overrides": {
     "qs": "6.17.2",
-    "minimatch": "11.0.13",
-    "glob": "15.0.5"
+    "minimatch": "11.0.18",
+    "glob": "15.0.8"
   },
   "copyright": "2026 Ervins Strauhmanis",
   "packageManager": "npm@12.2.3"
