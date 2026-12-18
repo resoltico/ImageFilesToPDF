@@ -1,4 +1,6 @@
 "use strict";
+const { OperationError } = require("../../core/errors.js");
+const { message } = require("../../core/messages.js");
 
 /*
  * Whether AppKit can be reached at all.
@@ -14,6 +16,8 @@
  */
 
 const MODAL_UNAVAILABLE = -1001;
+const POLICY_ACCESSORY = 1;
+const POLICY_PROHIBITED = 2;
 
 function appkitBridge(objc, ns) {
     if (!objc || !ns) {
@@ -31,4 +35,14 @@ function appkitBridge(objc, ns) {
     }
 }
 
-module.exports = { appkitBridge, MODAL_UNAVAILABLE };
+function allowWindows(ns) {
+    const app = ns.NSApplication.sharedApplication;
+    const policy = Number(app.activationPolicy);
+    if (policy !== POLICY_PROHIBITED) { return () => undefined; }
+    if (!app.setActivationPolicy(POLICY_ACCESSORY)) {
+        throw new OperationError(message("finderWindowsUnavailable"));
+    }
+    return () => app.setActivationPolicy(policy);
+}
+
+module.exports = { appkitBridge, allowWindows, MODAL_UNAVAILABLE };

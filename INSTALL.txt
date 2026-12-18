@@ -1,4 +1,4 @@
-IMAGE FILES TO PDF 7.0.1 - INSTALLATION
+IMAGE FILES TO PDF 8.0.0 - INSTALLATION
 
 Source, releases and build attestation:
 
@@ -26,12 +26,9 @@ Homebrew supports macOS 15 and later on Apple Silicon.
 
     brew install node vips pdfcpu
 
-MacPorts provides pdfcpu. The current vips port is below the required version.
-Use the upstream build instructions below for libvips. Check "port info nodejs26"
-against the runtime requirement above. Use the upstream Node.js installer if
-the port is below the minimum or unavailable for your macOS version.
-
-    sudo port install pdfcpu
+MacPorts offers nodejs26, vips and pdfcpu. Use port info to check each version
+and platform against the requirements above. Use the upstream installer or
+build instructions below for any tool whose port cannot meet the requirements.
 
 Upstream downloads include the Node.js macOS installer, libvips sources and
 build instructions, and pdfcpu release binaries.
@@ -70,7 +67,7 @@ For the CLI, verify its tarball or CJS file in the same way, using that file
 as the attestation subject. In Windows PowerShell, compare the SHA-256
 hash with its SHA256SUMS entry:
 
-    Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.1.tgz
+    Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-8.0.0.tgz
 
 Install the CLI
 ===============
@@ -81,14 +78,14 @@ The upstream Node.js installer includes npm. If you use the MacPorts Node.js
 port, install npm separately. In the directory with the verified tarball,
 install the command with npm:
 
-    npm install -g ./image-files-to-pdf-7.0.1.tgz
+    npm install -g ./image-files-to-pdf-8.0.0.tgz
     image-files-to-pdf --version
 
 For HEIC, HEIF and AVIF, use libvips built with libheif 1.23.2 or later and
 the corresponding decoders.
 
-If 7.0.1 is available in the npm registry, you can also install it with
-"npm install -g image-files-to-pdf@7.0.1". Remove the command with
+If 8.0.0 is available in the npm registry, you can also install it with
+"npm install -g image-files-to-pdf@8.0.0". Remove the command with
 "npm uninstall -g image-files-to-pdf". On Windows, use PowerShell 7.4 or
 later to redirect native stdout as bytes. See HEADLESS.md for settings,
 machine request and result schemas, and examples.
@@ -109,15 +106,17 @@ Install the Quick Action
 7. If Finder omits it from Quick Actions, enable the shortcut under Finder
    extensions in System Settings.
 
-To install a newer build, replace the complete pasted script so the Finder
-client and embedded engine stay paired. Download checksums verify the artifact
-before you paste it.
+To install a newer build, replace the complete pasted script so the launcher,
+conversion interface, and engine stay paired. Download checksums verify the
+artifact before you paste it.
 
 Use it
 ======
 
-Select images or folders in Finder and run Image Files to PDF. Review any
-items that cannot be included, then choose the page settings and open the
+Select images or folders in Finder and run Image Files to PDF. Shortcuts
+finishes when the conversion interface starts. Continue in the Image Files
+to PDF windows. Use the CLI in workflows that wait for and consume the PDF.
+Review any items that cannot be included, then choose the page settings and open the
 Destination row. Choose Beside Sources for automatic placement or Save to…
 to pick an existing folder. When saving a combined PDF to a picked folder,
 enter the complete PDF filename in the form.

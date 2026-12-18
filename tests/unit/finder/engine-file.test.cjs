@@ -1,8 +1,10 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { Buffer } = require("node:buffer");
 const test = require("node:test");
-const { createFoundation, withFoundation } = require("../ports/fake-foundation.cjs");
+const { createFoundation, withFoundation, NIL } = require("../ports/fake-foundation.cjs");
+const { openFinderScript } = require("../../../src/finder/private-file.js");
 const { materializeEngine } = require("../../../src/finder/quick-action/engine-file.js");
 const { message } = require("../../../src/core/messages.js");
 
@@ -217,4 +219,81 @@ test("a failed unlink leaves directory cleanup unauthorized even if the entry va
         assert.equal(foundation.state.directories.has(FOLDER), true);
         assert.deepEqual(foundation.state.removed, []);
     });
+});
+
+const UI_FOLDER = `${ROOT}/iftp-ui-UUID-1`;
+const UI_FILE = `${UI_FOLDER}/finder.jxa`;
+
+function scriptDescriptor(foundation, prepare = () => undefined) {
+    const observation = { reads: [], seeks: [], closed: false };
+    const reader = {
+        isNil: () => false,
+        get closeFile() { observation.closed = true; return undefined; },
+        readDataOfLength(length) {
+            observation.reads.push(length);
+            return observation.payload;
+        },
+        seekToFileOffset(offset) { observation.seeks.push(offset); }
+    };
+    foundation.$.NSFileHandle = { fileHandleForReadingAtPath(path) {
+        assert.equal(path, UI_FILE);
+        prepare();
+        observation.payload = foundation.$.NSData.dataWithContentsOfFile(path);
+        return reader;
+    } };
+    return { reader, observation };
+}
+
+test("the verified Finder descriptor starts at byte zero and outlives its invocation paths", () => {
+    const foundation = createFoundation({ directories: [ROOT] });
+    const { reader, observation } = scriptDescriptor(foundation);
+    const source = "console.log('こんにちは');\n";
+    withFoundation(foundation, () => assert.equal(openFinderScript(source), reader));
+    assert.deepEqual(observation.reads, [Buffer.byteLength(source) + 1]);
+    assert.deepEqual(observation.seeks, [0]);
+    assert.equal(observation.closed, false);
+    assert.deepEqual(foundation.state.removed, [UI_FILE, UI_FOLDER]);
+    assert.deepEqual(observation.payload.bytes, Buffer.from(source));
+});
+
+test("refuse different bytes from the Finder descriptor and release its owned file", () => {
+    const foundation = createFoundation({ directories: [ROOT] });
+    const { observation } = scriptDescriptor(foundation, () => {
+        foundation.state.files.get(UI_FILE).content = "different script";
+    });
+    withFoundation(foundation, () => assert.throws(() => openFinderScript(BUNDLE.source), errorIs("finderScriptUnverified")));
+    assert.equal(observation.closed, true);
+    assert.deepEqual(foundation.state.removed, [UI_FILE, UI_FOLDER]);
+});
+
+test("refuse Finder descriptor handoff if staging cleanup fails", () => {
+    const foundation = createFoundation({ directories: [ROOT], unlinkFails: true });
+    const { observation } = scriptDescriptor(foundation);
+    withFoundation(foundation, () => assert.throws(() => openFinderScript(BUNDLE.source), errorIs("finderScriptCleanupFailed")));
+    assert.equal(observation.closed, true);
+    assert.deepEqual(foundation.state.removed, []);
+});
+
+test("preparing another Foundation fixture leaves the first fixture's writes isolated", () => {
+    const first = createFoundation({ directories: [ROOT] });
+    const second = createFoundation({ directories: [ROOT] });
+    withFoundation(first, () => {
+        const engine = materializeEngine(BUNDLE);
+        engine.verify();
+        assert.equal(first.state.files.get(FILE).content, BUNDLE.source);
+        assert.equal(second.state.files.has(FILE), false);
+        engine.close();
+    });
+    assert.deepEqual(first.state.writes, [FILE]);
+    assert.deepEqual(second.state.writes, []);
+});
+
+test("an unreadable Finder script fails verification and cleans its staging path", () => {
+    for (const result of [null, NIL]) {
+        const foundation = createFoundation({ directories: [ROOT] });
+        foundation.$.NSFileHandle = { fileHandleForReadingAtPath: () => result };
+        withFoundation(foundation, () => assert.throws(() => openFinderScript(BUNDLE.source), errorIs("finderScriptUnverified")));
+        assert.equal(foundation.state.files.size, 0);
+        assert.deepEqual([...foundation.state.directories.keys()], [ROOT]);
+    }
 });

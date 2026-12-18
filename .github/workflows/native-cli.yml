@@ -11,6 +11,9 @@ on:
       candidate-digest:
         type: string
         default: ""
+      candidate-artifact-id:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,6 +44,8 @@ jobs:
     if: ${{ !inputs.coverage && inputs.candidate-digest == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +58,7 @@ jobs:
       - run: npm run check-dist
       - run: mkdir npm-package && node tools/npm-package.mjs npm-package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: npm-package-attempt-${{ github.run_attempt }}
           path: npm-package/
@@ -82,7 +88,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest != ''
         with:
-          name: release-dist-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ inputs.candidate-artifact-id }}
           path: release
       - name: Verify the downloaded release candidate
         if: inputs.candidate-digest != ''
@@ -93,7 +99,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !inputs.coverage && inputs.candidate-digest == '' }}
         with:
-          name: npm-package-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
           path: npm-package
       # Native runs use a read-only checkout and explicit CLI entry point.
       - name: Verify the selected CLI on Linux
@@ -169,7 +175,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest != ''
         with:
-          name: release-dist-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ inputs.candidate-artifact-id }}
           path: release
       - name: Verify the downloaded release candidate
         if: inputs.candidate-digest != ''
@@ -227,7 +233,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: matrix.check == 'npm' && inputs.candidate-digest == ''
         with:
-          name: npm-package-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
           path: npm-package
       - name: Install and run the npm package
         if: matrix.check == 'npm'
@@ -282,7 +288,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest != ''
         with:
-          name: release-dist-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ inputs.candidate-artifact-id }}
           path: release
       - name: Verify the downloaded release candidate
         if: inputs.candidate-digest != ''
@@ -293,7 +299,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest == ''
         with:
-          name: npm-package-attempt-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
           path: npm-package
       - name: Install and run the npm package
         run: ./tests/integration/windows-npm.ps1 -Tarball (Get-Item "$env:PACKAGE_FOLDER/image-files-to-pdf-*.tgz").FullName

@@ -33,7 +33,7 @@ test("the workflow gate rejects both implicit and explicit dependency caches", a
     assert.match(await check(setupNode, disabled), /1 workflows/u);
 });
 
-test("hosted qualification artifacts use their current attempt and preserve previous evidence", () => {
+test("hosted qualification artifacts keep attempt-scoped uploads and bound downloads", () => {
     const workflows = fs.readdirSync(path.join(root, ".github/workflows")).filter((file) => file.endsWith(".yml"));
     const steps = workflows.flatMap((file) =>
         Object.values(read(`.github/workflows/${file}`).jobs).flatMap((job) => job.steps ?? []));
@@ -48,16 +48,58 @@ test("hosted qualification artifacts use their current attempt and preserve prev
         assert.equal(input.overwrite, undefined);
     }
     for (const { with: input } of downloads) {
-        // Publication takes the exact qualified build by its ID, so a retried publication reuses those bytes.
         if (input["artifact-ids"] === undefined) {
             assert.ok((input.name ?? input.pattern).endsWith(attemptSuffix), input.name ?? input.pattern);
         } else {
-            assert.match(input["artifact-ids"], /^\$\{\{ needs\.build\.outputs\.artifact-id \}\}$/u);
+            assert.match(input["artifact-ids"], /^\$\{\{ (?:needs\.(?:build|package)\.outputs\.artifact-id|inputs\.candidate-artifact-id) \}\}$/u);
         }
         for (const selector of ["github-token", "run-id", "repository"]) { assert.equal(input[selector], undefined, selector); }
     }
     const linux = read(".github/workflows/native-cli.yml").jobs.linux.steps;
     assert.ok(linux.some((step) => /docker build --no-cache -t iftp-native /u.test(step.run)));
+});
+
+function assertArtifactHandoffs(release, native) {
+    const sourceId = `\${{ needs.build.outputs.artifact-id }}`;
+    const jobId = `\${{ steps.upload.outputs.artifact-id }}`;
+    const download = (job, folder) => job.steps.filter((step) =>
+        step.uses?.startsWith("actions/download-artifact@") && step.with?.path === folder);
+    const assertDownload = (job, folder, artifactId) => {
+        const [step, ...duplicates] = download(job, folder);
+        assert.ok(step && !duplicates.length, "each consumer must select one artifact");
+        assert.deepEqual(step.with, { "artifact-ids": artifactId, path: folder }, "download must use the producer's artifact ID");
+    };
+    const assertProducer = (job, name) => {
+        assert.equal(job.outputs["artifact-id"], jobId);
+        assert.ok(job.steps.some((step) => step.id === "upload" &&
+            step.uses?.startsWith("actions/upload-artifact@") && step.with.name === name));
+    };
+    assertProducer(release.jobs.build, `release-dist${attemptSuffix}`);
+    assertProducer(native.jobs.package, `npm-package${attemptSuffix}`);
+    assert.equal(release.jobs["native-cli"].with["candidate-artifact-id"], sourceId);
+    assert.equal(native.on.workflow_call.inputs["candidate-artifact-id"].type, "string");
+    for (const name of ["qualify", "native-coverage-gate", "publish", "npm"]) {
+        assertDownload(release.jobs[name], "release", sourceId);
+    }
+    for (const name of ["linux", "windows", "windows-x64"]) {
+        const job = native.jobs[name];
+        assert.ok(job.needs.includes("package"), "each consumer depends on the package producer");
+        assertDownload(job, "release", `\${{ inputs.candidate-artifact-id }}`);
+        assertDownload(job, "npm-package", `\${{ needs.package.outputs.artifact-id }}`);
+    }
+}
+
+test("release and npm test consumers keep the producer's immutable ID on retry", () => {
+    const release = read(".github/workflows/release.yml");
+    const native = read(".github/workflows/native-cli.yml");
+    assertArtifactHandoffs(release, native);
+    const candidate = native.jobs.linux.steps.find((step) => step.with?.path === "release");
+    candidate.with = { name: `release-dist${attemptSuffix}`, path: "release" };
+    assert.throws(() => assertArtifactHandoffs(release, native), /download must use the producer's artifact ID/u);
+    candidate.with = { "artifact-ids": `\${{ inputs.candidate-artifact-id }}`, path: "release" };
+    const packageDownload = native.jobs["windows-x64"].steps.find((step) => step.with?.path === "npm-package");
+    packageDownload.with = { name: `npm-package${attemptSuffix}`, path: "npm-package" };
+    assert.throws(() => assertArtifactHandoffs(release, native), /download must use the producer's artifact ID/u);
 });
 
 test("attempt downloads are staged under canonical names only after all inputs qualify", (context) => {

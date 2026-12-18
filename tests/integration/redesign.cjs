@@ -10,6 +10,7 @@ const { Buffer } = require("node:buffer");
 const { setTimeout } = require("node:timers");
 const { once } = require("node:events");
 const Ajv = require("ajv/dist/2020");
+const { VERSION } = require("../../src/core/product.js");
 const { runChild, assertCompleted, failure } = require("./lib/cli-diagnostics.cjs");
 const { hiddenSelection, exactFilename } = require("./lib/selection-evidence.cjs");
 const { pngFixtures } = require("./lib/png-fixtures.cjs");
@@ -17,10 +18,9 @@ const { verifyRaceRecovery } = require("./lib/exact-machine.cjs");
 const artifact = path.resolve(process.argv[2] ?? process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-redesign-"));
 const workspace = path.join(temporary, "case");
-fs.mkdirSync(workspace);
 const home = path.join(temporary, "home");
 const configHome = path.join(home, ".config");
-for (const folder of [path.join(home, "Downloads"), configHome]) { fs.mkdirSync(folder, { recursive: true }); }
+for (const folder of [workspace, path.join(home, "Downloads"), configHome]) { fs.mkdirSync(folder, { recursive: true }); }
 fs.writeFileSync(path.join(configHome, "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
 const environment = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, "Local"),
     XDG_CONFIG_HOME: configHome, XDG_STATE_HOME: path.join(home, "state") };
@@ -64,7 +64,7 @@ function pageColor(pdf, page, point = "150 210") {
 
 function transport() {
     assert.match(call(["--help"], 0).stdout, /--output FILE\.pdf/u);
-    assert.equal(call(["--version"], 0).stdout, "Image Files to PDF 7.0.1\n");
+    assert.equal(call(["--version"], 0).stdout, `Image Files to PDF ${VERSION}\n`);
     const requestSchema = JSON.parse(call(["machine", "schema", "request"], 0).stdout);
     const resultSchema = JSON.parse(call(["machine", "schema", "result"], 0).stdout);
     const acceptRequest = ajv.compile(requestSchema);
@@ -77,7 +77,7 @@ function transport() {
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
         assert.equal(value.schemaVersion, 3);
         assert.equal(value.contract, "image-files-to-pdf/result/destination");
-        assert.equal(value.toolVersion, "7.0.1");
+        assert.equal(value.toolVersion, VERSION);
         return value;
     }
     const machine = (verb, input, status) => result(call(["machine", verb, "--request", "-"], status, { input }));

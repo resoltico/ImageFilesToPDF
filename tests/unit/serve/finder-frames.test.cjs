@@ -4,7 +4,7 @@ const test = require("node:test");
 const { VERSION, MINIMUM_NODE_VERSION } = require("../../../src/core/product.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { message } = require("../../../src/core/messages.js");
-const { FRAME_BYTES, fitsFrame } = require("../../../src/finder-wire/frames.js");
+const { FRAME_BYTES, fitsFrame } = require("../../../src/finder-wire/frame-size.js");
 const ports = {};
 test.before(() => {
     Object.assign(ports,

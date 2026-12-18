@@ -1,6 +1,6 @@
 "use strict";
 const { helperSession } = require("../line-helper.js");
-const { MAC_OSASCRIPT } = require("../executables.js");
+const { MAC_OSASCRIPT } = require("../../core/system-executables.js");
 
 const HELPER = `
 ObjC.import("Foundation");

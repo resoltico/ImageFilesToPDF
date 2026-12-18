@@ -14,17 +14,19 @@ leave the originals untouched.
 | Platform | macOS with Shortcuts | macOS, Linux, and Windows |
 | Input | Files and folders passed by Shortcuts, or the current Finder selection | File and folder paths or local file URLs |
 | Folder depth | Recursive | One level by default, with optional recursion |
+| Refused inputs | Review excluded items before continuing with admitted images | Refusals prevent publication by default. Allow partial conversion explicitly. |
 | Page order | Natural order by full path | Natural order by full path, or given order for explicit files |
 | Eligible JPEG metadata | Strip by default, with a Keep setting | `strip` by default, with `--image-metadata preserve` |
 | Destination | **Save to…** opens a folder picker. Combined mode also takes a PDF filename. **Beside Sources** uses automatic placement. | Exact filename, existing output directory, or automatic placement beside sources |
-| Review and reporting | Interactive preview and confirmation, with a completion summary | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
+| Review and reporting | Shortcuts returns at startup. The conversion window provides preview, confirmation, progress, and a final report. | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
 
 Both use the same conversion engine. See [the CLI guide](HEADLESS.md) for
 commands and machine results.
 
 ## Requirements
 
-- macOS 13.5 or later with Shortcuts and Node.js 26.15.0 or later.
+- Finder requires macOS 13.5 or later with Shortcuts. Finder and the CLI
+  require Node.js 26.15.0 or later.
 - libvips 8.19.0 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
@@ -44,11 +46,11 @@ is identified by path.
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
   `brew install node vips pdfcpu`. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
-- **MacPorts** provides pdfcpu with `sudo port install pdfcpu`. The current
-  `vips` port is below the required version, so use the upstream build instructions
-  below for libvips. Check `port info nodejs26` against the 26.15.0 minimum. Use
-  the upstream Node.js installer if the port is below the minimum or unavailable
-  for your macOS version. [MacPorts vips](https://ports.macports.org/port/vips/) · [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/)
+- **MacPorts** offers `nodejs26`, `vips` and `pdfcpu`. Check the port version
+  and supported macOS versions for each tool before installing. Check
+  `port info nodejs26` against the 26.15.0 minimum. Use the
+  upstream distribution or build instructions below for any tool whose port
+  cannot meet the requirements. [MacPorts Node.js](https://ports.macports.org/port/nodejs26/details/) · [MacPorts libvips](https://ports.macports.org/port/vips/) · [MacPorts pdfcpu](https://ports.macports.org/port/pdfcpu/)
 - **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.15.0),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu release binaries](https://github.com/pdfcpu/pdfcpu/releases).
@@ -95,7 +97,10 @@ installing and removing the action.
 ## Use it
 
 1. Select images or folders in Finder and run **Image Files to PDF**. If the
-   shortcut receives no files, it uses the current Finder selection.
+   shortcut receives no files, it uses the current Finder selection. Shortcuts
+   finishes when the conversion interface starts. Continue in the Image Files
+   to PDF windows. Use the CLI in workflows that must wait for the output and
+   consume the conversion result.
 2. If some selected items cannot be included, a review lists each one with its
    reason and folder. Choose **Continue** or **Cancel**.
 3. In the conversion form, choose the settings and open the **Destination** row.
@@ -255,16 +260,16 @@ the file-safety rules in full.
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
 Windows. Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
-then download and [verify the 7.0.1 tarball](#verify-a-download) from the
+then download and [verify the 8.0.0 tarball](#verify-a-download) from the
 [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases).
 In the download directory, run:
 
 ```sh
-npm install -g ./image-files-to-pdf-7.0.1.tgz
+npm install -g ./image-files-to-pdf-8.0.0.tgz
 ```
 
-If 7.0.1 is available in the npm registry, you can also use
-`npm install -g image-files-to-pdf@7.0.1`. Check the installed version with
+If 8.0.0 is available in the npm registry, you can also use
+`npm install -g image-files-to-pdf@8.0.0`. Check the installed version with
 `image-files-to-pdf --version` and remove the command with
 `npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
@@ -289,9 +294,9 @@ shasum --check --ignore-missing SHA256SUMS
 Paste the complete verified file into Shortcuts. The script's header and
 completion details state its version.
 
-For the CLI, use `Image-Files-to-PDF.cjs` or `image-files-to-pdf-7.0.1.tgz` as
+For the CLI, use `Image-Files-to-PDF.cjs` or `image-files-to-pdf-8.0.0.tgz` as
 the attestation subject. In Windows PowerShell, compare the result of
-`Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-7.0.1.tgz` with that
+`Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-8.0.0.tgz` with that
 file's entry in `SHA256SUMS`. See [HEADLESS.md](HEADLESS.md) for installing
 and running either artifact.
 

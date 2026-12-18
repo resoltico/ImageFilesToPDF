@@ -2,24 +2,13 @@
 
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
-const { utf8Length } = require("../core/utf8.js");
+const { fitsFrame } = require("./frame-size.js");
 
-const FRAME_BYTES = 1048576;
 const CHUNK_UNITS = 131072;
 const MESSAGE_UNITS = 33554432;
 const CHUNK_PREFIX = '{"chunk":';
-const MULTIBYTE = /[^\p{ASCII}]/gu;
 
 function frameError(id = "engineFrameTooLarge") { return new OperationError(message(id)); }
-
-function fitsFrame(line) {
-    // ASCII contributes one byte per unit. Count only the extra bytes.
-    let bytes = line.length;
-    for (const [character] of line.matchAll(MULTIBYTE)) {
-        bytes += utf8Length(character) - character.length;
-    }
-    return bytes <= FRAME_BYTES;
-}
 
 function chunkFrame(line, offset) {
     return `${JSON.stringify({ chunk: line.slice(offset, offset + CHUNK_UNITS), more: offset + CHUNK_UNITS < line.length })}\n`;
@@ -71,4 +60,4 @@ function engineFrameReader() {
     };
 }
 
-module.exports = { FRAME_BYTES, fitsFrame, frameError, engineFrames, engineFrameReader };
+module.exports = { frameError, engineFrames, engineFrameReader };

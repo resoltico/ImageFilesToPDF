@@ -2,19 +2,27 @@
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-18
+
 ### Action required
 
 - Install Node.js 26.15.0 or later before using the CLI or Finder action. [Installation](README.md#installing-the-tools)
+- Run any steps that use the PDF after conversion finishes. The Shortcuts action now returns when the conversion interface starts.
 
 ### Fixed
 
+- Finder’s forms and final report run in a separate system process to keep them responsive.
+- Stop in the Finder progress panel accepts mouse clicks during conversion.
+- Finder reports diagnostic failures even when a run is stopped or finds no usable images.
 - On Windows, allow the platform helper time to exit after a completed conversion before reporting a shutdown failure.
 
 ### Contributors
 
 - Use the Node.js 26.15.0 toolchain and restore the refreshed development dependencies with `npm ci --ignore-scripts`.
+- Upgrade the locked development dependencies to pick up the minimatch fix for [GHSA-x3pc-7mcg-p4r2](https://github.com/isaacs/minimatch/security/advisories/GHSA-x3pc-7mcg-p4r2).
 - Local and hosted mutation gates reject wall-clock and unclassified timeouts. [QA](QA.md#automated-gates)
 - Hosted Quality uses one macOS runner for integration and coverage. Targeted retries reuse verified native coverage from other jobs in the same run. [QA](QA.md#automated-gates)
+- Native artifact retries use the package or release candidate from the original upload.
 
 ## [7.0.1] - 2026-12-08
 

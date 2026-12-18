@@ -33,6 +33,10 @@ able to race ancestor replacement, same-account attackers, and filesystems
 without trustworthy identities and version facts are outside the trust boundary.
 Convert stable sources in directories you trust.
 
+Keep the native image decoders patched, including those bundled with libvips.
+See [codec requirements](HEADLESS.md#codec-requirements) for HEIF and AVIF
+decoder security updates.
+
 The engine resolves ancestor links once at admission, then verifies directory
 identities along the resolved path. The source leaf remains no-follow. A
 selected destination folder is an ancestor of the output. Advisory plans
@@ -191,7 +195,13 @@ bytes, verifies checksums and build attestations before publication, and checks
 that the tag still names the commit being released. Attestations cover both bundles,
 the npm tarball, the checksum manifest, installation instructions, and license.
 
-Finder verifies the discovered or chosen Node runtime and the embedded engine's
+The Shortcuts launcher verifies the interface and its serialized selection
+through a private file descriptor. It unlinks the staged file and its directory
+before handing the descriptor to the system `/usr/bin/osascript` as stdin.
+Selected paths are serialized as data and do not enter a shell or the process
+arguments. Shortcuts waits for a bounded startup acknowledgment.
+
+The Finder interface verifies the discovered or chosen Node runtime and the embedded engine's
 bytes and file identity in an invocation-owned temporary directory. The client
 requires the build's private pairing identity and rechecks file identity before
 sending the selection. It releases its owned file after confirmed child shutdown.

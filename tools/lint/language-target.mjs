@@ -1,5 +1,6 @@
 import { parseScript, syntaxNodes } from "../javascript.mjs";
 import { ECMASCRIPT_TARGET, MINIMUM_MACOS, renderRelease } from "../release.mjs";
+import { embeddedFinderUIIn } from "../embedded-engine.mjs";
 
 /*
  * The released artifact runs in JavaScriptCore under osascript, whose feature
@@ -84,5 +85,9 @@ export function checkFeatures(release) {
 }
 
 export async function checkLanguageTarget(render = renderRelease) {
-    return checkFeatures(await render());
+    const release = await render();
+    checkFeatures(release);
+    const ui = embeddedFinderUIIn(release, ECMASCRIPT_TARGET);
+    if (ui === null) { throw new Error("The Finder artifact has no embedded UI."); }
+    return checkFeatures(ui.source);
 }

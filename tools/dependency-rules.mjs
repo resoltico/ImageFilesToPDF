@@ -32,6 +32,8 @@ export function allowsHostGlobals(file) {
 }
 
 function finderInterface(file) {
+    if (file === "src/finder/ui-entry.js") { return "quick-action"; }
+    if (file === "src/finder/launch.js") { return "launcher"; }
     return /^src\/finder\/(?<name>quick-action)\//u.exec(file)?.groups.name;
 }
 

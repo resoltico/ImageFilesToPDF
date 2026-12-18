@@ -1,20 +1,10 @@
 "use strict";
 const { inspectModule } = require("../ports/inspect-module.cjs");
 
-/*
- * What is done to the panel once it exists, and what has to be true of the
- * process before it can exist at all.
- *
- * The activation policy is the reason this round is not simply "add a
- * window". A prohibited application cannot order one front; it can still run
- * a modal session, which is why the settings form displays inside Shortcuts
- * and why the form's success said nothing about a panel.
- */
-
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { allowWindows } = require("../../../src/finder/quick-action/panel.js");
-const { PAINT_SECONDS, POLICY_ACCESSORY, POLICY_PROHIBITED, policyOf, setPolicy, paint, show, hide, closeWindow, setFrame, setHidden } = inspectModule(require.resolve("../../../src/finder/quick-action/panel.js"), ["PAINT_SECONDS", "POLICY_ACCESSORY", "POLICY_PROHIBITED", "policyOf", "setPolicy", "paint", "show", "hide", "closeWindow", "setFrame", "setHidden"]);
+const { PAINT_SECONDS, paint, show, hide, closeWindow, setFrame, setHidden } = inspectModule(require.resolve("../../../src/finder/quick-action/panel.js"),
+    ["PAINT_SECONDS", "paint", "show", "hide", "closeWindow", "setFrame", "setHidden"]);
 const { TRACK_RECT } = inspectModule(require.resolve("../../../src/finder/quick-action/panel.js"), ["TRACK_RECT"]);
 const { createFakeObjC } = require("../ports/fake-objc.cjs");
 
@@ -26,44 +16,6 @@ function panelOf(ns) {
         false
     );
 }
-
-test("a prohibited process is raised only as far as accessory", () => {
-    // Accessory shows no Dock icon and no menu bar. Regular is the one that
-    // would put an icon up in the middle of somebody's work, and nothing
-    // here can reach it.
-    const { ns, state } = createFakeObjC({ policy: POLICY_PROHIBITED });
-
-    allowWindows(ns);
-
-    assert.deepEqual(state.policies, [POLICY_ACCESSORY]);
-});
-
-test("a process that can already show a window is left alone", () => {
-    const { ns, state } = createFakeObjC({ policy: POLICY_ACCESSORY });
-
-    allowWindows(ns);
-
-    assert.deepEqual(state.policies, [], "nothing was changed");
-});
-
-test("the policy is put back the way it was found", () => {
-    for (const policy of [POLICY_PROHIBITED, POLICY_ACCESSORY]) {
-        const { ns, state } = createFakeObjC({ policy });
-
-        allowWindows(ns)();
-
-        assert.equal(state.policies.at(-1), policy, `restored to ${policy}`);
-        assert.equal(policyOf(ns), policy);
-    }
-});
-
-test("the policy is read and written through the shared application", () => {
-    const { ns, state } = createFakeObjC({ policy: POLICY_PROHIBITED });
-
-    assert.equal(policyOf(ns), POLICY_PROHIBITED);
-    setPolicy(ns, POLICY_ACCESSORY);
-    assert.deepEqual(state.policies, [POLICY_ACCESSORY]);
-});
 
 test("the panel is ordered front without being activated", () => {
     // orderFrontRegardless, never activateIgnoringOtherApps: this process is

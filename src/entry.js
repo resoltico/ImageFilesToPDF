@@ -1,7 +1,7 @@
 "use strict";
-const { runQuickAction } = require("./finder/quick-action/main.js");
+const { launchFinder } = require("./finder/launch.js");
 
 // eslint-disable-next-line no-unused-vars -- The public Shortcuts bridge supplies both arguments.
-function run(input, parameters) { return runQuickAction(input); }
+function run(input, parameters) { launchFinder(input); }
 
 module.exports = { run };

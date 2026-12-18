@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const test = require("node:test");
-const { FRAME_BYTES, fitsFrame, engineFrameReader, engineFrames } = require("../../../src/finder-wire/frames.js");
+const { FRAME_BYTES, fitsFrame } = require("../../../src/finder-wire/frame-size.js");
+const { engineFrameReader, engineFrames } = require("../../../src/finder-wire/frames.js");
 
 const MESSAGE_UNITS = 32 * 1024 * 1024;
 const CHUNK_UNITS = 128 * 1024;

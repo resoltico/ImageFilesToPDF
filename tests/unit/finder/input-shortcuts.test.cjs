@@ -12,7 +12,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
+const { snapshotSelection } = require("../../../src/finder/input.js");
 const { collectImageFiles } = require("../ports/fake-selection.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 
@@ -33,7 +33,7 @@ const PARAMETERS = { toString: () => "[object Object]" };
 
 async function quickAction(app, paths) {
     const selection = paths.map(selectedFile);
-    const { inputItems } = collectInvocation(app, [selection, PARAMETERS]);
+    const inputItems = snapshotSelection([selection, PARAMETERS]);
 
     return (await collectImageFiles(app, inputItems)).images;
 }
@@ -110,7 +110,7 @@ test("an invocation without files falls back to Finder's selection", async () =>
     globalThis.Application = () => ({ selection: () => [selectedFile("/finder/chosen.png")] });
     try {
         for (const input of [[[], PARAMETERS], {}, [[], { source: "Finder", ignoresInput: false, "temporary items path": "/tmp/shortcuts-items" }]]) {
-            const { inputItems } = collectInvocation(app, input);
+            const inputItems = snapshotSelection(input);
             assert.deepEqual(inputItems.map(String), ["/finder/chosen.png"], "the record is dropped before Finder fallback");
             assert.deepEqual((await collectImageFiles(app, inputItems)).images.map((record) => record.path), ["/finder/chosen.png"]);
         }
@@ -119,6 +119,16 @@ test("an invocation without files falls back to Finder's selection", async () =>
     }
 });
 
+test("the snapshot resolves Finder references to URLs and preserves unreadable item text", () => {
+    const reachable = { url: () => "file:///a/hello%20world.png", toString: () => "Finder reference" };
+    const disappeared = { url() { throw new Error("gone"); }, toString: () => "unreachable item" };
+    const inputs = [[reachable, disappeared], PARAMETERS];
+    const snapshot = snapshotSelection(inputs);
+    inputs[0].splice(0);
+
+    assert.deepEqual(snapshot, ["file:///a/hello%20world.png", "unreachable item"]);
+});
+
 test("a path that only reads like a record is still an item, and so is nothing at all", () => {
-    assert.deepEqual(collectInvocation(null, ["[object Object]", null]).inputItems, ["[object Object]", null]);
+    assert.deepEqual(snapshotSelection(["[object Object]", null]), ["[object Object]", "null"]);
 });

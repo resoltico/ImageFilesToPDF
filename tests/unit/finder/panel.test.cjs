@@ -26,10 +26,9 @@ function opened(options = {}) {
     const { ns, objc, state } = createFakeObjC(options);
     const view = build(ns, objc);
     const now = { at: 0 };
-    const restored = [];
-    const sink = panelSink(view, ns, () => now.at, () => restored.push("restored"));
+    const sink = panelSink(view, ns, () => now.at);
 
-    return { ns, state, view, now, restored, sink };
+    return { ns, state, view, now, sink };
 }
 
 function shown(view) {
@@ -153,13 +152,13 @@ test("pausing starts the delay again", () => {
     assert.equal(shown(view), 2);
 });
 
-test("closing takes the window away, closes it, and puts the process back", () => {
-    const { view, restored, sink } = opened();
+test("closing hides and closes the progress window", () => {
+    const { view, state, sink } = opened();
 
     sink.close();
 
     assert.deepEqual(view.panel.done, ["center", "orderOut:null", "close"]);
-    assert.deepEqual(restored, ["restored"]);
+    assert.deepEqual(state.policies, []);
 });
 
 test("Stop is a momentary action with retained feedback and a cooperative stop latch", () => {

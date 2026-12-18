@@ -7,7 +7,7 @@ const { once } = require("node:events");
 const path = require("node:path");
 const { Writable } = require("node:stream");
 const test = require("node:test");
-const { FRAME_BYTES } = require("../../../src/finder-wire/frames.js");
+const { FRAME_BYTES } = require("../../../src/finder-wire/frame-size.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 const { lineWriter } = require("../../../src/serve/stdio.js");
 

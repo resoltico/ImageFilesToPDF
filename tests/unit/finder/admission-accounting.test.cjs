@@ -12,15 +12,14 @@ const test = require("node:test");
 const { collectImageFiles } = require("../ports/fake-selection.cjs");
 const { createFakeApp } = require("../ports/fake-app.cjs");
 const { treeOf } = require("../ports/fake-tree.cjs");
-const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
+const { snapshotSelection } = require("../../../src/finder/input.js");
 
 function engineInputs(items) {
     const { runQuickAction } = require("../../../src/finder/quick-action/main.js");
     let received = null;
-    runQuickAction(items, {
+    runQuickAction(snapshotSelection(items), {
         application: createFakeApp,
         openProgress: () => ({ diagnostics: [], close: () => undefined }),
-        collect: collectInvocation,
         runEngine(inputs) {
             received = inputs;
             return { state: "complete", issues: [], diagnostics: [] };

@@ -13,11 +13,10 @@ also requires Node.js 26.15.0 or later.
 
 Unit tests establish portable rules, application sequencing and adapter calls.
 Native suites establish behavior for the actual generated artifact and host used.
-Offscreen form captures do not prove keyboard interaction, real Shortcuts helper
-permissions, live fallback on a host lacking form capability, or the macOS 13.5
-floor. Those require live acceptance; do not infer them from CLI success. The
-interactive action uses its own progress panel with a native Stop button; do not
-rely on JXA `Progress` being visible or stoppable in the Shortcuts helper.
+Offscreen form captures cover geometry and rendering. Live acceptance covers
+physical keyboard and pointer interaction, Shortcuts permissions, fallback on a
+host lacking form capability, and the macOS 13.5 floor. The interactive action
+uses an AppKit progress panel with a native Stop button.
 
 ## Automated gates
 
@@ -42,7 +41,7 @@ fuzzing, distribution bytes, and compiled dependency boundaries.
 Local lint allows absent static tools unless `IFTP_REQUIRE_STATIC_TOOLS=1`.
 The shared PR and tag source gate requires both tools. The repository tests add forbidden imports to isolated
 copies and require the production builder to reject peer and application-to-backend dependencies.
-The source gate still rejects AppKit globals outside Finder and dynamic imports
+The source gate rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
 Native harnesses may import the declared artifact reader. The export gate checks the importing module and
@@ -140,8 +139,8 @@ run directory.
 The snapshot covers source, suites, shared fixtures, bundles, toolchain inputs,
 and producer workflows. The merge checks every producer, its suite results,
 and the shared snapshot before combining ranges and decision evidence.
-Earlier tests and raw captures from another invocation are refused even when
-the product source is identical.
+The merge requires test results and raw captures from the declared invocation,
+including when another invocation used identical source.
 
 For a diagnostic sample, run `source RUNNER` to create the source runner and
 its `RUNNER.subject.json`. Set `IFTP_COVERAGE_RUN` to the contents of that
@@ -187,8 +186,9 @@ of the recurring matrix. To recover from a macOS cancellation, rerun
 reuse retained Linux and Windows coverage from their original successful
 executions. The gate checks GitHub job history, archive IDs and digests, and
 the coverage report's source binding. Rerun the producer if its artifact is
-missing or expired. Other package and release qualification handoffs still
-require their declared attempts.
+missing or expired. Package and release candidate consumers download the
+producer's exact artifact ID. Mutation and Release native coverage require
+evidence from one workflow attempt.
 
 The [Mutation workflow](.github/workflows/mutation.yml) runs weekly on the
 default branch and can be dispatched for a candidate branch. Hosted release qualification also calls
@@ -214,15 +214,10 @@ gate. `native-cli / package` builds the npm test artifact.
 `native-coverage / package` retains its required context and skips all
 packaging. GitHub accepts a skipped job for a required check. The active
 [ruleset](https://github.com/resoltico/ImageFilesToPDF/rules) also requires
-CodeQL results. Dispatch the [release workflow](.github/workflows/release.yml)
-from `main` with the planned tag and expected commit SHA. The workflow passes
-one digest-bound candidate through the native artifact jobs, and collects the
-native coverage matrix from the same source. The coverage gate checks that
-the measured bundles match the candidate. A clean rebuild independently
-reproduces the committed bundles. Publication creates the tag and attests the
-qualified artifacts after the gates pass. To retry a failed publication, rerun
-the failed jobs: they reuse the qualified build by its artifact ID and accept
-a tag or release that already holds the same commit and bytes.
+CodeQL results. The release workflow independently reproduces the committed
+bundles and qualifies one digest-bound candidate. Native coverage is collected
+from the same source and checked against the candidate before publication.
+See [release instructions](CONTRIBUTING.md#documentation-and-releases).
 
 ## Native platform matrix
 
@@ -289,6 +284,7 @@ relative to `tests/integration/`.
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
 | `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, invocation file ownership, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
+| `finder-launch.cjs` | Installed-script launcher with a controlled worker, selection handoff, startup acknowledgment, and private descriptor cleanup |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
 | `redesign.cjs` | Synthetic exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
@@ -565,12 +561,9 @@ is reported at its destination and that unsaved work is recovered to Downloads.
 Verify saved and recovered paths and page counts on disk. Check the original metadata in any
 embedded source independently of the reported count.
 
-Use a signed scratch applet to exercise the delivered Finder bundle. Record the
-selection review, preference handling, invalid-field and destination controls,
-preview, completion actions and Stop. Back up and restore applet preferences
-if the probe uses the product preference domain. Track the installed
-[Finder Quick Action acceptance](#installed-finder-quick-action-acceptance)
-separately, along with any keyboard-only or VoiceOver checks still due.
+Use the delivered Finder bundle for the
+[installed Quick Action acceptance](#installed-finder-quick-action-acceptance).
+Record any keyboard-only or VoiceOver checks still due.
 
 ## Installed Finder Quick Action acceptance
 
@@ -578,13 +571,15 @@ Run this manual acceptance before publishing a release that changes the Finder
 workflow, installation, permissions, or supported macOS floor.
 Run on the affected operating-system versions and installation routes. This
 check exercises invocation from Finder through an installed Shortcuts Quick Action.
-Hosted macOS CI verifies the client, paired engine and native form probes.
+Hosted macOS CI verifies the launcher, UI process handoff, paired engine, and
+native form probes.
 
 Use an isolated macOS login. Install a disposable Quick Action using the
 [Finder setup instructions](README.md#install-in-shortcuts) and the complete
 candidate JXA. Keep Shortcuts iCloud sync disabled in that login.
 Use synthetic inputs and keep personal shortcuts and settings out of the
-test.
+test. Back up and restore preferences if a local probe uses the product
+preference domain.
 
 In both modes, select **Save to…** and choose an existing folder. Verify the
 folder's full absolute path in the form, including its parent directories.
@@ -618,6 +613,8 @@ exclude explicit paths.
 The panel applies each accepted change to visible progress regardless of pipe
 read boundaries. A brief phase can fall between screen refreshes. For live phase
 verification, use an isolated test fixture that keeps each phase observable.
+The native form probe posts an AppKit event to check delivery through the
+progress panel’s run loop. Physical Stop remains part of installed acceptance.
 
 Check Finder selection and running without files, the
 selection review, all seven settings, keyboard navigation, Maximum resolution `1018`,
@@ -633,12 +630,12 @@ to Shortcuts.
 
 During a deliberately slow run, measure from a physical click on **Stop**
 to the first visible frame showing the disabled **Stopping…** button in the
-installed ShortcutsMacHelper workflow. The interval must be at most 250
-milliseconds. Confirm the engine starts its macOS
-osascript helper inside ShortcutsMacHelper, and check that the run's Node and
-osascript processes have exited after completion and after Stop.
+installed Finder workflow. The interval must be at most 250 milliseconds.
+Confirm Shortcuts finishes while the UI process remains active, the UI process
+starts Node, and Node starts its macOS platform helper. Check that the run's
+three processes have exited after completion and after Stop.
 
-Force an unwritable destination inside the Shortcuts helper and verify the
+Force an unwritable destination in the installed Finder action and verify the
 reported PDF in the system Downloads folder or durable workspace. Test the
 form fallback where native form capability is unavailable. Remove disposable test Shortcuts, or
 retain a clearly named harness with its inputs for repeatable retesting. Record

@@ -2,17 +2,17 @@
 
 Install Node.js 26.15.0 or later, libvips 8.19.0 or later (`vips` and
 `vipsheader`), and stable pdfcpu 0.16.4 or later as described below. Download
-`image-files-to-pdf-7.0.1.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
+`image-files-to-pdf-8.0.0.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
 and [verify it](README.md#verify-a-download). The upstream Node.js installer
 includes npm. Install the verified tarball from the download directory:
 
 ```sh
-npm install -g ./image-files-to-pdf-7.0.1.tgz
+npm install -g ./image-files-to-pdf-8.0.0.tgz
 image-files-to-pdf --version
 ```
 
-If 7.0.1 is available in the npm registry, you can also install it with
-`npm install -g image-files-to-pdf@7.0.1`. Remove the command with
+If 8.0.0 is available in the npm registry, you can also install it with
+`npm install -g image-files-to-pdf@8.0.0`. Remove the command with
 `npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
@@ -29,9 +29,9 @@ systems, architectures, and filesystems.
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
   `brew install node vips pdfcpu`.
-- **MacPorts** provides pdfcpu. See [macOS setup](README.md#macos) for choosing
-  a Node.js installation and building libvips. If you use the MacPorts Node.js
-  port, install npm separately. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/details/)
+- **MacPorts** offers Node.js, libvips and pdfcpu. See [macOS setup](README.md#macos)
+  for checking tool requirements and choosing an installation route. If you
+  use the MacPorts Node.js port, install npm separately. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/details/)
 - **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.15.0),
   [libvips source and build instructions](https://www.libvips.org/install.html),
   and [pdfcpu binaries](https://github.com/pdfcpu/pdfcpu/releases).
@@ -64,7 +64,12 @@ console, Ctrl+C stops conversion through the `.cmd` launcher and returns exit 1.
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. libvips marks the loader untrusted when built
 against older libheif versions, and the engine blocks untrusted loaders. The
-Windows **all** build may lack an HEVC decoder for HEIC. [libvips loader change](https://github.com/libvips/libvips/releases/tag/v8.18.6)
+Windows **all** build may lack an HEVC decoder for HEIC.
+
+For HEIF and AVIF files from untrusted sources, use decoder packages with the
+security fixes in upstream libheif 1.23.7 or equivalent vendor fixes. Check
+the libheif included with a bundled libvips distribution as well as any
+separately installed decoder packages. [libheif security release](https://github.com/strukturag/libheif/releases/tag/v1.23.7) · [Debian security advisory](https://lists.debian.org/debian-security-announce/2026/msg00629.html)
 
 See [the platform matrix](QA.md#native-platform-matrix) for tested combinations.
 For Finder, follow [the shortcut installation instructions](INSTALL.txt).

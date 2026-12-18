@@ -133,6 +133,7 @@ function createFakeObjC(settings = {}) {
         setActivationPolicy(policy) {
             state.policies.push(policy);
             state.policy = policy;
+            return true;
         }
     };
 

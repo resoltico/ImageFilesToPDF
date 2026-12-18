@@ -12,7 +12,8 @@ test("production sources keep native globals and dynamic loads within their decl
 
 for (const [file, required, edge] of [
     ["src/cli/entry.js", "../serve/serve.js", "src/serve/serve.js"],
-    ["src/application/workflow.js", "../backend/conversion.js", "src/backend/conversion.js"]
+    ["src/application/workflow.js", "../backend/conversion.js", "src/backend/conversion.js"],
+    ["src/finder/launch.js", "./quick-action/main.js", "src/finder/quick-action/main.js"]
 ]) {
     test(`the production artifact builder discovers and rejects ${file} importing ${edge}`, async () => {
         const { renderArtifacts } = await import("../../../tools/release.mjs");
@@ -23,8 +24,9 @@ for (const [file, required, edge] of [
                 cp(join(root, entry), join(folder, entry), { recursive: true })));
             await renderArtifacts(folder);
             await appendFile(join(folder, file), `\nrequire("${required}");\n`);
+            const refusal = file === "src/finder/launch.js" ? "forbidden Finder interface dependency" : "forbidden dependency";
             await assert.rejects(() => renderArtifacts(folder),
-                (error) => error.message === `${file}: forbidden dependency ${edge}`);
+                (error) => error.message === `${file}: ${refusal} ${edge}`);
         } finally { await rm(folder, { recursive: true, force: true }); }
     });
 }
@@ -40,7 +42,7 @@ test("late built-ins are checked only in code reachable in the Finder artifact",
         const render = async () => (await renderArtifacts(folder))[artifactName];
         await appendFile(join(folder, "src/application/workflow.js"), '\nPromise["withResolvers"]();\n');
         await checkLanguageTarget(render);
-        await appendFile(join(folder, "src/entry.js"), '\nPromise["withResolvers"]();\n');
+        await appendFile(join(folder, "src/finder/ui-entry.js"), '\nPromise["withResolvers"]();\n');
         await assert.rejects(() => checkLanguageTarget(render), /Promise\.withResolvers\( requires Safari/u);
     } finally { await rm(folder, { recursive: true, force: true }); }
 });

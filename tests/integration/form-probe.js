@@ -4,8 +4,8 @@ const { formSpec, defaultAnswers } = require("../../src/finder/quick-action/sett
 const { readAnswers } = require("../../src/finder/quick-action/settings-model.js");
 const { buildForm } = require("../../src/finder/quick-action/appkit.js");
 const { WIDGETS } = require("../../src/finder/quick-action/appkit.js");
-const { appkitBridge } = require("../../src/finder/quick-action/objc-bridge.js");
-const { build: buildProgressPanel, allowWindows } = require("../../src/finder/quick-action/panel.js");
+const { appkitBridge, allowWindows } = require("../../src/finder/quick-action/objc-bridge.js");
+const { build: buildProgressPanel, openPanel } = require("../../src/finder/quick-action/panel.js");
 const { detailsAlert, layoutDetails, runDetailsModal } = require("../../src/finder/quick-action/details-dialog.js");
 const { conversionForm } = require("../../src/finder/quick-action/conversion-form.js");
 const { DEFAULT_SETTINGS } = require("../../src/core/settings.js");
@@ -155,6 +155,30 @@ function checkStopControl(appearance) {
     requireNative(Number(view.stop.cell.cellSize.width) <= Number(view.stop.frame.size.width), "Stopping feedback is clipped.");
     // eslint-disable-next-line no-unused-expressions -- native zero-argument method
     view.panel.close;
+}
+
+function checkPanelEventDelivery() {
+    const restore = allowWindows($);
+    const app = $.NSApplication.sharedApplication;
+    let now = 0;
+    const visibleAt = 1000;
+    const sink = openPanel({ objc: ObjC, ns: $ }, () => now);
+    const event = $.NSEvent.otherEventWithTypeLocationModifierFlagsTimestampWindowNumberContextSubtypeData1Data2(
+        $.NSEventTypeApplicationDefined, $.NSMakePoint(0, 0), 0, 0, 0, null, 0, 0, 0
+    );
+    try {
+        now = visibleAt;
+        sink.report(0, "Test progress", "");
+        app.postEventAtStart(event, true);
+        sink.poll();
+        const queued = app.nextEventMatchingMaskUntilDateInModeDequeue(
+            $.NSEventMaskApplicationDefined, $.NSDate.distantPast, $.NSDefaultRunLoopMode, false
+        );
+        requireNative(!queued || queued.isNil() || !queued.isEqual(event), "The progress panel left a queued AppKit event undelivered.");
+    } finally {
+        sink.close();
+        restore();
+    }
 }
 
 const SCROLL_TOLERANCE = 0.001;
@@ -312,6 +336,7 @@ function run(input) {
     requireNative(Boolean(appkitBridge(ObjC, $)), "Native UI frameworks are unavailable.");
     // eslint-disable-next-line no-unused-expressions -- Native zero-argument methods are getter accesses in JXA.
     $.NSApplication.sharedApplication;
+    checkPanelEventDelivery();
     for (const mode of ["combined", "separate"]) { checkChooserCancellation(mode, String(input[0])); }
     checkConversionForm();
     checkLiveDraft(requireNative, MODAL_SCROLL_DELAY);

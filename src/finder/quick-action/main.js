@@ -1,9 +1,8 @@
 "use strict";
 const { progressText } = require("../../core/progress.js");
 const { failedRun } = require("../../core/outcomes.js");
-const { isUserCanceled } = require("../../core/errors.js");
+const { isUserCanceled, UserCanceled } = require("../../core/errors.js");
 const { hostError } = require("../cancellation.js");
-const { collectInvocation } = require("./input.js");
 const { reviewSelection } = require("./settings-review.js");
 const { conversionForm } = require("./conversion-form.js");
 const { chooseSettings } = require("./settings-form.js");
@@ -13,12 +12,6 @@ const { engineSession } = require("./engine-client.js");
 const { engineBundle } = require("./engine-source.js");
 const { executableChoices } = require("../../core/setup.js");
 const { chooseExecutable, executableMemory } = require("./executable-choice.js");
-
-// A Finder item says where it is through url(); a path, or anything else, is its text.
-function rawItem(item) {
-    try { return String(item.url()); }
-    catch { return String(item); }
-}
 
 function application() {
     const app = Application.currentApplication();
@@ -94,9 +87,8 @@ function withExecutableChoices(ports, app, progress, run) {
     }
 }
 
-function settledOutcome(ports, app, input, progress) {
+function settledOutcome(ports, app, items, progress) {
     try {
-        const items = ports.collect(app, input).inputItems.map(rawItem);
         let lastContext = null;
         let previous = null;
         let remember = () => undefined;
@@ -125,15 +117,14 @@ function settledOutcome(ports, app, input, progress) {
     }
 }
 
-function clientOutcome(ports, app, input, progress) {
-    try { return settledOutcome(ports, app, input, progress); }
+function clientOutcome(ports, app, items, progress) {
+    try { return settledOutcome(ports, app, items, progress); }
     finally { progress.close(); }
 }
 
 const finder = {
     application,
     openProgress: progressObserver,
-    collect: collectInvocation,
     review: reviewSelection,
     settings: chooseSettings,
     conversionForm,
@@ -143,13 +134,16 @@ const finder = {
     runEngine: (items, hooks, chosen) => engineSession(engineBundle, items, hooks, { chosen })
 };
 
-function runQuickAction(input, ports = finder) {
+function runQuickAction(items, ports = finder) {
     const app = ports.application();
     const progress = ports.openProgress();
-    const report = clientOutcome(ports, app, input, progress);
-    if (!report) { return undefined; }
-    if (report.state === "canceled" && report.documents.length === 0 && report.issues.every(({ code }) => code === "canceled")) { return undefined; }
+    const outcome = clientOutcome(ports, app, items, progress);
+    if (!outcome && progress.diagnostics.length === 0) { return undefined; }
+    const report = outcome ?? failedRun(new UserCanceled());
     report.diagnostics.push(...progress.diagnostics);
+    if (report.state === "canceled" && report.documents.length === 0 && report.diagnostics.length === 0 && report.issues.every(({ code }) => code === "canceled")) {
+        return undefined;
+    }
     if (report.issues.length === 1 && report.issues[0].code === "no-images") { return ports.noImages(app, report); }
     try { return ports.result(app, report); }
     catch (caught) {

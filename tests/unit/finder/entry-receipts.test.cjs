@@ -1,7 +1,6 @@
 "use strict";
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { collectInvocation } = require("../../../src/finder/quick-action/input.js");
 const { reviewSelection } = require("../../../src/finder/quick-action/settings-review.js");
 const { chooseSettings } = require("../../../src/finder/quick-action/settings-form.js");
 const { previewContext } = require("../ports/preview-context.cjs");
@@ -24,7 +23,7 @@ function fixture({ executables } = {}) {
     const ports = {
         application: () => app,
         openProgress: () => ({ diagnostics: [], pause: () => undefined, close() { events.push("closed"); } }),
-        collect: collectInvocation, review: reviewSelection, settings: chooseSettings,
+        review: reviewSelection, settings: chooseSettings,
         result(host, outcome) { events.push("result"); return loaded.reportResult(host, outcome); },
         runEngine(items, hooks) {
             if (executables?.length === 0) { return receipt([], [{ code: "tool-missing", stage: "setup", message: "A required tool was unavailable.", diagnostic: { message: "Probe failed." } }]); }
@@ -42,7 +41,7 @@ function fixture({ executables } = {}) {
 
 test("interactive Create produces no return value or stray text output",async ()=>{
     const {events,run,state}=fixture();
-    assert.equal((await run([["/source.png"],{}])),undefined);
+    assert.equal((await run(["/source.png"])),undefined);
     assert.deepEqual(events, ["converted", "closed", "result"]);
     assert.equal(state.alerts.length,2,"settings and completion");
     const [,completion]=state.alerts;
@@ -53,11 +52,11 @@ test("interactive Create produces no return value or stray text output",async ()
 
 test("interactive errors are presented and cancellation stays silent",async ()=>{
     const {state,run}=fixture({executables:[]});
-    assert.equal((await run([["/source.png"],{}])),undefined);
+    assert.equal((await run(["/source.png"])),undefined);
     assert.equal(state.alerts.length,1);
     const canceled=fixture();
     canceled.state.responses.push(1001);
-    assert.equal((await canceled.run([["/source.png"],{}])),undefined);
+    assert.equal((await canceled.run(["/source.png"])),undefined);
     assert.equal(canceled.state.alerts.length,1);
 });
 
@@ -67,7 +66,7 @@ test("interactive errors are presented and cancellation stays silent",async ()=>
 test("setup failure closes every progress surface before presenting its structured diagnostic",async ()=>{
     const {state,run,events}=fixture({executables:[]});
     const closed=[];globalThis.Progress={get totalUnitCount(){return closed.at(-1);},set totalUnitCount(value){closed.push(value);}};
-    assert.equal((await run([["/source.png"],{}])),undefined);
+    assert.equal((await run(["/source.png"])),undefined);
     const [alert]=state.alerts;
     assert.deepEqual([alert.messageText,alert.informativeText],["Image Files to PDF","Setup failed."]);
     assert.deepEqual(alert.buttons,["OK", "Details"]);
@@ -79,7 +78,7 @@ test("setup failure closes every progress surface before presenting its structur
 
 test("the production controller reviews refusals before asking settings",async ()=>{
     const context=fixture({files:["/source.png","/notes.txt"]});context.state.responses.push(1000,1001);
-    assert.equal((await context.run([["/source.png","/notes.txt"],{}])),undefined);
+    assert.equal((await context.run(["/source.png","/notes.txt"])),undefined);
     assert.deepEqual(context.state.alerts[0].buttons,["Continue","Cancel"]);
     assert.match(context.state.alerts[0].accessoryView.documentView.string,/notes\.txt/u);
     assert.equal(context.state.alerts[0].informativeText,"Continue with 1 image?");
@@ -91,7 +90,7 @@ test("the production controller reviews refusals before asking settings",async (
 test("a failed completion surface retains the saved outcome in its error report",async ()=>{
     const context=fixture();
     context.state.duringModal=(alert)=>{if(alert.informativeText==="Created 1 PDF."){throw new TypeError("completion view failed");}};
-    assert.equal((await context.run([["/source.png"],{}])),undefined);
+    assert.equal((await context.run(["/source.png"])),undefined);
     const details=context.state.alerts.at(-1).accessoryView.documentView.string;
     assert.match(details,/completion view failed/u);
     assert.match(details,/Saved to:/u);
@@ -103,7 +102,7 @@ test("no-image native dialogs show one headline and retain actionable details",(
     for(const files of [[],["/notes.txt"]]) {
         const context=fixture();
         const rejected=files.map((path)=>({path,reason:"unsupported"}));
-        assert.equal(loaded.reportNoImages(context.app, { rejected, diagnostics: [] }),undefined);
+        assert.equal(loaded.reportNoImages(context.app, { documents: [], rejected, issues: [], diagnostics: [] }),undefined);
         const [alert]=context.state.alerts;
         const headline=files.length>0 ? "Nothing to convert." : "No images selected.";
         assert.equal(alert.informativeText,headline);
@@ -116,14 +115,14 @@ test("no-image native dialogs show one headline and retain actionable details",(
 
 test("Quick Action consent precedes settings and cancellation starts no conversion", async () => {
     const accepted = fixture();
-    assert.equal((await accepted.run([["/source.png", "/notes.txt"], {}])), undefined);
+    assert.equal((await accepted.run(["/source.png", "/notes.txt"])), undefined);
     assert.equal(accepted.state.alerts.length, 3);
     assert.equal(accepted.state.alerts[0].informativeText, "Continue with 1 image?");
     assert.equal(accepted.state.alerts[1].informativeText, "Choose the page settings, then Create.");
     assert.equal(accepted.state.alerts[2].informativeText, "Created 1 PDF.");
     const canceled = fixture();
     canceled.state.responses.push(1001);
-    assert.equal((await canceled.run([["/source.png", "/notes.txt"], {}])), undefined);
+    assert.equal((await canceled.run(["/source.png", "/notes.txt"])), undefined);
     assert.equal(canceled.state.alerts.length, 1);
     assert.equal(canceled.events.includes("converted"), false);
 });

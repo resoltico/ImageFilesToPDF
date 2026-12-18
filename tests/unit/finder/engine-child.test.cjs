@@ -12,7 +12,7 @@ const { Buffer } = require("node:buffer");
 const { createFoundation, withFoundation } = require("../ports/fake-foundation.cjs");
 const { startChild } = require("../../../src/finder/quick-action/engine-child.js");
 const { message } = require("../../../src/core/messages.js");
-const { FRAME_BYTES } = require("../../../src/finder-wire/frames.js");
+const { FRAME_BYTES } = require("../../../src/finder-wire/frame-size.js");
 
 const NODE = "/opt/x/bin/node";
 
