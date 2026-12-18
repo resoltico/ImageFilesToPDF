@@ -180,11 +180,15 @@ clean dependency restores. Native artifact jobs exercise the generated bundles
 for the run's source tree. Separate native coverage jobs run against the
 corresponding source. Local runs provide preflight and diagnostic evidence.
 On macOS, one hosted runner executes both suites. The `macos-coverage` check
-requires the coverage artifact from that runner in the current workflow attempt.
+requires the coverage artifact from the successful macOS job.
 Link to the hosted run and attempt for each candidate when reporting completion
-of the recurring matrix. Package and native evidence handoffs select
-artifacts from that attempt. Rerun the whole workflow if a producer or consumer
-needs a retry.
+of the recurring matrix. To recover from a macOS cancellation, rerun
+`macos-integration` by job ID in the same Quality run. Its downstream checks
+reuse retained Linux and Windows coverage from their original successful
+executions. The gate checks GitHub job history, archive IDs and digests, and
+the coverage report's source binding. Rerun the producer if its artifact is
+missing or expired. Other package and release qualification handoffs still
+require their declared attempts.
 
 The [Mutation workflow](.github/workflows/mutation.yml) runs weekly on the
 default branch and can be dispatched for a candidate branch. Hosted release qualification also calls

@@ -14,7 +14,7 @@
 
 - Use the Node.js 26.15.0 toolchain and restore the refreshed development dependencies with `npm ci --ignore-scripts`.
 - Local and hosted mutation gates reject wall-clock and unclassified timeouts. [QA](QA.md#automated-gates)
-- Hosted Quality uses one macOS runner for integration and coverage and verifies the uploaded coverage in the same attempt. [QA](QA.md#automated-gates)
+- Hosted Quality uses one macOS runner for integration and coverage. Targeted retries reuse verified native coverage from other jobs in the same run. [QA](QA.md#automated-gates)
 
 ## [7.0.1] - 2026-12-08
 
