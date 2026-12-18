@@ -224,6 +224,16 @@ test("a failed unlink leaves directory cleanup unauthorized even if the entry va
 const UI_FOLDER = `${ROOT}/iftp-ui-UUID-1`;
 const UI_FILE = `${UI_FOLDER}/finder.jxa`;
 
+test("Finder staging identifies directory and write failures to the caller", () => {
+    const unavailable = createFoundation();
+    withFoundation(unavailable, () => assert.throws(() => openFinderScript(BUNDLE.source), errorIs("finderScriptDirectoryUnavailable")));
+    assert.deepEqual(unavailable.state.writes, []);
+
+    const unwritable = createFoundation({ directories: [ROOT], writeFails: true });
+    withFoundation(unwritable, () => assert.throws(() => openFinderScript(BUNDLE.source), errorIs("finderScriptWriteFailed")));
+    assert.deepEqual(unwritable.state.removed, [UI_FOLDER]);
+});
+
 function scriptDescriptor(foundation, prepare = () => undefined) {
     const observation = { reads: [], seeks: [], closed: false };
     const reader = {
@@ -264,6 +274,30 @@ test("refuse different bytes from the Finder descriptor and release its owned fi
     withFoundation(foundation, () => assert.throws(() => openFinderScript(BUNDLE.source), errorIs("finderScriptUnverified")));
     assert.equal(observation.closed, true);
     assert.deepEqual(foundation.state.removed, [UI_FILE, UI_FOLDER]);
+});
+
+test("refuse a replaced Finder script before opening its descriptor", () => {
+    const foundation = createFoundation({ directories: [ROOT] });
+    const manager = foundation.$.NSFileManager.defaultManager;
+    const { attributesOfItemAtPathError: inspect } = manager;
+    const replacement = { content: BUNDLE.source };
+    manager.attributesOfItemAtPathError = (path) => {
+        const facts = inspect(path);
+        // Return the observed identity while simulating a change immediately afterward.
+        if (path === UI_FILE) { foundation.state.files.set(path, replacement); }
+        return facts;
+    };
+    const openings = [];
+    scriptDescriptor(foundation, () => openings.push(UI_FILE));
+
+    withFoundation(foundation, () => assert.throws(() => openFinderScript(BUNDLE.source), (error) => {
+        assert.equal(error.message, message("finderScriptCleanupFailed"));
+        assert.equal(error.cause.message, message("finderScriptUnverified"));
+        return true;
+    }));
+    assert.deepEqual(openings, []);
+    assert.equal(foundation.state.files.get(UI_FILE), replacement);
+    assert.deepEqual(foundation.state.removed, []);
 });
 
 test("refuse Finder descriptor handoff if staging cleanup fails", () => {

@@ -109,6 +109,7 @@ test("the launcher sends one snapshotted selection as JSON in the script descrip
     assert.equal(task.standardInput, observation.script);
     assert.equal(task.standardOutput, pipe);
     assert.equal(task.standardError, nullDevice);
+    assert.deepEqual(foundation.state.blocks, [["void", ["id"]]], "Foundation expects a void notification observer receiving an object");
     assert.equal(task.running, true);
     assert.deepEqual(observation.polls, [EXPECTED_POLL_MS, EXPECTED_POLL_MS]);
     assert.equal(observation.terminated, 0);
@@ -144,10 +145,17 @@ test("a refused launch closes inherited ends and never waits or terminates a pro
 
 test("an invalid startup acknowledgment terminates a running child", () => {
     for (const acknowledgement of ["X", "RR", [0xff]]) {
-        const { foundation, observation } = launchFixture({ acknowledgement });
+        const { foundation, observation, task } = launchFixture({ acknowledgement });
+        const stop = Object.getOwnPropertyDescriptor(task, "terminate").get;
+        const closedAtTermination = [];
+        Object.defineProperty(task, "terminate", { get() {
+            closedAtTermination.push(observation.readyClosed, observation.scriptClosed);
+            return stop.call(this);
+        } });
         withFoundation(foundation, () => assert.throws(() => launchFinder(["/fixture"], UI_SOURCE), failureIs("finderScriptNotReady")));
         assert.deepEqual(observation.polls, [EXPECTED_POLL_MS]);
         assert.equal(observation.terminated, 1);
+        assert.deepEqual(closedAtTermination, [0, 0], "Terminate before closing the startup handles.");
         checkRelease(observation);
     }
 });

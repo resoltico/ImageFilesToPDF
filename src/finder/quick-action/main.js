@@ -137,9 +137,7 @@ const finder = {
 function runQuickAction(items, ports = finder) {
     const app = ports.application();
     const progress = ports.openProgress();
-    const outcome = clientOutcome(ports, app, items, progress);
-    if (!outcome && progress.diagnostics.length === 0) { return undefined; }
-    const report = outcome ?? failedRun(new UserCanceled());
+    const report = clientOutcome(ports, app, items, progress) ?? failedRun(new UserCanceled());
     report.diagnostics.push(...progress.diagnostics);
     if (report.state === "canceled" && report.documents.length === 0 && report.diagnostics.length === 0 && report.issues.every(({ code }) => code === "canceled")) {
         return undefined;
