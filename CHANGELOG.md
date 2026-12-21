@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Action required
+
+- Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
+
+### Fixed
+
+- CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
+- CLI plans reject a header tool that reports a supported version but fails to read the setup PNG. Conversion checks that the setup thumbnail is a complete one-pixel PNG.
+
+### Contributors
+
+- Linux QA checks the pinned libvips build with LCMS disabled. The macOS coverage guard reports an unsuccessful producer or missing artifact ID. [QA](QA.md#automated-gates)
+
 ## [8.0.0] - 2026-12-18
 
 ### Action required

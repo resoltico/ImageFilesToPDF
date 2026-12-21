@@ -12,11 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ADD --checksum=sha256:a2eb91459bd12bbe25c5a76e186efb410f56291bec4b8939a40f80228c153464 \
     https://github.com/libvips/libvips/releases/download/v8.19.0/vips-8.19.0.tar.xz /tmp/vips.tar.xz
 # Qualify the fixture with Debian's patched HEIF decoder from trixie-security.
+ARG VIPS_LCMS=enabled
 RUN pkg-config --print-errors --exists 'libheif >= 1.23.7' && \
     mkdir /tmp/vips && tar -xJf /tmp/vips.tar.xz -C /tmp/vips --strip-components=1 && \
     meson setup /tmp/vips/build /tmp/vips --libdir=lib \
     -Dexamples=false -Dman=false -Dpo=false -Dtests=false \
-    -Dheif=enabled -Djpeg=enabled -Dlcms=enabled -Dpng=enabled -Drsvg=enabled -Dtiff=enabled -Dwebp=enabled && \
+    -Dheif=enabled -Djpeg=enabled -Dlcms="$VIPS_LCMS" -Dpng=enabled -Drsvg=enabled -Dtiff=enabled -Dwebp=enabled && \
     meson compile -C /tmp/vips/build && meson install -C /tmp/vips/build && ldconfig && \
     rm -rf /tmp/vips /tmp/vips.tar.xz
 

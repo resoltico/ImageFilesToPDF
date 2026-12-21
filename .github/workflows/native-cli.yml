@@ -127,6 +127,12 @@ jobs:
             npm --version
             node tests/integration/npm-route.cjs "$1"/image-files-to-pdf-*.tgz
           ' sh "$PACKAGE_FOLDER"
+      - name: Verify setup with the pinned libvips built without LCMS
+        if: ${{ !inputs.coverage && matrix.name == 'linux-x64' }}
+        run: |
+          docker build --build-arg VIPS_LCMS=disabled -t iftp-native-no-lcms - < tests/integration/linux-native.Dockerfile
+          docker run --rm -v "$PWD:$PWD:ro" -w "$PWD" -e IFTP_TEST_CLI iftp-native-no-lcms \
+            node --test tests/integration/linux-no-lcms.cjs
       - name: Qualify native coverage on Linux
         if: inputs.coverage
         env:

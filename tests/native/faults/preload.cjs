@@ -14,6 +14,17 @@ const childProcess = require("node:child_process");
 const { Buffer } = require("node:buffer");
 const { gzipSync, gunzipSync } = require("node:zlib");
 
+function versionOnlyHeader() {
+    const { spawn } = childProcess;
+    childProcess.spawn = (executable, args, options) => {
+        if (basename(executable).toLowerCase() !== "vipsheader.exe" || args[0] !== "-f" || args[1] !== "width") {
+            return spawn(executable, args, options);
+        }
+        fs.appendFileSync(process.env.IFTP_TEST_WITNESS, `${args[2]}\n`);
+        return spawn(process.execPath, ["-e", 'process.stderr.write("header read unavailable\\n"); process.exitCode = 1;'], options);
+    };
+}
+
 function unsupportedLinks() {
     fs.linkSync = () => {
         const code = process.platform === "linux" ? "EPERM" : "ENOTSUP";
@@ -268,6 +279,7 @@ function refuseDestination() {
 }
 
 const FAULTS = {
+    "version-only-header": versionOnlyHeader,
     "stop-during-exclusive-create": () => interruptExclusiveCreate(true),
     "crash-during-exclusive-create": () => interruptExclusiveCreate(false),
     "stop-before-writer": stopBeforeWriter,

@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { failedRun } = require("../../../src/core/outcomes.js");
+const { displayPath } = require("../../../src/core/display-path.js");
+
 
 function standardProbe([program, action]) {
     if (program.endsWith("pdfcpu")) { return { status: 0, stdout: "version: v0.16.4" }; }
@@ -21,7 +23,7 @@ function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) 
             if (run) { return run(args); }
             return standardProbe(args);
         },
-        withSample(inspect) { opened.push(true); return inspect(sample ?? { input: "/form/é.png", output: "/form/output.png", outputExists: () => true }); }
+        withSample(inspect) { opened.push(true); return inspect(sample ?? { input: "/form/é.png", output: "/form/output.png", thumbnailUsable: () => true }); }
     };
     return { argv, opened, checked, budgets, result };
 }
@@ -77,7 +79,7 @@ test("explicit overrides do not fall back and native stderr stays diagnostic", a
 test("zero status without the required capability gives a setup problem for each backend", async () => {
     const { result } = fixture({
         run: (args) => args[0].endsWith("pdfcpu") ? { status: 0, error: "Backend failed to settle." } : { status: 0, stdout: "unexpected" },
-        sample: { input: "/form/test.png", output: "/form/output.png", outputExists: () => false }
+        sample: { input: "/form/test.png", output: "/form/output.png", thumbnailUsable: () => false }
     });
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
         assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "tool-unusable", "tool-unusable"]);
@@ -112,6 +114,7 @@ test("setup requires status, native error and feature evidence independently", a
         [{ status: 1, stdout: "1" }, "vipsheader", "failed"],
         [{ status: 0, error: "spawn reported an error", stdout: "1" }, "vipsheader", "failed"],
         [{ status: 0, stdout: "16" }, "vipsheader", "unrecognized-output"],
+        [{ status: 0, stdout: "1", settlement: "uncertain" }, "vipsheader", "failed"],
         [{ status: 1, stdout: "version: v0.16.4" }, "pdfcpu", "failed"],
         [{ status: null, cause: "timeout" }, "pdfcpu", "timed-out"]
     ];
@@ -148,6 +151,11 @@ test("vips is judged by its output file and vipsheader by its answer", async () 
     const answers = { pdfcpu: "version: v0.16.4", vipsheader: "1", vips: "" };
     const quietVips = fixture({ run: (args) => (args[1] === "--version" ? standardProbe(args) : { status: 0, stdout: answers[args[0].split("/").pop()] }) });
     assert.equal((await checkRequiredTools(quietVips.result)).vips, "/tools/vips");
+    const invalidThumbnail = fixture({
+        sample: { input: "/sample/input.png", output: "/sample/output.png", thumbnailUsable: () => Promise.resolve(false) }
+    });
+    await assert.rejects(() => checkRequiredTools(invalidThumbnail.result), ({ issues: [issue] }) =>
+        issue.params.name === "vips" && issue.params.cause === "unrecognized-output");
     const wrongAnswer = fixture({ run: (args) => (args[0].endsWith("/vipsheader") && args[1] !== "--version" ? { status: 0, stdout: "2" } : standardProbe(args)) });
     await assert.rejects(() => checkRequiredTools(wrongAnswer.result), (error) => {
         assert.deepEqual(failedRun(error).issues.map(({ params }) => params.name).filter(Boolean), ["vipsheader"]);
@@ -182,17 +190,11 @@ test("setup starts all probes before observing Stop or reporting diagnostics", a
 });
 
 test("advisory planning qualifies only its image header capability", async () => {
-    const { result, checked } = fixture({ locate: (name) => ({ file: name === "vipsheader" ? "/tools/vipsheader" : null }) });
-    const { run } = result;
-    const calls = [];
-    result.run = (argv) => {
-        calls.push(argv);
-        return argv[1] === "--version" ? { status: 0, stdout: "vips-8.19.0" } : run(argv);
-    };
-    const inspection = { ...result, withSample: () => assert.fail("Advisory planning must not create a sample.") };
-    assert.deepEqual(await checkRequiredTools(inspection, "inspection"), { vipsheader: "/tools/vipsheader" });
+    const { result, checked, argv, opened } = fixture({ locate: (name) => ({ file: name === "vipsheader" ? "/tools/vipsheader" : null }) });
+    assert.deepEqual(await checkRequiredTools(result, "inspection"), { vipsheader: "/tools/vipsheader" });
     assert.deepEqual(checked, ["vipsheader"]);
-    assert.deepEqual(calls, [["/tools/vipsheader", "--version"]]);
+    assert.deepEqual(argv, [["/tools/vipsheader", "--version"], ["/tools/vipsheader", "-f", "width", "/form/é.png"]]);
+    assert.equal(opened.length, 1);
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
         issues[0].params.name === "vips" && issues[1].params.name === "pdfcpu");
 });
@@ -210,7 +212,7 @@ test("only an uncertain writer retains the private setup sample", async () => {
         result.withSample = (inspect) => {
             const index = sampleIndex;
             sampleIndex += 1;
-            return inspect({ input: "/sample/input.png", output: "/sample/output.png", outputExists: () => false,
+            return inspect({ input: "/sample/input.png", output: "/sample/output.png", thumbnailUsable: () => assert.fail("A failed writer has no qualified output."),
                 ...(supportRetention ? { retain: () => retained.push(index) } : {}) });
         };
         await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
@@ -238,7 +240,7 @@ test("an unexpected probe fault escapes setup only after the remaining probes se
 test("advisory header inspection requires a version banner and a successful command independently", async () => {
     const valid = "vips-12.18.25\n";
     for (const stdout of [valid, "vips-8.19.0-build\n"]) {
-        const successful = fixture({ run: () => ({ status: 0, stdout }) });
+        const successful = fixture({ run: ([, action]) => ({ status: 0, stdout: action === "--version" ? stdout : "1" }) });
         assert.deepEqual(await checkRequiredTools(successful.result, "inspection"), { vipsheader: "/tools/vipsheader" });
     }
     for (const response of [
@@ -248,10 +250,72 @@ test("advisory header inspection requires a version banner and a successful comm
         { status: 0, stdout: "vips-8.18.x" },
         { status: 0, stdout: "vips-8.19.0unexpected" }
     ]) {
-        const { result } = fixture({ run: () => response });
+        const { result, opened } = fixture({ run: () => response });
         await assert.rejects(() => checkRequiredTools(result, "inspection"), ({ issues }) =>
             issues[0].code === "tool-unusable" && issues[0].params.name === "vipsheader");
+        assert.deepEqual(opened, []);
     }
+});
+
+const ICC_MISSING = 'VipsOperation: class "icc_transform" not found';
+
+test("a confirmed ICC refusal preserves the setup contract and renders the selected path safely", async () => {
+    const path = "/tools/é-\u202e-\u05d0-\n/vips";
+    for (const [override, code, location, rendered] of [
+        [undefined, "tool-unusable", { path }, displayPath(path)],
+        [{ path }, "chosen-executable-invalid", { path }, displayPath(path)],
+        [{ variable: "IMAGE_FILES_TO_PDF_VIPS", value: path }, "tool-unusable", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: path }, displayPath(JSON.stringify(path))]
+    ]) {
+        const stderr = `first line\r\n${ICC_MISSING}\r\n`;
+        const { result } = fixture({
+            locate: (name) => name === "vips" ? { file: path, override } : { file: `/tools/${name}` },
+            run: (args) => args[1] === "thumbnail" ? { status: 1, stderr, settlement: "settled" } : standardProbe(args)
+        });
+        await assert.rejects(() => checkRequiredTools(result), ({ issues: [issue] }) => {
+            assert.equal(issue.code, code);
+            assert.equal(issue.stage, "setup");
+            assert.deepEqual(issue.params, { name: "vips", cause: "failed", capability: "icc-color-management", ...location });
+            assert.deepEqual(issue.diagnostic, { tool: "vips", path, status: 1, message: stderr });
+            assert.ok(issue.message.includes(rendered), issue.message);
+            assert.ok(issue.message.endsWith("ICC color management is unavailable. Install or select an ICC-capable libvips build. If building on Debian, install liblcms2-dev and configure Meson with -Dlcms=enabled."));
+            assert.doesNotMatch(issue.message, /VipsOperation|\u202e|\n/u);
+            return true;
+        });
+    }
+});
+
+test("only the exact settled nonzero thumbnail failure establishes missing ICC support", async () => {
+    const native = { status: 1, stderr: `${ICC_MISSING}\n`, settlement: "settled" };
+    for (const [verb, changes, cause] of [
+        ["thumbnail", { stderr: `prefix ${ICC_MISSING}` }, "failed"],
+        ["thumbnail", { stderr: "", stdout: ICC_MISSING }, "failed"],
+        ["thumbnail", { status: null }, "failed"],
+        ["thumbnail", { status: 1.5 }, "failed"],
+        ["thumbnail", { status: 0, error: "spawn failed" }, "failed"],
+        ["thumbnail", { error: "launch failed" }, "failed"],
+        ["thumbnail", { settlement: "uncertain" }, "failed"],
+        ["thumbnail", { cause: "timeout" }, "timed-out"],
+        ["thumbnail", { cause: "canceled" }, "failed"],
+        ["--version", {}, "failed"]
+    ]) {
+        const { result } = fixture({ run: (args) =>
+            args[0] === "/tools/vips" && args[1] === verb ? { ...native, ...changes } : standardProbe(args) });
+        await assert.rejects(() => checkRequiredTools(result), ({ issues: [issue] }) => {
+            assert.deepEqual(issue.params, { name: "vips", cause });
+            assert.doesNotMatch(issue.message, /ICC/u);
+            return true;
+        });
+    }
+});
+
+test("the ICC diagnostic line from a successful thumbnail or from the header reader does not establish missing ICC", async () => {
+    const success = fixture({ run: (args) => args[1] === "thumbnail"
+        ? { status: 0, settlement: "settled", stderr: ICC_MISSING } : standardProbe(args) });
+    assert.equal((await checkRequiredTools(success.result)).vips, "/tools/vips");
+    const header = fixture({ run: (args) => args[1] === "-f"
+        ? { status: 1, settlement: "settled", stderr: ICC_MISSING } : standardProbe(args) });
+    await assert.rejects(() => checkRequiredTools(header.result, "inspection"), ({ issues: [issue] }) =>
+        issue.params.name === "vipsheader" && issue.params.cause === "failed" && !Object.hasOwn(issue.params, "capability"));
 });
 
 test("setup refuses below-floor libvips tools before opening samples", async () => {

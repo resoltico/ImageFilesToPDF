@@ -27,7 +27,7 @@ commands and machine results.
 
 - Finder requires macOS 13.5 or later with Shortcuts. Finder and the CLI
   require Node.js 26.15.0 or later.
-- libvips 8.19.0 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
+- ICC-capable libvips 8.19.0 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later. [Tool setup](HEADLESS.md#installing-the-tools)
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. See [codec requirements](HEADLESS.md#codec-requirements).
@@ -37,7 +37,7 @@ Finder execution on macOS 13.5–14 has not been tested.
 The action is a single JavaScript for Automation (JXA) file with the embedded
 conversion engine. Setup checks all three backend commands before inspecting images.
 Setup reports a missing or unrunnable executable, a timed-out check, unrecognized
-output, a below-minimum version or another failed check. A remembered executable
+output, a below-minimum version, missing ICC support or another failed check. A remembered executable
 is identified by path.
 
 ## Installing the tools
@@ -258,7 +258,7 @@ the file-safety rules in full.
 ## Command line
 
 The `image-files-to-pdf` command runs the same engine on macOS, Linux and
-Windows. Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and stable pdfcpu
+Windows. Install Node.js 26.15.0 or later, ICC-capable libvips 8.19.0 or later, and stable pdfcpu
 0.16.4 or later as described in [Installing the tools](#installing-the-tools),
 then download and [verify the 8.0.0 tarball](#verify-a-download) from the
 [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases).

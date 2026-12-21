@@ -19,8 +19,9 @@ Installing the tools
 macOS
 -----
 
-Install libvips 8.19.0 or later with vips and vipsheader, and stable
+Install ICC-capable libvips 8.19.0 or later with vips and vipsheader, and stable
 pdfcpu 0.16.4 or later.
+See the Installing the tools section of HEADLESS.md for ICC setup.
 
 Homebrew supports macOS 15 and later on Apple Silicon.
 
@@ -72,8 +73,9 @@ hash with its SHA256SUMS entry:
 Install the CLI
 ===============
 
-Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and
+Install Node.js 26.15.0 or later, ICC-capable libvips 8.19.0 or later, and
 stable pdfcpu 0.16.4 or later. Put vips, vipsheader and pdfcpu on PATH.
+See the Installing the tools section of HEADLESS.md for ICC setup.
 The upstream Node.js installer includes npm. If you use the MacPorts Node.js
 port, install npm separately. In the directory with the verified tarball,
 install the command with npm:

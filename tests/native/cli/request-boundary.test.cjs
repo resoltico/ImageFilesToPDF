@@ -16,13 +16,80 @@ function fixture(context) {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-request-boundary-"));
     context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
     fs.writeFileSync(path.join(cwd, "source.png"), pngFixtures().still);
-    const run = (args, input) => {
-        const result = spawnSync(process.execPath, [artifact, ...args], { cwd, encoding: "utf8", input, timeout: 20000 });
+    const run = (args, input, overrides) => {
+        const result = spawnSync(process.execPath, [artifact, ...args], {
+            cwd, encoding: "utf8", input, env: { ...process.env, ...overrides }, timeout: 20000
+        });
         assert.ifError(result.error);
         return result;
     };
     return { cwd, run };
 }
+
+function versionOnlyHeader(cwd) {
+    const witness = path.join(cwd, "header-calls");
+    const temp = process.platform === "win32" ? "TEMP" : "TMPDIR";
+    const env = { [temp]: cwd, XDG_STATE_HOME: path.join(cwd, "state") };
+    if (process.platform === "win32") {
+        const hook = path.resolve(__dirname, "../faults/preload.cjs").replaceAll("\\", "/");
+        return {
+            env: { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require="${hook}"`,
+                IFTP_TEST_FAULT: "version-only-header", IFTP_TEST_WITNESS: witness },
+            witness, params: { name: "vipsheader", cause: "failed" }, files: ["header-calls", "source.png"]
+        };
+    }
+    const tool = path.join(cwd, "header é");
+    fs.writeFileSync(tool, `#!/bin/sh
+if [ "$1" = --version ]; then echo vips-8.19.0; exit 0; fi
+echo "$3" >> header-calls
+echo 'header read unavailable' >&2
+exit 1
+`, { mode: 0o700 });
+    return { env: { ...env, IMAGE_FILES_TO_PDF_VIPSHEADER: tool }, witness,
+        params: { name: "vipsheader", cause: "failed", variable: "IMAGE_FILES_TO_PDF_VIPSHEADER", value: tool },
+        files: ["header é", "header-calls", "source.png"] };
+}
+
+test("a version-only header reader fails setup before the CLI inspects a selected source", (context) => {
+    const { cwd, run } = fixture(context);
+    const { env, witness, params, files } = versionOnlyHeader(cwd);
+    const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["missing.png"],
+        destination: { kind: "file", path: "planned.pdf" } };
+    const result = run(["machine", "plan", "--request", "-"], JSON.stringify(request), env);
+    assert.equal(result.status, 3, result.stderr + result.stdout);
+    assert.equal(result.stderr, "");
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.state, "setup-failed");
+    assert.equal(receipt.plan, null);
+    assert.deepEqual(receipt.rejected, []);
+    const [issue] = receipt.issues;
+    assert.equal(receipt.issues.length, 1);
+    assert.equal(issue.code, "tool-unusable");
+    assert.equal(issue.stage, "setup");
+    assert.deepEqual(issue.params, params);
+    const calls = fs.readFileSync(witness, "utf8").trimEnd().split("\n");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].replaceAll("\\", "/"), /iftp-check-[^/]+\/test é\.png$/u);
+    assert.deepEqual(fs.readdirSync(cwd).sort(), files);
+});
+
+test("a working header reader plans with neither conversion tool and reports an unavailable setup temp directory", (context) => {
+    const { cwd, run } = fixture(context);
+    const variable = process.platform === "win32" ? "TEMP" : "TMPDIR";
+    const env = { IMAGE_FILES_TO_PDF_VIPS: path.join(cwd, "absent-vips.exe"), IMAGE_FILES_TO_PDF_PDFCPU: path.join(cwd, "absent-pdfcpu.exe") };
+    const args = ["plan", "--output", "planned.pdf", "source.png"];
+    const valid = run(args, undefined, { ...env, [variable]: cwd });
+    assert.equal(valid.status, 0, valid.stderr + valid.stdout);
+    const separate = run(["plan", "--output-dir", cwd, "source.png"], undefined, { ...env, [variable]: cwd });
+    assert.equal(separate.status, 0, separate.stderr + separate.stdout);
+    const missing = path.join(cwd, "no-temp");
+    const invalid = run(args, undefined, { ...env, [variable]: missing });
+    assert.equal(invalid.status, 3, invalid.stderr + invalid.stdout);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, new RegExp(variable, "u"));
+    assert.ok(invalid.stderr.includes(missing), invalid.stderr);
+    assert.deepEqual(fs.readdirSync(cwd), ["source.png"]);
+});
 
 function machineRefusal(result, code, field) {
     assert.equal(result.status, 2, result.stderr + result.stdout);

@@ -3,6 +3,8 @@
 const { FAIL_ON_DAMAGE } = require("./commands.js");
 
 const { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION } = require("../core/setup.js");
+const { OperationError } = require("../core/errors.js");
+const { inspectPng } = require("../core/png-count.js");
 
 const PROBE_WIDTH = "10";
 const VIPSHEADER_PROBE_IMAGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQDu8EAAGkAQTwPW3IAAAAAElFTkSuQmCC";
@@ -16,6 +18,18 @@ function buildVipsheaderProbeArgv(vipsheaderPath, input) {
 }
 
 function isVipsheaderUsable(probeOutput) { return String(probeOutput).trim() === "1"; }
+
+function isVipsThumbnailUsable(bytes, checksum) {
+    try {
+        return inspectPng({
+            checksum,
+            read: (position, length) => bytes.subarray(position, position + length)
+        }, bytes.length, { thumbnail: true }).kind === "still";
+    } catch (error) {
+        if (error instanceof OperationError && error.evidence === "damaged-source") { return false; }
+        throw error;
+    }
+}
 
 function buildPdfcpuProbeArgv(pdfcpuPath) {
     return [pdfcpuPath, "version"];
@@ -48,6 +62,7 @@ module.exports = {
     buildVipsheaderProbeArgv,
     VIPSHEADER_PROBE_IMAGE,
     isVipsheaderUsable,
+    isVipsThumbnailUsable,
     buildPdfcpuProbeArgv,
     versionProblem
 };

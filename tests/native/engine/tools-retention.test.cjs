@@ -6,17 +6,51 @@ const path = require("node:path");
 const test = require("node:test");
 const { checkTools } = require("../../../src/engine/tools.js");
 const { commandSession } = require("../../../src/engine/processes.js");
+const { crc32 } = require("node:zlib");
+const { Buffer } = require("node:buffer");
 
-test("a successful native setup command must produce its thumbnail", async (context) => {
+test("a successful native setup command must produce a bounded, complete one-pixel PNG", async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
     context.mock.method(os, "tmpdir", () => scratch.path);
     const commands = commandSession();
     try {
-        await assert.rejects(checkTools({ ...commands, request(argv) {
-            return commands.request(argv[1] === "thumbnail" ? [process.execPath, "-e", ""] : argv);
-        } }, undefined, "conversion"), ({ issues }) => issues[0].code === "tool-unusable" &&
-            issues[0].params.name === "vips" && issues[0].diagnostic.status === 0);
-        assert.deepEqual(fs.readdirSync(scratch.path), []);
+        const outputs = {
+            missing: () => undefined,
+            directory(input, output) { fs.mkdirSync(output); },
+            empty(input, output) { fs.writeFileSync(output, ""); },
+            text(input, output) { fs.writeFileSync(output, "not a PNG"); },
+            truncated(input, output) { fs.writeFileSync(output, fs.readFileSync(input).subarray(0, -1)); },
+            wrongSize(input, output) {
+                const png = fs.readFileSync(input);
+                png.writeUInt32BE(2, 16);
+                png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+                fs.writeFileSync(output, png);
+            },
+            oversized(input, output) {
+                const png = fs.readFileSync(input);
+                const text = Buffer.alloc(1024 * 1024 + 12);
+                text.writeUInt32BE(text.length - 12);
+                text.write("tEXtComment", 4);
+                text.writeUInt32BE(crc32(text.subarray(4, -4)), text.length - 4);
+                fs.writeFileSync(output, Buffer.concat([png.subarray(0, 33), text, png.subarray(33)]));
+            },
+            valid(input, output) { fs.copyFileSync(input, output); }
+        };
+        if (process.platform !== "win32") { outputs.link = (input, output) => fs.symlinkSync(input, output); }
+        for (const [name, produce] of Object.entries(outputs)) {
+            const qualified = checkTools({ ...commands, request(argv, options) {
+                if (argv[1] !== "thumbnail") { return commands.request(argv, options); }
+                assert.equal(path.basename(argv[2]), "test é.png");
+                produce(argv[2], argv[3]);
+                return commands.request([process.execPath, "-e", ""], options);
+            } }, undefined, "conversion");
+            if (name === "valid") { assert.ok((await qualified).vips); }
+            else {
+                await assert.rejects(qualified, ({ issues: [issue] }) => issue.code === "tool-unusable" &&
+                    issue.params.name === "vips" && issue.params.cause === "unrecognized-output" && issue.diagnostic.status === 0, name);
+            }
+            assert.deepEqual(fs.readdirSync(scratch.path), [], name);
+        }
     } finally { commands.close(); }
 });
 
@@ -56,12 +90,28 @@ test("a missing directory for the capability sample identifies its environment v
     const commands = { checkpoint: () => undefined, request([, verb]) {
         return { status: 0, stdout: verb === "version" ? "version: 0.16.4" : "vips-8.19.0" };
     } };
-    await assert.rejects(checkTools(commands, undefined, "conversion"), ({ issues: [issue] }) => {
-        assert.equal(issue.code, "setup-directory");
-        assert.deepEqual(issue.params, { variable, path: missing, filesystem: "missing" });
-        assert.equal(issue.diagnostic.code, "ENOENT");
-        return true;
+    for (const capability of ["inspection", "conversion"]) {
+        await assert.rejects(checkTools(commands, undefined, capability), ({ issues: [issue] }) => {
+            assert.equal(issue.code, "setup-directory");
+            assert.deepEqual(issue.params, { variable, path: missing, filesystem: "missing" });
+            assert.equal(issue.diagnostic.code, "ENOENT");
+            return true;
+        });
+    }
+    assert.deepEqual(fs.readdirSync(scratch.path), []);
+});
+
+test("failure writing the setup sample names the temporary directory and cleans the private folder", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    context.mock.method(os, "tmpdir", () => scratch.path);
+    const write = fs.writeFileSync;
+    context.mock.method(fs, "writeFileSync", (file, ...args) => {
+        if (path.basename(file) === "test é.png") { throw Object.assign(new Error("Read-only fixture."), { code: "EROFS" }); }
+        return write(file, ...args);
     });
+    const commands = { checkpoint: () => undefined, request: () => ({ status: 0, stdout: "vips-8.19.0" }) };
+    await assert.rejects(checkTools(commands, undefined, "inspection"), ({ issues: [issue] }) =>
+        issue.code === "setup-directory" && issue.params.path === scratch.path && issue.params.filesystem === "read-only");
     assert.deepEqual(fs.readdirSync(scratch.path), []);
 });
 

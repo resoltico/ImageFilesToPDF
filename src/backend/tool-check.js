@@ -1,5 +1,5 @@
 "use strict";
-const { setupToolProblem, setupFailure } = require("../core/setup.js");
+const { setupToolProblem, setupFailure, ICC_COLOR_MANAGEMENT } = require("../core/setup.js");
 const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable,
     buildPdfcpuProbeArgv, versionProblem } = require("./preflight.js");
 
@@ -8,10 +8,16 @@ const SETUP_BUDGET = { timeoutMs: 15000 };
 
 function failedProbe(result) {
     if (result.cause === "timeout") { return { cause: "timed-out" }; }
-    return result.status === 0 && !result.error ? null : { cause: "failed" };
+    return result.status === 0 && !result.error && result.settlement !== "uncertain" ? null : { cause: "failed" };
 }
 
-async function checkedTool(ports, name, found, capability) {
+function missingIcc(result) {
+    return result.settlement === "settled" && Number.isInteger(result.status) && result.status !== 0 &&
+        !result.error && !result.cause &&
+        String(result.stderr).split(/\r?\n/u).includes('VipsOperation: class "icc_transform" not found');
+}
+
+async function checkedTool(ports, name, found) {
     if (!found.file) {
         return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override,
             { cause: found.cause ?? "missing" });
@@ -24,15 +30,16 @@ async function checkedTool(ports, name, found, capability) {
     const version = await ports.run(pdfcpu ? buildPdfcpuProbeArgv(found.file) : [found.file, "--version"], SETUP_BUDGET);
     const versionFailure = failedProbe(version) ?? versionProblem(name, version.stdout);
     if (versionFailure) { return problem(version, versionFailure); }
-    if (pdfcpu || capability === "inspection") { return null; }
+    if (pdfcpu) { return null; }
     return ports.withSample(async (sample) => {
         const header = name === "vipsheader";
         const argv = header ? buildVipsheaderProbeArgv(found.file, sample.input) : buildVipsProbeArgv(found.file, sample);
         const result = await ports.run(argv, SETUP_BUDGET);
         if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
-        const failure = failedProbe(result);
+        const failure = !header && missingIcc(result)
+            ? { cause: "failed", capability: ICC_COLOR_MANAGEMENT, selectedPath: found.file } : failedProbe(result);
         if (failure) { return problem(result, failure); }
-        return (header ? isVipsheaderUsable(result.stdout) : sample.outputExists())
+        return (header ? isVipsheaderUsable(result.stdout) : await sample.thumbnailUsable())
             ? null : problem(result, { cause: "unrecognized-output" });
     });
 }
@@ -42,7 +49,7 @@ async function checkRequiredTools(ports, capability) {
     const names = capability === "inspection" ? ["vipsheader"] : TOOL_NAMES;
     const probes = await Promise.allSettled(names.map(async (name) => {
         const found = await ports.locate(name);
-        const issue = await checkedTool(ports, name, found, capability);
+        const issue = await checkedTool(ports, name, found);
         return { name, file: found.file, issue };
     }));
     ports.checkpoint();

@@ -51,6 +51,25 @@ test("publishing waits for the tagged candidate coverage matrix to pass", async 
     assert.throws(() => checkRelease(bypass, action), /all merge steps are required/u);
 });
 
+function verifyMacosCoverageGuard(script) {
+    if (process.platform === "win32") { return; }
+    const valid = { MACOS_RESULT: "success", COVERAGE_ARTIFACT_ID: "123" };
+    for (const [changes, diagnostic] of [
+        [{}, ""],
+        [{ MACOS_RESULT: "abandoned", COVERAGE_ARTIFACT_ID: "" }, "producer state: abandoned"],
+        [{ MACOS_RESULT: "cancelled" }, "producer state: cancelled"],
+        [{ COVERAGE_ARTIFACT_ID: "" }, "did not report an artifact ID"]
+    ]) {
+        const run = spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, ...valid, ...changes } });
+        assert.ifError(run.error);
+        assert.equal(run.status, diagnostic ? 1 : 0);
+        if (diagnostic) {
+            assert.ok(run.stderr.toString().includes(diagnostic), run.stderr.toString());
+            assert.match(run.stderr.toString(), /QA\.md/u);
+        } else { assert.equal(run.stderr.toString(), ""); }
+    }
+}
+
 test("Quality requires coverage from one macOS runner and verifies retained evidence before merging", async () => {
     const { jobs } = await read(".github/workflows/quality.yml");
     const { "macos-integration": mac, "macos-coverage": receipt, "native-coverage-gate": gate } = jobs;
@@ -74,13 +93,7 @@ test("Quality requires coverage from one macOS runner and verifies retained evid
         MACOS_RESULT: `\${{ needs.macos-integration.result }}`,
         COVERAGE_ARTIFACT_ID: `\${{ needs.macos-integration.outputs.coverage-artifact-id }}`
     });
-    if (process.platform === "win32") { return; }
-    const valid = { MACOS_RESULT: "success", COVERAGE_ARTIFACT_ID: "123" };
-    for (const [changes, status] of [[{}, 0], [{ MACOS_RESULT: "cancelled" }, 1], [{ COVERAGE_ARTIFACT_ID: "" }, 1]]) {
-        const run = spawnSync("bash", ["-e", "-c", check.run], { env: { ...process.env, ...valid, ...changes } });
-        assert.ifError(run.error);
-        assert.equal(run.status, status);
-    }
+    verifyMacosCoverageGuard(check.run);
 });
 
 function checkStagingToolchain({ steps }) {

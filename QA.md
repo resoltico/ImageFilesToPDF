@@ -474,6 +474,9 @@ The PDF writer guard remains until close is known, including cancellation.
 An uncertain writer leaves its guard in place for inspection. pdfcpu
 independently counts and strictly validates the completed candidate before
 exclusive publication.
+The setup check for pdfcpu qualifies its executable and version. Native PDF
+tests extract 16-bit RGB image samples with qpdf and compare a non-HDR,
+ICC-tagged Display P3 input against independently calculated sRGB values.
 
 ## Setup and runtime refusals
 
@@ -485,6 +488,17 @@ schema-valid receipt. Finder checks both discovery adapters against registered
 and conventional directories, remembered paths, failed capability probes, and
 reselection. The Finder probe checks below-minimum runtimes when their paths are supplied
 through `IFTP_REJECTED_NODE`.
+
+Plans qualify `vipsheader` against a private PNG before reading user images.
+Native tests check a version-only header reader, unavailable temporary
+storage, and planning with no conversion tools. Conversion checks a bounded,
+complete 1×1 thumbnail PNG. This checks structure and dimensions.
+
+The Linux x86-64 artifact job also builds the same pinned Docker image with
+`--build-arg VIPS_LCMS=disabled` and runs `tests/integration/linux-no-lcms.cjs`
+against the selected CLI artifact. That check requires a successful plan,
+exit 3 with actionable setup guidance from both conversion transports, a
+valid machine receipt, and no PDF. The main native image enables LCMS.
 
 Check missing, unrunnable, timed-out, unrecognized, below-minimum and failed
 tool probes separately. For unavailable setup directories, check the selected

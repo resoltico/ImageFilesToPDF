@@ -126,16 +126,20 @@ function observeChunk(reader, offset, chunk, state) {
 }
 
 // Counts images using PNG §4.9 and §11.3.6. Native decoding checks pixel data.
-function inspectPng(reader, fileSize) {
+function inspectPng(reader, fileSize, { thumbnail = false } = {}) {
     requirePng(Number.isSafeInteger(fileSize) && fileSize >= PNG_SIGNATURE.length &&
         readAt(reader, PNG_SIGNATURE.length, 0).every((byte, index) => byte === PNG_SIGNATURE[index]));
     const state = { idat: false, endedIdat: false, imageData: false, declared: 0, frames: 0, sequence: 0, defaultFrame: false };
     let offset = PNG_SIGNATURE.length;
     for (let index = 0; index < MAX_CHUNKS; index += 1) {
         const chunk = readChunk(reader, offset, fileSize, index === 0);
+        // The private thumbnail is size-bounded, so its payload CRCs can be
+        // checked too. This still does not decode or verify its pixel colors.
+        if (thumbnail) { controlData(reader, offset, chunk, chunk.length); }
         if (chunk.type === "IEND") {
             controlData(reader, offset, chunk, CONTROL_SIZE.IEND);
             requirePng(chunk.end === fileSize && state.imageData && state.frames === state.declared && completedFrame(state));
+            if (thumbnail) { requirePng(state.width === 1 && state.height === 1); }
             const count = state.frames + Number(!state.defaultFrame);
             return { kind: state.declared > 0 ? "sequence" : "still", count, ...(state.hdrPng === undefined ? {} : { hdrPng: state.hdrPng }) };
         }

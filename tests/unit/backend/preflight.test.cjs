@@ -6,9 +6,14 @@ const {
     buildVipsProbeArgv,
     buildVipsheaderProbeArgv,
     isVipsheaderUsable,
+    isVipsThumbnailUsable,
     buildPdfcpuProbeArgv,
     versionProblem
 } = require("../../../src/backend/preflight.js");
+const { Buffer } = require("node:buffer");
+const { crc32 } = require("node:zlib");
+const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
+const { OperationError } = require("../../../src/core/errors.js");
 
 test("the vips probe uses the flags the pipeline depends on", () => {
     const argv = buildVipsProbeArgv("/opt/homebrew/bin/vips", { input: "/sample/é.png", output: "/sample/qualified.png" });
@@ -53,10 +58,35 @@ test("official pdfcpu version lines need no v prefix", () => {
 test("the vipsheader probe image is a one-image PNG", () => {
     const { VIPSHEADER_PROBE_IMAGE } = require("../../../src/backend/preflight.js");
     const { inspectPng } = require("../../../src/core/png-count.js");
-    const { crc32 } = require("node:zlib");
-    const { Buffer } = require("node:buffer");
     const bytes = Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64");
     assert.deepEqual(inspectPng({ read: (position, size) => bytes.subarray(position, position + size), checksum: crc32 }, bytes.length), { kind: "still", count: 1 });
+    assert.equal(isVipsThumbnailUsable(bytes, crc32), true);
+});
+
+test("thumbnail proof requires both dimensions and a complete PNG with intact chunk CRCs", () => {
+    const { VIPSHEADER_PROBE_IMAGE } = require("../../../src/backend/preflight.js");
+    const png = Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64");
+    const wrongWidth = Buffer.from(png);
+    const wrongHeight = Buffer.from(png);
+    wrongWidth.writeUInt32BE(2, 16);
+    wrongHeight.writeUInt32BE(2, 20);
+    for (const changed of [wrongWidth, wrongHeight]) {
+        changed.writeUInt32BE(crc32(changed.subarray(12, 29)), 29);
+    }
+    const badIdat = Buffer.from(png);
+    badIdat[42] += 1;
+    for (const bytes of [Buffer.alloc(0), Buffer.from("not PNG"), png.subarray(0, -1), badIdat, wrongWidth, wrongHeight, pngFixtures().oneFrame]) {
+        assert.equal(isVipsThumbnailUsable(bytes, crc32), false);
+    }
+});
+
+test("unexpected thumbnail reader faults remain visible", () => {
+    for (const fault of [
+        Object.assign(new Error("Broken reader."), { evidence: "damaged-source" }),
+        new OperationError("Different failure.", { evidence: "unsupported-content" })
+    ]) {
+        assert.throws(() => isVipsThumbnailUsable({ length: 8, subarray() { throw fault; } }, crc32), (error) => error === fault);
+    }
 });
 
 test("pdfcpu must be at least the minimum version, part by part", () => {

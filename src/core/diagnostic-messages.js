@@ -9,6 +9,8 @@ const DIAGNOSTIC_MESSAGES = Object.freeze({
     toolCheckUnrecognized: "{name} returned unrecognized results in its capability check.",
     toolVersionTooOld: "{name} {found} is too old. Version {minimum} or later is required.",
     toolCheckFailed: "{name} could not complete its capability check.",
+    toolMissingIcc: "ICC color management is unavailable. Install or select an ICC-capable libvips build. If building on Debian, install liblcms2-dev and configure Meson with -Dlcms=enabled.",
+    selectedExecutableProblem: "The executable at {path} failed the {name} setup check. {detail}",
     toolOverrideProblem: "{variable}={value} did not select a usable executable for {name}. {detail}",
     chosenExecutableProblem: "The chosen location {path} failed the {name} setup check. {detail}",
     setupDirectoryMissing: "The directory for {variable} does not exist: {path}.",

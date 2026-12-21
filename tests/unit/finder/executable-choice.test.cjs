@@ -57,16 +57,19 @@ test("the setup report and the choice are shown natively, and the chooser shows 
     const { message } = require("../../../src/core/messages.js");
     const bridge = createFakeObjC({ responses: [1001] });
     const chosen = [];
+    const invalid = runOutcome([], [], [setupToolProblem("tool-unusable", "vips", { path: "/opt/é/vips" },
+        { cause: "failed", capability: "icc-color-management" })]);
     const host = { ObjC: globalThis.ObjC, $: globalThis.$ };
     Object.assign(globalThis, { ObjC: bridge.objc, $: bridge.ns });
     try {
-        const path = loaded.chooseExecutable({ chooseFile: (options) => { chosen.push(options); return "/opt/x/vips"; } }, "vips", receipt());
+        const path = loaded.chooseExecutable({ chooseFile: (options) => { chosen.push(options); return "/opt/x/vips"; } }, "vips", invalid);
         assert.equal(path, "/opt/x/vips");
     } finally { Object.assign(globalThis, host); }
     const [alert] = bridge.state.alerts;
     assert.equal(alert.messageText, "Image Files to PDF");
     assert.equal(alert.informativeText, `${message("setupFailed")} Choose a location for vips.`);
-    assert.equal(alert.accessoryView.documentView.string, reportText(receipt(), false));
+    assert.equal(alert.accessoryView.documentView.string, reportText(invalid, false));
+    assert.match(alert.accessoryView.documentView.string, /\/opt\/é\/vips.*ICC color management is unavailable.*-Dlcms=enabled/u);
     assert.deepEqual(alert.buttons.map((button) => button.title ?? button), ["Skip", "Choose…"]);
     assert.deepEqual(chosen, [{ withPrompt: "Choose the vips executable.", invisibles: true }]);
 });

@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { Buffer } = require("node:buffer");
-const { crc32, deflateSync } = require("node:zlib");
+const { crc32, deflateSync, inflateSync } = require("node:zlib");
 
 const cli = path.resolve(process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 
@@ -123,15 +123,15 @@ function srgbCodeFromPq(code, maximum) {
     return maximum * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055);
 }
 
-function embeddedIcc(file) {
+function pngChunk(file, type) {
     const png = fs.readFileSync(file);
     for (let offset = 8; offset < png.length;) {
         const length = png.readUInt32BE(offset);
         const end = offset + length + 12;
-        if (png.toString("ascii", offset + 4, offset + 8) === "iCCP") { return png.subarray(offset, end); }
+        if (png.toString("ascii", offset + 4, offset + 8) === type) { return png.subarray(offset, end); }
         offset = end;
     }
-    return assert.fail("The native fixture backend did not embed its sRGB ICC profile.");
+    return null;
 }
 
 function cicpRgbWithIcc(dir, cicp, values) {
@@ -139,11 +139,47 @@ function cicpRgbWithIcc(dir, cicp, values) {
     const profile = path.join(dir, "profile.png");
     rasterFixture(input, 3, [0, 0, 0, 0, 0, 0], { depth: 16 });
     execFileSync("vips", ["copy", input, `${profile}[profile=srgb]`]);
-    const icc = embeddedIcc(profile);
+    const icc = pngChunk(profile, "iCCP");
+    assert.ok(icc, "The fixture must embed the sRGB ICC profile.");
     const hdr = path.join(dir, "hdr.png");
     rasterFixture(hdr, 3, values, { depth: 16, colorChunks: [cicp, icc] });
     return hdr;
 }
+
+test("a non-HDR Display P3 profile transforms unchanged RGB16 source samples to sRGB in the PDF", (context) => {
+    const dir = area(context);
+    const plain = path.join(dir, "plain.png");
+    const tagged = path.join(dir, "tagged.png");
+    const source = [26214, 39321, 22937, 45875, 29491, 39321];
+    // Display P3 decoding, P3-to-XYZ D65, XYZ-to-linear sRGB and sRGB encoding.
+    // W3C CSS Color 4 conversion equations, rounded to the closest 16-bit code.
+    const expected = [21875, 39756, 20868, 48637, 28529, 39827];
+    // Profile and LCMS rounding can differ from the analytical coefficients.
+    const tolerance = 48;
+    rasterFixture(plain, 3, source, { depth: 16 });
+    execFileSync("vips", ["copy", plain, `${tagged}[profile=p3]`]);
+    assert.deepEqual([point(tagged, 0), point(tagged, 1)].flat(), source);
+    assert.equal(pngChunk(tagged, "cICP"), null);
+    const icc = pngChunk(tagged, "iCCP");
+    assert.ok(icc, "The fixture must carry the Display P3 ICC profile.");
+    const separator = icc.indexOf(0, 8);
+    assert.equal(icc[separator + 1], 0);
+    const profile = inflateSync(icc.subarray(separator + 2, -4));
+    assert.equal(profile.toString("ascii", 16, 20), "RGB ");
+    assert.equal(profile.toString("ascii", 36, 40), "acsp");
+    const [identity, transformed] = [plain, tagged].map((image) => {
+        const pdf = `${image}.pdf`;
+        convert(pdf, [image]);
+        const [id] = pdfObjects(pdf).images;
+        assert.match(qpdf(`--show-object=${id}`, pdf).toString(), /\/BitsPerComponent 16/u);
+        return ushortSamples(objectStream(pdf, id));
+    });
+    const agrees = (samples) => samples.length === expected.length &&
+        samples.every((value, index) => Math.abs(value - expected[index]) <= tolerance);
+    assert.deepEqual(identity, source);
+    assert.equal(agrees(identity), false, "The oracle must reject unconverted samples.");
+    assert.ok(agrees(transformed), `${transformed} vs ${expected}`);
+});
 
 function assertHdrSamples(png, { channels, depth, expected }) {
     const pdf = `${png}.pdf`;
