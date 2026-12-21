@@ -266,7 +266,8 @@ test("a confirmed ICC refusal preserves the setup contract and renders the selec
         [{ path }, "chosen-executable-invalid", { path }, displayPath(path)],
         [{ variable: "IMAGE_FILES_TO_PDF_VIPS", value: path }, "tool-unusable", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: path }, displayPath(JSON.stringify(path))]
     ]) {
-        const stderr = `first line\r\n${ICC_MISSING}\r\n`;
+        const lineEnding = override?.path ? "\r\n" : "\n";
+        const stderr = `first line${lineEnding}${ICC_MISSING}${lineEnding}`;
         const { result } = fixture({
             locate: (name) => name === "vips" ? { file: path, override } : { file: `/tools/${name}` },
             run: (args) => args[1] === "thumbnail" ? { status: 1, stderr, settlement: "settled" } : standardProbe(args)
@@ -316,6 +317,24 @@ test("the ICC diagnostic line from a successful thumbnail or from the header rea
         ? { status: 1, settlement: "settled", stderr: ICC_MISSING } : standardProbe(args) });
     await assert.rejects(() => checkRequiredTools(header.result, "inspection"), ({ issues: [issue] }) =>
         issue.params.name === "vipsheader" && issue.params.cause === "failed" && !Object.hasOwn(issue.params, "capability"));
+});
+
+test("advisory planning distinguishes a header sample timeout from Stop", async () => {
+    const timeout = fixture({ run: (args) => args[1] === "-f"
+        ? { status: null, cause: "timeout", settlement: "uncertain" } : standardProbe(args) });
+    await assert.rejects(() => checkRequiredTools(timeout.result, "inspection"), ({ issues: [issue] }) =>
+        issue.code === "tool-unusable" && issue.params.name === "vipsheader" && issue.params.cause === "timed-out");
+    let stopped = false;
+    const canceled = fixture({
+        run(args) {
+            if (args[1] === "--version") { return standardProbe(args); }
+            stopped = true;
+            return { status: null, cause: "canceled", settlement: "uncertain" };
+        },
+        checkpoint() { if (stopped) { throw new UserCanceled(); } }
+    });
+    await assert.rejects(() => checkRequiredTools(canceled.result, "inspection"), UserCanceled);
+    assert.equal(canceled.opened.length, 1);
 });
 
 test("setup refuses below-floor libvips tools before opening samples", async () => {

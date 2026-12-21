@@ -41,6 +41,8 @@ fuzzing, distribution bytes, and compiled dependency boundaries.
 Local lint allows absent static tools unless `IFTP_REQUIRE_STATIC_TOOLS=1`.
 The shared PR and tag source gate requires both tools. The repository tests add forbidden imports to isolated
 copies and require the production builder to reject peer and application-to-backend dependencies.
+On Linux, Stryker needs `ps` for both the repository self-test and mutation
+campaigns. Install `procps` when using a minimal Debian environment.
 The source gate rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
