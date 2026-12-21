@@ -10,6 +10,10 @@ const CHUNK_HEADER = 8;
 const CRC_BYTES = 4;
 const CONTROL_SIZE = { acTL: 8, cICP: 4, fcTL: 26, IEND: 0, IHDR: 13 };
 const WORD = 4;
+const IHDR_FORMAT_OFFSET = 8;
+/* eslint-disable no-magic-numbers -- PNG §11.2.1 gives the color type and bit depth combinations. */
+const PNG_BIT_DEPTHS = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
+/* eslint-enable no-magic-numbers */
 const FRAME_FIELDS = { width: 4, height: 8, xOffset: 12, yOffset: 16, dispose: 24, blend: 25 };
 const LAST_DISPOSE_OP = 2;
 const CICP_TRANSFER = { pq: 16, hlg: 18 };
@@ -93,15 +97,23 @@ function animationData(reader, offset, state, length) {
     state.frameData ||= length > WORD;
 }
 
+function observeHeader(data, state) {
+    state.width = unsignedWord(data, 0);
+    state.height = unsignedWord(data, WORD);
+    requirePng(state.width > 0 && state.height > 0);
+    if (state.thumbnail) {
+        // PNG §11.2.1 defines these fields independently of the raster decoder.
+        const [depth, color, compression, filter, interlace] = data.subarray(IHDR_FORMAT_OFFSET);
+        requirePng(PNG_BIT_DEPTHS[color]?.includes(depth) && compression === 0 && filter === 0 && interlace <= 1);
+    }
+}
+
 function observeChunk(reader, offset, chunk, state) {
     const { length, type } = chunk;
     const control = () => controlData(reader, offset, chunk, CONTROL_SIZE[type]);
     if (state.idat && type !== "IDAT") { state.endedIdat = true; }
     if (type === "IHDR") {
-        const data = control();
-        state.width = unsignedWord(data, 0);
-        state.height = unsignedWord(data, WORD);
-        requirePng(state.width > 0 && state.height > 0);
+        observeHeader(control(), state);
     } else if (type === "acTL") {
         requirePng(!state.idat && state.declared === 0);
         state.declared = unsignedWord(control(), 0);
@@ -129,7 +141,7 @@ function observeChunk(reader, offset, chunk, state) {
 function inspectPng(reader, fileSize, { thumbnail = false } = {}) {
     requirePng(Number.isSafeInteger(fileSize) && fileSize >= PNG_SIGNATURE.length &&
         readAt(reader, PNG_SIGNATURE.length, 0).every((byte, index) => byte === PNG_SIGNATURE[index]));
-    const state = { idat: false, endedIdat: false, imageData: false, declared: 0, frames: 0, sequence: 0, defaultFrame: false };
+    const state = { thumbnail, idat: false, endedIdat: false, imageData: false, declared: 0, frames: 0, sequence: 0, defaultFrame: false };
     let offset = PNG_SIGNATURE.length;
     for (let index = 0; index < MAX_CHUNKS; index += 1) {
         const chunk = readChunk(reader, offset, fileSize, index === 0);

@@ -8,7 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
-const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
+const { pngFixtures, pngWithHeaderFields } = require("../../integration/lib/png-fixtures.cjs");
 
 const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
 
@@ -90,6 +90,42 @@ test("a working header reader plans with neither conversion tool and reports an 
     assert.ok(invalid.stderr.includes(missing), invalid.stderr);
     assert.deepEqual(fs.readdirSync(cwd), ["source.png"]);
 });
+
+test("the CLI refuses a thumbnail with an invalid PNG header before creating a PDF",
+    { skip: process.platform === "win32" }, (context) => {
+        const { cwd, run } = fixture(context);
+        const wrapper = path.join(cwd, "thumbnail-probe");
+        const sample = path.join(cwd, "thumbnail.png");
+        const temporary = path.join(cwd, "temporary");
+        const state = path.join(cwd, "state");
+        fs.mkdirSync(temporary);
+        fs.writeFileSync(wrapper, `#!/bin/sh
+case "$1:$2" in
+    thumbnail:*/iftp-check-*/*) exec cp "$IFTP_PROBE_OUTPUT" "$3" ;;
+    *) exec vips "$@" ;;
+esac
+`, { mode: 0o700 });
+        const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_PROBE_OUTPUT: sample, TMPDIR: temporary, XDG_STATE_HOME: state };
+        const request = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
+            destination: { kind: "file", path: "result.pdf" } });
+        fs.writeFileSync(sample, pngWithHeaderFields([8, 2, 1, 0, 0]));
+        const result = run(["machine", "convert", "--request", "-"], request, env);
+        assert.equal(result.status, 3, result.stderr + result.stdout);
+        assert.equal(result.stderr, "");
+        const receipt = parseReceipt(result.stdout);
+        assert.equal(receipt.state, "setup-failed");
+        assert.deepEqual(receipt.documents, []);
+        assert.deepEqual(receipt.issues.map(({ code, params, diagnostic }) => [code, params.cause, diagnostic.status]),
+            [["tool-unusable", "unrecognized-output", 0]]);
+        assert.deepEqual(fs.readdirSync(temporary), []);
+        assert.equal(fs.existsSync(path.join(cwd, "result.pdf")), false);
+        assert.equal(fs.existsSync(state), false);
+        fs.writeFileSync(sample, pngFixtures().still);
+        const control = run(["machine", "convert", "--request", "-"], request, env);
+        assert.equal(control.status, 0, control.stderr + control.stdout);
+        assert.equal(parseReceipt(control.stdout).documents[0].state, "saved");
+        assert.deepEqual(fs.readdirSync(temporary), []);
+    });
 
 function machineRefusal(result, code, field) {
     assert.equal(result.status, 2, result.stderr + result.stdout);

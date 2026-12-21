@@ -42,6 +42,17 @@ function pngFixtures() {
     };
 }
 
+function pngWithHeaderFields(fields) {
+    const changed = Buffer.from(header);
+    changed.set(fields, 8);
+    const [depth, color] = fields;
+    const palette = color === 3 ? [chunk("PLTE", Buffer.alloc(3))] : [];
+    const channels = { 2: 3, 4: 2, 6: 4 }[color] ?? 1;
+    const row = Buffer.alloc(1 + Math.ceil(depth * channels / 8));
+    return Buffer.concat([signature, chunk("IHDR", changed), ...palette,
+        chunk("IDAT", deflateSync(row)), chunk("IEND")]);
+}
+
 // Both depths store an opaque and a transparent grayscale pixel.
 function grayAlphaPng(depth) {
     const grayHeader = Buffer.concat([word(2), word(1), Buffer.from([depth, 4, 0, 0, 0])]);
@@ -49,4 +60,4 @@ function grayAlphaPng(depth) {
     return Buffer.concat([signature, chunk("IHDR", grayHeader), chunk("IDAT", deflateSync(Buffer.from(samples))), chunk("IEND")]);
 }
 
-module.exports = { pngFixtures, grayAlphaPng };
+module.exports = { pngFixtures, grayAlphaPng, pngWithHeaderFields };
