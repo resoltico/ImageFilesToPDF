@@ -8,7 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
-const { pngFixtures, pngWithHeaderFields } = require("../../integration/lib/png-fixtures.cjs");
+const { pngFixtures, pngWithHeaderFields, pngWithExtraChunk } = require("../../integration/lib/png-fixtures.cjs");
 
 const artifact = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
 
@@ -91,8 +91,12 @@ test("a working header reader plans with neither conversion tool and reports an 
     assert.deepEqual(fs.readdirSync(cwd), ["source.png"]);
 });
 
-test("the CLI refuses a thumbnail with an invalid PNG header before creating a PDF",
-    { skip: process.platform === "win32" }, (context) => {
+for (const [label, bytes] of [
+    ["an invalid IHDR compression method", pngWithHeaderFields([8, 2, 1, 0, 0])],
+    ["an indexed PNG without a palette", pngWithHeaderFields([8, 3, 0, 0, 0], { includePalette: false })],
+    ["an unknown critical chunk", pngWithExtraChunk("ABCD")]
+]) {
+    test(`the CLI refuses ${label} in a thumbnail before creating a PDF`, { skip: process.platform === "win32" }, (context) => {
         const { cwd, run } = fixture(context);
         const wrapper = path.join(cwd, "thumbnail-probe");
         const sample = path.join(cwd, "thumbnail.png");
@@ -108,7 +112,7 @@ esac
         const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_PROBE_OUTPUT: sample, TMPDIR: temporary, XDG_STATE_HOME: state };
         const request = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
             destination: { kind: "file", path: "result.pdf" } });
-        fs.writeFileSync(sample, pngWithHeaderFields([8, 2, 1, 0, 0]));
+        fs.writeFileSync(sample, bytes);
         const result = run(["machine", "convert", "--request", "-"], request, env);
         assert.equal(result.status, 3, result.stderr + result.stdout);
         assert.equal(result.stderr, "");
@@ -120,12 +124,8 @@ esac
         assert.deepEqual(fs.readdirSync(temporary), []);
         assert.equal(fs.existsSync(path.join(cwd, "result.pdf")), false);
         assert.equal(fs.existsSync(state), false);
-        fs.writeFileSync(sample, pngFixtures().still);
-        const control = run(["machine", "convert", "--request", "-"], request, env);
-        assert.equal(control.status, 0, control.stderr + control.stdout);
-        assert.equal(parseReceipt(control.stdout).documents[0].state, "saved");
-        assert.deepEqual(fs.readdirSync(temporary), []);
     });
+}
 
 function machineRefusal(result, code, field) {
     assert.equal(result.status, 2, result.stderr + result.stdout);

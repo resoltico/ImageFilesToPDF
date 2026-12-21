@@ -9,7 +9,8 @@
 ### Fixed
 
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
-- CLI plans reject a header tool that reports a supported version but fails to read the setup PNG. Conversion checks that the setup thumbnail is a complete one-pixel PNG.
+- CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
+- Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.
 
 ### Contributors
 

@@ -12,7 +12,7 @@ const {
 } = require("../../../src/backend/preflight.js");
 const { Buffer } = require("node:buffer");
 const { crc32 } = require("node:zlib");
-const { pngFixtures, pngWithHeaderFields } = require("../../integration/lib/png-fixtures.cjs");
+const { pngFixtures, pngWithHeaderFields, pngWithExtraChunk } = require("../../integration/lib/png-fixtures.cjs");
 const { OperationError } = require("../../../src/core/errors.js");
 
 test("the vips probe uses the flags the pipeline depends on", () => {
@@ -89,19 +89,17 @@ test("unexpected thumbnail reader faults remain visible", () => {
     }
 });
 
-test("thumbnail PNG header fields must follow the PNG standard even when the CRC is correct", () => {
-    const permitted = [[0, [1, 2, 4, 8, 16]], [2, [8, 16]], [3, [1, 2, 4, 8]], [4, [8, 16]], [6, [8, 16]]];
-    for (const [color, depths] of permitted) {
-        for (const depth of [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17]) {
-            const png = pngWithHeaderFields([depth, color, 0, 0, 0]);
-            assert.equal(isVipsThumbnailUsable(png, crc32), depths.includes(depth), `color ${color}, depth ${depth}`);
-        }
-    }
-    assert.equal(isVipsThumbnailUsable(pngWithHeaderFields([8, 2, 0, 0, 1]), crc32), true);
-    for (const fields of [[8, 1, 0, 0, 0], [8, 5, 0, 0, 0], [8, 7, 0, 0, 0],
-        [8, 2, 1, 0, 0], [8, 2, 0, 1, 0], [8, 2, 0, 0, 2]]) {
+test("the thumbnail requires the fixed probe's RGB8 format and critical chunks even with correct CRCs", () => {
+    for (const fields of [[16, 2, 0, 0, 0], [8, 0, 0, 0, 0], [8, 3, 0, 0, 0],
+        [8, 2, 1, 0, 0], [8, 2, 0, 1, 0], [8, 2, 0, 0, 1]]) {
         assert.equal(isVipsThumbnailUsable(pngWithHeaderFields(fields), crc32), false, fields.join(","));
     }
+    assert.equal(isVipsThumbnailUsable(pngWithHeaderFields([8, 3, 0, 0, 0], { includePalette: false }), crc32), false);
+    assert.equal(isVipsThumbnailUsable(pngWithExtraChunk("ABCD"), crc32), false);
+    assert.equal(isVipsThumbnailUsable(pngWithExtraChunk("AbCD"), crc32), false);
+    assert.equal(isVipsThumbnailUsable(pngWithExtraChunk("PLTE", Buffer.alloc(3)), crc32), false);
+    assert.equal(isVipsThumbnailUsable(pngWithExtraChunk("aBCD"), crc32), true);
+    assert.equal(isVipsThumbnailUsable(pngWithExtraChunk("zBCD"), crc32), true);
 });
 
 test("pdfcpu must be at least the minimum version, part by part", () => {

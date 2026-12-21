@@ -8,13 +8,15 @@ const { checkTools } = require("../../../src/engine/tools.js");
 const { commandSession } = require("../../../src/engine/processes.js");
 const { crc32 } = require("node:zlib");
 const { Buffer } = require("node:buffer");
-const { pngWithHeaderFields } = require("../../integration/lib/png-fixtures.cjs");
+const { pngWithHeaderFields, pngWithExtraChunk } = require("../../integration/lib/png-fixtures.cjs");
 
 test("a successful native setup command must produce a bounded, complete one-pixel PNG", async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
     context.mock.method(os, "tmpdir", () => scratch.path);
     const commands = commandSession();
     try {
+        assert.ok((await checkTools(commands, undefined, "conversion")).vips);
+        assert.deepEqual(fs.readdirSync(scratch.path), []);
         const outputs = {
             missing: () => undefined,
             directory(input, output) { fs.mkdirSync(output); },
@@ -22,6 +24,8 @@ test("a successful native setup command must produce a bounded, complete one-pix
             text(input, output) { fs.writeFileSync(output, "not a PNG"); },
             truncated(input, output) { fs.writeFileSync(output, fs.readFileSync(input).subarray(0, -1)); },
             invalidHeader(input, output) { fs.writeFileSync(output, pngWithHeaderFields([8, 2, 1, 0, 0])); },
+            missingPalette(input, output) { fs.writeFileSync(output, pngWithHeaderFields([8, 3, 0, 0, 0], { includePalette: false })); },
+            unknownCriticalChunk(input, output) { fs.writeFileSync(output, pngWithExtraChunk("ABCD")); },
             wrongSize(input, output) {
                 const png = fs.readFileSync(input);
                 png.writeUInt32BE(2, 16);

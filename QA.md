@@ -493,9 +493,11 @@ through `IFTP_REJECTED_NODE`.
 
 Plans qualify `vipsheader` against a private PNG before reading user images.
 Native tests check a version-only header reader, unavailable temporary
-storage, and planning with no conversion tools. Conversion checks a bounded,
-complete 1×1 thumbnail PNG. This checks dimensions, chunk framing and
-checksums, and the PNG header fields. Independent PDF tests check pixel colors.
+storage, and planning with no conversion tools. Conversion checks the
+bounded thumbnail for the fixed probe's non-interlaced, 1×1 RGB8 PNG header
+and its critical chunk layout (IHDR, consecutive IDAT chunks, IEND). It
+permits ancillary metadata such as an ICC profile and checks chunk framing
+and checksums. Independent PDF tests check pixel colors.
 
 The Linux x86-64 artifact job also builds the same pinned Docker image with
 `--build-arg VIPS_LCMS=disabled` and runs `tests/integration/linux-no-lcms.cjs`
