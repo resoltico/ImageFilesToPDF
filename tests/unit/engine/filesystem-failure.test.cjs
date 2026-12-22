@@ -54,7 +54,6 @@ test("setup directory failures name the selected variable and keep native detail
     const path = "/run/private-temp";
     for (const [code, filesystem, wording] of [
         ["ENOENT", "missing", "The directory for TMPDIR does not exist"],
-        ["ENOTDIR", "missing", "The directory for TMPDIR does not exist"],
         ["EACCES", "denied", "Permission to use the directory for TMPDIR was denied"],
         ["EROFS", "read-only", "The directory for TMPDIR is on a read-only volume"],
         ["ENOSPC", "no-space", "The directory for TMPDIR has insufficient free space"],
@@ -72,6 +71,15 @@ test("setup directory failures name the selected variable and keep native detail
         assert.deepEqual(issue.params, { variable: "TMPDIR", path, ...(filesystem ? { filesystem } : {}) });
         assert.deepEqual(issue.diagnostic, { code, message: error.message });
     }
+});
+
+test("a native not-a-directory setup failure retains its meaning without component evidence", () => {
+    const path = "/run/private-temp";
+    const error = Object.assign(new Error("Native setup error."), { code: "ENOTDIR" });
+    const [issue] = loaded.setupEnvironmentError(error, "TMPDIR", path).issues;
+    assert.deepEqual(issue.params, { variable: "TMPDIR", path, filesystem: "not-a-folder" });
+    assert.match(issue.message, /is not a directory/u);
+    assert.deepEqual(issue.diagnostic, { code: "ENOTDIR", message: error.message });
 });
 
 test("a setup directory path that is too long gives an actionable refusal", () => {

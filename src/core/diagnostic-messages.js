@@ -14,6 +14,7 @@ const DIAGNOSTIC_MESSAGES = Object.freeze({
     toolOverrideProblem: "{variable}={value} did not select a usable executable for {name}. {detail}",
     chosenExecutableProblem: "The chosen location {path} failed the {name} setup check. {detail}",
     setupDirectoryMissing: "The directory for {variable} does not exist: {path}.",
+    setupDirectoryNotFolder: "The path for {variable} is blocked by an entry that is not a directory: {path}. Set {variable} to a writable local folder.",
     setupDirectoryDenied: "Permission to use the directory for {variable} was denied: {path}.",
     setupDirectoryReadOnly: "The directory for {variable} is on a read-only volume: {path}.",
     setupDirectoryNoSpace: "The directory for {variable} has insufficient free space: {path}.",

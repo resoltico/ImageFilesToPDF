@@ -30,7 +30,8 @@ const TOOL_CHECK_CAUSES = Object.freeze({
 });
 
 const SETUP_DIRECTORY_FAILURES = Object.freeze({
-    missing: "setupDirectoryMissing", denied: "setupDirectoryDenied", "read-only": "setupDirectoryReadOnly",
+    missing: "setupDirectoryMissing", "not-a-folder": "setupDirectoryNotFolder",
+    denied: "setupDirectoryDenied", "read-only": "setupDirectoryReadOnly",
     "no-space": "setupDirectoryNoSpace", unsupported: "setupDirectoryUnsupported", "name-too-long": "setupDirectoryPathTooLong",
     "in-use": "setupDirectoryUnusable"
 });

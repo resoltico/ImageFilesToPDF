@@ -157,7 +157,8 @@ function runChild(argv, options, stop, windows) {
         if (!child.pid) { return; }
         if (windows) {
             windows.protectCommand(child.pid).then(() => start(argv), (error) => {
-                platformFailure = stop.aborted ? new UserCanceled() : windowsPlatformProblem({ message: error.message });
+                platformFailure = error.issues?.length ? error : windowsPlatformProblem(error.diagnostic ?? { message: error.message });
+                if (stop.aborted) { platformFailure = new UserCanceled(); }
                 child.kill("SIGKILL");
                 terminate(error.message);
             });

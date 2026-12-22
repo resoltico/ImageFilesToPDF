@@ -1,10 +1,12 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
 const { issueMessage } = require("../core/messages.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { OperationError } = require("../core/errors.js");
 const { setupDirectoryProblem } = require("../core/setup.js");
-const { PATH_PROBLEM } = require("../core/path-refusal.js");
+const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 
 const FILESYSTEM_ERRORS = Object.freeze({
     ENOSPC: "no-space", EDQUOT: "no-space", EROFS: "read-only",
@@ -26,6 +28,33 @@ function filesystemFailure(error) {
 
 function nativePathProblem(error) { return PATH_FAILURES[filesystemFailure(error)]; }
 
+function firstDirectoryProblem(directory) {
+    const { root } = path.parse(directory);
+    const parts = [root, ...directory.slice(root.length).split("/").filter(Boolean)];
+    let prefix = "";
+    for (const component of parts) {
+        prefix += !prefix || prefix.endsWith("/") ? component : `/${component}`;
+        try {
+            if (!fs.statSync(prefix).isDirectory()) { return new PathRefusal(PATH_PROBLEM.notDirectory, undefined, prefix); }
+        } catch (error) {
+            if (nativePathProblem(error) === PATH_PROBLEM.missing) { return new PathRefusal(PATH_PROBLEM.missing, error, prefix); }
+            throw error;
+        }
+    }
+    return null;
+}
+
+function blockingDirectoryComponent(value) {
+    const absolute = path.resolve(value);
+    try {
+        const observed = firstDirectoryProblem(path.sep === "\\" ? absolute.replaceAll("\\", "/") : absolute);
+        return observed?.problem === PATH_PROBLEM.notDirectory ? path.normalize(observed.component) : null;
+    } catch {
+        // A failed observation leaves the actual setup failure in charge.
+        return null;
+    }
+}
+
 function classifyPublicationError(error) {
     const problem = filesystemFailure(error);
     if (!Object.hasOwn(FAILURES, problem)) { return error; }
@@ -34,12 +63,17 @@ function classifyPublicationError(error) {
         issues: [{ ...issue, diagnostic: { code: error.code, message: error.message } }] });
 }
 
-function setupEnvironmentError(error, variable, value) {
-    const kind = filesystemFailure(error);
-    const problem = kind === "not-a-folder" ? "missing" : kind;
-    const issue = setupDirectoryProblem(variable, value, problem);
+function setupDirectoryError(error, variable, value, kind) {
+    const issue = setupDirectoryProblem(variable, value, kind);
     return new OperationError(issue.message, { cause: error,
         issues: [{ ...issue, diagnostic: { code: error.code, message: error.message } }] });
 }
 
-module.exports = { filesystemFailure, nativePathProblem, classifyPublicationError, setupEnvironmentError };
+function setupEnvironmentError(error, variable, value) {
+    const kind = filesystemFailure(error);
+    const blocker = ["missing", "not-a-folder"].includes(kind) ? blockingDirectoryComponent(value) : null;
+    return setupDirectoryError(error, variable, blocker ?? value, blocker ? "not-a-folder" : kind);
+}
+
+module.exports = { filesystemFailure, nativePathProblem, firstDirectoryProblem, blockingDirectoryComponent,
+    classifyPublicationError, setupDirectoryError, setupEnvironmentError };

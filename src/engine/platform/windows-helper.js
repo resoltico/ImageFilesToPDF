@@ -5,6 +5,10 @@ const { NATIVE_FRAME_BYTES, WINDOWS_DIRECTORY_LIMIT } = require("./helper-codec.
 
 const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
+$encoding = [Text.UTF8Encoding]::new($false, $true)
+$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
+$writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
+$writer.AutoFlush = $true
 $nativeSource = @'
 using System;
 using System.Collections.Generic;
@@ -220,7 +224,16 @@ $compileOwner = $compileSecurity.GetOwner([Security.Principal.SecurityIdentifier
 if ([IO.Directory]::Exists($pendingDirectory) -or [IO.File]::Exists($pendingDirectory)) {
     throw 'The compiler scratch path already exists.'
 }
-[void][IO.Directory]::CreateDirectory($pendingDirectory, $compileSecurity)
+try {
+    [void][IO.Directory]::CreateDirectory($pendingDirectory, $compileSecurity)
+} catch {
+    $fault = $_.Exception.GetBaseException()
+    $json = ConvertTo-Json -InputObject @{
+        ok = $false; code = $fault.HResult; diagnostic = $fault.Message; scratchParent = $compileParent
+    } -Compress
+    while ($null -ne $reader.ReadLine()) { $writer.WriteLine($json) }
+    return
+}
 Assert-PrivateDirectory $pendingDirectory $compileOwner
 try {
     # A same-volume directory move reserves the working name without reusing an existing entry.
@@ -256,10 +269,6 @@ try {
 if (-not [ImageFilesToPDFNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) {
     throw 'Could not configure helper console handling.'
 }
-$encoding = [Text.UTF8Encoding]::new($false, $true)
-$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
-$writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
-$writer.AutoFlush = $true
 
 function Read-Downloads {
     $root = 'Software\Microsoft\Windows\CurrentVersion\Explorer'

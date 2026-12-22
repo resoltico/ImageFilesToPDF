@@ -9,6 +9,7 @@ const { windowsHelperArgs } = require("./windows-helper.js");
 const { windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
 const { windowsPlatformProblem } = require("../../core/setup.js");
+const { blockingDirectoryComponent, setupDirectoryError } = require("../filesystem-failure.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
 // Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
 const SHUTDOWN_LIMIT_MS = 5000;
@@ -40,7 +41,12 @@ function windowsNative(commands) {
                 // This child needs no persistent PowerShell module-discovery cache.
                 env: { ...env, PSMODULEANALYSISCACHEPATH: "NUL" }
             });
-            return await native.request({ type, ...values }, options);
+            const reply = await native.request({ type, ...values }, options);
+            if (!reply.scratchParent) { return reply; }
+            const diagnostic = { code: reply.code, message: reply.diagnostic };
+            const blocker = blockingDirectoryComponent(reply.scratchParent);
+            if (blocker) { throw setupDirectoryError(diagnostic, env.TMP ? "TMP" : "TEMP", blocker, "not-a-folder"); }
+            throw windowsPlatformProblem(diagnostic);
         } catch (error) {
             if (!["move", "releaseCommand"].includes(type) && commands.stopped()) { throw new UserCanceled(); }
             throw error;
@@ -55,7 +61,10 @@ function windowsNative(commands) {
 
     async function entries(directory) {
         const reply = await ask("entries", { directory: windowsToolPath(directory) })
-            .catch((error) => { throw error instanceof UserCanceled ? error : windowsPlatformProblem({ message: error.message }); });
+            .catch((error) => {
+                if (error instanceof UserCanceled || error.issues?.length) { throw error; }
+                throw windowsPlatformProblem({ message: error.message });
+            });
         if (reply.ok && Array.isArray(reply.value) &&
             reply.value.every((entry) => typeof entry?.name === "string" && typeof entry.hidden === "boolean")) { return reply.value; }
         if (reply.refusal === WINDOWS_DIRECTORY_LIMIT) { return { kind: "too-large" }; }

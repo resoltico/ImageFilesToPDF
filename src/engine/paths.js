@@ -8,7 +8,7 @@ const { outputNameForSeparate } = require("../core/naming.js");
 const { isDriveAbsolute, ordinaryWindowsPath, windowsToolPath, windowsOutputName } = require("./path-syntax.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { selectionRefusal } = require("../core/selection-policy.js");
-const { nativePathProblem } = require("./filesystem-failure.js");
+const { firstDirectoryProblem, nativePathProblem } = require("./filesystem-failure.js");
 const { utf8Length } = require("../core/utf8.js");
 
 const WINDOWS = platform === "win32";
@@ -27,23 +27,6 @@ function physicalDirectory(directory) {
     // macOS realpath can collapse a file followed by "..". stat checks the actual traversal.
     if (!fs.statSync(directory).isDirectory()) { throw new PathRefusal(PATH_PROBLEM.notDirectory, undefined, directory); }
     return fs.realpathSync.native(directory);
-}
-
-function firstDirectoryProblem(directory) {
-    const { root } = path.parse(directory);
-    const parts = [root, ...directory.slice(root.length).split("/").filter(Boolean)];
-    let prefix = "";
-    for (const component of parts) {
-        prefix += !prefix || prefix.endsWith("/") ? component : `/${component}`;
-        try {
-            if (!fs.statSync(prefix).isDirectory()) { return new PathRefusal(PATH_PROBLEM.notDirectory, undefined, prefix); }
-        }
-        catch (error) {
-            if (nativePathProblem(error) === PATH_PROBLEM.missing) { return new PathRefusal(PATH_PROBLEM.missing, error, prefix); }
-            throw error;
-        }
-    }
-    return null;
 }
 
 function directoryProblem(error, parent) {

@@ -207,7 +207,9 @@ cannot use the temporary directory, create a writable local directory and
 set `TMPDIR` on macOS or Linux to its path. On Windows, set both `TEMP` and
 `TMP` to the same folder. With both variables set, Node uses `TEMP` for the
 tool check and Windows PowerShell uses `TMP` for helper compilation.
-This temporary-directory requirement also applies to conversion.
+This temporary-directory requirement also applies to conversion. If a file
+blocks the temporary path, the setup error identifies the variable and the
+blocking path component.
 Windows PowerShell 5.1 compiles the native helper in a private folder there.
 The path can contain spaces and Unicode characters. The .NET Framework compiler
 also needs room for its own filenames. If compilation fails with a long path,

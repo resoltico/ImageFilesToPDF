@@ -7,6 +7,7 @@ const ESCAPE_DIGITS = 4;
 const NATIVE_FRAME_BYTES = 8388608;
 const WINDOWS_DIRECTORY_LIMIT = "directory-too-large";
 const WINDOWS_REFUSAL_FIELDS = 2;
+const WINDOWS_SCRATCH_FAILURE_FIELDS = 4;
 
 function encodeHelperRequest(request, ascii = false) {
     const json = JSON.stringify(request);
@@ -30,6 +31,9 @@ function windowsReply(value, request) {
     if (value.ok ? !Object.hasOwn(value, "value") : !Number.isInteger(value.code) || typeof value.diagnostic !== "string") {
         throw new Error(message("windowsHelperInvalidReply"));
     }
+    if (Object.hasOwn(value, "scratchParent") &&
+        (value.ok || typeof value.scratchParent !== "string" || !value.scratchParent ||
+            Object.keys(value).length !== WINDOWS_SCRATCH_FAILURE_FIELDS)) { throw new Error(message("windowsHelperInvalidReply")); }
     return value;
 }
 
