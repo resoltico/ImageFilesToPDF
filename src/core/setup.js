@@ -4,7 +4,7 @@ const { OperationError } = require("./errors.js");
 const { message, issueMessage, issueMessages } = require("./messages.js");
 const { FINDER_EXECUTABLES } = require("./executable-search.js");
 const { RUN_OUTCOME } = require("./outcomes.js");
-const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("./installation-guide.js");
+const { installGuide } = require("./installation-guide.js");
 const { displayPath } = require("./display-path.js");
 
 const MINIMUM_PDFCPU_VERSION = "0.16.4";
@@ -22,6 +22,7 @@ function chosenExecutableIssue(name, path) {
 const TOOL_CHECK_CAUSES = Object.freeze({
     missing: "toolMissing",
     "not-executable": "toolNotExecutable",
+    "not-started": "toolNotStarted",
     "timed-out": "toolCheckTimedOut",
     "unrecognized-output": "toolCheckUnrecognized",
     "too-old": "toolVersionTooOld",
@@ -52,15 +53,10 @@ function setupToolProblem(code, name, override, { selectedPath, ...failure }) {
         const located = { ...params, variable: override.variable, value: override.value };
         return setupIssue(code, "toolOverrideProblem", located, { ...located, value: displayPath(JSON.stringify(located.value)), detail });
     }
-    if (missingIcc) {
+    if (missingIcc || cause === "not-started") {
         return setupIssue(code, "selectedExecutableProblem", { ...params, path: selectedPath }, { ...params, path: selectedPath, detail });
     }
     return setupIssue(code, id, params);
-}
-
-/** Platforms without their own section use the overview of every installation route. */
-function installGuide(platform) {
-    return Object.hasOwn(INSTALL_GUIDES, platform) ? INSTALL_GUIDES[platform] : INSTALL_OVERVIEW;
 }
 
 function installHint(automatic, platform) {
@@ -71,9 +67,15 @@ function installHint(automatic, platform) {
 
 function setupFailure(problems, platform) {
     const automatic = problems.filter(({ code, params }) =>
-        code !== "chosen-executable-invalid" && !Object.hasOwn(params, "variable") && ["missing", "too-old"].includes(params.cause));
+        params.cause === "not-started" ||
+        (code !== "chosen-executable-invalid" && !Object.hasOwn(params, "variable") && ["missing", "too-old"].includes(params.cause)));
     const issues = automatic.length > 0 ? [...problems, installHint(automatic, platform)] : problems;
     return new OperationError(issueMessages(issues), { issues });
+}
+
+function windowsPlatformProblem(diagnostic) {
+    const issue = setupIssue("windows-platform", "windowsPlatformSetupFailed");
+    return new OperationError(issue.message, { issues: [{ ...issue, diagnostic }] });
 }
 
 const TOOL_CHOICE_CODES = new Set(["chosen-executable-invalid", "tool-missing", "tool-unusable"]);
@@ -89,4 +91,4 @@ function executableChoices({ state, issues }) {
     return FINDER_EXECUTABLES.filter((name) => offered.has(name));
 }
 
-module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES, setupToolProblem, setupDirectoryProblem, setupFailure, chosenExecutableIssue, executableChoices };
+module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES, setupToolProblem, setupDirectoryProblem, setupFailure, windowsPlatformProblem, chosenExecutableIssue, executableChoices };

@@ -121,6 +121,11 @@ function fieldAbsent(text, field) {
 }
 
 // The Windows tool includes its .exe suffix in the diagnostic prefix.
+function missingDecoder(text) {
+    const diagnostic = normalized(text).replace(/^vips(?:header)?(?:\.exe)?:[ \t]*/gmu, "");
+    return /^(?:heif: [^\n]*?)?Support for this compression format has not been built in: (?<codec>[A-Za-z0-9][A-Za-z0-9._-]*)(?:[ \t]+\([^\n]*\))?[ \t]*$/mu.exec(diagnostic)?.groups.codec;
+}
+
 function decodingDamage(text) {
     const diagnostic = normalized(text).replace(/^vips(?:header)?(?:\.exe)?:[ \t]*/gmu, "");
     return /^(?:(?:VipsJpeg|jpegload): .*?(?:truncat|premature end|corrupt jpeg|invalid jpeg|invalid sos)|(?:VipsPng|pngload): .*?(?:end of stream\b|read error|crc error)|webp: unable to parse image)/imu.test(diagnostic) ||
@@ -136,4 +141,4 @@ function headerFailureCode(text) {
     if (decodingDamage(text)) { return "damaged"; }
     return "unknown";
 }
-module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage };
+module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage, missingDecoder };

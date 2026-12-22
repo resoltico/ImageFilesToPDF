@@ -2,13 +2,14 @@
 const { rgbOf } = require("../core/color.js");
 const { message } = require("../core/messages.js");
 const { hdrPngValues } = require("../core/png-count.js");
+const { sourceIssue } = require("../core/source-policy.js");
 const { imageInspection } = require("./image-inspection.js");
 const { buildFieldsArgv } = require("./headers.js");
 const { buildThumbnailArgv, buildFlattenArgv, buildDecodeArgv, hasAlphaBand, SOURCE_VIPS_ENV, renderingBudget } = require("./commands.js");
 const { buildPdfcpuInfoArgv, readPageCountFrom, buildPdfcpuValidateArgv, checkPdfcpu } = require("./pdfcpu.js");
 
 const { OperationError, diagnosticText, commandOf } = require("../core/errors.js");
-const { decodingDamage, fieldAbsent, scalarValues } = require("./metadata.js");
+const { decodingDamage, fieldAbsent, scalarValues, missingDecoder } = require("./metadata.js");
 
 const VIPS_ENV = { VIPS_CONCURRENCY: "2", VIPS_DISC_THRESHOLD: "32m", VIPS_BLOCK_UNTRUSTED: undefined };
 const PDFCPU_BUDGET_MS = 120000;
@@ -20,9 +21,17 @@ function runVips(operations, argv, label, { sourceInput, ...options } = {}) {
 async function decode(operations, argv, label, options) {
     try { return await runVips(operations, argv, label, options); }
     catch (error) {
-        if (error instanceof OperationError && decodingDamage(diagnosticText(error))) {
+        if (!(error instanceof OperationError)) { throw error; }
+        const detail = diagnosticText(error);
+        const codec = missingDecoder(detail);
+        if (codec) {
+            const issue = sourceIssue("decoder-missing", { codec, platform: operations.platform },
+                { ...error.diagnostic, message: detail });
+            throw new OperationError(issue.message, { cause: error, issues: [{ ...issue, stage: "preparation" }] });
+        }
+        if (decodingDamage(detail)) {
             throw new OperationError(message("sourceDamaged"), { cause: error, evidence: "damaged-source",
-                diagnostic: { ...error.diagnostic, message: diagnosticText(error) }, command: commandOf(error) });
+                diagnostic: { ...error.diagnostic, message: detail }, command: commandOf(error) });
         }
         throw error;
     }

@@ -94,6 +94,7 @@ function configure(commands, verifiedPathText) {
             return storage;
         },
         operations: {
+            platform,
             ...staging, openStaging, closeStaging, recoverStaging,
             fits: commands.fits,
             toolPath,

@@ -8,8 +8,7 @@ const { env, platform } = require("node:process");
 const { checkRequiredTools } = require("../backend/tool-check.js");
 const { VIPSHEADER_PROBE_IMAGE, isVipsThumbnailUsable } = require("../backend/preflight.js");
 const { WINDOWS, localPath, standardize, toolPath } = require("./paths.js");
-const { nativePathProblem } = require("./filesystem-failure.js");
-const { setupEnvironmentError } = require("./filesystem-failure.js");
+const { nativePathProblem, setupEnvironmentError } = require("./filesystem-failure.js");
 const { privateFacts, withVerifiedFile } = require("./file-access.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { isUserCanceled } = require("../core/errors.js");
@@ -40,7 +39,8 @@ function executableFile(value) {
 
 function inheritedSearch() {
     const search = WINDOWS ? Object.entries(env).find(([key]) => key.toUpperCase() === "PATH")?.[1] : env.PATH;
-    return (search ?? "").split(path.delimiter);
+    const directories = (search ?? "").split(path.delimiter);
+    return WINDOWS ? directories.map((entry) => entry.replace(/^"(?<directory>.*)"$/u, "$<directory>")) : directories;
 }
 
 function finderSearch() {

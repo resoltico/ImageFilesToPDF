@@ -5,6 +5,7 @@ const { issueMessage } = require("./messages.js");
 const { basename } = require("./paths.js");
 const { SUPPORTED_FORMATS, supportedFormatList } = require("./formats.js");
 const { hdrPngValues } = require("./png-count.js");
+const { installGuide } = require("./installation-guide.js");
 const FIRST_TURNED = 5;
 const LAST_ORIENTATION = 8;
 
@@ -18,6 +19,7 @@ const SOURCE_MESSAGES = Object.freeze({
     "unsupported-content": "sourceUnsupportedContent",
     "multiple-images": "sourceImageSequence",
     damaged: "sourceDamaged",
+    "decoder-missing": "sourceDecoderMissing",
     "unsupported-jpeg-coding": "sourceUnsupportedJpegCoding",
     changed: "sourceChanged",
     missing: "sourceMissingAfterSelection",
@@ -40,6 +42,7 @@ function sourceIssue(code, facts = {}, diagnostic = null) {
     if (!Object.hasOwn(SOURCE_MESSAGES, code)) { throw new Error("Unknown source issue code."); }
     const params = { ...code === "multiple-images" ? { pages: facts.pages } : {},
         ...wording === "sourceUnsupportedContent" ? { formats: supportedFormatList() } : {},
+        ...code === "decoder-missing" ? { codec: facts.codec, guide: installGuide(facts.platform) } : {},
         ...Object.hasOwn(INSPECTION_BUDGETS, code) ? { limit: INSPECTION_BUDGETS[code] } : {} };
     return { ...issueMessage(code, "inspection", wording, params), ...(diagnostic ? { diagnostic } : {}) };
 }

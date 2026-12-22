@@ -8,4 +8,8 @@ const INSTALL_GUIDES = Object.freeze({
     win32: `${README}#windows`
 });
 
-module.exports = { INSTALL_GUIDES, INSTALL_OVERVIEW };
+function installGuide(platform) {
+    return Object.hasOwn(INSTALL_GUIDES, platform) ? INSTALL_GUIDES[platform] : INSTALL_OVERVIEW;
+}
+
+module.exports = { INSTALL_GUIDES, INSTALL_OVERVIEW, installGuide };

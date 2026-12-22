@@ -76,6 +76,20 @@ test("explicit overrides do not fall back and native stderr stays diagnostic", a
     });
 });
 
+test("a tool that cannot start identifies its executable and gives the installation guide", async () => {
+    const { result } = fixture({ platform: "win32",
+        run: (args) => args[0].endsWith("vips")
+            ? { status: null, started: false, error: "spawn UNKNOWN" } : standardProbe(args) });
+    await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
+        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
+        assert.equal(issues[0].params.cause, "not-started");
+        assert.match(issues[0].message, /could not be started/u);
+        assert.match(issues[0].message, /\/tools\/vips/u);
+        assert.match(issues[1].message, /ImageFilesToPDF#windows/u);
+        return true;
+    });
+});
+
 test("zero status without the required capability gives a setup problem for each backend", async () => {
     const { result } = fixture({
         run: (args) => args[0].endsWith("pdfcpu") ? { status: 0, error: "Backend failed to settle." } : { status: 0, stdout: "unexpected" },

@@ -6,6 +6,7 @@ const { platform, kill } = require("node:process");
 const { IssueError, OperationError, UserCanceled } = require("../core/errors.js");
 const { commandHost } = require("./command-host.js");
 const { windowsNative } = require("./platform/win32.js");
+const { windowsPlatformProblem } = require("../core/setup.js");
 
 const DEFAULT_COMMAND_BUDGET_MS = 30000;
 const DRAIN_LIMIT_MS = 1000;
@@ -79,6 +80,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         const outcome = reported ?? { status, signal };
         resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
             settlement: uncertain ? "uncertain" : "settled", ...output(),
+            ...(outcome.started === false ? { started: false } : {}),
             ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {
@@ -137,12 +139,15 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
 }
 
 function runChild(argv, options, stop, windows) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const child = commandHost(argv[0], options.env);
-        const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows }, resolve);
+        let platformFailure;
+        const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows },
+            (result) => platformFailure ? reject(platformFailure) : resolve(result));
         if (!child.pid) { return; }
         if (windows) {
             windows.protectCommand(child.pid).then(() => start(argv), (error) => {
+                platformFailure = stop.aborted ? new UserCanceled() : windowsPlatformProblem({ message: error.message });
                 child.kill("SIGKILL");
                 terminate(error.message);
             });

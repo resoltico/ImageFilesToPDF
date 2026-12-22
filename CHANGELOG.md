@@ -12,6 +12,9 @@
 - A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
 - Windows reports why a path is refused, identifies missing destination folders, and measures filenames in UTF-16 units.
 - Folder scans report Windows names ending in a dot or space individually so partial conversion can use the other images.
+- Windows accepts quoted PATH directories and reports a platform helper failure separately from the results of tool checks.
+- Setup identifies executables that could not start and links to the installation guide.
+- Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
 - Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.
