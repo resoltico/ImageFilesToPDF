@@ -47,6 +47,7 @@ async function expand(value, entries) {
         return [refusal(value, error.problem === PATH_PROBLEM.missing ? "not-a-path" : error.problem, error.component)];
     }
     const listing = await entries(folder);
+    if (listing.kind === "network") { return [refusal(value, "network-path", folder)]; }
     if (listing.kind === "too-large") { return [refusal(value, "folder-too-large")]; }
     const match = matcher(base);
     const names = listing.filter(({ hidden, name }) => !hidden && !name.startsWith(".") && match(name))
@@ -59,7 +60,8 @@ async function windowsOperands(values, windows) {
     const listings = new Map();
     function entries(folder) {
         if (!listings.has(folder)) {
-            listings.set(folder, windows.entries(folder).catch((error) => {
+            const read = windows.local(folder).then((local) => local ? windows.entries(folder) : { kind: "network" });
+            listings.set(folder, read.catch((error) => {
                 if (error.diagnostic || isUserCanceled(error)) { throw error; }
                 throw windowsPlatformProblem({ message: error.message });
             }));

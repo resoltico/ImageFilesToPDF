@@ -4,6 +4,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const parseArgs = (args) => require("../../../src/cli/grammar.js").parseArgs(args);
 
+test("machine has the same standalone help aliases as the CLI", () => {
+    for (const option of ["--help", "-h", "help"]) { assert.deepEqual(parseArgs(["machine", option]), { kind: "help" }); }
+});
+
 test("human options can follow ordinary operands and double dash preserves literals", () => {
     const command = parseArgs(["plan", "wide shot.jpg", "--output", "annex.pdf", "--order", "given", "--", "--recursive"]);
     assert.equal(command.operation, "plan");

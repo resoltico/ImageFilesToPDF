@@ -42,10 +42,19 @@ test("unknown tool failures keep their original error", () => {
     assert.equal(loaded.filesystemFailure(undefined), undefined);
 });
 
+test("path observation derives its kinds from the filesystem failure", () => {
+    const cases = { ENOENT: "missing", ENOTDIR: "not-a-folder", ELOOP: "link", EACCES: "unreadable", EPERM: "unreadable",
+        ENAMETOOLONG: "unexaminable", EIO: "unexaminable", EBUSY: "in-use" };
+    for (const [code, problem] of Object.entries(cases)) { assert.equal(loaded.nativePathProblem({ code }), problem); }
+    assert.equal(loaded.nativePathProblem({ code: "EXDEV" }), undefined);
+    assert.equal(loaded.nativePathProblem({ code: "UNEXPECTED" }), undefined);
+});
+
 test("setup directory failures name the selected variable and keep native details separate", () => {
     const path = "/run/private-temp";
     for (const [code, filesystem, wording] of [
         ["ENOENT", "missing", "The directory for TMPDIR does not exist"],
+        ["ENOTDIR", "missing", "The directory for TMPDIR does not exist"],
         ["EACCES", "denied", "Permission to use the directory for TMPDIR was denied"],
         ["EROFS", "read-only", "The directory for TMPDIR is on a read-only volume"],
         ["ENOSPC", "no-space", "The directory for TMPDIR has insufficient free space"],

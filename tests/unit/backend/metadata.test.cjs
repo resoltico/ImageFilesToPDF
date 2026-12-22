@@ -1,13 +1,20 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage } = require("../../../src/backend/metadata.js");
+const { readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage, missingDecoder } = require("../../../src/backend/metadata.js");
 const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\n";
 const expected = { loader: "jpegload", format: "JPEG", gainMap: false, width: 400, height: 200, bands: 3, orientation: 1, pages: undefined, icc: false, interpretation: "srgb" };
 
 function header(path, fields = base) {
     return `${path}: 400x200 uchar, 3 bands, srgb, jpegload\n${fields.split("\n").filter(Boolean).map((line) => `${path}: ${line}`).join("\n")}\n`;
 }
+
+test("missing codec detection reads the libheif report with or without a plugin hint", () => {
+    const cause = "Support for this compression format has not been built in: HEVC";
+    assert.equal(missingDecoder(cause), "HEVC");
+    assert.equal(missingDecoder(`vips.exe: heif: Error while loading plugin: ${cause} (a suitable decoder plugin is libde265) (11.6003)\r\n`), "HEVC");
+    assert.equal(missingDecoder("heif: Invalid input"), undefined);
+});
 
 test("metadata parsing accepts shell CR, CRLF and LF records", () => {
     for (const eol of ["\n", "\r", "\r\n"]) {

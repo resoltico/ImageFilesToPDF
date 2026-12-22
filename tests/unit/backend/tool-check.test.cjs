@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { failedRun } = require("../../../src/core/outcomes.js");
+const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 const { displayPath } = require("../../../src/core/display-path.js");
 
 
@@ -88,6 +89,15 @@ test("a tool that cannot start identifies its executable and gives the installat
         assert.match(issues[1].message, /ImageFilesToPDF#windows/u);
         return true;
     });
+});
+
+test("an unavailable Windows helper produces one setup issue while retaining native evidence", () => {
+    const diagnostic = { message: "PowerShell could not write its compiled assembly." };
+    const outcome = failedRun(windowsPlatformProblem(diagnostic));
+    assert.equal(outcome.state, "setup-failed");
+    assert.deepEqual(outcome.issues.map(({ code }) => code), ["windows-platform"]);
+    assert.equal(outcome.issues[0].diagnostic, diagnostic);
+    assert.match(outcome.issues[0].message, /Windows PowerShell.*TEMP/u);
 });
 
 test("zero status without the required capability gives a setup problem for each backend", async () => {
