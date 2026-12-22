@@ -6,7 +6,7 @@ const { selectionEvidence } = require("./selection-policy.js");
 const { issueMessage } = require("./messages.js");
 const ISSUE = Object.freeze({ operation: "operation", fault: "fault", canceled: "canceled",
     cleanup: "cleanup", writer: "writer", validation: "validation", workspace: "workspace", outputExists: "output-exists", publication: "publication", publicationUncertain: "publication-uncertain", recovery: "recovery",
-    protocol: "protocol", unconfirmedOutcome: "outcome-unconfirmed" });
+    protocol: "protocol", unconfirmedOutcome: "outcome-unconfirmed", nativeTimeout: "native-timeout" });
 const RUN_OUTCOME = Object.freeze({ complete: "complete", incomplete: "incomplete", canceled: "canceled",
     invalidRequest: "invalid-request", setupFailed: "setup-failed" });
 const DOCUMENT_OUTCOME = Object.freeze({
@@ -16,6 +16,7 @@ const DOCUMENT_OUTPUT = Object.freeze({ [DOCUMENT_OUTCOME.saved]: "output", [DOC
 
 function errorCode(error) {
     if (isUserCanceled(error)) { return ISSUE.canceled; }
+    if (error?.evidence === ISSUE.nativeTimeout) { return ISSUE.nativeTimeout; }
     if (error?.cause instanceof TypeError || error?.cause instanceof ReferenceError) { return ISSUE.fault; }
     return error instanceof OperationError ? ISSUE.operation : ISSUE.fault;
 }

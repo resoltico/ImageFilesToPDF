@@ -77,3 +77,34 @@ test("Windows destinations share the refusal for ambiguous bare spellings",
         assert.equal(prefixed.status, 2, prefixed.stdout + prefixed.stderr);
         assert.equal(prefixed.receipt.issues[0].code, "alternate-stream");
     });
+
+test("Windows refuses typed streams on URI-named files and preserves actual URLs", { skip: process.platform !== "win32" }, (context) => {
+    const { root, run } = fixture(context);
+    const names = ["file", "data", "mailto"];
+    const typed = names.map((name) => `${name}:thumb.png:$DATA`);
+    const bytes = pngFixtures().still;
+    for (const [index, name] of names.entries()) {
+        fs.writeFileSync(path.join(root, name), "Default stream");
+        const stream = path.join(root, typed[index]);
+        fs.writeFileSync(stream, bytes);
+        assert.deepEqual(fs.readFileSync(stream), bytes);
+    }
+    const output = path.join(root, "out.pdf");
+    const urls = ["https://example.invalid/a.png:$DATA", "data:text/plain,value:$DATA", "mailto:person@example.invalid?subject=photo:$DATA"];
+    const result = machinePlan(root, run, [...typed, ...urls, pathToFileURL(image).href], output);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.deepEqual(result.receipt.rejected.map(({ code }) => code).sort(),
+        ["alternate-stream", "alternate-stream", "alternate-stream", "remote-url", "remote-url", "remote-url"]);
+    assert.deepEqual(result.receipt.plan.documents[0].sources, [image]);
+});
+
+test("Windows refuses URI-named typed streams in wildcard operands and destinations", { skip: process.platform !== "win32" }, (context) => {
+    const { root, run } = fixture(context);
+    const output = path.join(root, "out.pdf");
+    const wildcard = run(["--output", output, "data:thumb*:$DATA"], { cwd: root, operation: "plan" });
+    assert.equal(wildcard.status, 1, wildcard.stdout + wildcard.stderr);
+    assert.match(wildcard.stderr, /alternate data stream/u);
+    const destination = machinePlan(root, run, [image], "file:report.pdf:$DATA");
+    assert.equal(destination.status, 2, destination.stdout + destination.stderr);
+    assert.equal(destination.receipt.issues[0].code, "alternate-stream");
+});

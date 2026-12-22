@@ -59,6 +59,7 @@ test("setup directory failures name the selected variable and keep native detail
         ["EROFS", "read-only", "The directory for TMPDIR is on a read-only volume"],
         ["ENOSPC", "no-space", "The directory for TMPDIR has insufficient free space"],
         ["ENOTSUP", "unsupported", "The directory for TMPDIR is on an unsupported filesystem"],
+        ["EBUSY", "in-use", "The directory for TMPDIR could not be used"],
         ["EIO", undefined, "The directory for TMPDIR could not be used"]
     ]) {
         const error = Object.assign(new Error("Native setup error."), { code });

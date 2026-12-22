@@ -65,6 +65,7 @@ test("plans declare an advisory claim strategy and validate filesystem diagnoses
     assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
         target: { ...document.target, claimHint: "unknown" } }] } });
     assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "fake" } }] }));
+    assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "name-too-long" } }] }));
     assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
         target: { ...document.target, claimHint: "" } }] } }));
     assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
@@ -322,8 +323,24 @@ test("the machine schema recognizes each tool check cause and rejects an unknown
     const result = (cause) => ({ ...ENVELOPE, state: "incomplete", operation: "plan", plan: null, issues: [{
         code: "tool-unusable", stage: "setup", params: { name: "vips", cause }, message: "Capability check failed."
     }] });
-    for (const cause of ["missing", "not-executable", "timed-out", "unrecognized-output", "too-old", "failed"]) {
+    for (const cause of ["missing", "not-executable", "not-started", "timed-out", "unrecognized-output", "too-old", "failed"]) {
         assertReceipt(result(cause));
     }
     assert.throws(() => assertReceipt(result("other")));
+});
+
+test("native timeout receipts retain the caller stage and native diagnosis", () => {
+    const { commandOutput } = require("../../../src/engine/processes.js");
+    const { failedRun } = require("../../../src/core/outcomes.js");
+    const timedOut = { status: null, error: "Native time budget exhausted.", cause: "timeout", settlement: "uncertain" };
+    assert.throws(() => commandOutput(timedOut, ["vips", "thumbnail"], "checking the image", true), (error) => {
+        const receipt = JSON.parse(resultText("plan", failedRun(error)));
+        assertReceipt(receipt);
+        const [issue] = receipt.issues;
+        assert.equal(issue.code, "native-timeout");
+        assert.equal(issue.stage, "setup");
+        assert.deepEqual(issue.params, { label: "checking the image" });
+        assert.equal(issue.diagnostic.message, timedOut.error);
+        return true;
+    });
 });

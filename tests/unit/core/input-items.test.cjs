@@ -65,6 +65,17 @@ test("Windows treats dotted stream spellings as paths and keeps explicit URLs", 
     }
 });
 
+test("Windows gives a stream marker precedence over a scheme name without an explicit URI payload", () => {
+    for (const value of ["file:thumb.png:$DATA", "data:thumb.png:$DATA", "mailto:thumb.png:$DATA"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "path", path: value });
+    }
+    for (const value of ["https://example.invalid/a.png:$DATA", "data:text/plain,value:$DATA", "mailto:a@example.com?subject=photo:$DATA"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "remote-url" });
+    }
+    const url = "file:///C:/Photos/a.png:$DATA";
+    assert.deepEqual(classifyInput(url, true), { kind: "file-url", path: "C:/Photos/a.png:$DATA" });
+});
+
 test("replacement characters require Unicode filename provenance", () => {
     assert.deepEqual(classifyInput("raw\uFFFD.png"), { kind: "ambiguous-path" });
     assert.deepEqual(classifyInput("raw\uFFFD.png", false, true), { kind: "path", path: "raw\uFFFD.png" });

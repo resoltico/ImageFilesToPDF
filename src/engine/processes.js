@@ -7,6 +7,7 @@ const { IssueError, OperationError, UserCanceled } = require("../core/errors.js"
 const { commandHost } = require("./command-host.js");
 const { windowsNative } = require("./platform/win32.js");
 const { windowsPlatformProblem } = require("../core/setup.js");
+const { ISSUE } = require("../core/outcomes.js");
 
 const DEFAULT_COMMAND_BUDGET_MS = 30000;
 const DRAIN_LIMIT_MS = 1000;
@@ -202,7 +203,7 @@ function commandOutput(result, argv, label, readOnly = false) {
     const exited = !result.error && result.settlement === "settled" && Number.isInteger(result.status);
     const text = wording(timeout ? "nativeCommandTimedOut" : "nativeCommandFailedForOperation", { label });
     throw new ErrorKind(text, { command: JSON.stringify(argv), params: { label },
-        ...(timeout ? { issues: [{ code: "native-timeout", message: text }] } : {}),
+        ...(timeout ? { evidence: ISSUE.nativeTimeout } : {}),
         diagnostic: { message: detail.trim(), ...(exited ? { status: result.status } : {}),
             ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
 }

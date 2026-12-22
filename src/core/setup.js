@@ -11,7 +11,7 @@ const MINIMUM_PDFCPU_VERSION = "0.16.4";
 const MINIMUM_VIPS_VERSION = "8.19.0";
 const ICC_COLOR_MANAGEMENT = "icc-color-management";
 
-function setupIssue(code, wording, params, rendered = params) {
+function setupIssue(code, wording, params = {}, rendered = params) {
     return { ...issueMessage(code, "setup", wording, rendered), params, ...(rendered === params ? {} : { messageParams: rendered }) };
 }
 
@@ -29,14 +29,16 @@ const TOOL_CHECK_CAUSES = Object.freeze({
     failed: "toolCheckFailed"
 });
 
-const DIRECTORY_FAILURES = Object.freeze({
+const SETUP_DIRECTORY_FAILURES = Object.freeze({
     missing: "setupDirectoryMissing", denied: "setupDirectoryDenied", "read-only": "setupDirectoryReadOnly",
-    "no-space": "setupDirectoryNoSpace", unsupported: "setupDirectoryUnsupported", "name-too-long": "setupDirectoryPathTooLong"
+    "no-space": "setupDirectoryNoSpace", unsupported: "setupDirectoryUnsupported", "name-too-long": "setupDirectoryPathTooLong",
+    "in-use": "setupDirectoryUnusable"
 });
 
 function setupDirectoryProblem(variable, path, filesystem) {
-    const params = { variable, path, ...(filesystem ? { filesystem } : {}) };
-    return setupIssue("setup-directory", DIRECTORY_FAILURES[filesystem] ?? "setupDirectoryUnusable", params);
+    const known = Object.hasOwn(SETUP_DIRECTORY_FAILURES, filesystem);
+    const params = { variable, path, ...(known ? { filesystem } : {}) };
+    return setupIssue("setup-directory", known ? SETUP_DIRECTORY_FAILURES[filesystem] : "setupDirectoryUnusable", params);
 }
 
 function setupToolProblem(code, name, override, { selectedPath, ...failure }) {
@@ -93,4 +95,6 @@ function executableChoices({ state, issues }) {
     return FINDER_EXECUTABLES.filter((name) => offered.has(name));
 }
 
-module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES, setupToolProblem, setupDirectoryProblem, setupFailure, windowsPlatformProblem, chosenExecutableIssue, executableChoices };
+module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES,
+    SETUP_DIRECTORY_FAILURES, setupToolProblem, setupDirectoryProblem, setupFailure, windowsPlatformProblem,
+    chosenExecutableIssue, executableChoices };

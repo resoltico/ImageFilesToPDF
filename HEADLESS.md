@@ -124,8 +124,10 @@ literal `?` and `#` in a filename as `%3F` and `%23`. Windows accepts ordinary r
 such as `C:\Photos\a.jpg`. Results use native Windows path separators.
 Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
-On Windows, dotted names such as `photo.png:stream` and spellings with an
-explicit `:$DATA` stream type receive an alternate-stream refusal. Bare spellings
+On Windows, dotted names such as `photo.png:stream` and path spellings with an
+explicit `:$DATA` stream type receive an alternate-stream refusal. A typed stream
+such as `file:thumb.png:$DATA` is a path spelling. Explicit URL forms still
+follow their URL rules when their payload ends with those characters. Bare spellings
 such as `photo:stream` could be either a path or a URI. Prefix local paths with
 `./` to clarify them. Explicit URLs such as `https://example.com/photo.png` and
 `file:` URLs, as well as `data:` and `mailto:` URI spellings, keep their URI
@@ -288,6 +290,10 @@ image-files-to-pdf machine plan --request request.json
 image-files-to-pdf machine convert --request - < request.json
 ```
 
+Take the schema and results from the same artifact when testing unreleased
+builds. Earlier local v4 candidates declared different allowed refusal or
+diagnostic values.
+
 Use `machine convert --request request.json` with a regular file on Windows
 as well. PowerShell 7.4 or later can redirect native stdout as bytes. Read
 `$LASTEXITCODE` immediately in PowerShell, `%ERRORLEVEL%` in Command Prompt,
@@ -336,7 +342,8 @@ refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences. Destination validation names the offending field. Setup
 issues can carry the environment variable, path and filesystem class, or the
 executable and its check cause. Check causes distinguish `missing`,
-`not-executable`, `timed-out`, `unrecognized-output`, `too-old` and `failed`.
+`not-executable`, `not-started`, `timed-out`, `unrecognized-output`, `too-old`
+and `failed`.
 The `too-old` cause includes the detected and minimum releases. When conversion
 setup confirms that `vips` lacks ICC color management, it returns exit 3 and
 reports `params.cause: "failed"` with `params.capability: "icc-color-management"`.

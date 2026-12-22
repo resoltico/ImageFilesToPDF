@@ -98,6 +98,7 @@ test("an unavailable Windows helper produces one setup issue while retaining nat
     const outcome = failedRun(windowsPlatformProblem(diagnostic));
     assert.equal(outcome.state, "setup-failed");
     assert.deepEqual(outcome.issues.map(({ code }) => code), ["windows-platform"]);
+    assert.deepEqual(outcome.issues[0].params, {});
     assert.equal(outcome.issues[0].diagnostic, diagnostic);
     assert.match(outcome.issues[0].message, /Windows PowerShell.*TEMP/u);
 });
