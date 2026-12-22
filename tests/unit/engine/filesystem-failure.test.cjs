@@ -15,8 +15,9 @@ test("filesystem failures classify by system code with product wording and nativ
         ["ENOSYS", "unsupported", "The destination filesystem does not support a safe save."],
         ["EACCES", "denied", "Permission to save to the destination was denied."],
         ["EPERM", "denied", "Permission to save to the destination was denied."],
+        ["EBUSY", "in-use", "The file is in use by another program. Close it there and try again."],
         ["ENOENT", "missing", "The destination folder no longer exists."],
-        ["ENOTDIR", "missing", "The destination folder no longer exists."]
+        ["ENOTDIR", "not-a-folder", "The destination folder no longer exists."]
     ];
     for (const [code, filesystem, wording] of cases) {
         const error = Object.assign(new Error("Native text for diagnostics."), { code });
@@ -33,7 +34,7 @@ test("filesystem failures classify by system code with product wording and nativ
 });
 
 test("unknown tool failures keep their original error", () => {
-    for (const code of [undefined, "EIO", "toString"]) {
+    for (const code of [undefined, "UNEXPECTED", "toString"]) {
         const error = Object.assign(new Error("Unexpected native fault."), { code });
         assert.equal(loaded.filesystemFailure(error), undefined);
         assert.equal(loaded.classifyPublicationError(error), error);

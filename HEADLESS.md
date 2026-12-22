@@ -242,7 +242,7 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 
 Use the dedicated JSON interface from scripts. The running command exposes its
 request and result schemas. It accepts request schema v2 with
-`contract: "image-files-to-pdf/request/destination"` and emits result schema v3
+`contract: "image-files-to-pdf/request/destination"` and emits result schema v4
 with `contract: "image-files-to-pdf/result/destination"`. Validate both
 `schemaVersion` and `contract` at each boundary.
 

@@ -267,7 +267,7 @@ test("a one-time reporting failure retains plan and selection evidence in a vers
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(result.stderr, "");
     const receipt = parseReceipt(result.stdout);
-    assert.equal(receipt.schemaVersion, 3);
+    assert.equal(receipt.schemaVersion, 4);
     assert.equal(receipt.toolVersion, VERSION);
     assert.equal(receipt.state, "incomplete");
     assert.equal(path.basename(receipt.plan.documents[0].sources[0]), "visible.png");

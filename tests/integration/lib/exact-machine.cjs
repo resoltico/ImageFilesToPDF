@@ -8,7 +8,7 @@ const Ajv = require("ajv/dist/2020");
 
 const SETTINGS = { imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
     resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
-const ENVELOPE = { schemaVersion: 3, contract: "image-files-to-pdf/result/destination", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const ENVELOPE = { schemaVersion: 4, contract: "image-files-to-pdf/result/destination", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { assertReceipt } = require("./receipt.cjs");
 const { runChild, assertCompleted, failure } = require("./cli-diagnostics.cjs");
 

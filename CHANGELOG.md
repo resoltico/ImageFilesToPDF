@@ -4,10 +4,12 @@
 
 ### Action required
 
+- Update machine result readers to accept schema v4 and its new refusal codes. Request schema v2 is unchanged. [Machine interface](HEADLESS.md#machine-interface)
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
 
 ### Fixed
 
+- A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
 - Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.

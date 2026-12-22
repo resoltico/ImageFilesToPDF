@@ -3,22 +3,21 @@ const { message } = require("../core/messages.js");
 const fs = require("node:fs");
 const { platform, umask } = require("node:process");
 const { OperationError } = require("../core/errors.js");
-const { nativePathProblem } = require("./paths.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { windowsClaim } = require("./platform/windows-claim.js");
 const { basename, dirname } = require("../core/paths.js");
 const { pdfFacts, storedNames, identity, UNKNOWN_FILE } = require("./filesystem.js");
-const { filesystemFailure } = require("./filesystem-failure.js");
+const { filesystemFailure, nativePathProblem } = require("./filesystem-failure.js");
 const { claimVerification, comparePublishedCopies } = require("./publication-verification.js");
 const { publicationVolumeObservations } = require("./publication-volume.js");
 const { stagingOperations } = require("./publication-staging.js");
 const { exclusiveCreateClaim } = require("./exclusive-create.js");
 const DELIVERABLE_MODE = 0o666;
 
-const CLAIM_ERRORS = {
-    EEXIST: "exists", EXDEV: "cross-device", ENOTSUP: "unsupported", ENOSYS: "unsupported", EOPNOTSUPP: "unsupported",
-    EACCES: "denied", EPERM: "denied", EROFS: "denied", ENOENT: "denied", ENOTDIR: "denied", ENOSPC: "denied"
-};
+function claimFailure(problem) {
+    if (["exists", "cross-device", "unsupported"].includes(problem)) { return problem; }
+    return ["denied", "read-only", "missing", "not-a-folder", "no-space", "in-use"].includes(problem) ? "denied" : "unknown";
+}
 
 function same(actual, expected) {
     return Boolean(actual.identity) && actual.identity === expected.identity && actual.size === expected.size;
@@ -26,7 +25,10 @@ function same(actual, expected) {
 
 function facts(file) {
     try { return pdfFacts(file); }
-    catch (error) { if (error.code === "ENOENT" || error.code === "ENOTDIR") { return UNKNOWN_FILE; } throw error; }
+    catch (error) {
+        if (["missing", "not-a-folder"].includes(filesystemFailure(error))) { return UNKNOWN_FILE; }
+        throw error;
+    }
 }
 
 function recoveryFacts(file) {
@@ -42,9 +44,8 @@ function recoveryFacts(file) {
 }
 
 const MAC_RENAME_ERRORS = {
-    1: ["denied", "denied"], 2: ["denied", "missing"], 13: ["denied", "denied"],
-    17: ["exists"], 18: ["cross-device"], 28: ["denied", "no-space"], 30: ["denied", "read-only"],
-    45: ["unsupported", "unsupported"], 66: ["exists"], 78: ["unsupported", "unsupported"]
+    1: "denied", 2: "missing", 13: "denied", 16: "in-use", 17: "exists", 18: "cross-device",
+    28: "no-space", 30: "read-only", 45: "unsupported", 66: "exists", 78: "unsupported"
 };
 
 function windowsLinkRefusal(from, to) {
@@ -78,7 +79,8 @@ function linkClaim(files, windows, parents) {
             parents.set(to, { directory });
             return { state: "created", strategy: "hard-link" };
         } catch (error) {
-            let state = CLAIM_ERRORS[error.code] ?? "unknown";
+            const filesystem = filesystemFailure(error);
+            let state = claimFailure(filesystem);
             if (linking && error.code === "EPERM") { state = "unsupported"; }
             if (state === "exists") {
                 try { if (!fs.lstatSync(to, { throwIfNoEntry: false })) { state = "unknown"; } }
@@ -90,14 +92,19 @@ function linkClaim(files, windows, parents) {
                     state = windowsLinkRefusal(from, to);
                 } catch { state = "unknown"; }
             }
-            return { state, diagnostic: { code: error.code, message: error.message }, filesystem: filesystemFailure(error) };
+            return { state, diagnostic: { code: error.code, message: error.message }, filesystem };
         }
     };
 }
 
 function occupant(path) {
-    const stats = fs.lstatSync(path, { throwIfNoEntry: false, bigint: true });
-    return stats ? { directory: stats.isDirectory() } : null;
+    try {
+        const stats = fs.lstatSync(path, { throwIfNoEntry: false, bigint: true });
+        return stats ? { directory: stats.isDirectory() } : null;
+    } catch (error) {
+        if (!["denied", "not-a-folder", "name-too-long", "io", "in-use"].includes(filesystemFailure(error))) { throw error; }
+        return undefined;
+    }
 }
 
 function inspectParent(files, directory) {
@@ -124,7 +131,8 @@ function observeMacClaim({ from, to, original, directory }, reported, files, par
         return { state: "created", strategy: "exclusive-rename" };
     }
     if (!same(remaining, original)) { return { state: "unknown", diagnostic: reported }; }
-    const [state = "unknown", filesystem] = (reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] : null) ?? [];
+    const filesystem = reported?.status === -1 ? MAC_RENAME_ERRORS[reported.errno] : undefined;
+    const state = claimFailure(filesystem);
     if (state === "exists" && !fs.lstatSync(to, { throwIfNoEntry: false })) { return { state: "unknown", diagnostic: reported }; }
     return { state, diagnostic: reported, ...(filesystem ? { filesystem } : {}) };
 }
@@ -186,7 +194,17 @@ function destinationOperations(files, mac, windows) {
         operations: stagingOperations(files, mac),
         destinationNames: {
             directoryIdentity: files.directoryIdentity,
-            inspectParent: (directory) => inspectParent(files, directory),
+            inspectParent(directory) {
+                try { return inspectParent(files, directory); }
+                catch (error) {
+                    if (error instanceof PathRefusal) { throw error; }
+                    const kind = filesystemFailure(error);
+                    const problem = { "read-only": PATH_PROBLEM.readOnly, io: PATH_PROBLEM.unreadable,
+                        link: PATH_PROBLEM.unexaminable }[kind] ?? nativePathProblem(error);
+                    if (!problem) { throw error; }
+                    throw new PathRefusal(problem, error);
+                }
+            },
             claimHint: (directory) => claimHint(directory, mac),
             occupant
         }

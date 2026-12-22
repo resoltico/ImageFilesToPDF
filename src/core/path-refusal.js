@@ -1,7 +1,7 @@
 "use strict";
 
 const PATH_PROBLEM = Object.freeze({
-    syntax: "syntax", missing: "missing", unreadable: "unreadable",
+    syntax: "syntax", missing: "missing", unreadable: "unreadable", inUse: "in-use",
     link: "link", unexaminable: "unexaminable", notDirectory: "not-a-folder",
     fileUrlQualifier: "file-url-qualifier", invalidCharacters: "invalid-path-characters", notWritable: "not-writable", readOnly: "read-only"
 });

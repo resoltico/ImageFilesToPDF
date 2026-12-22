@@ -20,7 +20,7 @@ function failedInspection(caught) {
     const detail = diagnosticText(error);
     const command = commandOf(error);
     const diagnostic = { ...issue.diagnostic, message: detail, ...(command ? { command } : {}) };
-    if (["changed", "missing", "unreadable", "unexaminable"].includes(issue.code)) { return { problem: issue.code, diagnostic }; }
+    if (["changed", "missing", "unreadable", "unexaminable", "in-use"].includes(issue.code)) { return { problem: issue.code, diagnostic }; }
     const code = error.evidence === "damaged-source" || issue.code === "damaged" ? "damaged" : headerFailureCode(detail);
     return { problem: code, diagnostic };
 }

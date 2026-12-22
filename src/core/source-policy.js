@@ -10,6 +10,7 @@ const LAST_ORIENTATION = 8;
 
 const SOURCE_MESSAGES = Object.freeze({
     unreadable: "sourcePermissionDenied",
+    "in-use": "fileInUse",
     empty: "sourceEmpty",
     unexaminable: "sourceUnexaminable",
     "native-timeout": "sourceInspectionTimedOut",

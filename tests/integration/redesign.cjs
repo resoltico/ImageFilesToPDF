@@ -75,7 +75,7 @@ function transport() {
         assert.equal(raw.stdout.split("\n").length, 2);
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
-        assert.equal(value.schemaVersion, 3);
+        assert.equal(value.schemaVersion, 4);
         assert.equal(value.contract, "image-files-to-pdf/result/destination");
         assert.equal(value.toolVersion, VERSION);
         return value;

@@ -8,17 +8,9 @@ const { outputNameForSeparate } = require("../core/naming.js");
 const { isDriveAbsolute, ordinaryWindowsPath, windowsToolPath, windowsOutputName } = require("./path-syntax.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { selectionRefusal } = require("../core/selection-policy.js");
+const { nativePathProblem } = require("./filesystem-failure.js");
 
 const WINDOWS = platform === "win32";
-const NATIVE_PATH_PROBLEMS = Object.freeze({
-    ENOENT: PATH_PROBLEM.missing, ENOTDIR: PATH_PROBLEM.unexaminable, ELOOP: PATH_PROBLEM.link,
-    ENAMETOOLONG: PATH_PROBLEM.unexaminable, EACCES: PATH_PROBLEM.unreadable, EPERM: PATH_PROBLEM.unreadable,
-    EIO: PATH_PROBLEM.unexaminable
-});
-
-function nativePathProblem(error) {
-    return Object.hasOwn(NATIVE_PATH_PROBLEMS, error?.code) ? NATIVE_PATH_PROBLEMS[error.code] : undefined;
-}
 
 function absoluteSpelling(text) {
     if (WINDOWS && !ordinaryWindowsPath(text)) { throw new PathRefusal(PATH_PROBLEM.syntax); }
@@ -48,7 +40,7 @@ function resolveNative(text, directory = false) {
         const trailing = /\/(?:\.{1,2})?$/u.test(absolute);
         return trailing && !resolved.endsWith("/") ? `${resolved}/` : resolved;
     } catch (error) {
-        const problem = error.code === "ENOTDIR" ? PATH_PROBLEM.notDirectory : nativePathProblem(error);
+        const problem = nativePathProblem(error);
         if (!problem) { throw error; }
         throw new PathRefusal(problem, error);
     }
@@ -95,4 +87,4 @@ function outputName(record) {
     return WINDOWS ? windowsOutputName(name) : name;
 }
 
-module.exports = { nativePathProblem, outputName, toolPath, WINDOWS, localPath, resolvedPath, resolvedSource, standardize };
+module.exports = { outputName, toolPath, WINDOWS, localPath, resolvedPath, resolvedSource, standardize };

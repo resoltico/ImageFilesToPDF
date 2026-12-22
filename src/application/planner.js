@@ -16,10 +16,7 @@ function directoryOf(destination) {
 function parentOf(names, path) {
     try { return names.inspectParent(path); }
     catch (error) {
-        const native = { EACCES: PATH_PROBLEM.unreadable, EPERM: PATH_PROBLEM.unreadable, EROFS: PATH_PROBLEM.readOnly,
-            ENOENT: PATH_PROBLEM.missing, ENOTDIR: PATH_PROBLEM.notDirectory, ENAMETOOLONG: PATH_PROBLEM.unexaminable,
-            ELOOP: PATH_PROBLEM.unexaminable, EIO: PATH_PROBLEM.unreadable };
-        let problem = native[error?.code];
+        let problem;
         if (error instanceof PathRefusal) { ({ problem } = error); }
         if (error instanceof OperationError) { problem = PATH_PROBLEM.unexaminable; }
         if (!problem) { throw error; }
@@ -43,14 +40,9 @@ function requirePlanParent(names, destination, expected) {
 }
 
 function observeOccupancy(names, path) {
-    try {
-        const occupant = names.occupant(path);
-        return { occupant, occupancy: occupant ? TARGET_OCCUPANCY.occupied : TARGET_OCCUPANCY.available };
-    }
-    catch (error) {
-        if (!["EACCES", "EPERM", "ENOTDIR", "ENAMETOOLONG", "EIO"].includes(error?.code)) { throw error; }
-        return { occupancy: TARGET_OCCUPANCY.unknown };
-    }
+    const occupant = names.occupant(path);
+    if (occupant === undefined) { return { occupancy: TARGET_OCCUPANCY.unknown }; }
+    return { occupant, occupancy: occupant ? TARGET_OCCUPANCY.occupied : TARGET_OCCUPANCY.available };
 }
 
 function advise(names, kind, documents) {

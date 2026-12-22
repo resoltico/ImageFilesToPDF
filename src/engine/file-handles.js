@@ -2,12 +2,12 @@
 
 const { IssueError, isUserCanceled } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { nativePathProblem } = require("./paths.js");
+const { filesystemFailure, nativePathProblem } = require("./filesystem-failure.js");
 
-const WRITE_ERRORS = new Set(["EEXIST", "EROFS", "ENOSPC", "EDQUOT", "EFBIG"]);
+const WRITE_FAILURES = new Set(["exists", "read-only", "no-space", "file-too-large"]);
 
 function isFileIOError(error) {
-    return !isUserCanceled(error) && Boolean(nativePathProblem(error) || WRITE_ERRORS.has(error?.code));
+    return !isUserCanceled(error) && Boolean(nativePathProblem(error) || WRITE_FAILURES.has(filesystemFailure(error)));
 }
 
 function workIssues(error, stage) {

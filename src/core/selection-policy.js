@@ -22,6 +22,7 @@ const SELECTION_REASONS = Object.freeze({
     link: "selectionLink",
     "special-file": "selectionSpecialFile",
     unreadable: "sourcePermissionDenied",
+    "in-use": "fileInUse",
     unexaminable: "selectionUnexaminable",
     "folder-changed": "selectionFolderChanged",
     "folder-too-large": "selectionFolderTooLarge",
@@ -54,7 +55,7 @@ function describeOmissions({ duplicates = [], skipped = [] }, renderPath, locale
     ].join("\n");
 }
 
-const KIND_CODES = Object.freeze({ package: "package", link: "link", other: "special-file", directory: "folder", missing: "not-a-path", unreadable: "unreadable", unexaminable: "unexaminable" });
+const KIND_CODES = Object.freeze({ package: "package", link: "link", other: "special-file", directory: "folder", missing: "not-a-path", unreadable: "unreadable", unexaminable: "unexaminable", "in-use": "in-use" });
 
 /* The refusal code for a selected path, or "" when it can be converted. */
 function selectionReason(kind, path, regular) {

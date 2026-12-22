@@ -6,11 +6,10 @@ const { message, issueMessage } = require("../core/messages.js");
 const { OperationError } = require("../core/errors.js");
 const { ISSUE } = require("../core/outcomes.js");
 const { dirname } = require("../core/paths.js");
-const { nativePathProblem } = require("./paths.js");
 const { identity, entryIdentity, identityOnDevice, BIGINT } = require("./path-observation.js");
 const { readVolumeIdentity } = require("./publication-volume.js");
 const { copyPrivate } = require("./file-access.js");
-const { filesystemFailure, classifyPublicationError } = require("./filesystem-failure.js");
+const { filesystemFailure, nativePathProblem, classifyPublicationError } = require("./filesystem-failure.js");
 
 function cleanupIssue(error, path) {
     if (!(error instanceof OperationError) && !nativePathProblem(error) && !filesystemFailure(error) &&

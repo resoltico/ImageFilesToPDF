@@ -7,7 +7,9 @@ const { OperationError, diagnosticText, isUserCanceled } = require("../core/erro
 const { failureIssues, ISSUE } = require("../core/outcomes.js");
 const { captureIssue, sourceIssue } = require("../core/source-policy.js");
 const { ordinaryWindowsPath } = require("./path-syntax.js");
-const { WINDOWS, standardize, nativePathProblem } = require("./paths.js");
+const { WINDOWS, standardize } = require("./paths.js");
+const { nativePathProblem } = require("./filesystem-failure.js");
+const { PATH_PROBLEM } = require("../core/path-refusal.js");
 const { pictureFacts } = require("../backend/picture-facts.js");
 const { inspectPng } = require("../core/png-count.js");
 const { SIGNATURE_BYTES } = require("../core/raster-signatures.js");
@@ -29,9 +31,8 @@ function observationProblem(error) {
 function sourceObservationFailure(error, file, stage = "inspection", selected = true) {
     const problem = observationProblem(error);
     if (!problem) { throw error; }
-    if (selected && (error.code === "ELOOP" || error.code === "ENOTDIR")) { throw changedSource(file); }
-    const code = selected && error.code === "ENOENT" ? "missing" : problem;
-    const observed = selected ? code : "unexaminable";
+    if (selected && [PATH_PROBLEM.link, PATH_PROBLEM.notDirectory].includes(problem)) { throw changedSource(file); }
+    const observed = selected ? problem : "unexaminable";
     const issue = sourceIssue(observed, {}, { message: error.message, code: error.code });
     throw new OperationError(issue.message, { cause: error, issues: [{ ...issue, source: file, stage }] });
 }
@@ -78,8 +79,11 @@ function storedNames(directory) {
 function readable(file) {
     try { fs.accessSync(file, fs.constants.R_OK); return true; }
     catch (error) {
-        if (!observationProblem(error)) { throw error; }
-        if (["ENOENT", "ELOOP", "ENOTDIR"].includes(error.code)) { return sourceObservationFailure(error, file); }
+        const problem = observationProblem(error);
+        if (!problem) { throw error; }
+        if ([PATH_PROBLEM.missing, PATH_PROBLEM.link, PATH_PROBLEM.notDirectory, PATH_PROBLEM.inUse].includes(problem)) {
+            return sourceObservationFailure(error, file);
+        }
         return false;
     }
 }
@@ -147,7 +151,9 @@ function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
             return { path: destination, identity: id, version, prefix: signature, owned: confirmCopy(destination, output), original: file };
         } catch (error) {
             if (error?.issues || !expectedCaptureFailure(error)) { throw error; }
-            const issue = captureIssue(file, { message: diagnosticText(error) });
+            const diagnostic = { message: diagnosticText(error) };
+            const issue = observationProblem(error) === PATH_PROBLEM.inUse
+                ? { ...sourceIssue("in-use", {}, diagnostic), source: file, stage: "capture" } : captureIssue(file, diagnostic);
             throw new OperationError(message("fileIssue", { path: file, reason: issue.message }), { cause: error, issues: [issue] });
         }
     }
@@ -185,7 +191,7 @@ function sourceOperations(checkedSource, hydrateCloudFile, checkpoint) {
 function pathFailure(error) {
     const problem = observationProblem(error);
     if (!problem) { throw error; }
-    return { kind: error.code === "ENOTDIR" ? "missing" : problem };
+    return { kind: problem === PATH_PROBLEM.notDirectory ? "missing" : problem };
 }
 
 function observe(file) {

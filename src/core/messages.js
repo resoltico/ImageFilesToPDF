@@ -284,6 +284,7 @@ const MESSAGES = Object.freeze({
     sourceDecodeBudget: "This image exceeds the 1 GiB decoded raster limit. Choose a smaller image and try again.",
     ...INSPECTION_MESSAGES,
     sourceCaptureFailed: "This file could not be copied for conversion.",
+    fileInUse: "The file is in use by another program. Close it there and try again.",
     settingsColor: "{subject} must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported.",
     settingsChoice: "{subject} must be one of: {choices}.",
     settingsInteger: "{subject} must be a whole number from {minimum} to {maximum}.",

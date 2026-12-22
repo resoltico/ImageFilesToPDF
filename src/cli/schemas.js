@@ -11,7 +11,7 @@ const { TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-d
 
 const REQUEST_VERSION = 2;
 const REQUEST_CONTRACT = "image-files-to-pdf/request/destination";
-const RESULT_VERSION = 3;
+const RESULT_VERSION = 4;
 const RESULT_CONTRACT = "image-files-to-pdf/result/destination";
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const text = { type: "string" };

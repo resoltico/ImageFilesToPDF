@@ -34,7 +34,7 @@ test("an advisory exact directory plan reports shared candidate paths without al
 
 test("an unavailable or replaced explicit parent aborts before the planner hands execution a target", () => {
     const destination = { kind: "file", path: "/out/photo.pdf" };
-    const left = () => { throw Object.assign(new Error("Lost directory"), { code: "ENOENT" }); };
+    const left = () => { throw new PathRefusal(PATH_PROBLEM.missing); };
     const plan = (directoryIdentity) => planDocuments(DEFAULT_SETTINGS, { images },
         { destination, timestamp, advisory: false }, { destinationNames: { inspectParent: directoryIdentity, occupant: () => null } });
     assert.throws(() => plan(left), /destination folder does not exist/u);
@@ -65,13 +65,12 @@ test("permission and read-only errors refuse explicit destinations before probin
     for (const destination of candidates) {
         const mode = destination.kind === "file" ? "combined" : "separate";
         const refusals = [
-            ["EACCES", "destination-unreadable", "planning", /could not be read/u],
-            ["EPERM", "destination-unreadable", "planning", /could not be read/u],
-            ["EROFS", "destination-read-only", "planning", /read-only volume/u],
-            ["ENOENT", "destination-missing", "request", /does not exist/u]
+            [PATH_PROBLEM.unreadable, "destination-unreadable", "planning", /could not be read/u],
+            [PATH_PROBLEM.readOnly, "destination-read-only", "planning", /read-only volume/u],
+            [PATH_PROBLEM.missing, "destination-missing", "request", /does not exist/u]
         ];
         for (const [code, outcome, stage, wording] of refusals) {
-            const nativeError = Object.assign(new Error("Native refusal"), { code });
+            const nativeError = new PathRefusal(code);
             const names = {
                 inspectParent(directory) { assert.equal(directory, "/out/"); throw nativeError; },
                 occupant() { assert.fail("a denied directory cannot be probed"); }
@@ -101,9 +100,9 @@ test("a typed write refusal keeps every component of the destination folder", ()
 
 test("a named non-folder is an invalid request and unreadable targets are planning issues", () => {
     const destination = { kind: "file", path: "/out/result.pdf" };
-    for (const [code, outcome, stage] of [["ENOTDIR", "destination-not-folder", "request"], ["ENAMETOOLONG", "destination-unavailable", "planning"],
-        ["ELOOP", "destination-unavailable", "planning"], ["EIO", "destination-unreadable", "planning"]]) {
-        const cause = Object.assign(new Error("Native path lookup failed"), { code });
+    for (const [code, outcome, stage] of [[PATH_PROBLEM.notDirectory, "destination-not-folder", "request"], [PATH_PROBLEM.unexaminable, "destination-unavailable", "planning"],
+        [PATH_PROBLEM.inUse, "in-use", "planning"]]) {
+        const cause = new PathRefusal(code);
         const destinationNames = { inspectParent() { throw cause; } };
         assert.throws(() => planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames }),
             (error) => error.cause === cause && error.issues[0].code === outcome && error.issues[0].stage === stage);
@@ -190,16 +189,13 @@ test("case and Unicode spellings remain unchanged at planning", () => {
 test("advisory observation errors are distinguished from occupation and unexpected failures", () => {
     const destination = { kind: "directory", path: "/out" };
     let failure = new Error("Metadata is inaccessible");
-    const names = { inspectParent: () => "folder", occupant() { throw failure; } };
+    const names = { inspectParent: () => "folder", occupant: () => undefined };
     const plan = () => planDocuments(settings, { images }, { destination, timestamp, advisory: true },
         { outputName: () => "photo.pdf", destinationNames: names });
-    for (const code of ["EACCES", "EPERM", "ENOTDIR", "ENAMETOOLONG", "EIO"]) {
-        failure.code = code;
-        const observed = plan();
-        assert.deepEqual(observed.issues, []);
-        assert.deepEqual(observed.targets.map(({ occupancy }) => occupancy), ["unknown", "unknown"]);
-    }
-    failure.code = "UNEXPECTED";
+    const observed = plan();
+    assert.deepEqual(observed.issues, []);
+    assert.deepEqual(observed.targets.map(({ occupancy }) => occupancy), ["unknown", "unknown"]);
+    names.occupant = () => { throw failure; };
     assert.throws(plan, (error) => error === failure);
     failure = null;
     assert.throws(plan, (error) => error === null);

@@ -130,7 +130,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     fs.writeFileSync(target, "occupied fixture");
     const after = cli(env, "machine", "plan", "--request", request);
     const warning = JSON.parse(after.stdout);
-    assert.deepEqual([after.status, warning.schemaVersion, warning.state, warning.issues], [0, 3, "complete", []]);
+    assert.deepEqual([after.status, warning.schemaVersion, warning.state, warning.issues], [0, 4, "complete", []]);
     assert.deepEqual(warning.plan.documents.map((document) => document.target), [
         { kind: "exact-directory", path: target, occupancy: "occupied", claimHint: "unknown" },
         { kind: "exact-directory", path: path.join(output, "rear.pdf"), occupancy: "available", claimHint: "unknown" }
