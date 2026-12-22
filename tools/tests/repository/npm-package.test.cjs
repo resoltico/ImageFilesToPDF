@@ -9,6 +9,31 @@ const { createHash } = require("node:crypto");
 
 const development = require("../../../package.json");
 
+for (const bundled of [false, true]) {
+    test(`Windows selects npm from a ${bundled ? "bundled shim" : "private prefix shim"}`, {
+        skip: process.platform !== "win32" && "Exercises Windows npm.cmd selection."
+    }, () => {
+        using fixture = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-npm-selection-"));
+        const globalPrefix = path.join(fixture.path, "global");
+        const localBin = path.join(fixture.path, "node_modules/npm/bin");
+        const globalBin = path.join(globalPrefix, "node_modules/npm/bin");
+        fs.mkdirSync(localBin, { recursive: true });
+        fs.mkdirSync(globalBin, { recursive: true });
+        fs.writeFileSync(path.join(localBin, "npm-cli.js"), 'console.log("local")');
+        fs.writeFileSync(path.join(globalBin, "npm-cli.js"), 'console.log("global")');
+        fs.writeFileSync(path.join(localBin, "npm-prefix.js"), `console.log(${JSON.stringify(globalPrefix)})`);
+        fs.writeFileSync(path.join(fixture.path, "npm.cmd"), bundled ? "node npm-prefix.js\r\n" : "node npm-cli.js\r\n");
+        const selected = path.resolve(__dirname, "../../selected-npm.mjs");
+        const result = spawnSync(process.execPath, ["--input-type=module", "-e",
+            'const { runSelectedNpm } = await import(process.argv[1]); process.stdout.write(runSelectedNpm(["--version"]));',
+            require("node:url").pathToFileURL(selected).href], {
+            env: { ...process.env, PATH: fixture.path, npm_execpath: "" }, encoding: "utf8"
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), bundled ? "global" : "local");
+    });
+}
+
 test("the npm package holds the launcher, matching guides, licence and derived manifest", async () => {
     const { packPackage, PACKAGE_FILES } = await import("../../../tools/npm-package.mjs");
     using destination = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-npm-pack-"));
@@ -44,14 +69,14 @@ test("one prepared candidate verifies exactly the bytes packaged and rejects rep
     const candidate = path.join(destination.path, "release");
     const digest = await prepareCandidate(candidate);
     await verifyCandidate(candidate, digest);
-    const tarball = path.join(candidate, `${development.name}-${development.version}.tgz`);
-    const bytes = (file) => execFileSync("tar", ["-xOf", tarball, `package/${file}`]);
+    const tarball = `${development.name}-${development.version}.tgz`;
+    const bytes = (file) => execFileSync("tar", ["-xOf", tarball, `package/${file}`], { cwd: candidate });
     assert.deepEqual(bytes("Image-Files-to-PDF.cjs"), fs.readFileSync(path.join(candidate, "Image-Files-to-PDF.cjs")));
     assert.deepEqual(bytes("LICENSE"), fs.readFileSync(path.join(candidate, "LICENSE")));
     verifyGuides(bytes);
     assert.equal(JSON.parse(bytes("package.json")).version, development.version);
     await assert.rejects(() => verifyCandidate(candidate, "0".repeat(64)), /do not match the prepared candidate/u);
-    fs.appendFileSync(tarball, "replacement");
+    fs.appendFileSync(path.join(candidate, tarball), "replacement");
     await assert.rejects(() => verifyCandidate(candidate, digest), /do not match the prepared candidate/u);
 });
 

@@ -71,6 +71,10 @@ $ErrorActionPreference = 'Stop'
 try {
     Set-Location -LiteralPath $env:IFTP_CONSOLE_FIXTURE
     [IO.File]::WriteAllText((Join-Path $env:IFTP_CONSOLE_FIXTURE 'launched'), 'yes')
+    if ($env:IFTP_CONSOLE_SCENARIO -in @('Stop', 'Shim')) {
+        & $env:IFTP_CONSOLE_NODE (Join-Path $env:IFTP_CONSOLE_FIXTURE 'ctrl-check.cjs')
+        if ($LASTEXITCODE -ne 0) { throw 'The test console did not deliver Ctrl+C.' }
+    }
     $override = Join-Path $env:IFTP_CONSOLE_FIXTURE 'decoder.exe'
     if ($env:IFTP_CONSOLE_SCENARIO -eq 'Change') { $env:IMAGE_FILES_TO_PDF_VIPSHEADER = $override }
     else { $env:IMAGE_FILES_TO_PDF_VIPS = $override }
@@ -199,6 +203,15 @@ $writer = $null
 $helper = $null
 try {
     [IO.File]::WriteAllText((Join-Path $work 'decoder.cs'), $decoder, $utf8)
+    @'
+const { writeFileSync } = require("node:fs");
+process.on("SIGINT", () => {
+    writeFileSync("ctrl-received", "yes");
+    process.exit(0);
+});
+setTimeout(() => process.exit(1), 5000);
+writeFileSync("ctrl-ready", String(process.pid));
+'@ | Set-Content -LiteralPath (Join-Path $work 'ctrl-check.cjs') -Encoding utf8
     Write-BesideRequest (Join-Path $work 'settings.json') @((Join-Path $work 'photo.png'))
     & $env:IFTP_CONSOLE_VIPS black (Join-Path $work 'photo.png') 1600 1000
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the native fixture.' }
@@ -210,6 +223,16 @@ try {
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($launcher))
     $console = Start-Process -FilePath $shell -ArgumentList '-NoLogo', '-NoProfile', '-EncodedCommand', $encoded -WorkingDirectory $work -PassThru
     Wait-File (Join-Path $work 'launched')
+    if ($Scenario -in @('Stop', 'Shim')) {
+        try {
+            $ready = Join-Path $work 'ctrl-ready'
+            Wait-File $ready 5
+            [ConsoleStopProbe]::Send([uint32][IO.File]::ReadAllText($ready))
+            Wait-File (Join-Path $work 'ctrl-received') 5
+        } catch {
+            throw 'The test console did not deliver Ctrl+C. Run this scenario from an interactive PowerShell window that accepts Ctrl+C.'
+        }
+    }
     Wait-File (Join-Path $work 'started')
     Wait-File (Join-Path $work 'node-pid')
     $writerId = [int][IO.File]::ReadAllText((Join-Path $work 'started'))

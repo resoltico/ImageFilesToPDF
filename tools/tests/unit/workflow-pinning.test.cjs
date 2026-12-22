@@ -41,6 +41,6 @@ test("a workflow is read as text, from where workflows live", async () => {
 
     await readWorkflow("quality.yml", (...args) => calls.push(args));
     assert.equal(calls.length, 1);
-    assert.match(calls[0][0], /\.github\/workflows\/quality\.yml$/u);
+    assert.equal(calls[0][0], require("node:path").resolve(__dirname, "../../../.github/workflows/quality.yml"));
     assert.equal(calls[0][1], "utf8");
 });

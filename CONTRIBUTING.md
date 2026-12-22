@@ -39,9 +39,10 @@ brew install vips pdfcpu qpdf poppler libtiff exiftool
 ```
 
 See [QA.md](QA.md) for verification requirements and live-host checks.
-Run the full source gate on Linux or macOS. On Windows, you can run it
-inside WSL with the Linux toolchain. Use a native Windows shell for the
-Windows integration suites.
+Run `npm test` and the Windows integration suites in a native Windows shell.
+Put the usr/bin directory from Git for Windows on PATH ahead of the Windows Bash
+alias so the shell syntax tests can open native Windows paths. Run the full
+source gate on Linux, macOS or WSL with the respective platform's toolchain.
 The hosted source gate requires ShellCheck and actionlint. To require the
 same checks locally, install both and set `IFTP_REQUIRE_STATIC_TOOLS=1`.
 Commit both generated bundles and checksums alongside source changes that affect them.

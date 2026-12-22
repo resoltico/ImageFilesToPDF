@@ -185,7 +185,7 @@ test("a throw during private cleanup still reports the already confirmed Downloa
 
 test("a real Downloads hard link remains authoritative if closing the claim removes the private name", async () => {
     const { mkdirSync, writeFileSync, readFileSync, unlinkSync, linkSync, statSync } = require("node:fs");
-    const { join } = require("node:path");
+    const { join, sep } = require("node:path");
     using work = require("../fixture-temporary.cjs").temporaryDirectory("iftp-closed-claim-");
     const output = join(work.path, "downloads");
     mkdirSync(output);
@@ -201,7 +201,7 @@ test("a real Downloads hard link remains authoritative if closing the claim remo
     const events = [];
     const { job, artifact } = recoveryPort();
     job.artifacts = new Map([[privatePath, { ...artifact, path: privatePath }]]);
-    job.storage.downloads = () => `${output}/`;
+    job.storage.downloads = () => `${output}${sep}`;
     job.publication = {
         facts,
         link(from, to) {

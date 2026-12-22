@@ -5,7 +5,24 @@ const test = require("node:test");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
+
+async function writeWindowsFixture(directory, version, pixels) {
+    const compiler = path.join(process.env.SystemRoot, "Microsoft.NET/Framework/v4.0.30319/csc.exe");
+    const source = path.join(directory, "fixture.cs");
+    await fs.writeFile(source, `using System;
+class Fixture {
+    static int Main(string[] args) {
+        if (String.Join(" ", args) == "version") Console.WriteLine("version: v${version}");
+        else if (String.Join(" ", args) == "--conf disable config inspect --json")
+            Console.WriteLine(@"{""limits"":{""maxImagePixels"":${pixels}}}");
+        else return 2;
+        return 0;
+    }
+}
+`);
+    execFileSync(compiler, ["/nologo", "/out:pdfcpu.exe", source], { cwd: directory });
+}
 
 async function checkPrerequisite(version, pixels) {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ImageFilesToPDF-prerequisite-"));
@@ -20,10 +37,11 @@ if (process.argv[2] === "version") {
 `;
 
     try {
-        await fs.writeFile(path.join(directory, "pdfcpu"), source, { mode: 0o700 });
+        if (process.platform === "win32") { await writeWindowsFixture(directory, version, pixels); }
+        else { await fs.writeFile(path.join(directory, "pdfcpu"), source, { mode: 0o700 }); }
 
         return spawnSync(process.execPath, [path.resolve(__dirname, "../../../tools/check-pdfcpu.mjs")], {
-            env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+            env: { ...process.env, PATH: [directory, process.env.PATH].join(path.delimiter) },
             encoding: "utf8"
         });
     } finally {

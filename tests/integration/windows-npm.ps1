@@ -19,8 +19,13 @@ try {
     $cmd = Join-Path $prefix 'image-files-to-pdf.cmd'
     $ps1 = Join-Path $prefix 'image-files-to-pdf.ps1'
     foreach ($shim in $cmd, $ps1) { if (-not [IO.File]::Exists($shim)) { throw "npm did not create $shim." } }
-    & tar.exe -xf $Tarball -C $work 'package/Image-Files-to-PDF.cjs'
-    if ($LASTEXITCODE -ne 0) { throw 'Could not extract the packaged CLI for byte verification.' }
+    $archive = Join-Path $work 'package.tgz'
+    [IO.File]::Copy($Tarball, $archive)
+    Push-Location -LiteralPath $work
+    try {
+        & tar.exe -xf 'package.tgz' 'package/Image-Files-to-PDF.cjs'
+        if ($LASTEXITCODE -ne 0) { throw 'Could not extract the packaged CLI for byte verification.' }
+    } finally { Pop-Location }
     $archived = Join-Path $work 'package/Image-Files-to-PDF.cjs'
     $installed = Join-Path $prefix 'node_modules/image-files-to-pdf/Image-Files-to-PDF.cjs'
     if ((Get-FileHash -LiteralPath $archived).Hash -ne (Get-FileHash -LiteralPath $installed).Hash) {

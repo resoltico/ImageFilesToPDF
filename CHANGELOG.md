@@ -14,6 +14,7 @@
 
 ### Contributors
 
+- Run the unit and repository tests on native Windows with Git for Windows' Bash on PATH. The Windows Quality job runs the same tests. [Setup](CONTRIBUTING.md)
 - Linux QA checks the pinned libvips build with LCMS disabled. The macOS coverage guard reports an unsuccessful producer or missing artifact ID. [QA](QA.md#automated-gates)
 
 ## [8.0.0] - 2026-12-18

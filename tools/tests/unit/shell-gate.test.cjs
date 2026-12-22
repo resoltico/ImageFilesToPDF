@@ -44,7 +44,7 @@ test("only .sh files are collected, recursively and in order", async () => {
 
     assert.deepEqual(
         (await shellScripts(tree)).map((found) => path.relative(tree, found)),
-        ["lib/assert.sh", "run.sh"]
+        [path.join("lib", "assert.sh"), "run.sh"]
     );
 });
 

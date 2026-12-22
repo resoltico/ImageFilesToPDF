@@ -10,6 +10,7 @@ const { imageDevice } = require("../../../tests/integration/lib/volume-device.cj
 
 const ROOT = path.resolve(__dirname, "../../..");
 const IMAGE = "/owned/image & test.dmg";
+const macOS = { skip: process.platform !== "darwin" && "Exercises the macOS hdiutil cleanup script." };
 const attached = (image = IMAGE, device = "/dev/disk42") => ({
     "image-path": image,
     "system-entities": [{ "dev-entry": device, "content-hint": "GUID_partition_scheme" }, { "dev-entry": `${device}s1` }]
@@ -85,7 +86,7 @@ fi
 }
 
 for (const mode of ["normal", "disappeared", "absent", "force"]) {
-    test(`cleanup verifies the owned image is gone: ${mode}`, () => {
+    test(`cleanup verifies the owned image is gone: ${mode}`, macOS, () => {
         const result = cleanupRun(mode);
         assert.equal(result.status, 0, result.stderr);
         const attempts = { absent: 0, force: 6, normal: 1, disappeared: 1 };
@@ -97,7 +98,7 @@ for (const mode of ["normal", "disappeared", "absent", "force"]) {
     });
 }
 
-test("persistent attachment fails after bounded retries, including a force attempt", () => {
+test("persistent attachment fails after bounded retries, including a force attempt", macOS, () => {
     const result = cleanupRun("busy");
     assert.equal(result.status, 1);
     assert.equal(result.calls.length, 6);
@@ -105,7 +106,7 @@ test("persistent attachment fails after bounded retries, including a force attem
 });
 
 for (const mode of ["info-error", "malformed"]) {
-    test(`cleanup fails without detaching anything when attachment evidence is ${mode}`, () => {
+    test(`cleanup fails without detaching anything when attachment evidence is ${mode}`, macOS, () => {
         const result = cleanupRun(mode);
         assert.equal(result.status, 1);
         assert.deepEqual(result.calls, []);
