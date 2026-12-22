@@ -3,6 +3,7 @@ const { documentPreview } = require("./document-plan.js");
 const { PDF_MODE } = require("./settings.js");
 const { basename } = require("./paths.js");
 const { isSupportedImage, supportedFormatList } = require("./formats.js");
+const { PATH_COMPONENT_MESSAGES } = require("./path-refusal.js");
 
 const { message } = require("./messages.js");
 
@@ -12,6 +13,7 @@ const SELECTION_REASONS = Object.freeze({
     "unsupported-format": "selectionUnsupportedFormat",
     "not-a-file": "sourceUnavailable",
     "not-a-path": "selectionMissing",
+    syntax: "invalidLocalPath",
     "invalid-path-characters": "selectionInvalidCharacters",
     "ambiguous-path": "selectionAmbiguousPath",
     "unrepresentable-name": "selectionUnrepresentableName",
@@ -26,7 +28,8 @@ const SELECTION_REASONS = Object.freeze({
     unexaminable: "selectionUnexaminable",
     "folder-changed": "selectionFolderChanged",
     "folder-too-large": "selectionFolderTooLarge",
-    "empty-folder": "selectionEmptyFolder"
+    "empty-folder": "selectionEmptyFolder",
+    ...PATH_COMPONENT_MESSAGES
 });
 
 const SKIP_REASONS = Object.freeze({
@@ -64,10 +67,11 @@ function selectionReason(kind, path, regular) {
     return regular ? "" : "not-a-file";
 }
 
-function selectionRefusal(path, code, name = basename(path)) {
+function selectionRefusal(path, code, name = basename(path), component) {
     if (!Object.hasOwn(SELECTION_REASONS, code)) { throw new Error(`Unknown selection refusal code: ${code}`); }
     const messageId = SELECTION_REASONS[code];
-    const messageParams = { formats: supportedFormatList(), name };
+    const messageParams = { formats: supportedFormatList(), name,
+        ...(Object.hasOwn(PATH_COMPONENT_MESSAGES, code) ? { path: component ?? name } : {}) };
     return { path, name, reason: message(messageId, messageParams), code, stage: "selection", messageId, messageParams };
 }
 function selectionContext(selection) {

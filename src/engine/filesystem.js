@@ -70,7 +70,10 @@ function storedNames(directory) {
         catch (error) {
             if (error?.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") { throw error; }
         }
-        if (name !== null && (!WINDOWS || (ordinaryWindowsPath(name) && !/[/\\]/u.test(name)))) { return { name }; }
+        if (name !== null) {
+            const invalid = WINDOWS && ordinaryWindowsPath(name);
+            return invalid ? { name, ...invalid } : { name };
+        }
         // Report the observed bytes without turning them into a filesystem path.
         return { bytes: `0x${bytes.toString("hex")}` };
     });
@@ -240,23 +243,24 @@ async function readChildren(directory, { mac, windows }) {
     const native = await windows?.entries(directory);
     if (native?.kind === "too-large") { return native; }
     const observed = storedNames(directory);
-    const children = new Map(observed.filter(({ name }) => name !== undefined).map(({ name }) => {
+    const children = new Map(observed.filter(({ name, problem }) => name !== undefined && !problem).map(({ name }) => {
         const file = standardize(`${directory}/${name}`);
         return [name, { file, entry: observe(file) }];
     }));
     if (mac && !await addMacFacts(mac, children)) { return null; }
     if (windows && !addWindowsFacts(native, children, observed.length)) { return null; }
-    return { children, unrepresentable: observed.flatMap(({ bytes }) => bytes ? [bytes] : []).sort() };
+    return { children, unrepresentable: observed.flatMap(({ bytes }) => bytes ? [bytes] : []).sort(),
+        refusedNames: observed.filter(({ problem }) => problem) };
 }
 
-function directoryListing({ children, unrepresentable }, branch, validate) {
+function directoryListing({ children, unrepresentable, refusedNames }, branch, validate) {
     async function checkStats() {
         const changed = branch.find((folder) => !matchesDirectory(observe(folder.path), folder));
         if (!changed) { return null; }
         return await validate() ?? { kind: "changed", path: changed.path };
     }
     return {
-        names: [...children.keys()], unrepresentable,
+        names: [...children.keys()], unrepresentable, refusedNames,
         validate,
         async inspect(name) {
             const before = await checkStats();

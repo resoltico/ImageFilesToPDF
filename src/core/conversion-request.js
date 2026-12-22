@@ -6,8 +6,8 @@ const { basename } = require("./paths.js");
 const { utf8Length } = require("./utf8.js");
 const { issueMessage, issueMessages } = require("./messages.js");
 const { OperationError } = require("./errors.js");
-const { PathRefusal, PATH_PROBLEM } = require("./path-refusal.js");
-const { MAX_PDF_FILENAME_BYTES } = require("./limits.js");
+const { PathRefusal, PATH_PROBLEM, PATH_COMPONENT_MESSAGES } = require("./path-refusal.js");
+const { MAX_FILENAME_UNITS } = require("./limits.js");
 
 const PDF_SUFFIX = ".pdf";
 const BESIDE_SOURCES = "beside-sources";
@@ -40,7 +40,7 @@ const DESTINATION_PATH_ISSUES = {
     [PATH_PROBLEM.missing]: ["destination-missing", "request", "destinationComponentMissing"],
     [PATH_PROBLEM.notDirectory]: ["destination-not-folder", "request", "destinationNotDirectory"],
     [PATH_PROBLEM.unreadable]: ["destination-unreadable", "planning", "destinationComponentUnreadable"],
-    [PATH_PROBLEM.inUse]: ["in-use", "planning", "fileInUse"],
+    [PATH_PROBLEM.inUse]: ["destination-in-use", "planning", "fileInUse"],
     [PATH_PROBLEM.readOnly]: ["destination-read-only", "planning", "destinationReadOnly"],
     [PATH_PROBLEM.notWritable]: ["destination-denied", "planning", "destinationDenied"],
     [PATH_PROBLEM.link]: ["destination-path", "request", "destinationComponentUnverified"],
@@ -48,7 +48,8 @@ const DESTINATION_PATH_ISSUES = {
 };
 
 function destinationPathIssue(problem, path) {
-    const [code, stage, wording] = DESTINATION_PATH_ISSUES[problem];
+    const [code, stage, wording] = Object.hasOwn(PATH_COMPONENT_MESSAGES, problem)
+        ? [problem, "request", PATH_COMPONENT_MESSAGES[problem]] : DESTINATION_PATH_ISSUES[problem];
     const params = { path: path.replace(/(?<=\/[^/]+)\/$/u, "") };
     return stage === "request" ? requestIssue(code, "destination.path", wording, params) : issueMessage(code, stage, wording, params);
 }
@@ -109,12 +110,16 @@ function requireDestination(value, draft = false) {
 
 function validFilename(name) {
     return name.length > PDF_SUFFIX.length && name.toLowerCase().endsWith(PDF_SUFFIX) &&
-        !/[/\p{Cs}]/u.test(name) && !name.includes("\0") && utf8Length(name) <= MAX_PDF_FILENAME_BYTES;
+        !/[/\p{Cs}]/u.test(name) && !name.includes("\0");
 }
 
-function destinationIssues(destination) {
-    return destination.kind === "file" && (destination.path.endsWith("/") || !validFilename(basename(destination.path)))
-        ? [requestIssue("destination-filename", "destination.path", "destinationFileRequired")] : [];
+function destinationIssues(destination, measure = utf8Length) {
+    if (destination.kind !== "file") { return []; }
+    const name = basename(destination.path);
+    if (destination.path.endsWith("/") || !validFilename(name)) {
+        return [requestIssue("destination-filename", "destination.path", "destinationFileRequired")];
+    }
+    return measure(name) > MAX_FILENAME_UNITS ? [destinationPathIssue(PATH_PROBLEM.nameTooLong, name)] : [];
 }
 
 async function resolvedDestination(value, resolve, draft = false) {
@@ -132,7 +137,7 @@ async function resolvedDestination(value, resolve, draft = false) {
     try { return { kind: destination.kind, path: await resolve(path, destination.kind) }; }
     catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }
-        throw invalidRequest([destinationPathIssue(error.problem, path)]);
+        throw invalidRequest([destinationPathIssue(error.problem, error.component ?? path)]);
     }
 }
 

@@ -20,7 +20,7 @@ test("preflight refuses a changed or unidentified destination", () => {
     assert.throws(() => destinationNames.inspectParent(route), { problem: "not-a-folder" });
     assert.throws(() => resolvedPath(route, true, "directory"), { problem: "not-a-folder" });
     fs.unlinkSync(route);
-    assert.throws(() => destinationNames.inspectParent(route), { code: "ENOENT" });
+    assert.throws(() => destinationNames.inspectParent(route), { problem: "missing" });
     fs.mkdirSync(route);
     assert.equal(destinationNames.inspectParent(route), localFilesystem().directoryIdentity(route));
     const alias = path.join(base, "alias").replaceAll("\\", "/");
@@ -39,7 +39,7 @@ test("preflight distinguishes read-only and denied destinations from an I/O faul
     const denied = Object.assign(new Error("permission denied"), { code: "EACCES" });
     const fault = Object.assign(new Error("lost volume"), { code: "EIO" });
     for (const [error, expected] of [[denied, { problem: "not-writable", cause: denied }],
-        [readOnly, { problem: "read-only", cause: readOnly }], [fault, fault]]) {
+        [readOnly, { problem: "read-only", cause: readOnly }], [fault, { problem: "unreadable", cause: fault }]]) {
         const probe = context.mock.method(fs, "accessSync", (target, mode) => {
             if (target === base && mode === constants.W_OK) { throw error; }
             return accessSync(target, mode);

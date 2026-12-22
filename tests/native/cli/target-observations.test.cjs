@@ -38,6 +38,57 @@ function image(directory, name) {
     return file;
 }
 
+test("Windows folder selection refuses each odd name and still plans the good image", {
+    skip: process.platform !== "win32" && "Requires NTFS path spelling."
+}, (context) => {
+    const { root, env } = area(context);
+    const album = path.join(root, "album");
+    fs.mkdirSync(album);
+    const source = image(album, "good.png");
+    const names = [["CON.png", "reserved-device-name"], ["x.png.", "trailing-dot-or-space"], ["x.png ", "trailing-dot-or-space"]];
+    const request = path.join(root, "request.json");
+    const destination = path.join(root, "output.pdf");
+    const specification = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [album],
+        destination: { kind: "file", path: destination } };
+    const oddPaths = names.map(([name]) => path.toNamespacedPath(path.join(album, name)));
+    try {
+        for (const odd of oddPaths) { fs.writeFileSync(odd, pngFixtures().still); }
+        fs.writeFileSync(request, JSON.stringify(specification));
+        const strict = cli(env, "machine", "convert", "--request", request);
+        assert.equal(strict.status, 1, strict.stdout + strict.stderr);
+        assert.equal(fs.existsSync(destination), false);
+        fs.writeFileSync(request, JSON.stringify({ ...specification, allowPartial: true }));
+        const partial = cli(env, "machine", "plan", "--request", request);
+        assert.equal(partial.status, 1, partial.stdout + partial.stderr);
+        const { rejected, plan } = JSON.parse(partial.stdout);
+        assert.deepEqual(rejected.map(({ name, code }) => [name, code]).sort(), [...names].sort());
+        assert.deepEqual(plan.documents[0].sources, [source]);
+    } finally { for (const odd of oddPaths) { fs.rmSync(odd, { force: true }); } }
+});
+
+test("Windows plans long Unicode names and identifies invalid or missing path components", {
+    skip: process.platform !== "win32" && "Requires Windows path spelling and length rules."
+}, (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "page.png");
+    const leaf = "資".repeat(120) + ".pdf";
+    const good = cli(env, "plan", "--output", path.join(root, leaf), source);
+    assert.equal(good.status, 0, good.stderr);
+    assert.ok(good.stdout.includes(leaf));
+    const tooLong = cli(env, "plan", "--output", path.join(root, "資".repeat(252) + ".pdf"), source);
+    assert.equal(tooLong.status, 2, tooLong.stdout + tooLong.stderr);
+    assert.match(tooLong.stderr, /exceeds the filesystem name limit/u);
+    const absent = path.join(root, "missing");
+    const missing = cli(env, "plan", "--output", path.join(absent, "nested", "page.pdf"), source);
+    assert.equal(missing.status, 2, missing.stdout + missing.stderr);
+    assert.ok(missing.stderr.includes(`${absent}.`), missing.stderr);
+    const drive = [..."ZYXWVUTSRQPONMLKJIHGFEDCBA"].map((letter) => `${letter}:\\`).find((candidate) => !fs.existsSync(candidate));
+    assert.ok(drive, "Requires at least one unused drive letter.");
+    const offline = cli(env, "plan", "--output", path.join(drive, "nested", "page.pdf"), source);
+    assert.equal(offline.status, 2, offline.stdout + offline.stderr);
+    assert.ok(offline.stderr.includes(`${drive}.`), offline.stderr);
+});
+
 test("the built CLI reports an automatic collision before it publishes under the verified numbered name", (context) => {
     const { root, env } = area(context);
     const source = image(root, "page.png");

@@ -35,13 +35,13 @@ function utf8Length(text) {
  * character: cutting by UTF-16 units could leave one byte of a two-byte
  * letter behind and produce a name that is not text at all.
  */
-function truncateToBytes(text, budget) {
+function truncateName(text, budget, measure = utf8Length) {
     const graphemes = new Intl.Segmenter("en-US");
     let bytes = 0;
     let kept = "";
 
     for (const { segment } of graphemes.segment(String(text))) {
-        bytes += utf8Length(segment);
+        bytes += measure(segment);
 
         if (bytes > budget) {
             return kept;
@@ -53,4 +53,4 @@ function truncateToBytes(text, budget) {
     return kept;
 }
 
-module.exports = { utf8Length, truncateToBytes };
+module.exports = { utf8Length, truncateName };

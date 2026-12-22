@@ -9,11 +9,14 @@ const { isDriveAbsolute, ordinaryWindowsPath, windowsToolPath, windowsOutputName
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { selectionRefusal } = require("../core/selection-policy.js");
 const { nativePathProblem } = require("./filesystem-failure.js");
+const { utf8Length } = require("../core/utf8.js");
 
 const WINDOWS = platform === "win32";
+const filenameLength = WINDOWS ? (name) => name.length : utf8Length;
 
 function absoluteSpelling(text) {
-    if (WINDOWS && !ordinaryWindowsPath(text)) { throw new PathRefusal(PATH_PROBLEM.syntax); }
+    const invalid = WINDOWS && ordinaryWindowsPath(text);
+    if (invalid) { throw new PathRefusal(invalid.problem, undefined, invalid.component); }
     const native = WINDOWS ? text.replace(/\\/gu, "/") : text;
     const rooted = WINDOWS ? isDriveAbsolute(native) : native.startsWith("/");
     if (rooted) { return native; }
@@ -26,6 +29,21 @@ function physicalDirectory(directory) {
     return fs.realpathSync.native(directory);
 }
 
+function firstMissingDirectory(directory) {
+    const { root } = path.parse(directory);
+    const parts = [root, ...directory.slice(root.length).split("/").filter(Boolean)];
+    let prefix = "";
+    for (const component of parts) {
+        prefix += !prefix || prefix.endsWith("/") ? component : `/${component}`;
+        try { fs.statSync(prefix); }
+        catch (error) {
+            if (nativePathProblem(error) === PATH_PROBLEM.missing) { return prefix; }
+            throw error;
+        }
+    }
+    return directory;
+}
+
 function resolveNative(text, directory = false) {
     const absolute = absoluteSpelling(text);
     if (WINDOWS && !isDriveAbsolute(absolute)) { throw new PathRefusal(PATH_PROBLEM.syntax); }
@@ -33,8 +51,10 @@ function resolveNative(text, directory = false) {
     const trimmed = root + absolute.slice(root.length).replace(/\/+$/u, "");
     const leaf = path.basename(trimmed);
     const complete = directory || trimmed === root || leaf === "." || leaf === "..";
+    const directoryPath = complete ? trimmed : path.dirname(trimmed);
+    const parent = WINDOWS ? directoryPath.replace(/\\/gu, "/") : directoryPath;
     try {
-        const observed = complete ? physicalDirectory(trimmed) : path.join(physicalDirectory(path.dirname(trimmed)), leaf);
+        const observed = complete ? physicalDirectory(parent) : path.join(physicalDirectory(parent), leaf);
         const resolved = WINDOWS ? observed.replace(/\\/gu, "/") : observed;
         if (WINDOWS && !isDriveAbsolute(resolved)) { throw new PathRefusal(PATH_PROBLEM.syntax); }
         const trailing = /\/(?:\.{1,2})?$/u.test(absolute);
@@ -42,7 +62,8 @@ function resolveNative(text, directory = false) {
     } catch (error) {
         const problem = nativePathProblem(error);
         if (!problem) { throw error; }
-        throw new PathRefusal(problem, error);
+        const component = problem === PATH_PROBLEM.missing ? firstMissingDirectory(parent) : undefined;
+        throw new PathRefusal(problem, error, component);
     }
 }
 
@@ -67,9 +88,9 @@ function resolvedSource(value, verifiedText) {
     try { return { path: resolveNative(item.path) }; }
     catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }
-        const reasons = { syntax: "not-a-path", missing: "not-a-path", "not-a-folder": "unexaminable" };
+        const reasons = { missing: "not-a-path" };
         const reason = Object.hasOwn(reasons, error.problem) ? reasons[error.problem] : error.problem;
-        return { refusal: selectionRefusal(item.path, reason, value) };
+        return { refusal: selectionRefusal(item.path, reason, value, error.component) };
     }
 }
 
@@ -83,8 +104,8 @@ function toolPath(file) {
 }
 
 function outputName(record) {
-    const name = outputNameForSeparate(record);
+    const name = outputNameForSeparate(record, filenameLength);
     return WINDOWS ? windowsOutputName(name) : name;
 }
 
-module.exports = { outputName, toolPath, WINDOWS, localPath, resolvedPath, resolvedSource, standardize };
+module.exports = { outputName, filenameLength, toolPath, WINDOWS, localPath, resolvedPath, resolvedSource, standardize };

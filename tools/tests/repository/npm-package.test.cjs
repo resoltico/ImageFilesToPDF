@@ -24,10 +24,11 @@ for (const bundled of [false, true]) {
         fs.writeFileSync(path.join(localBin, "npm-prefix.js"), `console.log(${JSON.stringify(globalPrefix)})`);
         fs.writeFileSync(path.join(fixture.path, "npm.cmd"), bundled ? "node npm-prefix.js\r\n" : "node npm-cli.js\r\n");
         const selected = path.resolve(__dirname, "../../selected-npm.mjs");
+        const wrapperVariable = "npm_execpath";
         const result = spawnSync(process.execPath, ["--input-type=module", "-e",
             'const { runSelectedNpm } = await import(process.argv[1]); process.stdout.write(runSelectedNpm(["--version"]));',
             require("node:url").pathToFileURL(selected).href], {
-            env: { ...process.env, PATH: fixture.path, npm_execpath: "" }, encoding: "utf8"
+            env: { ...process.env, PATH: fixture.path, [wrapperVariable]: "" }, encoding: "utf8"
         });
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stdout.trim(), bundled ? "global" : "local");

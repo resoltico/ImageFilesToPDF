@@ -6,6 +6,7 @@ const { OperationError, UserCanceled } = require("../../core/errors.js");
 const { helperSession } = require("../line-helper.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
+const { windowsToolPath } = require("../path-syntax.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
 // Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
 const SHUTDOWN_LIMIT_MS = 5000;
@@ -43,7 +44,7 @@ function windowsNative(commands) {
             if (!volumes.has(key)) { volumes.set(key, value("volume", { root: key })); }
             return ["Fixed", "Removable"].includes(await volumes.get(key));
         },
-        entries: (directory) => value("entries", { directory: path.win32.normalize(directory) }),
+        entries: (directory) => value("entries", { directory: windowsToolPath(directory) }),
         hidden: (file) => value("hidden", { path: path.win32.toNamespacedPath(file) }),
         downloads: () => value("downloads"),
         startTime: (pid) => value("startTime", { pid }),

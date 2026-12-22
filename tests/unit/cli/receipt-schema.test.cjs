@@ -126,7 +126,7 @@ test("saved and recovered paths are disjoint, and declared result records reject
     }
     assert.throws(() => assertReceipt({ ...incomplete, issues: [{ ...issue, params: [] }] }));
     assert.throws(() => assertReceipt({ ...incomplete, diagnostics: [null] }));
-    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 4 }));
+    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 3 }));
     assert.throws(() => assertReceipt({ ...incomplete, contract: undefined }));
     assert.throws(() => assertReceipt({ ...incomplete, state: "ready" }));
 });
@@ -146,7 +146,7 @@ test("complete plan and conversion receipts exclude issues and rejected inputs",
         { kind: "automatic", path: "/photo.pdf", occupancy: "unoccupied" }]) {
         assert.throws(() => assertReceipt({ ...planning, plan: { ...plan, documents: [{ sources: ["/photo.png"], target }] } }));
     }
-    assert.throws(() => assertReceipt({ ...planning, schemaVersion: 4 }));
+    assert.throws(() => assertReceipt({ ...planning, schemaVersion: 3 }));
     assertReceipt({ ...planning, state: "incomplete", issues: [issue], rejected: [refusal] });
     assert.throws(() => assertReceipt({ ...planning, issues: [issue] }));
     for (const fields of [{ rejected: [refusal] }, { documents: [] }, { provisionalNames: "false" },
@@ -195,7 +195,7 @@ test("schemas advertise the version and reject records missing one independently
     for (const name of ["request", "result"]) {
         const schema = JSON.parse(schemaText(name));
         assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
-        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 2 : 3}`);
+        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 2 : 4}`);
         schemas.compile(schema);
     }
     const result = { ...ENVELOPE, operation: "convert", state: "incomplete", destination: null, settings: null, documents: [] };

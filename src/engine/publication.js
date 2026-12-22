@@ -150,7 +150,7 @@ function macClaim(files, mac, parents) {
 }
 
 function matchingNames(entries, requested) {
-    const names = entries.flatMap(({ name }) => name === undefined ? [] : [name]);
+    const names = entries.flatMap(({ name, problem }) => name === undefined || problem ? [] : [name]);
     const exact = names.filter((name) => name === requested);
     if (exact.length > 0) { return exact; }
     return names.length === entries.length ? names.filter((name) => name.normalize("NFC") === requested.normalize("NFC")) : [];

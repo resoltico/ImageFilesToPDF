@@ -65,7 +65,7 @@ async function requestPlan(invocation, selection, ports, advisory) {
 async function normalizeIntent(request, operations, draft = false) {
     const { settings, destination = AUTOMATIC_DESTINATION } = request;
     const target = await resolvedDestination(destination, operations.resolvePath, draft);
-    const issues = destinationIssues(target);
+    const issues = destinationIssues(target, operations.filenameLength);
     if (issues.length > 0) { throw invalidRequest(issues); }
     return { ...request, settings: { ...settings, mode: modeFor(target) }, destination: target };
 }

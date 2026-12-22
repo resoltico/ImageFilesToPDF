@@ -11,7 +11,7 @@ const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
 const { IssueError, OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { WINDOWS, resolvedSource, outputName, toolPath, resolvedPath } = require("./paths.js");
+const { WINDOWS, resolvedSource, outputName, filenameLength, toolPath, resolvedPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
 const { destinationOperations } = require("./publication.js");
 const { workspaceStore } = require("./workspaces.js");
@@ -109,6 +109,7 @@ function configure(commands, verifiedPathText) {
             resolve: (value) => resolvedSource(value, verifiedPathText),
             resolvePath: (value, kind) => resolvedPath(value, verifiedPathText, kind),
             outputName,
+            filenameLength,
             fileKind: async (file) => (await files.tree.inspect(file)).kind,
             verifyFile(file, label) {
                 if (destination.publication.facts(file).size <= 0) {

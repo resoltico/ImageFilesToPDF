@@ -16,7 +16,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { Buffer } = require("node:buffer");
 const fc = require("fast-check");
-const { utf8Length, truncateToBytes } = require("../../../src/core/utf8.js");
+const { utf8Length, truncateName } = require("../../../src/core/utf8.js");
 
 // Every code point there is, in every width the table has a row for.
 const TEXT = fc.string({ unit: "binary" });
@@ -46,7 +46,7 @@ test("what is kept is a beginning of what was given", async () => {
     // Cut anywhere else and the name is not the name that was asked for.
     await fc.assert(fc.property(CUTTING, ([text, budget]) => {
         assert.ok(
-            text.startsWith(truncateToBytes(text, budget)),
+            text.startsWith(truncateName(text, budget)),
             `${JSON.stringify(text)} at ${budget}`
         );
     }));
@@ -55,7 +55,7 @@ test("what is kept is a beginning of what was given", async () => {
 test("what is kept fits the budget it was given", async () => {
     await fc.assert(fc.property(CUTTING, ([text, budget]) => {
         assert.ok(
-            trueBytes(truncateToBytes(text, budget)) <= budget,
+            trueBytes(truncateName(text, budget)) <= budget,
             `${JSON.stringify(text)} at ${budget}`
         );
     }));
@@ -70,7 +70,7 @@ test("a kept prefix ends at a grapheme boundary", async () => {
     // about. Measured -- against a version cutting on bytes, the round trip
     // passes and this fails.
     await fc.assert(fc.property(CUTTING, ([text, budget]) => {
-        const kept = truncateToBytes(text, budget);
+        const kept = truncateName(text, budget);
 
         assert.ok(text.startsWith(kept), JSON.stringify(kept));
         assert.ok(kept.length === 0 || kept.length === text.length || segmenter.segment(text).containing(kept.length).index === kept.length);
@@ -87,7 +87,7 @@ test("as much is kept as the budget allows", async () => {
     ));
 
     await fc.assert(fc.property(SHORT, ([text, budget]) => {
-        const kept = truncateToBytes(text, budget);
+        const kept = truncateName(text, budget);
         const next = segmenter.segment(text).containing(kept.length).segment;
 
         assert.ok(

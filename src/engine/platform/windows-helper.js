@@ -128,6 +128,13 @@ public static class ImageFilesToPDFNative {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern uint GetFileAttributesW(string path);
 
+    public static bool Hidden(string path) {
+        const uint HiddenAttribute = 2;
+        uint attributes = GetFileAttributesW(path);
+        if (attributes == UInt32.MaxValue) { throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
+        return (attributes & HiddenAttribute) != 0;
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out AttributeTag tag, uint size);
 
@@ -221,7 +228,7 @@ function Read-StartTime($pidValue) {
 }
 
 function Read-Hidden($path) {
-    return [bool]([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::Hidden)
+    return [ImageFilesToPDFNative]::Hidden($path)
 }
 
 $entriesPrefix = '{"ok":true,"value":['

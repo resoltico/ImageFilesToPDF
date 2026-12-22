@@ -1,10 +1,10 @@
 "use strict";
-const { utf8Length, truncateToBytes } = require("./utf8.js");
+const { utf8Length, truncateName } = require("./utf8.js");
 const { dirname, fileStem, sanitizeFilename } = require("./paths.js");
-const { MAX_PDF_FILENAME_BYTES } = require("./limits.js");
+const { MAX_FILENAME_UNITS } = require("./limits.js");
 const { readTimestamp } = require("./timestamps.js");
 const MAXIMUM_SUFFIX = 10000;
-const COLLISION_RESERVE_BYTES = 5;
+const COLLISION_RESERVE_UNITS = 5;
 const EXTENSION = ".pdf";
 const RECOVERED_PDF_NAME = "Recovered PDF.pdf";
 
@@ -20,14 +20,14 @@ function outputNameForCombined(timestamp) {
         `${text.slice(hourStart, hourEnd)}.${text.slice(hourEnd, minuteEnd)}.${text.slice(minuteEnd)}.pdf`;
 }
 
-function boundedStem(stem) {
-    const budget = MAX_PDF_FILENAME_BYTES - utf8Length(EXTENSION) - COLLISION_RESERVE_BYTES;
+function boundedStem(stem, measure) {
+    const budget = MAX_FILENAME_UNITS - measure(EXTENSION) - COLLISION_RESERVE_UNITS;
     // Sanitizing a stem that was already sanitized and kept whole changes nothing.
-    return sanitizeFilename(truncateToBytes(stem, Math.max(budget, 0)));
+    return sanitizeFilename(truncateName(stem, Math.max(budget, 0), measure));
 }
 
-function outputNameForSeparate(record) {
-    return `${boundedStem(sanitizeFilename(fileStem(record.originalName)))}${EXTENSION}`;
+function outputNameForSeparate(record, measure = utf8Length) {
+    return `${boundedStem(sanitizeFilename(fileStem(record.originalName)), measure)}${EXTENSION}`;
 }
 
 function stemOf(path) {
@@ -36,12 +36,12 @@ function stemOf(path) {
 }
 
 /** Existing entries are never replaced; exclusive publication applies every suffix. */
-function collisionPath(initialPath, attempt) {
+function collisionPath(initialPath, attempt, measure = utf8Length) {
     if (attempt === 1) { return initialPath; }
     const directory = dirname(initialPath);
     const stem = stemOf(initialPath).slice(directory.length);
     const suffix = ` ${attempt}${initialPath.slice(-EXTENSION.length)}`;
-    const shortened = truncateToBytes(stem, MAX_PDF_FILENAME_BYTES - utf8Length(suffix));
+    const shortened = truncateName(stem, MAX_FILENAME_UNITS - measure(suffix), measure);
     return `${directory}${shortened || "image"}${suffix}`;
 }
 

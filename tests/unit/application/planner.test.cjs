@@ -101,7 +101,7 @@ test("a typed write refusal keeps every component of the destination folder", ()
 test("a named non-folder is an invalid request and unreadable targets are planning issues", () => {
     const destination = { kind: "file", path: "/out/result.pdf" };
     for (const [code, outcome, stage] of [[PATH_PROBLEM.notDirectory, "destination-not-folder", "request"], [PATH_PROBLEM.unexaminable, "destination-unavailable", "planning"],
-        [PATH_PROBLEM.inUse, "in-use", "planning"]]) {
+        [PATH_PROBLEM.inUse, "destination-in-use", "planning"]]) {
         const cause = new PathRefusal(code);
         const destinationNames = { inspectParent() { throw cause; } };
         assert.throws(() => planDocuments(DEFAULT_SETTINGS, { images }, { destination, advisory: true }, { destinationNames }),
