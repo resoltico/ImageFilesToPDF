@@ -12,4 +12,4 @@ function installGuide(platform) {
     return Object.hasOwn(INSTALL_GUIDES, platform) ? INSTALL_GUIDES[platform] : INSTALL_OVERVIEW;
 }
 
-module.exports = { installGuide };
+module.exports = { INSTALL_GUIDES, INSTALL_OVERVIEW, installGuide };
