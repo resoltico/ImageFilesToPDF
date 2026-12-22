@@ -36,7 +36,7 @@ test("a failed close retains its own issue alongside any primary failure", async
         await assert.rejects(() => useFileHandle(handle, file, stage, () => {
             if (primary) { throw primary; }
         }), (error) => {
-            const issues = error.issues;
+            const { issues } = error;
             assert.deepEqual(issues.map(({ code }) => code), [...expected, "cleanup"]);
             assert.equal(issues.at(-1).message, failure.message);
             assert.equal(issues.at(-1).diagnostic.path, file);
