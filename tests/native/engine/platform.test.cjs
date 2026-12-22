@@ -77,7 +77,7 @@ test("real traversals resolve directory links while missing or non-directory com
     fs.mkdirSync(path.join(area, "directory"));
     fs.writeFileSync(path.join(area, "ordinary"), "not a directory");
     fs.symlinkSync("directory", path.join(area, "linked"));
-    for (const [component, code] of [["missing", "not-a-path"], ["ordinary", "unexaminable"]]) {
+    for (const [component, code] of [["missing", "not-a-path"], ["ordinary", "not-a-folder"]]) {
         const result = await resolvedSource(`${area}/${component}/../target.png`, true);
         assert.equal(result.refusal.code, code);
     }

@@ -11,7 +11,7 @@ const { standardize } = require("./paths.js");
 const { nativePathProblem } = require("./filesystem-failure.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
-const { setupEnvironmentError } = require("./filesystem-failure.js");
+const { setupEnvironmentError } = require("./directory-components.js");
 const { MAC_PS } = require("../core/system-executables.js");
 const { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
