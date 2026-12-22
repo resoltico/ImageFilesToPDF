@@ -40,8 +40,10 @@ decoder security updates.
 The engine resolves ancestor links once at admission, then verifies directory
 identities along the resolved path. The source leaf remains no-follow. A
 selected destination folder is an ancestor of the output. Advisory plans
-read the selection and destination observations without creating workspaces or
-reserving names. A private staging directory can remain after abrupt termination.
+use a private test PNG in the system temporary directory to qualify
+`vipsheader`. They inspect the selection and destination without creating a
+conversion workspace or reserving output names. A private staging directory
+can remain after abrupt termination during conversion.
 
 The engine first claims a validated PDF at its final path using an exclusive
 hard link. It stages a complete owned copy beside the destination when needed.
@@ -128,14 +130,19 @@ The engine retains private files when it cannot confirm that a writer settled.
 A request stopped before dispatch has no writer.
 
 Finder checks the chosen executable locations and uses the
-[macOS directory search](README.md#macos) for automatic discovery. It reads
+[macOS directory search](README.md#how-finder-finds-tools) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts
 `IMAGE_FILES_TO_PDF_VIPS`, `IMAGE_FILES_TO_PDF_VIPSHEADER` and
 `IMAGE_FILES_TO_PDF_PDFCPU` for explicit executable paths. Both entry points
-trust the installed or chosen tools and verify their required capabilities.
+trust the installed or chosen tools. Plans check the version and sample
+read for `vipsheader`. Conversion checks sample reads in `vipsheader` and
+thumbnail creation with ICC color management in `vips`. Setup checks the
+pdfcpu executable and version. The engine validates each PDF before
+publication.
 
-The action runs with your user permissions. pdfcpu runs with `--conf disable`,
-so it reads no personal configuration, fonts or certificate stores. The
+The action runs with your user permissions. PDF inspection and validation
+invoke pdfcpu with `--conf disable`, so those operations read no personal
+configuration, fonts or certificate stores. The
 conversion engine makes no network requests. Windows can ask a selected
 placeholder's registered Cloud Files provider to supply its bytes before
 admission. Installing tools and verifying attestations need network access.
