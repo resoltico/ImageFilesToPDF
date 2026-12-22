@@ -33,8 +33,27 @@ try {
     try { [IO.File]::WriteAllText($negative, 'This write must be denied.') }
     catch [UnauthorizedAccessException] { $denied = $true }
     if (-not $denied) { throw 'The test directory still allows file creation.' }
+    Set-Acl -LiteralPath $destination.FullName -AclObject $beforeAcl
 
-    & node $Artifact machine convert --request $settings > $receiptFile
+    # Lose permission at the claim, after the real preflight and PDF validation.
+    $probe = Join-Path $work 'deny-claim.cjs'
+    $env:IFTP_TEST_CLAIM_TARGET = Join-Path $destination.FullName "$name.pdf"
+    $env:IFTP_TEST_CLAIM_USER = "*$sid"
+    $env:IFTP_TEST_CLAIM_DIRECTORY = $destination.FullName
+    @'
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
+const link = fs.linkSync;
+fs.linkSync = (from, to) => {
+    if (path.normalize(to) === process.env.IFTP_TEST_CLAIM_TARGET) {
+        execFileSync(path.join(process.env.SystemRoot, "System32/icacls.exe"),
+            [process.env.IFTP_TEST_CLAIM_DIRECTORY, "/deny", process.env.IFTP_TEST_CLAIM_USER + ":(WD)"]);
+    }
+    return link(from, to);
+};
+'@ | Set-Content -LiteralPath $probe -Encoding utf8
+    & node --require $probe $Artifact machine convert --request $settings > $receiptFile
     if ($LASTEXITCODE -ne 1) { throw 'Expected an incomplete run after the denied claim.' }
     $receipt = [IO.File]::ReadAllText($receiptFile, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json
     $document = $receipt.documents[0]
@@ -57,6 +76,7 @@ finally {
     else { $registry.SetValue($key, $oldValue, $oldKind) }
     $registry.Dispose()
     Remove-Item Env:IFTP_TEST_DOWNLOADS_BASE -ErrorAction SilentlyContinue
+    Remove-Item Env:IFTP_TEST_CLAIM_TARGET,Env:IFTP_TEST_CLAIM_USER,Env:IFTP_TEST_CLAIM_DIRECTORY -ErrorAction SilentlyContinue
     Set-Acl -LiteralPath $destination.FullName -AclObject $beforeAcl
     if ($recovery -and [IO.Path]::GetFileName($recovery) -ceq "$name.pdf") {
         [IO.File]::Delete($recovery)

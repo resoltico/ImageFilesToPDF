@@ -107,12 +107,17 @@ function occupant(path) {
     }
 }
 
-function inspectParent(files, directory) {
+async function inspectParent(files, directory, windows) {
     const found = files.checked(directory);
     if (found.kind === "file" || found.kind === "other") { throw new PathRefusal(PATH_PROBLEM.notDirectory); }
     if (found.kind !== "directory" || !found.identity) { throw new OperationError(message("destinationDirectoryUnverified", { directory })); }
     // eslint-disable-next-line no-bitwise -- Reading and traversing the destination are independent permissions.
     fs.accessSync(directory, fs.constants.R_OK | fs.constants.X_OK);
+    if (windows) {
+        const problem = await windows.addFileProblem(directory);
+        if (problem) { throw new PathRefusal(problem); }
+        return found.identity;
+    }
     try { fs.accessSync(directory, fs.constants.W_OK); }
     catch (error) {
         if (filesystemFailure(error) === "read-only") { throw new PathRefusal(PATH_PROBLEM.readOnly, error); }
@@ -193,9 +198,10 @@ function destinationOperations(files, mac, windows) {
             rebindPublicCopy, link, actualPath, exclusiveCreate, ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: stagingOperations(files, mac),
         destinationNames: {
+            checkAutomatic: Boolean(windows),
             directoryIdentity: files.directoryIdentity,
-            inspectParent(directory) {
-                try { return inspectParent(files, directory); }
+            async inspectParent(directory) {
+                try { return await inspectParent(files, directory, windows); }
                 catch (error) {
                     if (error instanceof PathRefusal) { throw error; }
                     const kind = filesystemFailure(error);

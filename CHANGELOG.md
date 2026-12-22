@@ -15,6 +15,7 @@
 - Windows accepts quoted PATH directories and reports a platform helper failure separately from the results of tool checks.
 - Setup identifies executables that could not start and links to the installation guide.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
+- Windows plans and conversions check the destination's permission to add a file before preparing the PDFs.
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
 - Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.

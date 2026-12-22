@@ -135,6 +135,13 @@ public static class ImageFilesToPDFNative {
         return (attributes & HiddenAttribute) != 0;
     }
 
+    public static void CheckAddFile(string path) {
+        const uint AddFile = 0x2, BackupSemantics = 0x02000000;
+        using (var file = CreateFileW(path, AddFile, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics, IntPtr.Zero)) {
+            if (file.IsInvalid) { throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
+        }
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out AttributeTag tag, uint size);
 
@@ -267,6 +274,7 @@ function Answer($request) {
     switch ($request.type) {
         'volume' { return [string]([IO.DriveInfo]::new($request.root).DriveType) }
         'hidden' { return Read-Hidden $request.path }
+        'addFile' { [ImageFilesToPDFNative]::CheckAddFile($request.path); return $true }
         'downloads' { return Read-Downloads }
         'privateDirectory' { return Ensure-PrivateDirectory $request.path }
         'startTime' { return Read-StartTime $request.pid }

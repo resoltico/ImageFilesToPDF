@@ -7,6 +7,7 @@ const { helperSession } = require("../line-helper.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
 const { windowsToolPath } = require("../path-syntax.js");
+const { PATH_PROBLEM } = require("../../core/path-refusal.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
 // Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
 const SHUTDOWN_LIMIT_MS = 5000;
@@ -46,6 +47,14 @@ function windowsNative(commands) {
         },
         entries: (directory) => value("entries", { directory: windowsToolPath(directory) }),
         hidden: (file) => value("hidden", { path: path.win32.toNamespacedPath(file) }),
+        async addFileProblem(directory) {
+            const reply = await ask("addFile", { path: windowsToolPath(directory) });
+            if (reply.ok) { return null; }
+            const problem = { 2: PATH_PROBLEM.missing, 3: PATH_PROBLEM.missing, 5: PATH_PROBLEM.notWritable,
+                19: PATH_PROBLEM.readOnly, 32: PATH_PROBLEM.inUse, 33: PATH_PROBLEM.inUse }[reply.code];
+            if (problem) { return problem; }
+            throw Object.assign(new Error(message("windowsPlatformFactUnavailable", { type: "addFile" })), { diagnostic: reply });
+        },
         downloads: () => value("downloads"),
         startTime: (pid) => value("startTime", { pid }),
         protectCommand: (pid) => value("protectCommand", { pid }, { timeoutMs: COMMAND_PROTECTION_LIMIT_MS }),

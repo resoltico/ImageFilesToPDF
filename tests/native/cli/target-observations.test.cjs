@@ -89,6 +89,27 @@ test("Windows plans long Unicode names and identifies invalid or missing path co
     assert.ok(offline.stderr.includes(`${drive}.`), offline.stderr);
 });
 
+test("Windows denies a destination lacking add-file permission before preparation", {
+    skip: process.platform !== "win32" && "Requires NTFS access control."
+}, (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "page.png");
+    const blocked = path.join(root, "blocked");
+    fs.mkdirSync(blocked);
+    const user = execFileSync(path.join(process.env.SystemRoot, "System32/whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
+    const sid = /S-1-[\d-]+/u.exec(user)[0];
+    execFileSync("icacls.exe", [blocked, "/deny", `*${sid}:(WD)`]);
+    try {
+        for (const verb of ["plan", "convert"]) {
+            const run = cli(env, verb, "--output-dir", blocked, source);
+            assert.equal(run.status, 1, run.stdout + run.stderr);
+            assert.match(run.stdout + run.stderr, /permission to save/iu);
+            assert.doesNotMatch(run.stdout, /PDFs? (?:created|recovered)/u);
+            assert.deepEqual(fs.readdirSync(blocked), []);
+        }
+    } finally { execFileSync("icacls.exe", [blocked, "/remove:d", `*${sid}`]); }
+});
+
 test("the built CLI reports an automatic collision before it publishes under the verified numbered name", (context) => {
     const { root, env } = area(context);
     const source = image(root, "page.png");

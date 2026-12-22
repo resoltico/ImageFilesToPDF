@@ -59,7 +59,7 @@ function configure(commands, verifiedPathText) {
     const writer = (run) => storage.command([], run);
     const destination = destinationOperations(files,
         mac && { request: (request) => request.type === "renameExclusive" ? writer(() => mac.request(request)) : mac.request(request) },
-        windows && { move: (from, to) => writer(() => windows.move(from, to)) });
+        windows && { move: (from, to) => writer(() => windows.move(from, to)), addFileProblem: windows.addFileProblem });
 
     const staging = destination.operations;
     async function openStaging(area) {

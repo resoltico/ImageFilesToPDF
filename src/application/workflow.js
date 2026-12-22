@@ -57,7 +57,7 @@ async function observeClaimHints(planned, destinationNames) {
 async function requestPlan(invocation, selection, ports, advisory) {
     const { settings, destination, previewParent } = invocation;
     const { timestamp } = destination;
-    const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
+    const planned = await planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
     if (advisory) { await observeClaimHints(planned, ports.destinationNames); }
     return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
 }
@@ -99,7 +99,7 @@ async function confirmDraft(answer, selection, { options, ports, run }) {
         const accepted = await awaitUser(run, options.duration,
             () => options.interaction.preview(preview.description, preview.issues));
         if (!accepted || preview.issues.length > 0) { return { revision: true }; }
-        requirePlanParent(ports.destinationNames, request.destination, preview.exactParent);
+        await requirePlanParent(ports.destinationNames, request.destination, preview.exactParent);
     }
     options.interaction.acceptSettings(settings);
     return { request: { ...request, previewParent: preview?.exactParent } };

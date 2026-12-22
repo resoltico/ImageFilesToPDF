@@ -10,27 +10,27 @@ const { destinationOperations } = require("../../../src/engine/publication.js");
 const { localFilesystem } = require("../../../src/engine/filesystem.js");
 const { resolvedPath } = require("../../../src/engine/paths.js");
 
-test("preflight refuses a changed or unidentified destination", () => {
+test("preflight refuses a changed or unidentified destination", async () => {
     using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
     const base = fs.realpathSync.native(area.path).replaceAll("\\", "/");
     const route = path.join(base, "destination").replaceAll("\\", "/");
     const { destinationNames } = destinationOperations(localFilesystem());
     assert.throws(() => resolvedPath(`${route}\0`, true, "directory"), { problem: "invalid-path-characters" });
     fs.writeFileSync(route, "");
-    assert.throws(() => destinationNames.inspectParent(route), { problem: "not-a-folder" });
+    await assert.rejects(() => destinationNames.inspectParent(route), { problem: "not-a-folder" });
     assert.throws(() => resolvedPath(route, true, "directory"), { problem: "not-a-folder" });
     fs.unlinkSync(route);
-    assert.throws(() => destinationNames.inspectParent(route), { problem: "missing" });
+    await assert.rejects(() => destinationNames.inspectParent(route), { problem: "missing" });
     fs.mkdirSync(route);
-    assert.equal(destinationNames.inspectParent(route), localFilesystem().directoryIdentity(route));
+    assert.equal(await destinationNames.inspectParent(route), localFilesystem().directoryIdentity(route));
     const alias = path.join(base, "alias").replaceAll("\\", "/");
     fs.symlinkSync(route, alias, process.platform === "win32" ? "junction" : "dir");
-    assert.throws(() => destinationNames.inspectParent(alias), /could not be verified/iu);
+    await assert.rejects(() => destinationNames.inspectParent(alias), /could not be verified/iu);
     const { destinationNames: unverified } = destinationOperations({ checked: () => ({ kind: "directory" }) });
-    assert.throws(() => unverified.inspectParent(route), /could not be verified/iu);
+    await assert.rejects(() => unverified.inspectParent(route), /could not be verified/iu);
 });
 
-test("preflight distinguishes read-only and denied destinations from an I/O fault", (context) => {
+test("preflight distinguishes read-only and denied destinations from an I/O fault", async (context) => {
     using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
     const base = fs.realpathSync.native(area.path).replaceAll("\\", "/");
     const { accessSync, constants } = fs;
@@ -44,7 +44,7 @@ test("preflight distinguishes read-only and denied destinations from an I/O faul
             if (target === base && mode === constants.W_OK) { throw error; }
             return accessSync(target, mode);
         });
-        try { assert.throws(() => destinationNames.inspectParent(base), expected); }
+        try { await assert.rejects(() => destinationNames.inspectParent(base), expected); }
         finally { probe.mock.restore(); }
     }
 });
@@ -61,12 +61,12 @@ test("a staging folder cannot be published as a regular PDF", { skip: process.pl
     assert.equal(fs.existsSync(output), false);
 });
 
-test("a named pipe cannot act as a destination folder", { skip: process.platform === "win32" }, () => {
+test("a named pipe cannot act as a destination folder", { skip: process.platform === "win32" }, async () => {
     using area = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
     const pipe = path.join(fs.realpathSync.native(area.path), "pipe");
     execFileSync("mkfifo", [pipe]);
     const { destinationNames } = destinationOperations(localFilesystem());
-    assert.throws(() => destinationNames.inspectParent(pipe), { problem: "not-a-folder" });
+    await assert.rejects(() => destinationNames.inspectParent(pipe), { problem: "not-a-folder" });
 });
 
 test("failure to create a staging directory reports the filesystem cause without a native path in the message", (context) => {
