@@ -132,12 +132,16 @@ function configure(commands, verifiedPathText) {
     };
 }
 
-function convert(invocation, commands, { session, toolPaths, sink } = {}) {
+function convert(invocation, commands, { session, toolPaths, sink, expandInputItems } = {}) {
     const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true);
     const progress = createProgress([session?.sink ?? sink].filter(Boolean), commands.stopped);
     const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings, preview: session.preview } : { kind: "unattended" };
     return execute(invocation, {
         ...ports, progress, interaction, planningTime: new Date(),
+        prepareInputItems(inputItems) {
+            commands.windows?.checkSetup();
+            return expandInputItems ? expandInputItems(inputItems) : inputItems;
+        },
         conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
         reclaim: (storage, recover) => storage.reclaim(recover),
         duration: () => performance.now()

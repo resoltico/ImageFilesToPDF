@@ -49,6 +49,18 @@ test("Windows tool paths keep the normalized path behind the native prefix", () 
     assert.equal(windowsOutputName("photo.jpg"), "photo.jpg");
 });
 
+test("Windows directory character checks leave the path form for the filesystem", () => {
+    const { forbiddenWindowsDirectoryCharacters } = require("../../../src/engine/path-syntax.js");
+    for (const value of ["C:\\tēmp 資料", "relative path", "C:relative", "\\root",
+        "\\\\host\\share", "\\\\?\\C:\\temp", "\\??\\C:\\temp"]) {
+        assert.equal(forbiddenWindowsDirectoryCharacters(value), false, value);
+    }
+    for (const value of ["part|name", "part<name", "part\tname", "part?name", "part*name",
+        '"C:\\temp"', "\\\\?\\C:\\bad?name"]) {
+        assert.equal(forbiddenWindowsDirectoryCharacters(value), true, value);
+    }
+});
+
 test("only a drive letter at the very start makes a drive path", () => {
     const { ordinaryWindowsPath } = require("../../../src/engine/path-syntax.js");
     assert.equal(ordinaryWindowsPath("C:photo.png").problem, "drive-relative");

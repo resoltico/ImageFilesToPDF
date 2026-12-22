@@ -149,10 +149,11 @@ async function processRequest(invocation, options, run) {
     const { interaction, operations } = options;
     const interactive = interaction.kind === "interactive";
     const unattended = interactive ? null : await normalizeIntent(invocation, operations);
+    const inputItems = await (options.prepareInputItems?.(invocation.inputItems) ?? invocation.inputItems);
     const advisory = invocation.operation === "plan";
     const environment = await prepareSelection(options, advisory ? "inspection" : "conversion");
     run.stage = "selection";
-    const selection = await select(invocation, options, environment, run);
+    const selection = await select({ ...invocation, inputItems }, options, environment, run);
     if (selection.images.length === 0) {
         run.issues.push(noImagesIssue());
         if (!advisory) { return; }

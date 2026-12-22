@@ -6,7 +6,7 @@ const { OperationError, UserCanceled } = require("../../core/errors.js");
 const { helperSession } = require("../line-helper.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
-const { windowsToolPath } = require("../path-syntax.js");
+const { forbiddenWindowsDirectoryCharacters, windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
 const { setupDirectoryProblem, windowsPlatformProblem } = require("../../core/setup.js");
 const { setupDirectoryError } = require("../filesystem-failure.js");
@@ -46,19 +46,18 @@ function scratchCreationProblem({ scratchParent, code, diagnostic: detail }, var
     return windowsPlatformProblem(diagnostic);
 }
 
-function helperEnvironment() {
+function temporaryDirectoryIssue() {
     for (const variable of ["TEMP", "TMP"]) {
         const value = env[variable];
-        if (value && (!value.trim() || value.includes('"'))) {
-            const issue = setupDirectoryProblem(variable, value, "malformed-path");
-            throw new OperationError(issue.message, { issues: [issue] });
+        if (value && (!value.trim() || forbiddenWindowsDirectoryCharacters(value))) {
+            return setupDirectoryProblem(variable, value, "malformed-path");
         }
     }
     // On Windows, libuv can restore TEMP from the parent if it is omitted.
-    if (env.TEMP === "" && !env.TMP) {
-        const issue = setupDirectoryProblem("TEMP", "", "empty-path");
-        throw new OperationError(issue.message, { issues: [issue] });
-    }
+    return env.TEMP === "" && !env.TMP ? setupDirectoryProblem("TEMP", "", "empty-path") : null;
+}
+
+function helperEnvironment() {
     // Omit empty TMP before PowerShell can use it for startup scratch files.
     const inherited = Object.entries(env).filter(([name, value]) => name.toUpperCase() !== "TMP" || value !== "");
     // This child needs no persistent PowerShell module-discovery cache.
@@ -69,16 +68,23 @@ function windowsNative(commands) {
     const root = env.SystemRoot;
     if (!root || !/^[a-z]:[/\\]/iu.test(root)) { throw new OperationError(message("windowsSystemDirectoryUnavailable")); }
     const executable = path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    const childEnvironment = helperEnvironment();
     const scratchVariable = env.TMP ? "TMP" : "TEMP";
     const volumes = new Map();
     let native = null;
+    let setup = null;
+
+    function checkSetup() {
+        setup ??= { issue: temporaryDirectoryIssue() };
+        const { issue } = setup;
+        if (issue) { throw new OperationError(issue.message, { issues: [issue] }); }
+    }
 
     async function ask(type, values, options) {
         try {
+            checkSetup();
             native ??= helperSession(executable, windowsHelperArgs(), {
                 detached: false, validate: windowsReply, shutdownTimeoutMs: SHUTDOWN_LIMIT_MS,
-                env: childEnvironment
+                env: helperEnvironment()
             });
             const reply = await native.request({ type, ...values }, options);
             if (reply.scratchParent) { throw scratchCreationProblem(reply, scratchVariable); }
@@ -110,6 +116,7 @@ function windowsNative(commands) {
     }
 
     return {
+        checkSetup,
         async local(file) {
             const { root: drive } = path.win32.parse(file);
             const key = drive.toUpperCase();

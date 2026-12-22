@@ -15,7 +15,7 @@ const DIAGNOSTIC_MESSAGES = Object.freeze({
     chosenExecutableProblem: "The chosen location {path} failed the {name} setup check. {detail}",
     setupDirectoryMissing: "The directory for {variable} does not exist: {path}.",
     setupDirectoryEmptyPath: "{variable} is empty. Set it to a writable local folder or unset it.",
-    setupDirectoryMalformedPath: "Set {variable} to a writable local folder. Its path must contain more than whitespace and cannot include literal double quotes.",
+    setupDirectoryMalformedPath: "Set {variable} to a writable local folder. Use a path with more than whitespace and without forbidden Windows characters such as double quotes or wildcards.",
     setupDirectoryNotFolder: "The path for {variable} is blocked by an entry that is not a directory: {path}. Set {variable} to a writable local folder.",
     setupDirectoryDenied: "Permission to use the directory for {variable} was denied: {path}.",
     setupDirectoryReadOnly: "The directory for {variable} is on a read-only volume: {path}.",

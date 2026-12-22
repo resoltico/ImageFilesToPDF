@@ -168,7 +168,8 @@ for (const operation of ["plan", "convert"]) {
                 const validate = resultValidator(run);
                 denyDirectoryRight(cwd, "AD,WD", cleanup);
                 try {
-                    for (const value of ["  ", "\t", `"${short}"`]) {
+                    for (const value of ["  ", "\t", `"${short}"`,
+                        ...["part|name", "part<name", "part\tname", "part?name"].map((part) => path.join(short, part))]) {
                         const variables = { TEMP: short, TMP: short, [variable]: value };
                         const human = run(["--output", output, input], { operation, cwd, variables });
                         const machine = run([operation, "--request", request], { operation: "machine", cwd, variables });
@@ -228,6 +229,43 @@ for (const operation of ["plan", "convert"]) {
             }
         });
 }
+
+function assertSetupPriority(run, { destination, expected, variables, filesystem, validate, request, input }) {
+    const status = expected === "setup-directory" ? 3 : 2;
+    for (const operation of ["plan", "convert"]) {
+        const human = run(["--output", destination, path.join(path.dirname(input), "*.png")], { operation, variables });
+        const machine = run([operation, "--request", request], { operation: "machine", variables });
+        assert.equal(machine.status, status, machine.stdout + machine.stderr);
+        assert.equal(machine.stderr, "");
+        const receipt = JSON.parse(machine.stdout);
+        assert.equal(validate(receipt), true, JSON.stringify(validate.errors));
+        const [issue] = receipt.issues;
+        assert.equal(issue.code, expected);
+        if (status === 3) { assert.equal(issue.params.filesystem, filesystem); }
+        assert.equal(human.status, status, human.stdout + human.stderr);
+        const humanText = (human.stdout + human.stderr).replace(/[\u2066-\u2069]/gu, "");
+        assert.ok(humanText.includes(issue.message), humanText);
+    }
+}
+
+test("Windows checks invalid destinations before temporary setup on both CLI surfaces", { skip: process.platform !== "win32" }, (context) => {
+    const { root, run, short, input, output, request } = requestFixture(context);
+    const validate = resultValidator(run);
+    for (const [destination, expected] of [
+        [path.join(root, "absent", "out.pdf"), "destination-missing"],
+        [path.join(root, "out.txt"), "destination-filename"],
+        [output, "setup-directory"]
+    ]) {
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+            inputs: [input], destination: { kind: "file", path: destination } }));
+        for (const [variables, filesystem] of [[{ TEMP: short, TMP: "  " }, "malformed-path"],
+            [{ TEMP: "", TMP: undefined }, "empty-path"]]) {
+            assertSetupPriority(run, { destination, expected, variables, filesystem, validate, request, input });
+        }
+    }
+    assert.deepEqual(fs.readdirSync(short), []);
+    assert.equal(fs.existsSync(output), false);
+});
 
 for (const operation of ["plan", "convert"]) {
     test(`Windows ${operation} reports denied creation in TEMP or TMP in human and machine output`,

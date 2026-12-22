@@ -182,7 +182,9 @@ function commandSession() {
         request(argv, options = {}) {
             if (!fits(argv)) { throw new OperationError(wording("commandArgumentBudgetExceeded")); }
             if (stop.signal.aborted) { throw new UserCanceled(); }
-            return runChild(argv, options, stop.signal, session.windows);
+            const platformHelper = session.windows;
+            platformHelper?.checkSetup();
+            return runChild(argv, options, stop.signal, platformHelper);
         },
         checkpoint() { if (stop.signal.aborted) { throw new UserCanceled(); } },
         async close() {
