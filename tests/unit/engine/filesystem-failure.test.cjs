@@ -3,7 +3,10 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const loaded = {};
-test.before(() => { Object.assign(loaded, require("../../../src/engine/filesystem-failure.js")); });
+test.before(() => {
+    Object.assign(loaded, require("../../../src/engine/filesystem-failure.js"),
+        require("../../../src/engine/directory-components.js"));
+});
 
 test("filesystem failures classify by system code with product wording and native diagnostics", () => {
     const cases = [

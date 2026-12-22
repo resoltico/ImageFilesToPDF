@@ -9,7 +9,8 @@ const { windowsHelperArgs } = require("./windows-helper.js");
 const { windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
 const { windowsPlatformProblem } = require("../../core/setup.js");
-const { blockingDirectoryComponent, setupDirectoryError } = require("../filesystem-failure.js");
+const { setupDirectoryError } = require("../filesystem-failure.js");
+const { blockingDirectoryComponent } = require("../directory-components.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
 // Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
 const SHUTDOWN_LIMIT_MS = 5000;
