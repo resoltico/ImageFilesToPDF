@@ -97,3 +97,12 @@ test("only the Windows entries operation accepts a complete directory-limit refu
         assert.throws(() => windowsReply(reply, request), /invalid response/u);
     }
 });
+
+test("the Windows helper accepts only a complete scratch creation failure", () => {
+    const failure = { ok: false, code: -2147024893, diagnostic: "Native directory error.", scratchParent: "C:\\scratch" };
+    assert.equal(windowsReply(failure, { type: "protectCommand" }), failure);
+    for (const reply of [{ ...failure, scratchParent: "" }, { ...failure, scratchParent: 4 },
+        { ...failure, code: "3" }, { ...failure, ok: true, value: true }, { ...failure, extra: true }]) {
+        assert.throws(() => windowsReply(reply, { type: "protectCommand" }), /invalid response/u);
+    }
+});

@@ -77,11 +77,9 @@ test("actionlint is given every workflow, by absolute path", async () => {
         run: (files) => linted.push(...files)
     });
 
-    assert.equal(linted.length, 2);
-
-    for (const file of linted) {
-        assert.match(file, /^\/.*\.github\/workflows\/\w+\.yml$/u, file);
-    }
+    const path = require("node:path");
+    assert.deepEqual(linted, ["quality.yml", "release.yml"]
+        .map((file) => path.resolve(__dirname, "../../../.github/workflows", file)));
 });
 
 test("only workflow files are selected, in a stable order", async () => {

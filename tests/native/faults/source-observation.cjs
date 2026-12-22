@@ -8,7 +8,7 @@ const message = `Injected ${IFTP_TEST_SOURCE_PHASE} observation failure.`;
 const failure = IFTP_TEST_SOURCE_ERRNO
     ? Object.assign(new Error(message), { code: IFTP_TEST_SOURCE_ERRNO })
     : new TypeError(message);
-const target = (file) => file === IFTP_TEST_SOURCE;
+const target = (file) => typeof file === "string" && path.normalize(file) === IFTP_TEST_SOURCE;
 
 function injectStat() {
     // Named call sites identify the source phase in both source and bundle.
@@ -26,10 +26,10 @@ if (IFTP_TEST_SOURCE_PHASE === "access") {
         if (target(file)) { throw failure; }
         return accessSync(file, ...args);
     };
-} else if (IFTP_TEST_SOURCE_PHASE === "inspection") {
+} else if (["inspection", "capture-open"].includes(IFTP_TEST_SOURCE_PHASE)) {
     const { open } = fs.promises;
     fs.promises.open = (file, ...args) => {
-        if (target(file)) { throw failure; }
+        if (target(file) && (IFTP_TEST_SOURCE_PHASE === "inspection" || new Error().stack.includes("Object.capture"))) { throw failure; }
         return open(file, ...args);
     };
 } else if (IFTP_TEST_SOURCE_PHASE) {

@@ -19,7 +19,7 @@ function classify(path, entry, recursive) {
     }
 }
 
-const FOLDER_REFUSALS = Object.freeze({ changed: "folder-changed", "too-large": "folder-too-large" });
+const FOLDER_REFUSALS = Object.freeze({ changed: "folder-changed", "too-large": "folder-too-large", "in-use": "in-use" });
 
 function recordFolder(folder, kind, record) {
     if (kind === "hidden") { record(folder, { skip: "hidden" }); }
@@ -32,6 +32,9 @@ async function readFolder(tree, folder, { recursive, record, descend }, explicit
     const before = await listing.validate();
     if (before) { return before; }
     for (const name of listing.unrepresentable ?? []) { record(folder.path, { refusal: "unrepresentable-name", name }); }
+    for (const { name, problem } of listing.refusedNames ?? []) {
+        record(`${folder.path.replace(/\/+$/u, "")}/${name}`, { refusal: problem, name });
+    }
     for (const name of [...listing.names].sort(compareText)) {
         const path = tree.standardize(`${folder.path}/${name}`);
         const entry = await listing.inspect(name);

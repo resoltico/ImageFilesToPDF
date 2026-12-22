@@ -75,7 +75,7 @@ function transport() {
         assert.equal(raw.stdout.split("\n").length, 2);
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
-        assert.equal(value.schemaVersion, 3);
+        assert.equal(value.schemaVersion, 4);
         assert.equal(value.contract, "image-files-to-pdf/result/destination");
         assert.equal(value.toolVersion, VERSION);
         return value;
@@ -178,7 +178,7 @@ async function strictTransport({ result, machine }, { inputs, exact, requestFile
         ["{}{}", "request-json"],
         ['{"schemaVersion":1,"schema\\u0056ersion":1}', "duplicate-key"],
         [Buffer.from([0xff, 0xfe]), "request-encoding"],
-        ["\uFEFF{}", "request-encoding"],
+        ["\uFEFF\uFEFF{}", "request-json"],
         [JSON.stringify({ ...request, schemaVersion: 1 }), "request-version"],
         [JSON.stringify({ ...request, surprise: false }), "request-field"],
         [JSON.stringify({ ...request, destination: { kind: "file" }, allowPartial: true }), "destination-path"],

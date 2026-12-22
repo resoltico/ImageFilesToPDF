@@ -5,7 +5,11 @@ const { NATIVE_FRAME_BYTES, WINDOWS_DIRECTORY_LIMIT } = require("./helper-codec.
 
 const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+$encoding = [Text.UTF8Encoding]::new($false, $true)
+$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
+$writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
+$writer.AutoFlush = $true
+$nativeSource = @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -128,6 +132,20 @@ public static class ImageFilesToPDFNative {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern uint GetFileAttributesW(string path);
 
+    public static bool Hidden(string path) {
+        const uint HiddenAttribute = 2;
+        uint attributes = GetFileAttributesW(path);
+        if (attributes == UInt32.MaxValue) { throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
+        return (attributes & HiddenAttribute) != 0;
+    }
+
+    public static void CheckAddFile(string path) {
+        const uint AddFile = 0x2, BackupSemantics = 0x02000000;
+        using (var file = CreateFileW(path, AddFile, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics, IntPtr.Zero)) {
+            if (file.IsInvalid) { throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
+        }
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out AttributeTag tag, uint size);
 
@@ -165,13 +183,92 @@ public static class ImageFilesToPDFNative {
     }
 }
 '@
+function New-PrivateDirectorySecurity {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $descriptor = [Security.AccessControl.DirectorySecurity]::new()
+    $descriptor.SetOwner($sid)
+    $descriptor.SetAccessRuleProtection($true, $false)
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $descriptor.AddAccessRule($rule)
+    return $descriptor
+}
+
+function Assert-PrivateDirectory($p, $sid) {
+    if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { throw 'A directory cannot be a reparse point.' }
+    $directory = [IO.DirectoryInfo]::new($p)
+    $acl = $directory.GetAccessControl()
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or -not $acl.AreAccessRulesProtected -or
+        $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid -or $rules[0].AccessControlType -ne 'Allow' -or
+        $rules[0].FileSystemRights -ne 'FullControl' -or [int]$rules[0].InheritanceFlags -ne 3 -or $rules[0].PropagationFlags -ne 'None') {
+        throw 'The directory is not private.'
+    }
+}
+
+function Write-CompilerFile($file, [byte[]]$bytes) {
+    $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try { $stream.Write($bytes, 0, $bytes.Length) }
+    finally { $stream.Dispose() }
+}
+
+# Windows PowerShell 5.1 Add-Type can misread compiler paths from its CodeDOM
+# response file. See https://github.com/trycua/cua/issues/2106 for a related failure.
+# Use Add-Type again only if the native Unicode TEMP regression passes with it.
+$compiler = [IO.Path]::Combine([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory(), 'csc.exe')
+# Leave room for both filenames within the .NET Framework compiler's path budget.
+$compileParent = [IO.Path]::GetTempPath()
+$compileDirectory = [IO.Path]::Combine($compileParent, [IO.Path]::GetRandomFileName())
+$pendingDirectory = [IO.Path]::Combine($compileParent, [IO.Path]::GetRandomFileName())
+$compileSecurity = New-PrivateDirectorySecurity
+$compileOwner = $compileSecurity.GetOwner([Security.Principal.SecurityIdentifier])
+if ([IO.Directory]::Exists($pendingDirectory) -or [IO.File]::Exists($pendingDirectory)) {
+    throw 'The compiler scratch path already exists.'
+}
+try {
+    [void][IO.Directory]::CreateDirectory($pendingDirectory, $compileSecurity)
+} catch {
+    $fault = $_.Exception.GetBaseException()
+    $json = ConvertTo-Json -InputObject @{
+        ok = $false; code = $fault.HResult; diagnostic = $fault.Message; scratchParent = $compileParent
+    } -Compress
+    while ($null -ne $reader.ReadLine()) { $writer.WriteLine($json) }
+    return
+}
+Assert-PrivateDirectory $pendingDirectory $compileOwner
+try {
+    # A same-volume directory move reserves the working name without reusing an existing entry.
+    [IO.Directory]::Move($pendingDirectory, $compileDirectory)
+} catch {
+    [IO.Directory]::Delete($pendingDirectory)
+    throw
+}
+Assert-PrivateDirectory $compileDirectory $compileOwner
+$sourceFile = [IO.Path]::Combine($compileDirectory, 'h.cs')
+$assemblyFile = [IO.Path]::Combine($compileDirectory, 'h.dll')
+$resourceFile = [IO.Path]::Combine($compileDirectory, 'h.res')
+try {
+    Write-CompilerFile $sourceFile ([Text.Encoding]::UTF8.GetBytes($nativeSource))
+    # The helper is loaded in memory and needs no Win32 resources. Supply the
+    # empty .res header so csc does not generate a long temporary resource name.
+    # https://learn.microsoft.com/dotnet/csharp/language-reference/compiler-messages/cs1567
+    # The 32-byte header has zero data and uses ordinal zero for type and name.
+    $resource = [byte[]]::new(32)
+    $resource[4] = 32
+    $resource[8] = $resource[9] = $resource[12] = $resource[13] = 255
+    Write-CompilerFile $resourceFile $resource
+    $compilerOutput = & $compiler /nologo /target:library "/out:$assemblyFile" "/win32res:$resourceFile" $sourceFile
+    if ($LASTEXITCODE -ne 0) { throw ('The Windows helper compiler failed. ' + ($compilerOutput -join [Environment]::NewLine)) }
+    [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assemblyFile))
+} finally {
+    [IO.File]::Delete($sourceFile)
+    [IO.File]::Delete($assemblyFile)
+    [IO.File]::Delete($resourceFile)
+    [IO.Directory]::Delete($compileDirectory)
+}
+
 if (-not [ImageFilesToPDFNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) {
     throw 'Could not configure helper console handling.'
 }
-$encoding = [Text.UTF8Encoding]::new($false, $true)
-$reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
-$writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
-$writer.AutoFlush = $true
 
 function Read-Downloads {
     $root = 'Software\Microsoft\Windows\CurrentVersion\Explorer'
@@ -191,22 +288,10 @@ function Read-Downloads {
 }
 
 function Ensure-PrivateDirectory($p) {
-    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $descriptor = [Security.AccessControl.DirectorySecurity]::new()
-    $descriptor.SetOwner($sid)
-    $descriptor.SetAccessRuleProtection($true, $false)
-    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-    $descriptor.AddAccessRule($rule)
+    $descriptor = New-PrivateDirectorySecurity
+    $sid = $descriptor.GetOwner([Security.Principal.SecurityIdentifier])
     [ImageFilesToPDFNative]::EnsureDirectory($p, $descriptor.GetSecurityDescriptorBinaryForm())
-    if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { throw 'A directory cannot be a reparse point.' }
-    $directory = [IO.DirectoryInfo]::new($p)
-    $acl = $directory.GetAccessControl()
-    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or -not $acl.AreAccessRulesProtected -or
-        $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid -or $rules[0].AccessControlType -ne 'Allow' -or
-        $rules[0].FileSystemRights -ne 'FullControl' -or [int]$rules[0].InheritanceFlags -ne 3 -or $rules[0].PropagationFlags -ne 'None') {
-        throw 'The workspace directory is not private.'
-    }
+    Assert-PrivateDirectory $p $sid
     return $true
 }
 
@@ -221,7 +306,7 @@ function Read-StartTime($pidValue) {
 }
 
 function Read-Hidden($path) {
-    return [bool]([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::Hidden)
+    return [ImageFilesToPDFNative]::Hidden($path)
 }
 
 $entriesPrefix = '{"ok":true,"value":['
@@ -231,6 +316,12 @@ $entryBatchSize = 128
 
 function Add-EntryBatch($batch, $builder, [ref]$remaining) {
     $array = ConvertTo-Json -InputObject ($batch.ToArray()) -Depth 3 -Compress
+    # NTFS can store isolated UTF-16 surrogates. Escape these code units on the
+    # JSON wire so they remain distinct from real replacement characters.
+    $array = [regex]::Replace($array, '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]', {
+        param($unit)
+        '\u{0:x4}' -f [int][char]$unit.Value
+    })
     $entries = $array.Substring(1, $array.Length - 2)
     if ($builder.Length -gt $entriesPrefix.Length) { $entries = ',' + $entries }
     $bytes = $encoding.GetByteCount($entries)
@@ -260,6 +351,7 @@ function Answer($request) {
     switch ($request.type) {
         'volume' { return [string]([IO.DriveInfo]::new($request.root).DriveType) }
         'hidden' { return Read-Hidden $request.path }
+        'addFile' { [ImageFilesToPDFNative]::CheckAddFile($request.path); return $true }
         'downloads' { return Read-Downloads }
         'privateDirectory' { return Ensure-PrivateDirectory $request.path }
         'startTime' { return Read-StartTime $request.pid }

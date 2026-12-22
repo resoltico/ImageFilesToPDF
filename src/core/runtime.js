@@ -1,7 +1,7 @@
 "use strict";
 const { formatList } = require("./formatting.js");
 const { issueMessage, message } = require("./messages.js");
-const { INSTALL_GUIDES } = require("./installation-guide.js");
+const { installGuide } = require("./installation-guide.js");
 const { MINIMUM_NODE_VERSION } = require("./product.js");
 const { displayPath } = require("./display-path.js");
 
@@ -22,7 +22,7 @@ function runtimeUnavailableIssue(found) {
     const id = found.length > 0 ? "runtimeUnavailableFound" : "runtimeUnavailable";
     const list = formatList(found.map(({ path, version }) =>
         version ? message("runtimePathVersion", { path, version }) : displayPath(path)));
-    const messageParams = { ...params, list, guide: INSTALL_GUIDES.darwin };
+    const messageParams = { ...params, list, guide: installGuide("darwin") };
     return { ...issueMessage("runtime-unavailable", "setup", id, messageParams), params, messageParams };
 }
 

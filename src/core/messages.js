@@ -1,4 +1,5 @@
 "use strict";
+const { DESTINATION_MESSAGES } = require("./destination-messages.js");
 const { REPORT_MESSAGES } = require("./report-messages.js");
 const { DIAGNOSTIC_MESSAGES } = require("./diagnostic-messages.js");
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
@@ -16,28 +17,10 @@ const ACTIONS = Object.freeze({
 });
 
 const MESSAGES = Object.freeze({
-    destinationIntentRequired: "Choose an exact PDF, an existing folder for separate PDFs, or a PDF mode beside sources.",
-    destinationFileRequired: "Choose a complete PDF filename ending in .pdf.",
+    ...DESTINATION_MESSAGES,
     ...DIAGNOSTIC_MESSAGES,
-    destinationModeMismatch: "Choose a PDF file for combined mode or an existing directory for separate mode.",
-    destinationComponentMissing: "The destination folder does not exist: {path}.",
-    destinationComponentUnreadable: "The destination folder could not be read: {path}.",
-    destinationComponentUnverified: "A directory component of the destination could not be verified: {path}.",
-    destinationNotLocal: "The destination must be an unambiguous local path or file URL.",
-    destinationReadOnly: "The destination {path} is on a read-only volume.",
     ...FILESYSTEM_MESSAGES,
-    destinationDenied: "You don't have permission to save in {path}.",
-    destinationNotDirectory: "The destination is not a folder: {path}.",
-    destinationInvalidCharacters: "The destination path contains characters a file or folder name can't have.",
-    destinationUnavailable: "The destination directory could not be verified: {path}.",
-    destinationChanged: "The destination directory changed after planning: {path}.",
-    exactOutputNextStep: "Choose a different PDF filename or folder.",
-    destinationFilenameLabel: "PDF filename",
-    destinationFilenameHint: "Include .pdf.",
     pdfCloseUnconfirmed: "The working PDF could not be confirmed closed.",
-    outputExists: "The requested PDF destination is occupied: {path}.",
-    planExactFile: "Exact PDF destination: {path}",
-    planExactDirectory: "Estimated PDF in the selected folder: {path}",
     previewStripMetadata: "Image metadata will be stripped.",
     previewKeepMetadata: "Eligible JPEGs will keep their image metadata.",
     effectivePageSettings: "Effective page settings",
@@ -265,7 +248,7 @@ const MESSAGES = Object.freeze({
     selectionAmbiguousPath: "The argument may contain lossy filename text. Use a percent-encoded file URL.",
     selectionUnrepresentableName: "This directory entry cannot be represented as a path. Stored name bytes: {name}.",
     selectionRemoteUrl: "Remote URLs are not supported; download the file first.",
-    selectionNotDirectory: "This is not a folder; the path ends with a slash.",
+    selectionNotDirectory: "This path component is not a folder: {path}.",
     selectionPackage: "This is a package, not a folder of images.",
     selectionLink: "This is a link; select the file it points to.",
     selectionSpecialFile: "This is not a regular file (a pipe, socket or device).",
@@ -284,6 +267,12 @@ const MESSAGES = Object.freeze({
     sourceDecodeBudget: "This image exceeds the 1 GiB decoded raster limit. Choose a smaller image and try again.",
     ...INSPECTION_MESSAGES,
     sourceCaptureFailed: "This file could not be copied for conversion.",
+    sourceDecoderMissing: "This libvips build does not include the decoder for {codec}. Use a build with that decoder or export the image in another format. See the installation guide ({guide}).",
+    toolNotStarted: "{name} could not be started. No specific launch error was reported.",
+    toolNativeStartError: "{name} could not be started. The native error code was {nativeCode}.",
+    toolMissingDll: "{name} could not be started because a required Windows DLL could not be found.",
+    windowsPlatformSetupFailed: "The Windows PowerShell helper could not initialize or protect a tool process. If compilation failed, set TEMP and TMP to a shorter, writable local folder. The compiler needs room for its scratch filenames.",
+    fileInUse: "The file is in use by another program. Close it there and try again.",
     settingsColor: "{subject} must be six hexadecimal digits, for example #C7DAE8. The # is optional, and transparency is not supported.",
     settingsChoice: "{subject} must be one of: {choices}.",
     settingsInteger: "{subject} must be a whole number from {minimum} to {maximum}.",
@@ -298,7 +287,7 @@ const MESSAGES = Object.freeze({
     settingsUnknownField: "Unknown setting: {field}.",
     cliMachineSyntax: "Use {machineLine} or {command} machine schema <request|result>.",
     cliRepeatedOption: "The option {option} can only be used once.",
-    cliUnknownOption: "Unknown option {option}. Use -- before dash-prefixed paths.",
+    cliUnknownOption: "Unknown option {option}. Prefix a dash-prefixed name with ./, as in ./-photo.png.",
     cliInlineOption: "Write {option} and its value as separate arguments.",
     cliOptionNeedsValue: "The option {option} needs a value.",
     cliChooseDestination: "Choose one of --output, --output-dir or --beside-sources.",
@@ -320,6 +309,7 @@ Usage
   {runLine}
   {machineLine}
   {command} machine schema <request|result>
+  {command} machine --help
   {command} --help or --version
 
 Choose one destination
@@ -339,8 +329,9 @@ Options
 Enter numeric options without grouping separators.
 
 Examples
-  {command} convert --output "annex photos.pdf" --order given -- front.jpg -rear.jpg
+  {command} convert --output "annex photos.pdf" --order given front.jpg ./-rear.jpg
   {command} plan --output-dir converted "Trip photos"
+  On Windows, use * or ? in the last path component, as in "Trip photos/*.png".
 `,
     finderStalePreview: "The previous preview is stale. Preview the current draft before creating PDFs.",
     finderChoosePreview: "Choose the settings and destination, then preview.",
@@ -368,7 +359,6 @@ Examples
     jsonTerminal: "Pipe or redirect a JSON request to standard input.",
     jsonDuplicateKey: "Duplicate JSON key {key}.",
     jsonUtf8: "JSON input must be UTF-8.",
-    jsonBom: "JSON input must omit the UTF-8 BOM.",
     jsonMalformed: "Provide one well-formed JSON object.",
     jsonObject: "Provide one JSON object.",
     settingPdfFiles: "PDF files",

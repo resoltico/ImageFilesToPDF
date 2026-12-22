@@ -11,7 +11,7 @@ const FIXED_SUMMARIES = new Map([
 ]);
 
 const DESTINATION_REFUSALS = new Set([ISSUE.outputExists, "destination-changed", "destination-unreadable",
-    "destination-read-only", "destination-denied", "destination-unavailable", "destination-missing", "destination-not-folder"]);
+    "destination-read-only", "destination-denied", "destination-unavailable", "destination-missing", "destination-not-folder", "destination-in-use"]);
 
 function summaryKind(outcome, counts) {
     if (outcome.issues.some(({ code }) => code === ISSUE.unconfirmedOutcome)) { return "unconfirmed"; }

@@ -1,7 +1,7 @@
 "use strict";
 
 const { REFUSAL_CODES } = require("../core/refusal-codes.js");
-const { TOOL_CHECK_CAUSES } = require("../core/setup.js");
+const { TOOL_CHECK_CAUSES, SETUP_DIRECTORY_FAILURES } = require("../core/setup.js");
 const { FAILURES } = require("../core/filesystem-failure.js");
 const { SETTINGS_SCHEMA } = require("../core/settings.js");
 const { DESTINATIONS } = require("../core/conversion-request.js");
@@ -11,7 +11,7 @@ const { TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-d
 
 const REQUEST_VERSION = 2;
 const REQUEST_CONTRACT = "image-files-to-pdf/request/destination";
-const RESULT_VERSION = 3;
+const RESULT_VERSION = 4;
 const RESULT_CONTRACT = "image-files-to-pdf/result/destination";
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const text = { type: "string" };
@@ -57,10 +57,15 @@ const request = {
     }, ["schemaVersion", "contract", "inputs", "destination"])
 };
 
-const issue = record({
-    code: text, stage: text, params: { type: "object", properties: { filesystem: { enum: Object.keys(FAILURES) }, cause: { enum: Object.keys(TOOL_CHECK_CAUSES) } } }, message: text,
-    field: text, source: text, diagnostic: {}
-}, ["code", "stage", "params", "message"]);
+const filesystemParams = (reasons) => properties({ params: properties({ filesystem: { enum: Object.keys(reasons) } }) });
+const issue = {
+    ...record({
+        code: text, stage: text, params: properties({ cause: { enum: Object.keys(TOOL_CHECK_CAUSES) } }), message: text,
+        field: text, source: text, diagnostic: {}
+    }, ["code", "stage", "params", "message"]),
+    ...when(properties({ code: value("setup-directory") }), filesystemParams(SETUP_DIRECTORY_FAILURES)),
+    else: filesystemParams(FAILURES)
+};
 const refusal = record({ code: { enum: REFUSAL_CODES }, stage: text, path: text, name: text, reason: text, diagnostic: {} },
     ["code", "stage", "path", "name", "reason"]);
 const diagnostics = array({ type: "object" });

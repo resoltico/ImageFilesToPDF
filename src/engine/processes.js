@@ -6,6 +6,8 @@ const { platform, kill } = require("node:process");
 const { IssueError, OperationError, UserCanceled } = require("../core/errors.js");
 const { commandHost } = require("./command-host.js");
 const { windowsNative } = require("./platform/win32.js");
+const { windowsPlatformProblem } = require("../core/setup.js");
+const { ISSUE } = require("../core/outcomes.js");
 
 const DEFAULT_COMMAND_BUDGET_MS = 30000;
 const DRAIN_LIMIT_MS = 1000;
@@ -16,6 +18,8 @@ const WINDOWS_UNITS = 32766;
 const POSIX_BYTES = 122880;
 const WINDOWS_ESCAPE_FACTOR = 2;
 const WINDOWS_ARGUMENT_PADDING = 3;
+// CreateProcess can succeed before the Windows loader discovers a missing DLL.
+const STATUS_DLL_NOT_FOUND = 0xC0000135;
 
 function fits(argv) {
     // Every Windows unit could need doubling under libuv's quoting rules.
@@ -56,6 +60,14 @@ function stopNative(child, windows, cause, hardStop) {
     } else { hardStop(); }
 }
 
+function commandStartup(child, windows, outcome) {
+    const missingDll = windows && outcome.status === STATUS_DLL_NOT_FOUND;
+    const notStarted = missingDll || outcome.started === false || (!child.pid && outcome.status < 0);
+    return { ...(notStarted ? { started: false } : {}),
+        ...(missingDll ? { launchProblem: "missing-dll" } : {}),
+        ...(outcome.launchDiagnostic ? { launchDiagnostic: outcome.launchDiagnostic } : {}) };
+}
+
 function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     let deadline = null, drain = null;
     let error = "";
@@ -78,7 +90,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         stop.removeEventListener("abort", abortListener);
         const outcome = reported ?? { status, signal };
         resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
-            settlement: uncertain ? "uncertain" : "settled", ...output(),
+            settlement: uncertain ? "uncertain" : "settled", ...output(), ...commandStartup(child, windows, outcome),
             ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {
@@ -137,12 +149,16 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
 }
 
 function runChild(argv, options, stop, windows) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const child = commandHost(argv[0], options.env);
-        const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows }, resolve);
+        let platformFailure = null;
+        const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows },
+            (result) => platformFailure ? reject(platformFailure) : resolve(result));
         if (!child.pid) { return; }
         if (windows) {
             windows.protectCommand(child.pid).then(() => start(argv), (error) => {
+                platformFailure = error.issues?.length ? error : windowsPlatformProblem(error.diagnostic ?? { message: error.message });
+                if (stop.aborted) { platformFailure = new UserCanceled(); }
                 child.kill("SIGKILL");
                 terminate(error.message);
             });
@@ -166,7 +182,9 @@ function commandSession() {
         request(argv, options = {}) {
             if (!fits(argv)) { throw new OperationError(wording("commandArgumentBudgetExceeded")); }
             if (stop.signal.aborted) { throw new UserCanceled(); }
-            return runChild(argv, options, stop.signal, session.windows);
+            const platformHelper = session.windows;
+            platformHelper?.checkSetup();
+            return runChild(argv, options, stop.signal, platformHelper);
         },
         checkpoint() { if (stop.signal.aborted) { throw new UserCanceled(); } },
         async close() {
@@ -188,7 +206,7 @@ function commandOutput(result, argv, label, readOnly = false) {
     const exited = !result.error && result.settlement === "settled" && Number.isInteger(result.status);
     const text = wording(timeout ? "nativeCommandTimedOut" : "nativeCommandFailedForOperation", { label });
     throw new ErrorKind(text, { command: JSON.stringify(argv), params: { label },
-        ...(timeout ? { issues: [{ code: "native-timeout", message: text }] } : {}),
+        ...(timeout ? { evidence: ISSUE.nativeTimeout } : {}),
         diagnostic: { message: detail.trim(), ...(exited ? { status: result.status } : {}),
             ...(result.settlement === "uncertain" ? { settlement: result.settlement } : {}) } });
 }

@@ -12,6 +12,8 @@ const { setImmediate } = require("node:timers");
 const { setTimeout: delay } = require("node:timers/promises");
 const host = require("../../../src/engine/command-host.js");
 const win32 = require("../../../src/engine/platform/win32.js");
+const { UserCanceled } = require("../../../src/core/errors.js");
+const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
@@ -27,11 +29,11 @@ function command(context, { windows, signal } = {}) {
     };
     child.kill = context.mock.fn(close);
     child.send = context.mock.fn();
-    context.mock.method(host, "commandHost", () => child);
-    if (windows) { context.mock.method(win32, "windowsNative", () => ({ ...windows, close: acknowledged })); }
+    const launch = context.mock.method(host, "commandHost", () => child);
+    if (windows) { context.mock.method(win32, "windowsNative", () => ({ checkSetup: () => undefined, ...windows, close: acknowledged })); }
     if (signal) { context.mock.method(process, "kill", signal); }
     delete require.cache[require.resolve("../../../src/engine/processes.js")];
-    return { child, close, commands: require("../../../src/engine/processes.js").commandSession() };
+    return { child, close, launch, commands: require("../../../src/engine/processes.js").commandSession() };
 }
 
 test("a POSIX group signal failure leaves settlement uncertain", { skip: WIN }, async (context) => {
@@ -91,13 +93,65 @@ test("the native command execution budget starts after Windows job registration"
     assert.equal((await result).cause, "timeout");
 });
 
+test("a Windows setup refusal prevents the child command host from starting", { skip: !WIN }, async (context) => {
+    const refused = new Error("Windows configuration refused.");
+    const windows = { checkSetup() { throw refused; } };
+    const { launch, commands } = command(context, { windows });
+    try {
+        assert.throws(() => commands.request(argv), (error) => error === refused);
+        assert.equal(launch.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
 test("a Windows process is never sent arguments when job protection fails", { skip: !WIN }, async (context) => {
     const windows = { protectCommand: () => Promise.reject(new Error("Cannot assign the command job.")), releaseCommand: acknowledged };
     const { child, commands } = command(context, { windows });
     try {
-        const result = await commands.request(argv);
-        assert.equal(result.error, "Cannot assign the command job.");
+        await assert.rejects(() => commands.request(argv), ({ issues: [issue] }) =>
+            issue.code === "windows-platform" && issue.diagnostic.message === "Cannot assign the command job.");
         assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("Windows job protection keeps the structured failure unless Stop intervenes", { skip: !WIN }, async (context) => {
+    const registration = Promise.withResolvers();
+    const refused = windowsPlatformProblem({ code: 5, message: "Job registration was denied." });
+    const windows = { protectCommand: () => registration.promise, releaseCommand: acknowledged };
+    const { child, commands } = command(context, { windows });
+    try {
+        const request = commands.request(argv);
+        registration.reject(refused);
+        await assert.rejects(request, (error) => error === refused);
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("Stop takes precedence over a delayed Windows job protection failure", { skip: !WIN }, async (context) => {
+    const registration = Promise.withResolvers();
+    const unstructured = Object.assign(new Error("Job registration failed."), { diagnostic: { code: 5, message: "Denied." } });
+    const windows = { protectCommand: () => registration.promise, releaseCommand: acknowledged };
+    const { child, commands } = command(context, { windows });
+    try {
+        const request = commands.request(argv);
+        commands.requestStop();
+        registration.reject(unstructured);
+        await assert.rejects(request, UserCanceled);
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("Windows reports missing DLLs as launch failures", { skip: !WIN }, async (context) => {
+    const windows = { protectCommand: acknowledged, releaseCommand: acknowledged };
+    const { child, close, commands } = command(context, { windows });
+    try {
+        const pending = commands.request(argv);
+        await Promise.resolve();
+        child.emit("message", { outcome: { status: 0xC0000135, signal: null } });
+        child.emit("message", { drained: true });
+        close();
+        const outcome = await pending;
+        assert.equal(outcome.status, 0xC0000135);
+        assert.equal(outcome.started, false);
     } finally { await commands.close(); }
 });
 

@@ -7,7 +7,7 @@ const Ajv = require("ajv/dist/2020");
 const SETTINGS = { imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
     resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
 const DESTINATION = { kind: "file", path: "/photo.pdf" };
-const ENVELOPE = { schemaVersion: 3, contract: "image-files-to-pdf/result/destination", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
+const ENVELOPE = { schemaVersion: 4, contract: "image-files-to-pdf/result/destination", toolVersion: "7.0.0", duplicates: [], skipped: [], rejected: [], issues: [], diagnostics: [] };
 const { runOutcome } = require("../../../src/core/outcomes.js");
 
 const schemaText = (name) => require("../../../src/cli/schemas.js").schemaText(name);
@@ -65,6 +65,7 @@ test("plans declare an advisory claim strategy and validate filesystem diagnoses
     assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
         target: { ...document.target, claimHint: "unknown" } }] } });
     assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "fake" } }] }));
+    assert.throws(() => assertReceipt({ ...receipt, issues: [{ ...issue, params: { filesystem: "name-too-long" } }] }));
     assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
         target: { ...document.target, claimHint: "" } }] } }));
     assert.throws(() => assertReceipt({ ...receipt, plan: { ...plan, documents: [{ ...document,
@@ -126,7 +127,7 @@ test("saved and recovered paths are disjoint, and declared result records reject
     }
     assert.throws(() => assertReceipt({ ...incomplete, issues: [{ ...issue, params: [] }] }));
     assert.throws(() => assertReceipt({ ...incomplete, diagnostics: [null] }));
-    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 4 }));
+    assert.throws(() => assertReceipt({ ...incomplete, schemaVersion: 3 }));
     assert.throws(() => assertReceipt({ ...incomplete, contract: undefined }));
     assert.throws(() => assertReceipt({ ...incomplete, state: "ready" }));
 });
@@ -146,7 +147,7 @@ test("complete plan and conversion receipts exclude issues and rejected inputs",
         { kind: "automatic", path: "/photo.pdf", occupancy: "unoccupied" }]) {
         assert.throws(() => assertReceipt({ ...planning, plan: { ...plan, documents: [{ sources: ["/photo.png"], target }] } }));
     }
-    assert.throws(() => assertReceipt({ ...planning, schemaVersion: 4 }));
+    assert.throws(() => assertReceipt({ ...planning, schemaVersion: 3 }));
     assertReceipt({ ...planning, state: "incomplete", issues: [issue], rejected: [refusal] });
     assert.throws(() => assertReceipt({ ...planning, issues: [issue] }));
     for (const fields of [{ rejected: [refusal] }, { documents: [] }, { provisionalNames: "false" },
@@ -195,7 +196,7 @@ test("schemas advertise the version and reject records missing one independently
     for (const name of ["request", "result"]) {
         const schema = JSON.parse(schemaText(name));
         assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
-        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 2 : 3}`);
+        assert.equal(schema.title, `Image Files to PDF ${name} v${name === "request" ? 2 : 4}`);
         schemas.compile(schema);
     }
     const result = { ...ENVELOPE, operation: "convert", state: "incomplete", destination: null, settings: null, documents: [] };
@@ -322,8 +323,24 @@ test("the machine schema recognizes each tool check cause and rejects an unknown
     const result = (cause) => ({ ...ENVELOPE, state: "incomplete", operation: "plan", plan: null, issues: [{
         code: "tool-unusable", stage: "setup", params: { name: "vips", cause }, message: "Capability check failed."
     }] });
-    for (const cause of ["missing", "not-executable", "timed-out", "unrecognized-output", "too-old", "failed"]) {
+    for (const cause of ["missing", "not-executable", "not-started", "timed-out", "unrecognized-output", "too-old", "failed"]) {
         assertReceipt(result(cause));
     }
     assert.throws(() => assertReceipt(result("other")));
+});
+
+test("native timeout receipts retain the caller stage and native diagnosis", () => {
+    const { commandOutput } = require("../../../src/engine/processes.js");
+    const { failedRun } = require("../../../src/core/outcomes.js");
+    const timedOut = { status: null, error: "Native time budget exhausted.", cause: "timeout", settlement: "uncertain" };
+    assert.throws(() => commandOutput(timedOut, ["vips", "thumbnail"], "checking the image", true), (error) => {
+        const receipt = JSON.parse(resultText("plan", failedRun(error)));
+        assertReceipt(receipt);
+        const [issue] = receipt.issues;
+        assert.equal(issue.code, "native-timeout");
+        assert.equal(issue.stage, "setup");
+        assert.deepEqual(issue.params, { label: "checking the image" });
+        assert.equal(issue.diagnostic.message, timedOut.error);
+        return true;
+    });
 });

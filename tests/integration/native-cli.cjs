@@ -157,11 +157,15 @@ async function verifyDamage(folder) {
 }
 
 async function verifyHevcRefusal(folder) {
-    const file = path.join(folder, "unsupported codec.heic");
+    const [file, following] = ["unsupported codec.heic", "z-after-hevc.png"].map((name) => path.join(folder, name));
     fs.writeFileSync(file, heifFixtures.heic);
-    const result = parseReceipt(await cli(config(folder), [file], folder, { expected: 1 }));
-    const [record] = result.documents;
+    fs.writeFileSync(following, pngFixtures().still);
+    const result = parseReceipt(await cli(config(folder, "separate"), [file, following], folder, { expected: 1 }));
+    const [record, saved] = result.documents;
     assert.equal(record.state, "failed");
+    assert.ok(record.issues.some(({ code, message }) => code === "decoder-missing" && /\bHEVC\b/u.test(message) && /ImageFilesToPDF#windows/u.test(message)),
+        JSON.stringify(record.issues));
+    assert.deepEqual([saved.state, saved.output], ["saved", path.join(folder, "z-after-hevc.pdf")]);
     assert.ok(!fs.existsSync(path.join(folder, "unsupported codec.pdf")));
     assert.deepEqual(fs.readFileSync(file), heifFixtures.heic);
     process.stdout.write(`Pinned libvips HEVC capability check: ${JSON.stringify(record.issues)}\n`);

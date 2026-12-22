@@ -11,7 +11,7 @@ const { execute } = require("../application/workflow.js");
 const { createProgress } = require("../application/progress.js");
 const { IssueError, OperationError } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
-const { WINDOWS, resolvedSource, outputName, toolPath, resolvedPath } = require("./paths.js");
+const { WINDOWS, resolvedSource, outputName, filenameLength, toolPath, resolvedPath } = require("./paths.js");
 const { localFilesystem } = require("./filesystem.js");
 const { destinationOperations } = require("./publication.js");
 const { workspaceStore } = require("./workspaces.js");
@@ -59,7 +59,7 @@ function configure(commands, verifiedPathText) {
     const writer = (run) => storage.command([], run);
     const destination = destinationOperations(files,
         mac && { request: (request) => request.type === "renameExclusive" ? writer(() => mac.request(request)) : mac.request(request) },
-        windows && { move: (from, to) => writer(() => windows.move(from, to)) });
+        windows && { move: (from, to) => writer(() => windows.move(from, to)), addFileProblem: windows.addFileProblem });
 
     const staging = destination.operations;
     async function openStaging(area) {
@@ -67,12 +67,10 @@ function configure(commands, verifiedPathText) {
         Object.assign(area, { volume });
         commands.checkpoint();
         storage.rememberStaging(area);
-        if (!staging.openStaging(area)) {
-            storage.forgetStaging(area);
-            return false;
-        }
-        storage.rememberStaging(area);
-        return true;
+        const opened = staging.openStaging(area);
+        if (opened) { storage.rememberStaging(area); }
+        else { storage.forgetStaging(area); }
+        return opened;
     }
     function closeStaging(area) {
         const issues = staging.closeStaging(area);
@@ -94,6 +92,7 @@ function configure(commands, verifiedPathText) {
             return storage;
         },
         operations: {
+            platform,
             ...staging, openStaging, closeStaging, recoverStaging,
             fits: commands.fits,
             toolPath,
@@ -109,6 +108,7 @@ function configure(commands, verifiedPathText) {
             resolve: (value) => resolvedSource(value, verifiedPathText),
             resolvePath: (value, kind) => resolvedPath(value, verifiedPathText, kind),
             outputName,
+            filenameLength,
             fileKind: async (file) => (await files.tree.inspect(file)).kind,
             verifyFile(file, label) {
                 if (destination.publication.facts(file).size <= 0) {
@@ -132,12 +132,16 @@ function configure(commands, verifiedPathText) {
     };
 }
 
-function convert(invocation, commands, { session, toolPaths, sink } = {}) {
+function convert(invocation, commands, { session, toolPaths, sink, expandInputItems } = {}) {
     const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true);
     const progress = createProgress([session?.sink ?? sink].filter(Boolean), commands.stopped);
     const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings, preview: session.preview } : { kind: "unattended" };
     return execute(invocation, {
         ...ports, progress, interaction, planningTime: new Date(),
+        prepareInputItems(inputItems) {
+            commands.windows?.checkSetup();
+            return expandInputItems ? expandInputItems(inputItems) : inputItems;
+        },
         conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
         reclaim: (storage, recover) => storage.reclaim(recover),
         duration: () => performance.now()

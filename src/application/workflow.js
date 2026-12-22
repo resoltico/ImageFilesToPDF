@@ -29,7 +29,7 @@ async function prepareSelection(options, capability) {
 async function select(invocation, { operations, progress }, { tree, sources, conversion }, run) {
     progress.phase("progressFindingImages");
     const items = [];
-    for (const value of invocation.inputItems) { items.push(await operations.resolve(value)); }
+    for (const value of invocation.inputItems) { items.push(typeof value === "string" ? await operations.resolve(value) : value); }
     const selected = await collectImageFiles(operations, items, tree,
         { order: invocation.order, recursive: invocation.recursive, evidence: run.selection });
     return inspectCandidates(conversion, selected, { sources, progress, order: invocation.order });
@@ -57,15 +57,15 @@ async function observeClaimHints(planned, destinationNames) {
 async function requestPlan(invocation, selection, ports, advisory) {
     const { settings, destination, previewParent } = invocation;
     const { timestamp } = destination;
-    const planned = planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
+    const planned = await planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
     if (advisory) { await observeClaimHints(planned, ports.destinationNames); }
     return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
 }
 
 async function normalizeIntent(request, operations, draft = false) {
     const { settings, destination = AUTOMATIC_DESTINATION } = request;
-    const target = await resolvedDestination(destination, operations.resolvePath, draft);
-    const issues = destinationIssues(target);
+    const target = await resolvedDestination(destination, operations.resolvePath, draft, operations.filenameLength);
+    const issues = destinationIssues(target, operations.filenameLength);
     if (issues.length > 0) { throw invalidRequest(issues); }
     return { ...request, settings: { ...settings, mode: modeFor(target) }, destination: target };
 }
@@ -99,7 +99,7 @@ async function confirmDraft(answer, selection, { options, ports, run }) {
         const accepted = await awaitUser(run, options.duration,
             () => options.interaction.preview(preview.description, preview.issues));
         if (!accepted || preview.issues.length > 0) { return { revision: true }; }
-        requirePlanParent(ports.destinationNames, request.destination, preview.exactParent);
+        await requirePlanParent(ports.destinationNames, request.destination, preview.exactParent);
     }
     options.interaction.acceptSettings(settings);
     return { request: { ...request, previewParent: preview?.exactParent } };
@@ -149,10 +149,11 @@ async function processRequest(invocation, options, run) {
     const { interaction, operations } = options;
     const interactive = interaction.kind === "interactive";
     const unattended = interactive ? null : await normalizeIntent(invocation, operations);
+    const inputItems = await (options.prepareInputItems?.(invocation.inputItems) ?? invocation.inputItems);
     const advisory = invocation.operation === "plan";
     const environment = await prepareSelection(options, advisory ? "inspection" : "conversion");
     run.stage = "selection";
-    const selection = await select(invocation, options, environment, run);
+    const selection = await select({ ...invocation, inputItems }, options, environment, run);
     if (selection.images.length === 0) {
         run.issues.push(noImagesIssue());
         if (!advisory) { return; }

@@ -7,10 +7,11 @@ const { OperationError, isUserCanceled } = require("../core/errors.js");
 const { issuesOf, ISSUE } = require("../core/outcomes.js");
 const { WORKSPACE_PREFIX, retentionMarker, fileForRetentionMarker, isRetentionMarker, isWorkspaceName, validWorkspaceOwner } = require("../core/workspaces.js");
 const { basename, dirname } = require("../core/paths.js");
-const { standardize, nativePathProblem } = require("./paths.js");
+const { standardize } = require("./paths.js");
+const { nativePathProblem } = require("./filesystem-failure.js");
 const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
-const { setupEnvironmentError } = require("./filesystem-failure.js");
+const { setupEnvironmentError } = require("./directory-components.js");
 const { MAC_PS } = require("../core/system-executables.js");
 const { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
@@ -138,7 +139,7 @@ async function reclaimCandidate(directory, ports, files) {
         return { directory: adopted, id, journals, diagnostics };
     } catch (error) {
         if (!(error instanceof OperationError) && !(error instanceof SyntaxError) &&
-            !nativePathProblem(error) && !["EBUSY", "ENOTEMPTY", "EROFS"].includes(error?.code)) { throw error; }
+            !nativePathProblem(error) && !["ENOTEMPTY", "EROFS"].includes(error?.code)) { throw error; }
         return null;
     }
 }

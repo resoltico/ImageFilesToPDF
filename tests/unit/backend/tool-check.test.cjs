@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { failedRun } = require("../../../src/core/outcomes.js");
+const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 const { displayPath } = require("../../../src/core/display-path.js");
 
 
@@ -72,6 +73,43 @@ test("explicit overrides do not fall back and native stderr stays diagnostic", a
         assert.equal(error.issues[1].diagnostic.message, "native diagnostic");
         assert.equal(error.issues[2].params.cause, "failed");
         assert.doesNotMatch(error.message, /native diagnostic|installation guide/u);
+        return true;
+    });
+});
+
+test("a tool that cannot start identifies its executable and gives the installation guide", async () => {
+    const { result } = fixture({ platform: "win32",
+        run: (args) => args[0].endsWith("vips")
+            ? { status: null, started: false, error: "spawn UNKNOWN", launchDiagnostic: { code: "UNKNOWN", errno: -4094 } }
+            : standardProbe(args) });
+    await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
+        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
+        assert.equal(issues[0].params.cause, "not-started");
+        assert.match(issues[0].message, /could not be started/u);
+        assert.match(issues[0].message, /\/tools\/vips/u);
+        assert.match(issues[0].message, /native error code was UNKNOWN/u);
+        assert.match(issues[1].message, /ImageFilesToPDF#windows/u);
+        return true;
+    });
+});
+
+test("an unavailable Windows helper produces one setup issue while retaining native evidence", () => {
+    const diagnostic = { message: "PowerShell could not write its compiled assembly." };
+    const outcome = failedRun(windowsPlatformProblem(diagnostic));
+    assert.equal(outcome.state, "setup-failed");
+    assert.deepEqual(outcome.issues.map(({ code }) => code), ["windows-platform"]);
+    assert.deepEqual(outcome.issues[0].params, {});
+    assert.equal(outcome.issues[0].diagnostic, diagnostic);
+    assert.match(outcome.issues[0].message, /Windows PowerShell.*TEMP/u);
+});
+
+test("the loader explains a missing DLL and retains its numeric status", async () => {
+    const { result } = fixture({ platform: "win32", run: (args) => args[0].endsWith("vips")
+        ? { status: 0xC0000135, started: false, launchProblem: "missing-dll" } : standardProbe(args) });
+    await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
+        assert.match(issues[0].message, /required Windows DLL could not be found/u);
+        assert.match(issues[0].diagnostic.message, /required Windows DLL could not be found/u);
+        assert.equal(issues[0].diagnostic.status, 0xC0000135);
         return true;
     });
 });

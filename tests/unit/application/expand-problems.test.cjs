@@ -67,6 +67,18 @@ test("unexamined images do not establish an empty folder", async () => {
     ]);
 });
 
+test("an observed unusable Windows name is refused while its valid sibling is kept", async () => {
+    const tree = treeOf({ "/t": ["good.png"] });
+    const entries = tree.entries.bind(tree);
+    tree.entries = async (...args) => ({
+        ...await entries(...args),
+        refusedNames: [{ name: "CON.png", problem: "reserved-device-name" }]
+    });
+    const outcome = await imagesInFolder(tree, "/t", false);
+    assert.deepEqual(outcome.found.map(({ path }) => path), ["/t/good.png"]);
+    assert.deepEqual(outcome.problems, [{ path: "/t/CON.png", code: "reserved-device-name" }]);
+});
+
 test("the folder that was selected is reported as itself, once", async () => {
     // Unreadable at the root is the folder the user chose, not something
     // unreadable inside it.

@@ -73,7 +73,18 @@ async function run(args, env) {
 }
 
 function expectedTests(gate) {
-    const files = [...new Set(fs.globSync(testModes[gate], { cwd: root }))].sort().map((file) => path.join(root, file));
+    const files = [...new Set(fs.globSync(testModes[gate], { cwd: root }))].sort().flatMap((file) => {
+        const name = file.split(path.sep).join("/");
+        if (process.platform !== "darwin" && name === "tools/tests/unit/volume-cleanup.test.cjs") {
+            process.stdout.write("Skipping the macOS hdiutil cleanup cases on this host.\n");
+            return [];
+        }
+        if (process.platform === "win32" && name === "tools/tests/repository/native-collector.test.cjs") {
+            process.stdout.write("Skipping the POSIX shell and process-group collector cases on Windows.\n");
+            return [];
+        }
+        return [path.join(root, file)];
+    });
     if (files.length === 0) { throw new Error("The unit gate discovered no test files."); }
     return files;
 }

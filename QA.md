@@ -29,6 +29,13 @@ npm run test:integration:macos
 The unit gate checks the selected npm version against `packageManager` before
 creating scratch space or discovering tests. Select the pinned executable on
 `PATH` or through `npm_execpath`.
+Quality CI also runs `npm test` on native Windows with Git for Windows' Bash.
+The native engine process-budget test counts helpers from the test process and
+can run without administrator privileges.
+Run the Windows console Stop and Shim scenarios from an interactive PowerShell
+window. Their preflight checks that the console delivers Ctrl+C before starting
+conversion. Run the relocated Downloads recovery script only on CI or with a
+throwaway account.
 Unit fixtures require the temporary directory supplied by the gate; the helper
 checks that it is the active `TMPDIR` before creating a fixture. The mutation
 runner gives each campaign its own temporary directory and removes it when the
@@ -389,6 +396,9 @@ osascript helper on macOS. The Windows process-budget check counts process
 starts during a 20-image separate run. Native lifecycle checks cover Ctrl+C,
 helper exit and workspace retention
 after a forced termination.
+Windows native CLI checks cover helper compilation under ASCII and Unicode
+temporary paths, a real missing-DLL loader status, wildcard and destination
+ACL denials, and isolated recovery for a blocked beside-source save.
 The command tests hold Windows job registration beyond the tool's execution
 budget, verify that arguments wait for registration, and exercise both the
 execution deadline and the helper's separate registration deadline.

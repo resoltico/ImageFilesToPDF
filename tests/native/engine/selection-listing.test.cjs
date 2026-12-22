@@ -324,3 +324,39 @@ test("an oversized Windows listing refuses its own branch and keeps later siblin
     assert.deepEqual(selection.rejected.map(({ path: file, code }) => [file, code]), [[oversized, "folder-too-large"]]);
     assert.deepEqual(selection.images.map(({ path: file }) => file), [`${sibling}/admitted.png`]);
 });
+
+test("folder enumeration preserves a structured failure from the native helper", async (context) => {
+    const { root } = fixture(context);
+    const base = new OperationError("Folder enumeration failed.");
+    const structured = new OperationError(base.message, { issues: [{ code: "windows-platform", message: base.message }] });
+    let failure = base;
+    const helper = { local: () => true, entries() { throw failure; } };
+    const { tree } = localFilesystem(helper, null);
+    const selected = await tree.inspect(root);
+    assert.deepEqual(await tree.entries(root, selected, true), { kind: "unreadable", path: root });
+    failure = structured;
+    await assert.rejects(() => tree.entries(root, selected, true), (error) => error === structured);
+});
+
+test("macOS does not transfer a listed symlink’s hidden facts to a replacement", { skip: host === "win32" }, async () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-listing-"));
+    const base = fs.realpathSync.native(scratch.path);
+    const link = `${base}/link`;
+    fs.symlinkSync(`${base}/missing`, link);
+    const requests = [];
+    const helper = { request({ paths }) {
+        requests.push(paths);
+        return paths.map((file) => ({ package: false, alias: file === link, hidden: file === link }));
+    } };
+    const { tree } = localFilesystem(null, helper);
+    assert.equal((await tree.inspect(link)).kind, "link");
+    assert.deepEqual(requests, []);
+    const listed = await tree.entries(base, await tree.inspect(base), true);
+    assert.deepEqual(listed.names, ["link"]);
+    assert.equal((await listed.inspect("link")).hidden, true);
+    fs.unlinkSync(link);
+    fs.symlinkSync(`${base}/also-missing`, link);
+    const changed = await listed.inspect("link");
+    assert.deepEqual(changed, "folder" in changed ? { folder: "changed", path: base } : { kind: "changed" });
+    assert.ok(requests.some((paths) => paths.length === 1 && paths[0] === link));
+});

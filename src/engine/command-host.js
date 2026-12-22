@@ -31,11 +31,14 @@ process.on("message", (request) => {
         return;
     }
     const [file, ...args] = request;
-    command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const cannotStart = (error) => report({ outcome: { status: null, signal: null, error: error.message, started: false,
+        launchDiagnostic: { code: error.code, errno: error.errno } } });
+    try { command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }); }
+    catch (error) { cannotStart(error); reportDrained(); return; }
     command.stdout.pipe(process.stdout, { end: false });
     command.stderr.pipe(process.stderr, { end: false });
     command.once("exit", (status, signal) => report({ outcome: { status, signal } }));
-    command.once("error", (error) => report({ outcome: { status: null, signal: null, error: error.message } }));
+    command.once("error", cannotStart);
     command.once("close", reportDrained);
 });
 `;

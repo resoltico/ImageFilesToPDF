@@ -77,7 +77,7 @@ test("real traversals resolve directory links while missing or non-directory com
     fs.mkdirSync(path.join(area, "directory"));
     fs.writeFileSync(path.join(area, "ordinary"), "not a directory");
     fs.symlinkSync("directory", path.join(area, "linked"));
-    for (const [component, code] of [["missing", "not-a-path"], ["ordinary", "unexaminable"]]) {
+    for (const [component, code] of [["missing", "not-a-path"], ["ordinary", "not-a-folder"]]) {
         const result = await resolvedSource(`${area}/${component}/../target.png`, true);
         assert.equal(result.refusal.code, code);
     }
@@ -197,14 +197,17 @@ test("executable observation propagates cancellation without starting the tool",
 });
 
 test("a Windows pathname that is reserved, or not on a drive, is refused", { skip: !WINDOWS }, async (context) => {
-    assert.equal((await resolvedSource("C:\\folder\\con")).refusal.code, "not-a-path");
+    assert.equal((await resolvedSource("C:\\folder\\con")).refusal.code, "reserved-device-name");
     // A relative name resolved inside a network folder is not on a local drive.
     context.mock.method(process, "cwd", () => "\\\\server\\share\\folder");
-    assert.equal((await resolvedSource("photo.png")).refusal.code, "not-a-path");
+    assert.equal((await resolvedSource("photo.png")).refusal.code, "network-path");
     const area = folder(context);
     assert.ok(resolvedSource(`${area}\\`).path.endsWith("/"));
-    context.mock.method(fs.realpathSync, "native", () => "\\\\server\\share");
-    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "not-a-path");
+    let resolvedParent = "\\\\server\\share";
+    context.mock.method(fs.realpathSync, "native", () => resolvedParent);
+    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "network-path");
+    resolvedParent = "relative-parent";
+    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "syntax");
 });
 
 test("Downloads that cannot be found is no Downloads, and anything else that fails is a fault", async (context) => {
@@ -260,12 +263,16 @@ test("on Windows, the helper needs the system folder, and a fact it cannot give 
     assert.throws(() => windowsNative(running), (error) => error.message === message("windowsSystemDirectoryUnavailable"));
     environment(context, { SystemRoot: process.env.windir });
     const native = windowsNative(running);
-    await assert.rejects(native.entries(path.join(folder(context), "missing")),
-        (error) => error.message === message("windowsPlatformFactUnavailable", { type: "entries" }));
+    context.after(() => native.close());
+    const directory = folder(context);
+    assert.deepEqual(await native.entries(path.join(directory, "missing")), { kind: "missing" });
+    await assert.rejects(native.entries(path.join(directory, "<invalid>")), ({ issues }) =>
+        issues?.[0].code === "windows-platform" && Boolean(issues[0].diagnostic.diagnostic));
     await native.close();
     await assert.rejects(native.downloads(), "a helper that has ended answers nothing");
     // A helper that fails once Stop was asked is the stop, not a fault.
     const stopping = windowsNative({ stopped: () => true });
+    context.after(() => stopping.close());
     await stopping.entries(folder(context));
     await stopping.close();
     await assert.rejects(stopping.downloads(), { name: "UserCanceled" });
@@ -284,7 +291,7 @@ test("native parent resolution distinguishes path refusals from faults", (contex
     const { resolvedPath } = require("../../../src/engine/paths.js");
     const input = `${folder(context)}/./sample.png`;
     const cases = [["ENOENT", "missing", "not-a-path"], ["EACCES", "unreadable", "unreadable"],
-        ["ELOOP", "link", "link"], ["ENOTDIR", "not-a-folder", "unexaminable"]];
+        ["ELOOP", "link", "link"], ["ENOTDIR", "not-a-folder", "not-a-folder"]];
     for (const [errno, problem, code] of cases) {
         const cause = Object.assign(new Error("Native path lookup failed"), { code: errno });
         const lookup = context.mock.method(fs.realpathSync, "native", () => { throw cause; });

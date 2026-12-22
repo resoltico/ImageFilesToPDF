@@ -58,8 +58,8 @@ function countsLine(summary, evidence, tell) {
     return parts.length > 0 ? `${parts.join("; ")}.` : "";
 }
 
-function recoveryReason(cause) {
-    return cause?.message ? visibleText(cause.message) : message("destinationUnused");
+function recoveryReason(cause, renderPath, locale) {
+    return cause?.message ? diagnosticText(cause, renderPath, locale) : message("destinationUnused");
 }
 
 const resultSection = (text) => ({ channel: "result", text });
@@ -93,7 +93,7 @@ function conversionReport(summary, result, view) {
     const saved = summary.saved.map(({ folder, outputs }) =>
         [...(fullPaths ? [] : [renderPath(folder)]), ...outputs.map(outputLine)].join("\n"));
     const recovered = summary.recoveries.map(({ location, sources, cause }) =>
-        [separate ? pair(sources[0], location) : renderPath(location), recoveryReason(cause)].join("\n"));
+        [separate ? pair(sources[0], location) : renderPath(location), recoveryReason(cause, renderPath, locale)].join("\n"));
     return [resultSection(heading), resultSection(countsLine(summary, result, tell)),
         resultSection(saved.length > 0 ? `${tell("reportSaved")}\n${saved.join("\n\n")}` : ""),
         diagnosticSection(summary.failures.length > 0 ? `${tell("reportFailures")}\n${describeProblems(summary.failures, view)}` : ""),
@@ -104,7 +104,7 @@ function conversionReport(summary, result, view) {
 }
 
 function describePlan(plan, { tell, renderPath, locale }) {
-    if (!plan) { return ""; }
+    if (!plan?.documents.length) { return ""; }
     const number = new Intl.NumberFormat(renderingLocale(locale));
     const settings = Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];

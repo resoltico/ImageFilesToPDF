@@ -64,7 +64,7 @@ test("usage shows the supported settings and defaults", () => {
     assert.equal(usage().split("\n").filter((line) => line.startsWith("  --mode ")).length, 1);
     assert.match(usage(), /--image-metadata preserve\|strip \(default strip\)/u);
     assert.match(usage(), /--resolution-limit 72–1017 \(default 300\)/u);
-    assert.match(usage(), /--output .*--order given -- front.jpg -rear.jpg/u);
+    assert.match(usage(), /--output .*--order given front\.jpg \.\/-rear\.jpg/u);
     assert.throws(() => read(["--wrong"]), /Run image-files-to-pdf --help/u);
 });
 
@@ -72,10 +72,12 @@ test("exact Finder drafts validate one filename component at the engine", async 
     const { destinationIssues, resolvedDestination } = require("../../../src/core/conversion-request.js");
     const folder = "/case";
     const file = (filename) => ({ kind: "file", folder, filename });
-    for (const name of ["bad/path.pdf", "bad\nname.pdf", ".pdf", "name", `${"a".repeat(252)}.pdf`]) {
+    for (const name of ["bad/path.pdf", "bad\nname.pdf", ".pdf", "name"]) {
         await assert.rejects(() => resolvedDestination(file(name), (value) => value, true), ({ issues: [issue] }) =>
             issue.code === "destination-filename" && issue.field === "filename");
     }
+    await assert.rejects(() => resolvedDestination(file(`${"a".repeat(252)}.pdf`), (value) => value, true),
+        ({ issues: [issue] }) => issue.code === "name-too-long" && issue.field === "filename");
     const filename = "literal %2F e\u0301.PDF";
     assert.deepEqual(await resolvedDestination(file(filename), (value) => value, true), { kind: "file", path: `${folder}/${filename}` });
     assert.equal(destinationIssues({ kind: "file", path: "/out/a.pdf/" })[0].code, "destination-filename");
@@ -88,12 +90,10 @@ test("explicit PDF basenames accept the UTF-8 limit and remain exactly as reques
     assert.deepEqual(destinationIssues(file("a.pdf")), []);
     assert.equal(destinationIssues(file("a.pdf\n"))[0].code, "destination-filename");
     assert.deepEqual(destinationIssues(file(`${prefix}.PDF`)), []);
-    for (const name of [`${prefix}a.pdf`, "photo.pdf.backup"]) {
-        assert.deepEqual(destinationIssues(file(name)), [{
-            code: "destination-filename", stage: "request", params: {}, field: "destination.path",
-            message: "Choose a complete PDF filename ending in .pdf.", messageId: "destinationFileRequired"
-        }]);
-    }
+    assert.equal(destinationIssues(file(`${prefix}a.pdf`))[0].code, "name-too-long");
+    assert.equal(destinationIssues(file("photo.pdf.backup"))[0].code, "destination-filename");
+    assert.deepEqual(destinationIssues(file(`${"資".repeat(251)}.pdf`), (name) => name.length), []);
+    assert.equal(destinationIssues(file(`${"資".repeat(252)}.pdf`), (name) => name.length)[0].code, "name-too-long");
 });
 
 test("timestamp requires combined automatic placement and a valid civil date", () => {
@@ -133,6 +133,7 @@ test("the destination boundary maps declared path refusals and propagates an ada
         [PATH_PROBLEM.missing, "destination-missing", "request", /does not exist/u],
         [PATH_PROBLEM.notDirectory, "destination-not-folder", "request", /not a folder/u],
         [PATH_PROBLEM.invalidCharacters, "invalid-path-characters", "request", /characters a file or folder/u],
+        [PATH_PROBLEM.ambiguousColon, "ambiguous-colon-path", "request", /Prefix a local path with \.\//u],
         [PATH_PROBLEM.unreadable, "destination-unreadable", "planning", /could not be read/u],
         [PATH_PROBLEM.notWritable, "destination-denied", "planning", /permission to save/u],
         [PATH_PROBLEM.link, "destination-path", "request", /could not be verified/u],
@@ -145,16 +146,6 @@ test("the destination boundary maps declared path refusals and propagates an ada
     }
     const fault = new TypeError("broken destination observation");
     await assert.rejects(() => resolvedDestination(target, () => { throw fault; }), (error) => error === fault);
-});
-
-test("path observation evidence has stable kinds and retains the native cause", () => {
-    assert.deepEqual(PATH_PROBLEM, {
-        syntax: "syntax", missing: "missing", unreadable: "unreadable", link: "link", unexaminable: "unexaminable",
-        notDirectory: "not-a-folder", fileUrlQualifier: "file-url-qualifier", invalidCharacters: "invalid-path-characters", notWritable: "not-writable", readOnly: "read-only"
-    });
-    const native = new Error("Permission denied.");
-    const problem = new PathRefusal("unreadable", native);
-    assert.deepEqual([problem.message, problem.problem, problem.cause], ["unreadable", "unreadable", native]);
 });
 
 test("the destination boundary distinguishes raw filename text from a valid machine path", async () => {

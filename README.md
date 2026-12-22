@@ -256,9 +256,14 @@ download, platform requirements, and JSON requests. Here is a plan and a convers
 for two images in your current directory.
 
 ```sh
-image-files-to-pdf plan --output "annex photos.pdf" --order given -- front.jpg rear.jpg
-image-files-to-pdf convert --output "annex photos.pdf" --order given -- front.jpg rear.jpg
+image-files-to-pdf plan --output "annex photos.pdf" --order given front.jpg ./-rear.jpg
+image-files-to-pdf convert --output "annex photos.pdf" --order given front.jpg ./-rear.jpg
 ```
+
+Prefix dash-prefixed names with `./`. On Windows, the CLI expands `*.png` in
+the last path component and leaves out hidden entries. A failed pattern
+does not prevent the other operands from being considered with
+`--allow-partial`.
 
 This checkout's guides describe the artifacts in `dist/`. For a published
 package or download, use the guides supplied with that release and check the

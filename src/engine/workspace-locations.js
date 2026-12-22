@@ -10,7 +10,7 @@ const { absoluteOr } = require("./platform/linux-paths.js");
 const { linuxDownloads } = require("./platform/linux.js");
 const { DATA_FOLDER, STATE_FOLDER } = require("../core/data-locations.js");
 
-const { setupEnvironmentError } = require("./filesystem-failure.js");
+const { setupEnvironmentError } = require("./directory-components.js");
 const { isDriveAbsolute } = require("./path-syntax.js");
 function workspaceRoot(home) {
     if (platform === "win32") {

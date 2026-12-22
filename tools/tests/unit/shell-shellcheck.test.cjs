@@ -45,11 +45,7 @@ test("shellcheck is given every script, by absolute path", async () => {
         await checkShellScripts(true, tree, (paths) => checked.push(...paths)),
         /2 scripts, shellcheck passed/u
     );
-    assert.equal(checked.length, 2);
-
-    for (const file of checked) {
-        assert.match(file, /^\/.*\.sh$/u, file);
-    }
+    assert.deepEqual(checked, [path.join(tree, "lib", "assert.sh"), path.join(tree, "run.sh")]);
 });
 
 test("shellcheck findings fail the gate when it is installed", async () => {
@@ -111,7 +107,7 @@ test("discovery order does not depend on how the directory reads back", async ()
 
     assert.deepEqual(
         (await shellScripts(tree)).map((found) => path.relative(tree, found)),
-        ["lib-extra.sh", "lib/assert.sh"]
+        ["lib-extra.sh", path.join("lib", "assert.sh")]
     );
 });
 

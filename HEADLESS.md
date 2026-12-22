@@ -98,13 +98,14 @@ For Finder, follow [the shortcut installation instructions](INSTALL.txt).
 ## Run syntax
 
 Use `convert` to save PDFs and `plan` to inspect the proposed work. Quote
-paths with spaces and use `--` before dash-prefixed paths. Options may appear
-between ordinary paths and before `--`. Help and version are text.
+paths with spaces and prefix dash-prefixed names with `./`. Options may appear
+between ordinary paths and before `--`. Help and version are text. The machine
+command also accepts `--help`, `-h` and `help`.
 
 ```sh
 image-files-to-pdf convert --output 'materials/converted/annex-photos.pdf' --order given -- materials/source/front.jpg materials/source/rear.jpg
 image-files-to-pdf plan 'Trip photos' --output-dir converted --recursive
-image-files-to-pdf convert --beside-sources -- '-album'
+image-files-to-pdf convert --beside-sources ./-album
 image-files-to-pdf --help
 ```
 
@@ -123,6 +124,15 @@ literal `?` and `#` in a filename as `%3F` and `%23`. Windows accepts ordinary r
 such as `C:\Photos\a.jpg`. Results use native Windows path separators.
 Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
+On Windows, dotted names such as `photo.png:stream` and path spellings with an
+explicit `:$DATA` stream type receive an alternate-stream refusal. A typed stream
+such as `file:thumb.png:$DATA` is a path spelling. Explicit URL forms still
+follow their URL rules when their payload ends with those characters. Bare spellings
+such as `photo:stream` could be either a path or a URI. Prefix local paths with
+`./` to clarify them. Explicit URLs such as `https://example.com/photo.png` and
+`file:` URLs, as well as `data:` and `mailto:` URI spellings, keep their URI
+meaning. Win32 can normalize away a preceding component before `..`.
+Use an ordinary path without redundant components when identifying a file.
 
 The human plan displays PDF grouping under Destination. The conversion report
 pairs separate PDFs with their source paths, counts hidden skips, and gives
@@ -154,6 +164,14 @@ For overlapping folders, verified directory observations give a selected ancesto
 priority for images its scan finds. This applies when the ancestor and child use
 different spellings. Equivalent folder operands keep the spelling of the first operand.
 
+On Windows, human CLI operands expand `*` and `?` in the last path
+component, ignoring case and excluding hidden entries. Square brackets and
+braces are literal. Under `--order given`, matching names sort in ordinal
+order in the pattern's position. A pattern with invalid literal characters,
+an unreadable folder, or no visible matches is refused as one input. With
+`--allow-partial`, the other operands are still considered. Machine requests
+take literal paths.
+
 Directory scans and UTF-8 machine requests accept a genuine U+FFFD in a name.
 Use a percent-encoded file URL for such a name on the command line. A literal
 U+FFFD in an argument is ambiguous and produces an `ambiguous-path` refusal.
@@ -163,6 +181,9 @@ bytes in `name`. It counts as an input refusal under strict and partial rules.
 On Windows, a directory whose complete native listing exceeds the
 transport limit produces a `folder-too-large` refusal. Other selected
 branches remain eligible under partial rules.
+Windows names with a reserved device spelling, a trailing dot or space, or
+other unsupported syntax are refused by name. Windows measures the 255-unit
+filename limit in UTF-16 code units. Other platforms measure it in UTF-8 bytes.
 
 By default, an input refusal prevents publication. `--allow-partial` permits
 saving the admitted images and yields an incomplete result. It still requires
@@ -175,13 +196,40 @@ effective settings, source order, grouping, and destination intent. Full image
 decoding and the exclusive claim to save a PDF take place during conversion.
 An explicit destination folder must exist and allow read, search, and write
 access. Plans and conversions check those permissions without writing a file
-in the destination.
+in the destination. On Windows, they request permission to add a file to an
+explicit destination folder. Automatic beside-source paths stay in the plan
+and are tried individually during conversion. If a save fails, the engine
+tries Downloads for that PDF.
 
 Plans qualify `vipsheader` by checking its version and reading a private PNG
 in the system temporary directory before inspecting your images. If setup
 cannot use the temporary directory, create a writable local directory and
-set `TMPDIR` on macOS or Linux, or `TEMP` on Windows, to its path. This
-temporary-directory requirement also applies to conversion.
+set `TMPDIR` on macOS or Linux to its path. On Windows, set both `TEMP` and
+`TMP` to the same folder. With both variables set, Node uses `TEMP` for the
+tool check and Windows PowerShell uses `TMP` for helper compilation.
+The helper treats empty `TMP` as unset and uses a configured `TEMP` instead.
+If `TMP` is unset and `TEMP` is explicitly empty, set `TEMP` to a writable local
+folder or unset it before running the CLI.
+Windows setup refuses whitespace-only values and forbidden Windows characters
+such as literal double quotes or wildcards in `TEMP` and `TMP`. Use the
+directory path itself, including any spaces in its name.
+Use ordinary directory paths without namespace prefixes or alternate data
+streams. Directory names in these paths cannot end in a dot or space. Relative
+paths and ordinary dot and dot-dot components are allowed.
+The helper can create a missing `TMP` directory and its parents. It removes
+its private scratch directory after compilation and leaves the configured
+directory and its parents in place.
+This temporary-directory requirement also applies to conversion. If a file
+blocks the temporary path, the setup error identifies the variable and the
+blocking path component.
+Windows PowerShell 5.1 compiles the native helper in a private folder there.
+The path can contain spaces and Unicode characters. The .NET Framework compiler
+also needs room for its own filenames. If compilation fails with a long path,
+set both `TEMP` and `TMP` to the same shorter, writable local folder and retry.
+On the Windows x64 field host, conversion passed with a 229-UTF-16-unit
+temporary path. At 230 units, the tool check could no longer create its
+test directory. The helper compiler itself reached its path limit at 241
+units.
 Plans leave destination names and conversion workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source
@@ -197,8 +245,8 @@ advisory. An occupied explicit file is refused. Generated names are candidates a
 ## Page settings
 
 Page settings use defaults, then values from `--settings FILE`, then explicit
-flags. The optional settings file is one UTF-8 JSON object without a BOM or
-duplicate keys. It accepts a subset of the fields below and rejects unknown
+flags. The optional settings file is one UTF-8 JSON object with an optional
+leading BOM and no duplicate keys. It accepts a subset of the fields below and rejects unknown
 fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `--mode` with `--beside-sources` to choose `combined` (the default) or `separate`. In a machine request, set `destination.mode`. Supply `--timestamp` as a calendar label in `YYYYMMDD_HHMMSS` form, starting with year `0001`.
 
 | Field | Setting | Flag | Values | CLI default |
@@ -242,7 +290,7 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 
 Use the dedicated JSON interface from scripts. The running command exposes its
 request and result schemas. It accepts request schema v2 with
-`contract: "image-files-to-pdf/request/destination"` and emits result schema v3
+`contract: "image-files-to-pdf/request/destination"` and emits result schema v4
 with `contract: "image-files-to-pdf/result/destination"`. Validate both
 `schemaVersion` and `contract` at each boundary.
 
@@ -256,13 +304,20 @@ image-files-to-pdf machine plan --request request.json
 image-files-to-pdf machine convert --request - < request.json
 ```
 
-Use `machine convert --request request.json` with a regular file on Windows
-as well. PowerShell 7.4 or later can redirect native stdout as bytes. Read
+Take the schema and results from the same artifact when testing unreleased
+builds. Earlier local v4 candidates declared different allowed refusal or
+diagnostic values.
+
+Use `machine convert --request request.json` with a regular file on Windows.
+Windows PowerShell 5.1's default text pipeline can replace non-ASCII request
+characters, and its default `>` redirection writes UTF-16LE. PowerShell 7.4 or
+later can redirect native stdout as bytes. Read
 `$LASTEXITCODE` immediately in PowerShell, `%ERRORLEVEL%` in Command Prompt,
 or `$?` in a POSIX shell.
 [PowerShell redirection documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection#redirecting-output-from-native-commands)
 
-A request is one UTF-8 JSON object without a BOM, with at most 1 MiB of input.
+A request is one UTF-8 JSON object with an optional leading BOM and at most
+1 MiB of input.
 Surrounding whitespace is allowed. Duplicate keys, malformed UTF-8 or JSON,
 unknown fields, unsupported versions, missing or unsupported contract identifiers, and wrong types are refused. An unreadable request file or terminal used as stdin produces `invalid-request` and exit 2. Stop can interrupt a pipe read.
 
@@ -303,7 +358,8 @@ refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences. Destination validation names the offending field. Setup
 issues can carry the environment variable, path and filesystem class, or the
 executable and its check cause. Check causes distinguish `missing`,
-`not-executable`, `timed-out`, `unrecognized-output`, `too-old` and `failed`.
+`not-executable`, `not-started`, `timed-out`, `unrecognized-output`, `too-old`
+and `failed`.
 The `too-old` cause includes the detected and minimum releases. When conversion
 setup confirms that `vips` lacks ICC color management, it returns exit 3 and
 reports `params.cause: "failed"` with `params.capability: "icc-color-management"`.

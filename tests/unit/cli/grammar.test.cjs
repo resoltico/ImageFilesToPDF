@@ -4,6 +4,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const parseArgs = (args) => require("../../../src/cli/grammar.js").parseArgs(args);
 
+test("machine has the same standalone help aliases as the CLI", () => {
+    for (const option of ["--help", "-h", "help"]) { assert.deepEqual(parseArgs(["machine", option]), { kind: "help" }); }
+});
+
 test("human options can follow ordinary operands and double dash preserves literals", () => {
     const command = parseArgs(["plan", "wide shot.jpg", "--output", "annex.pdf", "--order", "given", "--", "--recursive"]);
     assert.equal(command.operation, "plan");
@@ -46,7 +50,7 @@ test("human argument errors identify the offending option and how to fix it", ()
     for (const [args, expected] of [
         [["convert", "--output", "--", "a.png"], /--output needs a value/u],
         [["convert", "--beside-sources", "--order", "natural", "--order", "given", "a.png"], /--order can only be used once/u],
-        [["plan", "--beside-sources", "--invalid", "a.png"], /Unknown option --invalid.*-- before dash-prefixed/u],
+        [["plan", "--beside-sources", "--invalid", "a.png"], /Unknown option --invalid.*\.\/-photo\.png/u],
         [["convert", "--output", "a.pdf", "--output-dir", "folder", "a.png"], /Choose one of --output, --output-dir or --beside-sources/u],
         [["plan", "--beside-sources"], /at least one input path/u]
     ]) {

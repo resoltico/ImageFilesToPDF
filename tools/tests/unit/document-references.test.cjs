@@ -127,7 +127,7 @@ test("a reference is resolved against the repository, not the cwd", async () => 
     const asked = [];
 
     assert.equal(await exists("src/backend/shell.js", (at) => asked.push(at)), true);
-    assert.match(asked[0], /\/src\/backend\/shell\.js$/u);
+    assert.equal(asked[0], require("node:path").resolve(__dirname, "../../../src/backend/shell.js"));
     assert.notEqual(asked[0], "src/backend/shell.js", "joined to the root");
 
     assert.equal(

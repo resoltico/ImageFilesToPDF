@@ -21,8 +21,8 @@ test("the machine result schema publishes its version and settings rules", () =>
     const { schemaText } = require("../../../src/cli/schemas.js");
     const result = JSON.parse(schemaText("result"));
     const [plan, conversion] = result.oneOf;
-    assert.equal(plan.properties.schemaVersion.const, 3);
-    assert.equal(conversion.properties.schemaVersion.const, 3);
+    assert.equal(plan.properties.schemaVersion.const, 4);
+    assert.equal(conversion.properties.schemaVersion.const, 4);
     assert.deepEqual(conversion.anyOf[0].properties.settings.properties.quality, { type: "integer", minimum: 1, maximum: 100 });
 });
 

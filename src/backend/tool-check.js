@@ -1,5 +1,6 @@
 "use strict";
 const { setupToolProblem, setupFailure, ICC_COLOR_MANAGEMENT } = require("../core/setup.js");
+const { message } = require("../core/messages.js");
 const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable,
     buildPdfcpuProbeArgv, versionProblem } = require("./preflight.js");
 
@@ -8,6 +9,11 @@ const SETUP_BUDGET = { timeoutMs: 15000 };
 
 function failedProbe(result) {
     if (result.cause === "timeout") { return { cause: "timed-out" }; }
+    if (result.started === false) {
+        const code = result.launchDiagnostic?.code;
+        return { cause: "not-started", ...(result.launchProblem ? { launchProblem: result.launchProblem } : {}),
+            ...(code ? { nativeCode: code } : {}) };
+    }
     return result.status === 0 && !result.error && result.settlement !== "uncertain" ? null : { cause: "failed" };
 }
 
@@ -23,8 +29,10 @@ async function checkedTool(ports, name, found) {
             { cause: found.cause ?? "missing" });
     }
     function problem(result, failure) {
-        const issue = setupToolProblem("tool-unusable", name, found.override, failure);
-        return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, message: result.error || result.stderr || result.stdout } };
+        const issue = setupToolProblem("tool-unusable", name, found.override, { ...failure, selectedPath: found.file });
+        const loaderDetail = failure.launchProblem === "missing-dll" ? message("toolMissingDll", { name }) : "";
+        return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, ...result.launchDiagnostic,
+            message: result.error || result.stderr || result.stdout || loaderDetail } };
     }
     const pdfcpu = name === "pdfcpu";
     const version = await ports.run(pdfcpu ? buildPdfcpuProbeArgv(found.file) : [found.file, "--version"], SETUP_BUDGET);

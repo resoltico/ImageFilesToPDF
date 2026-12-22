@@ -5,5 +5,5 @@ These synthetic inputs exercise rejection in
 result schema version alone does not establish compatibility. The request
 and result must carry the declared contract identifier and match its shape.
 
-`destination-result.json` uses the declared result identifier and version.
-The result schema rejects its `intended` field and missing metadata count.
+`destination-result.json` uses the current result identifier with a v3
+envelope. Result v4 also requires a target and a source metadata count.

@@ -9,13 +9,16 @@ const { cliInvocation, usage } = require("./request.js");
 const { schemaText } = require("./schemas.js");
 const { commandSession } = require("../engine/processes.js");
 const { convert } = require("../engine/convert.js");
+const { windowsOperands } = require("./windows-operands.js");
 
 const USER_ARGUMENTS = 2;
 
 async function result(command, commands, locale) {
     try {
         const request = await cliInvocation(command, commands?.signal);
-        return await convert(request, commands, { sink: command.machine ? undefined : terminalProgress(locale) });
+        const expandInputItems = !command.machine && commands.windows
+            ? (items) => windowsOperands(items, commands.windows) : undefined;
+        return await convert(request, commands, { expandInputItems, sink: command.machine ? undefined : terminalProgress(locale) });
     } catch (error) { return failedRun(error); }
 }
 

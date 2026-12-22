@@ -5,7 +5,9 @@ const FAILURES = Object.freeze({
     "read-only": "filesystemReadOnly",
     unsupported: "filesystemUnsupported",
     denied: "filesystemDenied",
-    missing: "filesystemMissing"
+    missing: "filesystemMissing",
+    "not-a-folder": "filesystemMissing",
+    "in-use": "fileInUse"
 });
 
 const FILESYSTEM_MESSAGES = Object.freeze({

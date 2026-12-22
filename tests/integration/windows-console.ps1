@@ -106,8 +106,9 @@ public static class ConsoleStopProbe
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GenerateConsoleCtrlEvent(uint controlEvent, uint group);
 
-    public static void Send(uint target)
+    public static void Main(string[] args)
     {
+        uint target = UInt32.Parse(args[0]);
         FreeConsole();
         if (!AttachConsole(target)) throw new Win32Exception();
         try
@@ -151,7 +152,7 @@ function Test-InterruptedWriter($Node, $Writer, $Helper) {
 }
 
 function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {
-    [ConsoleStopProbe]::Send([uint32]$Node.Id)
+    Send-ConsoleStop $Node.Id
     if (-not $Writer.WaitForExit(10000)) { throw 'The decoder survived Stop.' }
     if ([IO.File]::Exists((Join-Path $work 'settled'))) { throw 'Stop let the blocked decoder resume.' }
     if (-not $Node.WaitForExit(30000)) { throw 'Node did not settle after console Ctrl+C.' }
@@ -173,6 +174,25 @@ function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {
     if ($Node.ExitCode -ne 1) { throw 'The console Stop exit status was not 1.' }
     if (-not $Helper.WaitForExit(10000)) { throw 'The PowerShell helper survived Stop.' }
     Write-Output 'Windows PowerShell console Ctrl+C stopped the blocked decoder and closed the platform helper.'
+}
+
+function Send-ConsoleStop($Target) {
+    & (Join-Path $work 'ctrl.exe') $Target
+    if ($LASTEXITCODE -ne 0) { throw 'The console control probe could not send Ctrl+C.' }
+}
+
+function Test-ConsoleDelivery {
+    $script = Join-Path $work 'ctrl-check.cjs'
+    $probe = Start-Process -FilePath $env:IFTP_CONSOLE_NODE -ArgumentList ('"{0}"' -f $script) -WorkingDirectory $work -PassThru -WindowStyle Hidden
+    try {
+        Wait-File (Join-Path $work 'ctrl-ready') 5
+        Send-ConsoleStop $probe.Id
+        Wait-File (Join-Path $work 'ctrl-received') 5
+    } catch {
+        throw 'The test console did not deliver Ctrl+C. Run this scenario from an interactive PowerShell window that accepts Ctrl+C.'
+    } finally {
+        if (-not $probe.HasExited) { $probe.Kill(); $probe.WaitForExit() }
+    }
 }
 
 function Test-SourceReplacement($Node) {
@@ -199,13 +219,27 @@ $writer = $null
 $helper = $null
 try {
     [IO.File]::WriteAllText((Join-Path $work 'decoder.cs'), $decoder, $utf8)
+    @'
+const { writeFileSync } = require("node:fs");
+process.on("SIGINT", () => {
+    writeFileSync("ctrl-received", "yes");
+    process.exit(0);
+});
+setTimeout(() => process.exit(1), 5000);
+writeFileSync("ctrl-ready", String(process.pid));
+'@ | Set-Content -LiteralPath (Join-Path $work 'ctrl-check.cjs') -Encoding utf8
     Write-BesideRequest (Join-Path $work 'settings.json') @((Join-Path $work 'photo.png'))
     & $env:IFTP_CONSOLE_VIPS black (Join-Path $work 'photo.png') 1600 1000
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the native fixture.' }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     & $compiler /nologo /target:exe "/out:$work\decoder.exe" "$work\decoder.cs"
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the native decoder fixture.' }
-    Add-Type -TypeDefinition $control
+    if ($Scenario -in @('Stop', 'Shim')) {
+        [IO.File]::WriteAllText((Join-Path $work 'ctrl.cs'), $control, $utf8)
+        & $compiler /nologo /target:exe "/out:$work\ctrl.exe" "$work\ctrl.cs"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not compile the console control probe.' }
+        Test-ConsoleDelivery
+    }
     $shell = (Get-Process -Id $PID).Path
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($launcher))
     $console = Start-Process -FilePath $shell -ArgumentList '-NoLogo', '-NoProfile', '-EncodedCommand', $encoded -WorkingDirectory $work -PassThru

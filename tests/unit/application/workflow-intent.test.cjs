@@ -174,9 +174,32 @@ test("a failure opening storage stays in setup and a replacement at execution pl
 test("the engine refuses a non-PDF filename before looking at the selection", async () => {
     const { app, caps, operations } = exactFixture();
     const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations,
+        prepareInputItems: () => assert.fail("An invalid exact destination cannot reach input preparation."),
         conversion: () => assert.fail("An invalid exact destination cannot reach selection.") });
     const result = await execute({ inputItems: ["/source.png"], settings, destination: { kind: "file", path: "/out/result.png" } }, options);
     assert.equal(result.issues[0].code, "destination-filename");
+});
+
+test("the workflow prepares operands after destination resolution and before tool checks", async () => {
+    const { app, caps, operations } = exactFixture();
+    const order = [];
+    const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations: {
+        ...operations, resolvePath(...args) { order.push("destination"); return operations.resolvePath(...args); },
+        resolve() { assert.fail("An already resolved operand must be passed through."); }
+    }, prepareInputItems(inputItems) {
+        order.push("operands");
+        assert.deepEqual(inputItems, ["/pattern.png"]);
+        return [{ path: "/page10.png" }];
+    } });
+    const { conversion } = options;
+    options.conversion = (capability) => {
+        order.push(capability);
+        return conversion(capability);
+    };
+    const result = await execute({ inputItems: ["/pattern.png"], settings, operation: "plan",
+        destination: { kind: "file", path: "/out/result.pdf" } }, options);
+    assert.deepEqual(order, ["destination", "operands", "inspection"]);
+    assert.deepEqual(result.plan.documents[0].sources, ["/page10.png"]);
 });
 
 test("a strict plan only suggests partial conversion when it admitted an image", async () => {

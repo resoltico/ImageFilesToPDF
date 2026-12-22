@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { utf8Length, truncateToBytes } = require("../../../src/core/utf8.js");
+const { utf8Length, truncateName } = require("../../../src/core/utf8.js");
 const { zeroPad } = require("../../../src/core/numbers.js");
 const { formatDuration } = require("../../../src/core/formatting.js");
 
@@ -63,11 +63,11 @@ test("a string is measured in the bytes a command line is measured in", () => {
 test("a text that exactly fills its budget is kept whole", () => {
     // The bound is "fits", not "nearly fits": cutting a character off a name
     // that was exactly long enough is a name nobody asked for.
-    assert.equal(truncateToBytes("abcde", 5), "abcde");
-    assert.equal(truncateToBytes("abcde", 4), "abcd");
-    assert.equal(truncateToBytes("wörk", 5), "wörk", "counted in bytes");
-    assert.equal(truncateToBytes("wörk", 4), "wör", "four bytes is w, ö and r");
-    assert.equal(truncateToBytes("wörk", 2), "w", "and never half a letter");
-    assert.equal(truncateToBytes("📁📁", 4), "📁");
-    assert.equal(truncateToBytes("abc", 0), "");
+    assert.equal(truncateName("abcde", 5), "abcde");
+    assert.equal(truncateName("abcde", 4), "abcd");
+    assert.equal(truncateName("wörk", 5), "wörk", "counted in bytes");
+    assert.equal(truncateName("wörk", 4), "wör", "four bytes is w, ö and r");
+    assert.equal(truncateName("wörk", 2), "w", "and never half a letter");
+    assert.equal(truncateName("📁📁", 4), "📁");
+    assert.equal(truncateName("abc", 0), "");
 });

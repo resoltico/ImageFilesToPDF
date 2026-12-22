@@ -7,7 +7,8 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
-const { pdfEntryFacts, pdfFacts } = require("../../../src/engine/filesystem.js");
+const { localFilesystem, pdfEntryFacts, pdfFacts } = require("../../../src/engine/filesystem.js");
+const { destinationOperations } = require("../../../src/engine/publication.js");
 const { comparePublishedCopies } = require("../../../src/engine/publication-verification.js");
 
 function fixture(directory) {
@@ -87,4 +88,34 @@ test("a short read or unexpected fault cannot confirm publication bytes", async 
 test("PDF entry facts preserve the live identity when birth time is unavailable", () => {
     const stats = { isFile: () => true, dev: 1n, ino: 2n, size: 12n, mtimeNs: 123n, birthtimeNs: 0n };
     assert.deepEqual(pdfEntryFacts(stats), { identity: "1:2", size: 12, version: "123", entryIdentity: null });
+});
+
+test("publication refuses a file size that cannot be represented exactly", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-compare-copies-"));
+    const target = path.join(scratch.path, "target.pdf");
+    fs.writeFileSync(target, "pdf");
+    const { lstatSync } = fs;
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        const stats = lstatSync(file, ...args);
+        return file === target ? Object.assign(stats, { size: BigInt(Number.MAX_SAFE_INTEGER) + 1n }) : stats;
+    });
+    assert.deepEqual(pdfFacts(target), { identity: "", size: -1 });
+    assert.deepEqual(pdfFacts(scratch.path), { identity: "", size: -1 });
+});
+
+test("a complete publication listing can establish the canonically equivalent stored name", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-compare-copies-"));
+    const base = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const requested = `${base}/\u00e9.pdf`;
+    const stored = `${base}/e\u0301.pdf`;
+    fs.writeFileSync(stored, "pdf");
+    if (!fs.existsSync(requested)) { fs.linkSync(stored, requested); }
+    const { publication } = destinationOperations(localFilesystem());
+    const expected = publication.facts(requested);
+    const { readdirSync } = fs;
+    context.mock.method(fs, "readdirSync", (directory, options) => {
+        if (directory === `${base}/` && options?.encoding === "buffer") { return [Buffer.from("e\u0301.pdf")]; }
+        return readdirSync(directory, options);
+    });
+    assert.equal(publication.actualPath(requested, expected), stored);
 });

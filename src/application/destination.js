@@ -134,7 +134,7 @@ function confirmOutcome(context, outcome) {
 /** Atomic claims share collision policy; callers own confirmation, release and checkpoints. */
 async function claimAvailable(context, destination, checkpoint, copyCheckpoint = checkpoint) {
     for (let attempt = 1; attempt < MAXIMUM_SUFFIX; attempt += 1) {
-        context.paths.final = collisionPath(destination, attempt);
+        context.paths.final = collisionPath(destination, attempt, context.job.operations.filenameLength);
         context.attempted = false;
         const outcome = await claim(context, checkpoint, copyCheckpoint);
         if (outcome.state === "created") {

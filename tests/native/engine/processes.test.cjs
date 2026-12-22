@@ -18,6 +18,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { performance } = require("node:perf_hooks");
 const test = require("node:test");
 const { commandSession, commandOutput } = require("../../../src/engine/processes.js");
+const { issuesOf } = require("../../../src/core/outcomes.js");
 const { message } = require("../../../src/core/messages.js");
 const { IssueError, OperationError } = require("../../../src/core/errors.js");
 
@@ -80,9 +81,8 @@ test("a command that runs past its deadline is stopped", { timeout: 45000 }, asy
         await waitFor(() => fs.existsSync(started), "command execution", FIXTURE_WATCHDOG_MS);
         context.mock.timers.tick(2000);
         const result = await pending;
-        assert.equal(result.error, "The native command timed out.");
-        assert.equal(result.cause, "timeout");
-        assert.throws(() => commandOutput(result, argv, "checking"), (failure) => failure.issues[0].code === "native-timeout");
+        assert.deepEqual([result.error, result.cause], ["The native command timed out.", "timeout"]);
+        assert.throws(() => commandOutput(result, argv, "checking"), (failure) => issuesOf(failure, "inspection")[0].code === "native-timeout");
     } finally { await commands.close(); }
 });
 

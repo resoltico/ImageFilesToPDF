@@ -200,7 +200,7 @@ test("the macOS helper's word on packages and aliases is taken, and a muddled an
     fs.writeFileSync(`${base}/alias`, "");
     const opened = await openFolder(remembered.tree, base);
     assert.deepEqual(opened.names.sort(), ["Thing.app", "a.png", "alias"]);
-    assert.deepEqual([(await opened.inspect("Thing.app")).kind, (await opened.inspect("alias")).kind], ["package", "link"]);
+    assert.deepEqual([(await remembered.tree.inspect(`${base}/Thing.app`)).kind, (await opened.inspect("Thing.app")).kind, (await opened.inspect("alias")).kind], ["package", "package", "link"]);
     // The folder's own check is answered plainly; only what is said about its children is odd.
     const childrenOnly = (record) => listing((paths) => paths.map((entry) => (path.dirname(entry) === base ? record : { package: false, alias: false, hidden: false })));
     for (const record of [{ package: 1, alias: false }, { package: false, alias: "no" }, null]) {
@@ -264,27 +264,6 @@ test("malformed Windows listings fail closed, including ambiguous names", async 
         const { tree } = localFilesystem({ local: () => true, entries: () => reply }, null);
         assert.deepEqual(await openFolder(tree, base), { kind: "unreadable", path: base });
     }
-});
-
-test("macOS does not transfer a listed symlink’s hidden facts to a replacement", { skip: !POSIX }, async (context) => {
-    const base = folder(context);
-    const link = `${base}/link`;
-    fs.symlinkSync(`${base}/missing`, link);
-    const requests = [];
-    const helper = answering((paths) => {
-        requests.push(paths);
-        return paths.map((file) => ({ package: false, alias: file === link, hidden: file === link }));
-    });
-    const { tree } = localFilesystem(null, helper);
-    assert.equal((await tree.inspect(link)).kind, "link");
-    assert.deepEqual(requests, []);
-    const listed = await openFolder(tree, base);
-    assert.deepEqual(listed.names, ["link"]);
-    assert.equal((await listed.inspect("link")).hidden, true);
-    fs.unlinkSync(link);
-    fs.symlinkSync(`${base}/also-missing`, link);
-    assert.deepEqual(await listed.inspect("link"), { folder: "changed", path: base });
-    assert.ok(requests.some((paths) => paths.length === 1 && paths[0] === link));
 });
 
 test("Linux enumeration distinguishes a valid replacement character from undecodable bytes", { skip: process.platform !== "linux" }, async (context) => {

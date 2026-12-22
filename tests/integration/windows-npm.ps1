@@ -19,8 +19,13 @@ try {
     $cmd = Join-Path $prefix 'image-files-to-pdf.cmd'
     $ps1 = Join-Path $prefix 'image-files-to-pdf.ps1'
     foreach ($shim in $cmd, $ps1) { if (-not [IO.File]::Exists($shim)) { throw "npm did not create $shim." } }
-    & tar.exe -xf $Tarball -C $work 'package/Image-Files-to-PDF.cjs'
-    if ($LASTEXITCODE -ne 0) { throw 'Could not extract the packaged CLI for byte verification.' }
+    $archive = Join-Path $work 'package.tgz'
+    [IO.File]::Copy($Tarball, $archive)
+    Push-Location -LiteralPath $work
+    try {
+        & tar.exe -xf 'package.tgz' 'package/Image-Files-to-PDF.cjs'
+        if ($LASTEXITCODE -ne 0) { throw 'Could not extract the packaged CLI for byte verification.' }
+    } finally { Pop-Location }
     $archived = Join-Path $work 'package/Image-Files-to-PDF.cjs'
     $installed = Join-Path $prefix 'node_modules/image-files-to-pdf/Image-Files-to-PDF.cjs'
     if ((Get-FileHash -LiteralPath $archived).Hash -ne (Get-FileHash -LiteralPath $installed).Hash) {
@@ -43,7 +48,15 @@ try {
     $photo = Join-Path $work 'photo.png'
     & vips black $photo 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the fixture.' }
-    foreach ($expected in ([ordered]@{ request = 2; result = 3 }).GetEnumerator()) {
+    [IO.File]::Copy($photo, (Join-Path $work '-dash.png'))
+    Push-Location -LiteralPath $work
+    try {
+        $dash = & $cmd plan --output dash.pdf ./-dash.png | Out-String
+        if ($LASTEXITCODE -ne 0 -or $dash -notmatch '-dash\.png') { throw 'Relative dash path through npm .cmd failed.' }
+        $dash = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $ps1 plan --output dash.pdf ./-dash.png | Out-String
+        if ($LASTEXITCODE -ne 0 -or $dash -notmatch '-dash\.png') { throw 'Relative dash path through npm .ps1 failed.' }
+    } finally { Pop-Location }
+    foreach ($expected in ([ordered]@{ request = 2; result = 4 }).GetEnumerator()) {
         $schema = (& $cmd machine schema $expected.Key) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $schema.title -ne "Image Files to PDF $($expected.Key) v$($expected.Value)") {
             throw "Missing installed $($expected.Key) schema v$($expected.Value)."
@@ -56,7 +69,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Conversion through the .cmd launcher exited $LASTEXITCODE." }
     $receipt = $utf8.GetString([IO.File]::ReadAllBytes($receiptFile)) | ConvertFrom-Json
     if ($receipt.state -ne 'complete' -or -not [IO.File]::Exists($receipt.documents[0].output)) { throw 'The conversion receipt is not complete.' }
-    if ($receipt.schemaVersion -ne 3 -or $receipt.toolVersion -ne $version -or $receipt.destination.mode -ne 'separate') {
+    if ($receipt.schemaVersion -ne 4 -or $receipt.toolVersion -ne $version -or $receipt.destination.mode -ne 'separate') {
         throw 'The packaged conversion has inconsistent provenance.'
     }
     & pdfcpu validate --mode=strict $receipt.documents[0].output
@@ -73,7 +86,7 @@ try {
     } finally { $env:PATH = $savedPath }
     if ($status -ne 3) { throw "Missing tools exited $status, not 3." }
     $refusal = $utf8.GetString([IO.File]::ReadAllBytes($refusalFile)) | ConvertFrom-Json
-    if ($refusal.schemaVersion -ne 3 -or $refusal.toolVersion -ne $version -or $null -ne $refusal.settings) {
+    if ($refusal.schemaVersion -ne 4 -or $refusal.toolVersion -ne $version -or $null -ne $refusal.settings) {
         throw 'The packaged setup refusal has inconsistent provenance.'
     }
     $codes = @($refusal.issues | ForEach-Object { $_.code }) -join ','

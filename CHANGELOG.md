@@ -4,16 +4,42 @@
 
 ### Action required
 
+- Update machine result readers to accept schema v4 and its new refusal codes. Request schema v2 is unchanged. [Machine interface](HEADLESS.md#machine-interface)
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
+- Replace Windows `TEMP` or `TMP` values that use namespaces, streams, or directory names ending in dots or spaces with ordinary folder paths. [Setup](HEADLESS.md#run-syntax)
+
+### Changes
+
+- The Windows CLI expands final-component `*` and `?` patterns. Dash-prefixed paths can use a relative prefix across shells and launchers.
+- UTF-8 settings and machine requests may start with one byte-order mark.
 
 ### Fixed
 
+- A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
+- Windows names the missing folder or the file blocking path traversal, and measures filenames in UTF-16 units.
+- Windows distinguishes alternate streams from ambiguous bare colon spellings in inputs, wildcard operands and destinations.
+- Windows folder scans refuse reserved names, trailing dots or spaces, and invalid Unicode one entry at a time.
+- Windows wildcard operands get individual refusals for unreadable folders or invalid filename patterns.
+- Windows accepts quoted PATH directories and reports a platform helper failure separately from the results of tool checks.
+- Setup explains a missing Windows DLL or reports the available native launch error code and links to the installation guide.
+- The Windows helper uses short private compiler paths and accepts writable temporary folders with Unicode characters.
+- Windows setup identifies the existing entry blocking a path configured in `TEMP` or `TMP`.
+- Windows setup names the temporary directory and variable when permissions prevent compiler scratch creation.
+- An empty `TMP` uses `TEMP` for the Windows helper. Setup names the missing path component when a temporary drive is unavailable.
+- Windows setup explains how to correct an explicitly empty `TEMP` when `TMP` is unset or empty.
+- Windows setup refuses whitespace-only or invalid characters in temporary paths before creating scratch. Either temporary variable now names an unavailable drive.
+- The Windows CLI reports an invalid destination before checking temporary-directory setup.
+- Machine setup and native timeout receipts preserve their diagnostics and validate against the exported result schema.
+- Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
+- Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.
+- `machine --help` prints usage, and plans with no documents print the refusals without page settings.
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
 - Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.
 
 ### Contributors
 
+- Run the unit and repository tests on native Windows with Git for Windows' Bash on PATH. The Windows Quality job runs the same tests. [Setup](CONTRIBUTING.md)
 - Linux QA checks the pinned libvips build with LCMS disabled. The macOS coverage guard reports an unsuccessful producer or missing artifact ID. [QA](QA.md#automated-gates)
 
 ## [8.0.0] - 2026-12-18

@@ -23,7 +23,7 @@ test("file URLs decode once and refuse ambiguous or malformed names", () => {
     }
     for (const value of [null, "", "file://localhost", "file:x", "file://", "file:///x%ZZ.png",
         "file:///a%2fb.png", "file:///a\\b.png", "file:///a\nb.png"]) {
-        assert.deepEqual(classifyInput(value), { kind: "not-a-path" }, value);
+        assert.deepEqual(classifyInput(value), { kind: "syntax" }, value);
     }
     for (const value of ["file:///a.png?x", "file:///a.png#x"]) {
         assert.deepEqual(classifyInput(value), { kind: "file-url-qualifier" });
@@ -41,18 +41,44 @@ test("drive paths and drive file URLs depend on explicit Windows syntax", () => 
     assert.deepEqual(classifyInput(native, true), { kind: "path", path: native });
     assert.deepEqual(classifyInput(native), { kind: "remote-url" });
     assert.deepEqual(classifyInput("file://localhost/C:/Photos/a%20b.png", true), { kind: "file-url", path: "C:/Photos/a b.png" });
-    assert.deepEqual(classifyInput("file:///Photos/C:/a.png", true), { kind: "not-a-path" });
-    assert.deepEqual(classifyInput("file:///C:/Photos/a%5cb.png", true), { kind: "not-a-path" });
+    assert.deepEqual(classifyInput("file:///Photos/C:/a.png", true), { kind: "syntax" });
+    assert.deepEqual(classifyInput("file:///C:/Photos/a%5cb.png", true), { kind: "syntax" });
 });
 
 test("a file URL must start the item, not appear later in it", () => {
-    assert.deepEqual(classifyInput("file:a/file:///tmp/x.png"), { kind: "not-a-path" });
+    assert.deepEqual(classifyInput("file:a/file:///tmp/x.png"), { kind: "syntax" });
     assert.deepEqual(classifyInput("file:///tmp/x.png"), { kind: "file-url", path: "/tmp/x.png" });
+});
+
+test("Windows treats dotted stream spellings as paths and keeps explicit URLs", () => {
+    for (const value of ["a.png:stream", "output.pdf:stream", "a.png:stream*", "a.png::$DATA", "photo:thumb.png:$DATA"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "path", path: value });
+        assert.deepEqual(classifyInput(value), { kind: "remote-url" });
+    }
+    for (const value of ["https://example.invalid/a.png", "sample.scheme://example.invalid/a.png", "mailto:a@example.com",
+        "DATA:image/png;base64,eA==", "file://elsewhere/photo.png"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "remote-url" });
+    }
+    for (const value of ["photo:thumb.png", "photo:stream*", "report:stream", "custom:payload"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "ambiguous-colon-path" });
+        assert.deepEqual(classifyInput(value), { kind: "remote-url" });
+    }
+});
+
+test("Windows gives a stream marker precedence over a scheme name without an explicit URI payload", () => {
+    for (const value of ["file:thumb.png:$DATA", "data:thumb.png:$DATA", "mailto:thumb.png:$DATA"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "path", path: value });
+    }
+    for (const value of ["https://example.invalid/a.png:$DATA", "data:text/plain,value:$DATA", "mailto:a@example.com?subject=photo:$DATA"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "remote-url" });
+    }
+    const url = "file:///C:/Photos/a.png:$DATA";
+    assert.deepEqual(classifyInput(url, true), { kind: "file-url", path: "C:/Photos/a.png:$DATA" });
 });
 
 test("replacement characters require Unicode filename provenance", () => {
     assert.deepEqual(classifyInput("raw\uFFFD.png"), { kind: "ambiguous-path" });
     assert.deepEqual(classifyInput("raw\uFFFD.png", false, true), { kind: "path", path: "raw\uFFFD.png" });
-    assert.deepEqual(classifyInput("file:///bad%FF.png"), { kind: "not-a-path" });
+    assert.deepEqual(classifyInput("file:///bad%FF.png"), { kind: "syntax" });
     assert.deepEqual(classifyInput("file:///possibly-lossy\uFFFD.png"), { kind: "ambiguous-path" });
 });

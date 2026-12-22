@@ -70,7 +70,6 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
 }
 
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-probe-').FullName
-$sourceId = 'ImageFilesToPdfPowerShellProcessCount'
 $previousLocalAppData = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = Join-Path $work 'state'
@@ -94,9 +93,23 @@ try {
     Write-BesideRequest $settings @($album) 'separate'
     $receipt = Join-Path $work 'receipt.json'
     $stderr = Join-Path $work 'stderr.txt'
-    Register-CimIndicationEvent -Namespace root/cimv2 -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='powershell.exe'" -SourceIdentifier $sourceId | Out-Null
+    $probe = Join-Path $work 'count-helpers.cjs'
+    $countFile = Join-Path $work 'helper-count'
+    @'
+const children = require("node:child_process");
+const { writeFileSync } = require("node:fs");
+const { basename, join } = require("node:path");
+const spawn = children.spawn;
+let helpers = 0;
+children.spawn = function (file, ...args) {
+    const child = spawn.call(this, file, ...args);
+    if (child.pid && basename(file).toLowerCase() === "powershell.exe") { helpers++; }
+    return child;
+};
+process.on("exit", () => writeFileSync(join(__dirname, "helper-count"), String(helpers)));
+'@ | Set-Content -LiteralPath $probe -Encoding utf8
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $args = ('"{0}" machine convert --request "{1}"' -f $tool,$settings)
+    $args = ('--require "{0}" "{1}" machine convert --request "{2}"' -f $probe,$tool,$settings)
     $node = Start-Process -FilePath 'node' -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $receipt -RedirectStandardError $stderr
     if (-not $node.WaitForExit(90000)) { $node.Kill(); throw 'Engine timed out.' }
     $timer.Stop()
@@ -105,15 +118,12 @@ try {
         Get-Content -LiteralPath $receipt
         throw "20-image run failed: $($node.ExitCode)"
     }
-    Start-Sleep -Milliseconds 500
-    $created = @(Get-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue | Where-Object {
-        $_.SourceEventArgs.NewEvent.ParentProcessID -eq $node.Id
-    })
+    $helpers = [int][IO.File]::ReadAllText($countFile)
     $result = Get-Content -LiteralPath $receipt -Raw -Encoding utf8 | ConvertFrom-Json
     $version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../package.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
-    Write-Host "20 images: $($result.documents.Count) documents, $($created.Count) PowerShell processes, $([math]::Round($timer.Elapsed.TotalSeconds,2)) seconds"
-    if ($result.state -ne 'complete' -or $result.documents.Count -ne 20 -or $created.Count -ne 1) { throw 'Native process-budget contract failed.' }
-    if ($result.schemaVersion -ne 3 -or $result.toolVersion -ne $version -or $result.destination.mode -ne 'separate') { throw 'Missing machine provenance.' }
+    Write-Host "20 images: $($result.documents.Count) documents, $helpers PowerShell processes, $([math]::Round($timer.Elapsed.TotalSeconds,2)) seconds"
+    if ($result.state -ne 'complete' -or $result.documents.Count -ne 20 -or $helpers -ne 1) { throw 'Native process-budget contract failed.' }
+    if ($result.schemaVersion -ne 4 -or $result.toolVersion -ne $version -or $result.destination.mode -ne 'separate') { throw 'Missing machine provenance.' }
     $hiddenSkips = @($result.skipped | Where-Object { $_.code -eq 'hidden' })
     if ($result.skipped.Count -ne 2 -or $hiddenSkips[0].path -cne $hiddenFolder -or $hiddenSkips[1].path -cne $hidden) { throw 'Missing native Hidden evidence.' }
     if (Test-Path -LiteralPath (Join-Path $hiddenFolder 'inside.pdf')) { throw 'The scan entered a hidden folder.' }
@@ -139,7 +149,5 @@ try {
     $global:LASTEXITCODE = 0
 } finally {
     $env:LOCALAPPDATA = $previousLocalAppData
-    Unregister-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue
-    Remove-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath ('\\?\' + $work) -Recurse -Force -ErrorAction SilentlyContinue
 }
