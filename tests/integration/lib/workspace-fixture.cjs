@@ -28,10 +28,10 @@ function fixture(context) {
     };
     const workspaces = workspaceFolders[process.platform];
     const env = { ...process.env, HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: state, LOCALAPPDATA: state };
-    const run = (args, { fault, final, operation = "convert", variables } = {}) => {
+    const run = (args, { cwd, fault, final, operation = "convert", variables } = {}) => {
         const child = spawnSync(process.execPath, [...(fault ? ["--require", preload] : []), cli, operation, ...args], {
             env: { ...env, IFTP_TEST_WITNESS: witness, IFTP_TEST_FAULT: fault, IFTP_TEST_FINAL: final, ...variables },
-            encoding: "utf8", timeout: 60000
+            cwd, encoding: "utf8", timeout: 60000
         });
         assert.ifError(child.error);
         return child;

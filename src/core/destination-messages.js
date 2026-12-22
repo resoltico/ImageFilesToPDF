@@ -22,6 +22,7 @@ const DESTINATION_MESSAGES = Object.freeze({
     pathForbiddenCharacter: "The name {path} contains a character Windows forbids in filenames.",
     pathTrailingDotOrSpace: "The name {path} ends in a dot or space, which Windows does not allow here.",
     pathAlternateStream: "The name {path} addresses a Windows alternate data stream.",
+    pathAmbiguousColon: "This spelling could be a Windows path or a URI. Prefix a local path with ./ to clarify it. Alternate data streams are refused.",
     pathNetwork: "The path {path} points to a network location. Choose a local path.",
     pathDeviceNamespace: "The prefix {path} addresses a Windows device namespace. Use an ordinary local path.",
     pathDriveRelative: "The path uses the drive-relative prefix {path}. Add a separator after the drive letter.",

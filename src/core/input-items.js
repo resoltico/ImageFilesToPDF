@@ -1,9 +1,12 @@
 "use strict";
+const { PATH_PROBLEM } = require("./path-refusal.js");
 
 const FILE_SCHEME = /^file:/iu;
 const FILE_URL = /^file:\/\/(?<authority>[^/?#\\]*)(?<path>.*)/isu;
 const SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/u;
 const DRIVE = /^[A-Za-z]:/u;
+const OPAQUE_URI_SCHEMES = new Set(["data:", "mailto:"]);
+const STREAM_TYPE = /:\$DATA$/iu;
 const URL_DRIVE = /^\/[A-Za-z]:\//u;
 const BAD_FILE_URL = /[\\\r\n]|%2f/iu;
 const BAD_WINDOWS_FILE_URL = /%5c/iu;
@@ -13,6 +16,7 @@ const INVALID_LOCAL_PATH = Object.freeze({ kind: "syntax" });
 const INVALID_CHARACTERS = Object.freeze({ kind: "invalid-path-characters" });
 const REMOTE_URL = Object.freeze({ kind: "remote-url" });
 const FILE_URL_QUALIFIER = Object.freeze({ kind: "file-url-qualifier" });
+const AMBIGUOUS_COLON_PATH = Object.freeze({ kind: PATH_PROBLEM.ambiguousColon });
 
 function fileUrl(match, windows) {
     const { authority, path } = match.groups;
@@ -35,14 +39,15 @@ function classifyInput(value, windows = false, verifiedText = false) {
     if (UNTRANSPORTABLE.test(value)) { return INVALID_CHARACTERS; }
     if (!verifiedText && value.includes("\uFFFD")) { return { kind: "ambiguous-path" }; }
     const scheme = SCHEME.exec(value)?.[0];
-    // A dotted filename can also spell an opaque URI scheme. On Windows
-    // prefer the filename for a bare stream and keep explicit scheme URLs.
-    if (!scheme || (windows && (DRIVE.test(value) || (scheme.includes(".") && !value.startsWith("//", scheme.length))))) {
-        return { kind: "path", path: value };
+    if (!scheme || (windows && DRIVE.test(value))) { return { kind: "path", path: value }; }
+    if (FILE_SCHEME.test(value)) {
+        const match = FILE_URL.exec(value);
+        return match ? fileUrl(match, windows) : INVALID_LOCAL_PATH;
     }
-    if (!FILE_SCHEME.test(value)) { return REMOTE_URL; }
-    const match = FILE_URL.exec(value);
-    return match ? fileUrl(match, windows) : INVALID_LOCAL_PATH;
+    if (!windows || value.startsWith("//", scheme.length) || OPAQUE_URI_SCHEMES.has(scheme.toLowerCase())) { return REMOTE_URL; }
+    if (scheme.includes(".") || STREAM_TYPE.test(value.slice(scheme.length))) { return { kind: "path", path: value }; }
+    // Neither URI syntax nor Windows path syntax alone determines the intent.
+    return AMBIGUOUS_COLON_PATH;
 }
 
 module.exports = { classifyInput };

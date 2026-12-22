@@ -124,9 +124,12 @@ literal `?` and `#` in a filename as `%3F` and `%23`. Windows accepts ordinary r
 such as `C:\Photos\a.jpg`. Results use native Windows path separators.
 Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
-On Windows, dotted bare names such as `photo.png:stream` are treated as path
-spellings. Explicit URLs such as `https://example.com/photo.png` retain their
-URL meaning. Win32 can normalize away a preceding component before `..`.
+On Windows, dotted names such as `photo.png:stream` and spellings with an
+explicit `:$DATA` stream type receive an alternate-stream refusal. Bare spellings
+such as `photo:stream` could be either a path or a URI. Prefix local paths with
+`./` to clarify them. Explicit URLs such as `https://example.com/photo.png` and
+`file:` URLs, as well as `data:` and `mailto:` URI spellings, keep their URI
+meaning. Win32 can normalize away a preceding component before `..`.
 Use an ordinary path without redundant components when identifying a file.
 
 The human plan displays PDF grouping under Destination. The conversion report
@@ -199,8 +202,10 @@ tries Downloads for that PDF.
 Plans qualify `vipsheader` by checking its version and reading a private PNG
 in the system temporary directory before inspecting your images. If setup
 cannot use the temporary directory, create a writable local directory and
-set `TMPDIR` on macOS or Linux, or `TEMP` on Windows, to its path. This
-temporary-directory requirement also applies to conversion.
+set `TMPDIR` on macOS or Linux to its path. On Windows, set both `TEMP` and
+`TMP` to the same folder. With both variables set, Node uses `TEMP` for the
+tool check and Windows PowerShell uses `TMP` for helper compilation.
+This temporary-directory requirement also applies to conversion.
 Windows PowerShell 5.1 compiles the native helper in a private folder there.
 The path can contain spaces and Unicode characters. The .NET Framework compiler
 also needs room for its own filenames. If compilation fails with a long path,

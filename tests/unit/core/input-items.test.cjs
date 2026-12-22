@@ -51,12 +51,17 @@ test("a file URL must start the item, not appear later in it", () => {
 });
 
 test("Windows treats dotted stream spellings as paths and keeps explicit URLs", () => {
-    for (const value of ["a.png:stream", "output.pdf:stream", "a.png:stream*", "a.png::$DATA"]) {
+    for (const value of ["a.png:stream", "output.pdf:stream", "a.png:stream*", "a.png::$DATA", "photo:thumb.png:$DATA"]) {
         assert.deepEqual(classifyInput(value, true), { kind: "path", path: value });
         assert.deepEqual(classifyInput(value), { kind: "remote-url" });
     }
-    for (const value of ["https://example.invalid/a.png", "sample.scheme://example.invalid/a.png", "mailto:a@example.com"]) {
+    for (const value of ["https://example.invalid/a.png", "sample.scheme://example.invalid/a.png", "mailto:a@example.com",
+        "DATA:image/png;base64,eA==", "file://elsewhere/photo.png"]) {
         assert.deepEqual(classifyInput(value, true), { kind: "remote-url" });
+    }
+    for (const value of ["photo:thumb.png", "photo:stream*", "report:stream", "custom:payload"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "ambiguous-colon-path" });
+        assert.deepEqual(classifyInput(value), { kind: "remote-url" });
     }
 });
 
