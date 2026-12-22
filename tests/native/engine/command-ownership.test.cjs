@@ -27,11 +27,11 @@ function command(context, { windows, signal } = {}) {
     };
     child.kill = context.mock.fn(close);
     child.send = context.mock.fn();
-    context.mock.method(host, "commandHost", () => child);
-    if (windows) { context.mock.method(win32, "windowsNative", () => ({ ...windows, close: acknowledged })); }
+    const launch = context.mock.method(host, "commandHost", () => child);
+    if (windows) { context.mock.method(win32, "windowsNative", () => ({ checkSetup: () => undefined, ...windows, close: acknowledged })); }
     if (signal) { context.mock.method(process, "kill", signal); }
     delete require.cache[require.resolve("../../../src/engine/processes.js")];
-    return { child, close, commands: require("../../../src/engine/processes.js").commandSession() };
+    return { child, close, launch, commands: require("../../../src/engine/processes.js").commandSession() };
 }
 
 test("a POSIX group signal failure leaves settlement uncertain", { skip: WIN }, async (context) => {
@@ -89,6 +89,16 @@ test("the native command execution budget starts after Windows job registration"
         child.emit("close", null, "SIGKILL");
     }
     assert.equal((await result).cause, "timeout");
+});
+
+test("a Windows setup refusal prevents the child command host from starting", { skip: !WIN }, async (context) => {
+    const refused = new Error("Windows configuration refused.");
+    const windows = { checkSetup() { throw refused; } };
+    const { launch, commands } = command(context, { windows });
+    try {
+        assert.throws(() => commands.request(argv), (error) => error === refused);
+        assert.equal(launch.mock.callCount(), 0);
+    } finally { await commands.close(); }
 });
 
 test("a Windows process is never sent arguments when job protection fails", { skip: !WIN }, async (context) => {
