@@ -133,6 +133,7 @@ test("the destination boundary maps declared path refusals and propagates an ada
         [PATH_PROBLEM.missing, "destination-missing", "request", /does not exist/u],
         [PATH_PROBLEM.notDirectory, "destination-not-folder", "request", /not a folder/u],
         [PATH_PROBLEM.invalidCharacters, "invalid-path-characters", "request", /characters a file or folder/u],
+        [PATH_PROBLEM.ambiguousColon, "ambiguous-colon-path", "request", /Prefix a local path with \.\//u],
         [PATH_PROBLEM.unreadable, "destination-unreadable", "planning", /could not be read/u],
         [PATH_PROBLEM.notWritable, "destination-denied", "planning", /permission to save/u],
         [PATH_PROBLEM.link, "destination-path", "request", /could not be verified/u],
@@ -145,17 +146,6 @@ test("the destination boundary maps declared path refusals and propagates an ada
     }
     const fault = new TypeError("broken destination observation");
     await assert.rejects(() => resolvedDestination(target, () => { throw fault; }), (error) => error === fault);
-});
-
-test("path observation evidence has stable kinds and retains the native cause", () => {
-    assert.deepEqual(PATH_PROBLEM, {
-        syntax: "syntax", missing: "missing", unreadable: "unreadable", inUse: "in-use", link: "link", unexaminable: "unexaminable",
-        notDirectory: "not-a-folder", fileUrlQualifier: "file-url-qualifier", invalidCharacters: "invalid-path-characters",
-        notWritable: "not-writable", readOnly: "read-only", nameTooLong: "name-too-long"
-    });
-    const native = new Error("Permission denied.");
-    const problem = new PathRefusal("unreadable", native);
-    assert.deepEqual([problem.message, problem.problem, problem.cause], ["unreadable", "unreadable", native]);
 });
 
 test("the destination boundary distinguishes raw filename text from a valid machine path", async () => {

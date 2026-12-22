@@ -13,6 +13,7 @@ test("path refusal kinds remain stable across interfaces", () => {
     });
     const cause = new Error("Synthetic I/O failure.");
     const refusal = new PathRefusal(PATH_PROBLEM.readOnly, cause);
+    assert.equal(refusal.message, "read-only");
     assert.equal(refusal.problem, "read-only");
     assert.equal(refusal.cause, cause);
     const missing = new PathRefusal(PATH_PROBLEM.missing, cause, "/outer/missing");
