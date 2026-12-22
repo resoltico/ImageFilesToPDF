@@ -25,23 +25,34 @@ function absoluteSpelling(text) {
 
 function physicalDirectory(directory) {
     // macOS realpath can collapse a file followed by "..". stat checks the actual traversal.
-    if (!fs.statSync(directory).isDirectory()) { throw new PathRefusal(PATH_PROBLEM.notDirectory); }
+    if (!fs.statSync(directory).isDirectory()) { throw new PathRefusal(PATH_PROBLEM.notDirectory, undefined, directory); }
     return fs.realpathSync.native(directory);
 }
 
-function firstMissingDirectory(directory) {
+function firstDirectoryProblem(directory) {
     const { root } = path.parse(directory);
     const parts = [root, ...directory.slice(root.length).split("/").filter(Boolean)];
     let prefix = "";
     for (const component of parts) {
         prefix += !prefix || prefix.endsWith("/") ? component : `/${component}`;
-        try { fs.statSync(prefix); }
+        try {
+            if (!fs.statSync(prefix).isDirectory()) { return new PathRefusal(PATH_PROBLEM.notDirectory, undefined, prefix); }
+        }
         catch (error) {
-            if (nativePathProblem(error) === PATH_PROBLEM.missing) { return prefix; }
+            if (nativePathProblem(error) === PATH_PROBLEM.missing) { return new PathRefusal(PATH_PROBLEM.missing, error, prefix); }
             throw error;
         }
     }
-    return directory;
+    return null;
+}
+
+function directoryProblem(error, parent) {
+    const problem = nativePathProblem(error);
+    if (!problem) { return error; }
+    if (problem === PATH_PROBLEM.missing || problem === PATH_PROBLEM.notDirectory) {
+        return firstDirectoryProblem(parent) ?? new PathRefusal(problem, error, parent);
+    }
+    return new PathRefusal(problem, error);
 }
 
 function resolveNative(text, directory = false) {
@@ -65,12 +76,7 @@ function resolveNative(text, directory = false) {
         }
         const trailing = /\/(?:\.{1,2})?$/u.test(absolute);
         return trailing && !resolved.endsWith("/") ? `${resolved}/` : resolved;
-    } catch (error) {
-        const problem = nativePathProblem(error);
-        if (!problem) { throw error; }
-        const component = problem === PATH_PROBLEM.missing ? firstMissingDirectory(parent) : undefined;
-        throw new PathRefusal(problem, error, component);
-    }
+    } catch (error) { throw directoryProblem(error, parent); }
 }
 
 function resolvedPath(value, verifiedText, kind) {

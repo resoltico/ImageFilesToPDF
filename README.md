@@ -261,7 +261,9 @@ image-files-to-pdf convert --output "annex photos.pdf" --order given front.jpg .
 ```
 
 Prefix dash-prefixed names with `./`. On Windows, the CLI expands `*.png` in
-the last path component and leaves out hidden entries.
+the last path component and leaves out hidden entries. A failed pattern
+does not prevent the other operands from being considered with
+`--allow-partial`.
 
 This checkout's guides describe the artifacts in `dist/`. For a published
 package or download, use the guides supplied with that release and check the

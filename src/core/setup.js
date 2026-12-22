@@ -43,7 +43,8 @@ function setupToolProblem(code, name, override, { selectedPath, ...failure }) {
     const { cause } = failure;
     const params = { name, ...failure };
     const missingIcc = failure.capability === ICC_COLOR_MANAGEMENT;
-    const id = missingIcc ? "toolMissingIcc" : TOOL_CHECK_CAUSES[cause];
+    const wording = failure.launchProblem === "missing-dll" ? "toolMissingDll" : TOOL_CHECK_CAUSES[cause];
+    const id = missingIcc ? "toolMissingIcc" : wording;
     const detail = message(id, params);
     if (override && Object.hasOwn(override, "path")) {
         const chosen = { ...params, path: override.path };

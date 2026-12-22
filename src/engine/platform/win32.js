@@ -8,9 +8,23 @@ const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
 const { windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
+const { windowsPlatformProblem } = require("../../core/setup.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
 // Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
 const SHUTDOWN_LIMIT_MS = 5000;
+const HRESULT_WIN32 = 0x80070000;
+const WIN32_ERROR_RANGE = 0x10000;
+const ENTRY_FAILURES = Object.freeze({
+    2: PATH_PROBLEM.missing, 3: PATH_PROBLEM.missing, 5: PATH_PROBLEM.unreadable,
+    32: PATH_PROBLEM.inUse, 33: PATH_PROBLEM.inUse, 267: PATH_PROBLEM.notDirectory
+});
+
+function entryFailure(code) {
+    // Managed filesystem exceptions carry HRESULT_FROM_WIN32; P/Invoke errors carry Win32 codes.
+    const unsigned = code >>> 0; // eslint-disable-line no-bitwise -- Read the 32-bit HRESULT without its signed interpretation.
+    const win32 = unsigned - HRESULT_WIN32;
+    return ENTRY_FAILURES[win32 >= 0 && win32 < WIN32_ERROR_RANGE ? win32 : code];
+}
 
 function windowsNative(commands) {
     const root = env.SystemRoot;
@@ -34,8 +48,18 @@ function windowsNative(commands) {
     async function value(type, fields, options) {
         const reply = await ask(type, fields, options);
         if (reply.ok) { return reply.value; }
-        if (reply.refusal === WINDOWS_DIRECTORY_LIMIT) { return { kind: "too-large" }; }
         throw new OperationError(message("windowsPlatformFactUnavailable", { type }), { diagnostic: reply });
+    }
+
+    async function entries(directory) {
+        const reply = await ask("entries", { directory: windowsToolPath(directory) })
+            .catch((error) => { throw error instanceof UserCanceled ? error : windowsPlatformProblem({ message: error.message }); });
+        if (reply.ok && Array.isArray(reply.value) &&
+            reply.value.every((entry) => typeof entry?.name === "string" && typeof entry.hidden === "boolean")) { return reply.value; }
+        if (reply.refusal === WINDOWS_DIRECTORY_LIMIT) { return { kind: "too-large" }; }
+        const kind = entryFailure(reply.code);
+        if (kind) { return { kind }; }
+        throw windowsPlatformProblem(reply);
     }
 
     return {
@@ -45,7 +69,7 @@ function windowsNative(commands) {
             if (!volumes.has(key)) { volumes.set(key, value("volume", { root: key })); }
             return ["Fixed", "Removable"].includes(await volumes.get(key));
         },
-        entries: (directory) => value("entries", { directory: windowsToolPath(directory) }),
+        entries,
         hidden: (file) => value("hidden", { path: path.win32.toNamespacedPath(file) }),
         async addFileProblem(directory) {
             const reply = await ask("addFile", { path: windowsToolPath(directory) });

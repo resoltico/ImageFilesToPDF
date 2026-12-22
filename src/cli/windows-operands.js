@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("node:path");
+const { Buffer } = require("node:buffer");
 const { classifyInput } = require("../core/input-items.js");
 const { compareText } = require("../core/ordering.js");
 const { selectionRefusal } = require("../core/selection-policy.js");
@@ -33,27 +34,46 @@ function refusal(value, code, component) {
     return { refusal: selectionRefusal(value, code, value, component) };
 }
 
+function patternMatch(folder, name) {
+    if (name.isWellFormed()) { return resolvedSource(path.win32.join(folder, name), true); }
+    // libuv exposes an isolated UTF-16 surrogate in a directory name as
+    // its three-byte WTF-8 sequence. Avoid encoding it as a different name.
+    const bytes = name.split(/(?<surrogate>[\uD800-\uDFFF])/u).map((part) => {
+        if (part.isWellFormed()) { return Buffer.from(part); }
+        const surrogateStart = 0xD800;
+        const lastByte = 0x80, leadingByte = 0xED, middleByte = 0xA0;
+        const offset = part.charCodeAt(0) - surrogateStart;
+        const payloadRange = 64;
+        return Buffer.from([leadingByte, middleByte + Math.floor(offset / payloadRange), lastByte + offset % payloadRange]);
+    });
+    return { refusal: selectionRefusal(folder, "unrepresentable-name", `0x${Buffer.concat(bytes).toString("hex")}`) };
+}
+
+function matchedOperands(value, folder, pattern, listing) {
+    if (listing.kind === "network") { return [refusal(value, "network-path", folder)]; }
+    if (listing.kind === "too-large") { return [refusal(value, "folder-too-large")]; }
+    if (listing.kind) { return [refusal(value, listing.kind === PATH_PROBLEM.missing ? "not-a-path" : listing.kind, folder)]; }
+    const match = matcher(pattern);
+    const names = listing.filter(({ hidden, name }) => !hidden && !name.startsWith(".") && match(name))
+        .map(({ name }) => name).sort(compareText);
+    return names.length > 0 ? names.map((name) => patternMatch(folder, name)) : [refusal(value, "wildcard-no-match")];
+}
+
 async function expand(value, entries) {
     if (!WILDCARD.test(value) || classifyInput(value, true).kind !== "path") { return [value]; }
-    const { problem } = ordinaryWindowsPath(value) ?? {};
+    const { problem, component } = ordinaryWindowsPath(value, true) ?? {};
     if (["device-namespace", "network-path", "drive-relative", "root-relative"].includes(problem)) { return [value]; }
     const { dir, base } = path.win32.parse(value);
-    if (WILDCARD.test(dir)) { return [refusal(value, "wildcard-folder")]; }
+    if (WILDCARD.test(dir) || /[/\\]$/u.test(value)) { return [refusal(value, "wildcard-folder")]; }
     if (!WILDCARD.test(base)) { return [value]; }
-    let folder = "";
-    try { folder = resolvedPath(dir || ".", false, "directory"); }
-    catch (error) {
+    if (problem) { return [refusal(value, problem, component)]; }
+    try {
+        const folder = resolvedPath(dir || ".", false, "directory");
+        return matchedOperands(value, folder, base, await entries(folder));
+    } catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }
         return [refusal(value, error.problem === PATH_PROBLEM.missing ? "not-a-path" : error.problem, error.component)];
     }
-    const listing = await entries(folder);
-    if (listing.kind === "network") { return [refusal(value, "network-path", folder)]; }
-    if (listing.kind === "too-large") { return [refusal(value, "folder-too-large")]; }
-    const match = matcher(base);
-    const names = listing.filter(({ hidden, name }) => !hidden && !name.startsWith(".") && match(name))
-        .map(({ name }) => name).sort(compareText);
-    return names.length > 0 ? names.map((name) => resolvedSource(path.win32.join(folder, name), true))
-        : [refusal(value, "wildcard-no-match")];
 }
 
 async function windowsOperands(values, windows) {
@@ -62,8 +82,8 @@ async function windowsOperands(values, windows) {
         if (!listings.has(folder)) {
             const read = windows.local(folder).then((local) => local ? windows.entries(folder) : { kind: "network" });
             listings.set(folder, read.catch((error) => {
-                if (error.diagnostic || isUserCanceled(error)) { throw error; }
-                throw windowsPlatformProblem({ message: error.message });
+                if (error.issues?.length || isUserCanceled(error)) { throw error; }
+                throw windowsPlatformProblem(error.diagnostic ?? { message: error.message });
             }));
         }
         return listings.get(folder);

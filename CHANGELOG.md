@@ -15,12 +15,14 @@
 ### Fixed
 
 - A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
-- Windows reports why a path is refused, identifies missing destination folders, and measures filenames in UTF-16 units.
-- Folder scans report Windows names ending in a dot or space individually so partial conversion can use the other images.
+- Windows names the missing folder or the file blocking path traversal, and measures filenames in UTF-16 units.
+- Windows folder scans refuse reserved names, trailing dots or spaces, and invalid Unicode one entry at a time.
+- Windows wildcard operands get individual refusals for unreadable folders or invalid filename patterns.
 - Windows accepts quoted PATH directories and reports a platform helper failure separately from the results of tool checks.
-- Setup identifies executables that could not start and links to the installation guide.
+- Setup identifies executables that could not start, explains the Windows missing-DLL loader error, and links to the installation guide.
+- The Windows helper compiles under writable temporary paths containing Unicode characters.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
-- Windows plans and conversions check the destination's permission to add a file before preparing the PDFs.
+- Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.
 - `machine --help` prints usage, and plans with no documents print the refusals without page settings.
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.

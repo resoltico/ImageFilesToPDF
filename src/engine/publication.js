@@ -198,7 +198,7 @@ function destinationOperations(files, mac, windows) {
             rebindPublicCopy, link, actualPath, exclusiveCreate, ...(windows || mac ? { rename: exclusiveRename } : {}) },
         operations: stagingOperations(files, mac),
         destinationNames: {
-            checkAutomatic: Boolean(windows),
+            recoverAutomatic: Boolean(windows),
             directoryIdentity: files.directoryIdentity,
             async inspectParent(directory) {
                 try { return await inspectParent(files, directory, windows); }

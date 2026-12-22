@@ -59,9 +59,12 @@ function stopNative(child, windows, cause, hardStop) {
     } else { hardStop(); }
 }
 
-function commandDidNotStart(child, windows, outcome) {
-    return (!child.pid && outcome.status < 0) || outcome.started === false ||
-        (windows && outcome.status === STATUS_DLL_NOT_FOUND);
+function commandStartup(child, windows, outcome) {
+    const missingDll = windows && outcome.status === STATUS_DLL_NOT_FOUND;
+    const notStarted = missingDll || outcome.started === false || (!child.pid && outcome.status < 0);
+    return { ...(notStarted ? { started: false } : {}),
+        ...(missingDll ? { launchProblem: "missing-dll" } : {}),
+        ...(outcome.launchDiagnostic ? { launchDiagnostic: outcome.launchDiagnostic } : {}) };
 }
 
 function settleChild(child, { stop, timeoutMs, windows }, resolve) {
@@ -86,8 +89,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         stop.removeEventListener("abort", abortListener);
         const outcome = reported ?? { status, signal };
         resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
-            settlement: uncertain ? "uncertain" : "settled", ...output(),
-            ...(commandDidNotStart(child, windows, outcome) ? { started: false } : {}),
+            settlement: uncertain ? "uncertain" : "settled", ...output(), ...commandStartup(child, windows, outcome),
             ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {

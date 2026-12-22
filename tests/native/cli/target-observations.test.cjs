@@ -15,18 +15,23 @@ const TIMEOUT = 30000;
 
 function area(context) {
     const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-human-")));
-    context.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+    const cleanup = [];
+    context.after(() => {
+        try { cleanup.forEach((action) => action()); }
+        finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+    });
     const root = path.join(scratch, "case");
     const home = path.join(scratch, "home");
     fs.mkdirSync(root);
     fs.mkdirSync(home);
     const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home,
         XDG_STATE_HOME: home, XDG_CONFIG_HOME: home };
-    return { root, home, env };
+    return { root, home, env, cleanup };
 }
 
 function cli(env, ...args) {
-    const run = spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8", timeout: TIMEOUT });
+    const preload = env.IFTP_TEST_FAULT ? ["--require", path.resolve(__dirname, "../faults/preload.cjs")] : [];
+    const run = spawnSync(process.execPath, [...preload, CLI, ...args], { env, encoding: "utf8", timeout: TIMEOUT });
     assert.ifError(run.error);
     assert.equal(run.signal, null);
     return run;
@@ -38,6 +43,134 @@ function image(directory, name) {
     return file;
 }
 
+function machinePlan(root, env, inputs, destination) {
+    const request = path.join(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        inputs, destination, allowPartial: true }));
+    const run = cli(env, "machine", "plan", "--request", request);
+    return { ...run, receipt: JSON.parse(run.stdout) };
+}
+
+function denyDirectoryRight(directory, right, cleanup) {
+    const user = execFileSync(path.join(process.env.SystemRoot, "System32/whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
+    const [sid] = /S-1-[\d-]+/u.exec(user);
+    execFileSync("icacls.exe", [directory, "/deny", `*${sid}:(${right})`]);
+    cleanup.push(() => execFileSync("icacls.exe", [directory, "/remove:d", `*${sid}`]));
+}
+
+test("Windows wildcard enumeration denial refuses one operand", { skip: process.platform !== "win32" }, (context) => {
+    const { root, env, cleanup } = area(context);
+    const source = image(root, "page.png");
+    const blocked = fs.mkdtempSync(path.join(root, "blocked-"));
+    denyDirectoryRight(blocked, "RD", cleanup);
+    const run = cli(env, "plan", "--output", path.join(root, "out.pdf"), "--allow-partial", path.join(blocked, "*.png"), source);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /permission denied/iu);
+    assert.ok(run.stdout.includes(source), run.stdout);
+});
+
+test("Windows validates wildcard literals before listing", { skip: process.platform !== "win32" }, (context) => {
+    const { root, env } = area(context);
+    for (const [pattern, reason] of [["bad:*", /alternate data stream/iu], [`${"x".repeat(255)}*.png`, /filesystem name limit/iu]]) {
+        const run = cli(env, "plan", "--output", path.join(root, "out.pdf"), path.join(root, pattern));
+        assert.equal(run.status, 1, run.stdout + run.stderr);
+        assert.match(run.stderr, reason);
+    }
+    const folderPattern = cli(env, "plan", "--output", path.join(root, "out.pdf"), `${path.join(root, "p*")}\\`);
+    assert.equal(folderPattern.status, 1, folderPattern.stdout + folderPattern.stderr);
+    assert.match(folderPattern.stderr, /Wildcards are only allowed in the last path component/u);
+});
+
+test("Windows reports the non-directory blocking source and destination traversal", { skip: process.platform !== "win32" }, (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "page.png");
+    const good = { kind: "file", path: path.join(root, "out.pdf") };
+    const input = path.join(source, "child", "photo.png");
+    const run = machinePlan(root, env, [input, source], good);
+    assert.equal(run.status, 1);
+    assert.equal(run.receipt.rejected[0].code, "not-a-folder", JSON.stringify(run.receipt.rejected));
+    assert.ok(run.receipt.rejected[0].reason.includes(`${source}.`));
+    for (const tail of [["out.pdf"], ["child", "out.pdf"]]) {
+        const bad = path.join(source, ...tail);
+        const plan = machinePlan(root, env, [source], { kind: "file", path: bad });
+        assert.equal(plan.status, 2);
+        assert.equal(plan.receipt.issues[0].code, "destination-not-folder");
+        assert.ok(plan.receipt.issues[0].message.includes(`${source}.`), plan.stdout);
+        const human = cli(env, "plan", "--output", bad, source);
+        assert.ok(human.stderr.includes(`${source}.`), human.stderr);
+    }
+});
+
+test("Windows refuses unpaired UTF-16 names and keeps the actual replacement character", { skip: process.platform !== "win32" }, (context) => {
+    const { root, env } = area(context);
+    const album = fs.mkdtempSync(path.join(root, "album-"));
+    const source = image(album, "good.png");
+    const replacement = image(album, "\uFFFD.png");
+    const script = "$file = [string][char]0xd800 + '.png'; " +
+        "$path = '\\\\?\\' + [IO.Path]::Combine($env:IFTP_TEST_ALBUM, $file); " +
+        "if ($env:IFTP_TEST_DELETE) { [IO.File]::Delete($path) } else { [IO.File]::Copy($env:IFTP_TEST_SOURCE, $path) }";
+    const powershell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
+    const args = ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+    const fixture = { ...env, IFTP_TEST_ALBUM: album, IFTP_TEST_SOURCE: source };
+    execFileSync(powershell, args, { env: fixture });
+    try {
+        const run = machinePlan(root, env, [album], { kind: "file", path: path.join(root, "out.pdf") });
+        assert.equal(run.status, 1, run.stdout + run.stderr);
+        assert.deepEqual(run.receipt.rejected.map(({ code, name }) => [code, name]), [["unrepresentable-name", "0xeda0802e706e67"]]);
+        assert.deepEqual(run.receipt.plan.documents[0].sources, [source, replacement]);
+        const wildcard = cli(env, "plan", "--allow-partial", "--output", path.join(root, "out.pdf"), path.join(album, "*.png"));
+        assert.equal(wildcard.status, 1, wildcard.stdout + wildcard.stderr);
+        assert.match(wildcard.stderr, /0xeda0802e706e67/u);
+        assert.ok(wildcard.stdout.includes(replacement), wildcard.stdout);
+    } finally { execFileSync(powershell, args, { env: { ...fixture, IFTP_TEST_DELETE: "1" } }); }
+});
+
+test("Windows automatic targets in distinct folders stay in the plan after an add-file denial", { skip: process.platform !== "win32" }, (context) => {
+    const { root, env, cleanup } = area(context);
+    const writable = image(root, "writable.png");
+    const blocked = fs.mkdtempSync(path.join(root, "blocked-"));
+    const denied = image(blocked, "denied.png");
+    denyDirectoryRight(blocked, "WD", cleanup);
+    const run = machinePlan(root, env, [denied, writable], { kind: "beside-sources", mode: "separate" });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.deepEqual(run.receipt.plan.documents.map(({ sources }) => sources[0]).sort(), [denied, writable].sort());
+});
+
+test("Windows recovers the denied automatic target and saves its writable sibling", { skip: process.platform !== "win32" }, (context) => {
+    const { root, home, env, cleanup } = area(context);
+    const downloads = path.join(home, "Downloads");
+    fs.mkdirSync(downloads);
+    const blocked = fs.mkdtempSync(path.join(root, "blocked-"));
+    const denied = image(blocked, "denied.png");
+    const writable = image(root, "writable.png");
+    denyDirectoryRight(blocked, "WD", cleanup);
+    const request = path.join(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        inputs: [denied, writable], destination: { kind: "beside-sources", mode: "separate" } }));
+    const run = cli({ ...env, IFTP_TEST_FAULT: "windows-fixture-downloads" }, "machine", "convert", "--request", request);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    const { documents } = JSON.parse(run.stdout);
+    assert.equal(documents.length, 2, run.stdout);
+    const results = new Map(documents.map((record) => [record.sources[0], record]));
+    const recovery = path.join(downloads, "denied.pdf");
+    const saved = path.join(root, "writable.pdf");
+    assert.deepEqual([results.get(denied).state, results.get(denied).recovery], ["recovered", recovery]);
+    assert.deepEqual([results.get(writable).state, results.get(writable).output], ["saved", saved]);
+    assert.deepEqual(fs.readdirSync(blocked), ["denied.png"]);
+    for (const pdf of [recovery, saved]) { execFileSync("qpdf", ["--check", pdf], { stdio: "pipe" }); }
+});
+
+test("Windows compiles the helper with ASCII and non-ASCII TEMP paths", { skip: process.platform !== "win32" }, (context) => {
+    const { root, env } = area(context);
+    const source = image(root, "page.png");
+    for (const name of ["ascii", "tēmp", "資料"]) {
+        const temp = fs.mkdtempSync(path.join(root, name));
+        const run = cli({ ...env, TEMP: temp, TMP: temp }, "plan", "--output", path.join(root, "out.pdf"), source);
+        assert.equal(run.status, 0, `${name}\n${run.stdout}${run.stderr}`);
+        assert.deepEqual(fs.readdirSync(temp), []);
+    }
+});
+
 test("Windows folder selection refuses each odd name and still plans the good image", {
     skip: process.platform !== "win32" && "Requires NTFS path spelling."
 }, (context) => {
@@ -45,7 +178,8 @@ test("Windows folder selection refuses each odd name and still plans the good im
     const album = path.join(root, "album");
     fs.mkdirSync(album);
     const source = image(album, "good.png");
-    const names = [["CON.png", "reserved-device-name"], ["x.png.", "trailing-dot-or-space"], ["x.png ", "trailing-dot-or-space"]];
+    const names = [["CON.png", "reserved-device-name"], ["LPT1 .png", "reserved-device-name"],
+        ["CON .png", "reserved-device-name"], ["x.png.", "trailing-dot-or-space"], ["x.png ", "trailing-dot-or-space"]];
     const request = path.join(root, "request.json");
     const destination = path.join(root, "output.pdf");
     const specification = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [album],

@@ -5,7 +5,7 @@ const { NATIVE_FRAME_BYTES, WINDOWS_DIRECTORY_LIMIT } = require("./helper-codec.
 
 const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+$nativeSource = @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -179,6 +179,49 @@ public static class ImageFilesToPDFNative {
     }
 }
 '@
+function New-PrivateDirectorySecurity {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $descriptor = [Security.AccessControl.DirectorySecurity]::new()
+    $descriptor.SetOwner($sid)
+    $descriptor.SetAccessRuleProtection($true, $false)
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $descriptor.AddAccessRule($rule)
+    return $descriptor
+}
+
+function Assert-PrivateDirectory($p, $sid) {
+    if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { throw 'A directory cannot be a reparse point.' }
+    $directory = [IO.DirectoryInfo]::new($p)
+    $acl = $directory.GetAccessControl()
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or -not $acl.AreAccessRulesProtected -or
+        $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid -or $rules[0].AccessControlType -ne 'Allow' -or
+        $rules[0].FileSystemRights -ne 'FullControl' -or [int]$rules[0].InheritanceFlags -ne 3 -or $rules[0].PropagationFlags -ne 'None') {
+        throw 'The directory is not private.'
+    }
+}
+
+# Windows PowerShell 5.1 Add-Type can misread compiler paths from its CodeDOM
+# response file. See https://github.com/trycua/cua/issues/2106 for a related failure.
+# Use Add-Type again only if the native Unicode TEMP regression passes with it.
+$compiler = [IO.Path]::Combine([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory(), 'csc.exe')
+$compileDirectory = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'iftp-helper-' + [Guid]::NewGuid().ToString('N'))
+$compileSecurity = New-PrivateDirectorySecurity
+[void][IO.Directory]::CreateDirectory($compileDirectory, $compileSecurity)
+Assert-PrivateDirectory $compileDirectory ($compileSecurity.GetOwner([Security.Principal.SecurityIdentifier]))
+$sourceFile = [IO.Path]::Combine($compileDirectory, 'native.cs')
+$assemblyFile = [IO.Path]::Combine($compileDirectory, 'native.dll')
+try {
+    [IO.File]::WriteAllText($sourceFile, $nativeSource)
+    $compilerOutput = & $compiler /nologo /target:library "/out:$assemblyFile" $sourceFile
+    if ($LASTEXITCODE -ne 0) { throw ('The Windows helper compiler failed. ' + ($compilerOutput -join [Environment]::NewLine)) }
+    [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assemblyFile))
+} finally {
+    [IO.File]::Delete($sourceFile)
+    [IO.File]::Delete($assemblyFile)
+    [IO.Directory]::Delete($compileDirectory)
+}
+
 if (-not [ImageFilesToPDFNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) {
     throw 'Could not configure helper console handling.'
 }
@@ -205,22 +248,10 @@ function Read-Downloads {
 }
 
 function Ensure-PrivateDirectory($p) {
-    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $descriptor = [Security.AccessControl.DirectorySecurity]::new()
-    $descriptor.SetOwner($sid)
-    $descriptor.SetAccessRuleProtection($true, $false)
-    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-    $descriptor.AddAccessRule($rule)
+    $descriptor = New-PrivateDirectorySecurity
+    $sid = $descriptor.GetOwner([Security.Principal.SecurityIdentifier])
     [ImageFilesToPDFNative]::EnsureDirectory($p, $descriptor.GetSecurityDescriptorBinaryForm())
-    if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { throw 'A directory cannot be a reparse point.' }
-    $directory = [IO.DirectoryInfo]::new($p)
-    $acl = $directory.GetAccessControl()
-    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or -not $acl.AreAccessRulesProtected -or
-        $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid -or $rules[0].AccessControlType -ne 'Allow' -or
-        $rules[0].FileSystemRights -ne 'FullControl' -or [int]$rules[0].InheritanceFlags -ne 3 -or $rules[0].PropagationFlags -ne 'None') {
-        throw 'The workspace directory is not private.'
-    }
+    Assert-PrivateDirectory $p $sid
     return $true
 }
 
@@ -245,6 +276,12 @@ $entryBatchSize = 128
 
 function Add-EntryBatch($batch, $builder, [ref]$remaining) {
     $array = ConvertTo-Json -InputObject ($batch.ToArray()) -Depth 3 -Compress
+    # NTFS can store isolated UTF-16 surrogates. Escape these code units on the
+    # JSON wire so they remain distinct from real replacement characters.
+    $array = [regex]::Replace($array, '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]', {
+        param($unit)
+        '\u{0:x4}' -f [int][char]$unit.Value
+    })
     $entries = $array.Substring(1, $array.Length - 2)
     if ($builder.Length -gt $entriesPrefix.Length) { $entries = ',' + $entries }
     $bytes = $encoding.GetByteCount($entries)

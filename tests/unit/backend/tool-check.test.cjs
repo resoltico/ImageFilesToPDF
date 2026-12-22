@@ -100,6 +100,17 @@ test("an unavailable Windows helper produces one setup issue while retaining nat
     assert.match(outcome.issues[0].message, /Windows PowerShell.*TEMP/u);
 });
 
+test("the loader explains a missing DLL and retains its numeric status", async () => {
+    const { result } = fixture({ platform: "win32", run: (args) => args[0].endsWith("vips")
+        ? { status: 0xC0000135, started: false, launchProblem: "missing-dll" } : standardProbe(args) });
+    await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
+        assert.match(issues[0].message, /required Windows DLL could not be found/u);
+        assert.match(issues[0].diagnostic.message, /required Windows DLL could not be found/u);
+        assert.equal(issues[0].diagnostic.status, 0xC0000135);
+        return true;
+    });
+});
+
 test("zero status without the required capability gives a setup problem for each backend", async () => {
     const { result } = fixture({
         run: (args) => args[0].endsWith("pdfcpu") ? { status: 0, error: "Backend failed to settle." } : { status: 0, stdout: "unexpected" },

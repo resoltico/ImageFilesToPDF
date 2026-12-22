@@ -31,7 +31,8 @@ process.on("message", (request) => {
         return;
     }
     const [file, ...args] = request;
-    const cannotStart = (error) => report({ outcome: { status: null, signal: null, error: error.message, started: false } });
+    const cannotStart = (error) => report({ outcome: { status: null, signal: null, error: error.message, started: false,
+        launchDiagnostic: { code: error.code, errno: error.errno } } });
     try { command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }); }
     catch (error) { cannotStart(error); reportDrained(); return; }
     command.stdout.pipe(process.stdout, { end: false });

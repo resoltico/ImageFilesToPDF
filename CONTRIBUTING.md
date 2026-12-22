@@ -93,6 +93,9 @@ exclusive rename. The Windows helper supplies hidden attributes, drive type,
 known Downloads, workspace ACLs, process start times and exclusive move.
 Helper lifetimes follow the process and its input stream. Linux needs
 no platform helper.
+Windows PowerShell invokes the .NET Framework C# compiler with direct Unicode
+path arguments and removes its private compilation files after loading the
+assembly.
 
 Native helper requests and replies are limited to 8 MiB per frame. macOS
 package attributes are joined from bounded batches. Windows refuses a directory

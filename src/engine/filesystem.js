@@ -241,7 +241,7 @@ function listedEntry({ file, entry, attributes }) {
 
 async function readChildren(directory, { mac, windows }) {
     const native = await windows?.entries(directory);
-    if (native?.kind === "too-large") { return native; }
+    if (native?.kind) { return native; }
     const observed = storedNames(directory);
     const children = new Map(observed.filter(({ name, problem }) => name !== undefined && !problem).map(({ name }) => {
         const file = standardize(`${directory}/${name}`);
@@ -337,10 +337,10 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
             const children = await readChildren(directory, { mac, windows });
             if (!matchesDirectory(checked(directory), expected)) { return { kind: "changed", path: directory }; }
             if (!children) { return { kind: "unreadable", path: directory }; }
-            if (children.kind === "too-large") { return { ...children, path: directory }; }
+            if (children.kind) { return { ...children, path: directory }; }
             return directoryListing(children, [...ancestors, selected], validate);
         } catch (error) {
-            if (isUserCanceled(error) || (!(error instanceof OperationError) && !nativePathProblem(error))) { throw error; }
+            if (isUserCanceled(error) || error.issues?.length || (!(error instanceof OperationError) && !nativePathProblem(error))) { throw error; }
             return { kind: "unreadable", path: directory };
         }
     }

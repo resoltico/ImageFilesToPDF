@@ -158,8 +158,10 @@ different spellings. Equivalent folder operands keep the spelling of the first o
 On Windows, human CLI operands expand `*` and `?` in the last path
 component, ignoring case and excluding hidden entries. Square brackets and
 braces are literal. Under `--order given`, matching names sort in ordinal
-order in the pattern's position. A pattern with no matches is an input
-refusal. Machine requests take literal paths.
+order in the pattern's position. A pattern with invalid literal characters,
+an unreadable folder, or no visible matches is refused as one input. With
+`--allow-partial`, the other operands are still considered. Machine requests
+take literal paths.
 
 Directory scans and UTF-8 machine requests accept a genuine U+FFFD in a name.
 Use a percent-encoded file URL for such a name on the command line. A literal
@@ -185,18 +187,18 @@ effective settings, source order, grouping, and destination intent. Full image
 decoding and the exclusive claim to save a PDF take place during conversion.
 An explicit destination folder must exist and allow read, search, and write
 access. Plans and conversions check those permissions without writing a file
-in the destination. On Windows, the check requests permission to add a file
-to the folder. Recovery to Downloads still applies when permission is lost
-after planning.
+in the destination. On Windows, they request permission to add a file to an
+explicit destination folder. Automatic beside-source paths stay in the plan
+and are tried individually during conversion. If a save fails, the engine
+tries Downloads for that PDF.
 
 Plans qualify `vipsheader` by checking its version and reading a private PNG
 in the system temporary directory before inspecting your images. If setup
 cannot use the temporary directory, create a writable local directory and
 set `TMPDIR` on macOS or Linux, or `TEMP` on Windows, to its path. This
 temporary-directory requirement also applies to conversion.
-Windows PowerShell 5.1 must also be able to compile the native helper there.
-On systems where it fails for characters outside the active Windows code
-page, use a writable Windows temporary path with ASCII characters.
+Windows PowerShell 5.1 compiles the native helper in a private folder there.
+The path can contain spaces and Unicode characters.
 Plans leave destination names and conversion workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source

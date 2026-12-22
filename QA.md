@@ -396,6 +396,9 @@ osascript helper on macOS. The Windows process-budget check counts process
 starts during a 20-image separate run. Native lifecycle checks cover Ctrl+C,
 helper exit and workspace retention
 after a forced termination.
+Windows native CLI checks cover helper compilation under ASCII and Unicode
+temporary paths, a real missing-DLL loader status, wildcard and destination
+ACL denials, and isolated recovery for a blocked beside-source save.
 The command tests hold Windows job registration beyond the tool's execution
 budget, verify that arguments wait for registration, and exercise both the
 execution deadline and the helper's separate registration deadline.

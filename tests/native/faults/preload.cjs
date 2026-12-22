@@ -32,32 +32,41 @@ function unsupportedLinks() {
     };
 }
 
-function unsupportedRename() {
-    unsupportedLinks();
+function windowsWithFixtureDownloads(change = (script) => script) {
     const { spawn } = childProcess;
     childProcess.spawn = (executable, args, options) => {
+        if (basename(executable).toLowerCase() !== "powershell.exe") { return spawn(executable, args, options); }
         const changes = [...args];
-        if (process.platform === "darwin") {
+        const index = changes.indexOf("-EncodedCommand") + 1;
+        const launch = Buffer.from(changes[index], "base64").toString("utf16le");
+        const embedded = /FromBase64String\('(?<script>[\w+/=]+)'\)/u.exec(launch).groups.script;
+        const script = gunzipSync(Buffer.from(embedded, "base64")).toString("utf8");
+        const lookup = "{ return Read-Downloads }";
+        if (!script.includes(lookup)) { throw new Error("Cannot isolate Windows Downloads for this test."); }
+        const changed = change(script.replace(lookup, "{ return [IO.Path]::Combine($env:HOME, 'Downloads') }"));
+        changes[index] = Buffer.from(launch.replace(embedded, gzipSync(changed).toString("base64")), "utf16le").toString("base64");
+        return spawn(executable, changes, options);
+    };
+}
+
+function unsupportedRename() {
+    unsupportedLinks();
+    if (process.platform === "win32") {
+        windowsWithFixtureDownloads((script) => script.replace("[ImageFilesToPDFNative]::MoveExclusive($request.from, $request.to); return $true",
+            "throw [ComponentModel.Win32Exception]::new(50)"));
+    }
+    if (process.platform === "darwin") {
+        const { spawn } = childProcess;
+        childProcess.spawn = (executable, args, options) => {
+            const changes = [...args];
             const index = changes.findIndex((value) => value.includes("$.renamex_np(request.from"));
             if (index >= 0) {
                 changes[index] = changes[index].replace("Number($.renamex_np(request.from, request.to, 4))", "-1")
                     .replace("Number($.__error()[0])", "45");
             }
-        }
-        if (process.platform === "win32" && changes.includes("-EncodedCommand")) {
-            const index = changes.indexOf("-EncodedCommand") + 1;
-            const launch = Buffer.from(changes[index], "base64").toString("utf16le");
-            const embedded = /FromBase64String\('(?<script>[\w+/=]+)'\)/u.exec(launch)?.groups.script;
-            if (embedded) {
-                const script = gunzipSync(Buffer.from(embedded, "base64")).toString("utf8");
-                const changed = script.replace("[ImageFilesToPDFNative]::MoveExclusive($request.from, $request.to); return $true",
-                    "throw [ComponentModel.Win32Exception]::new(50)")
-                    .replace("{ return Read-Downloads }", "{ return [IO.Path]::Combine($env:HOME, 'Downloads') }");
-                changes[index] = Buffer.from(launch.replace(embedded, gzipSync(changed).toString("base64")), "utf16le").toString("base64");
-            }
-        }
-        return spawn(executable, changes, options);
-    };
+            return spawn(executable, changes, options);
+        };
+    }
 }
 
 function stopBeforeWriter() {
@@ -279,6 +288,7 @@ function refuseDestination() {
 }
 
 const FAULTS = {
+    "windows-fixture-downloads": windowsWithFixtureDownloads,
     "version-only-header": versionOnlyHeader,
     "stop-during-exclusive-create": () => interruptExclusiveCreate(true),
     "crash-during-exclusive-create": () => interruptExclusiveCreate(false),

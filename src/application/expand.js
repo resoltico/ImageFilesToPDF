@@ -19,7 +19,7 @@ function classify(path, entry, recursive) {
     }
 }
 
-const FOLDER_REFUSALS = Object.freeze({ changed: "folder-changed", "too-large": "folder-too-large" });
+const FOLDER_REFUSALS = Object.freeze({ changed: "folder-changed", "too-large": "folder-too-large", "in-use": "in-use" });
 
 function recordFolder(folder, kind, record) {
     if (kind === "hidden") { record(folder, { skip: "hidden" }); }

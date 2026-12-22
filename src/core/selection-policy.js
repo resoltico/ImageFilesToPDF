@@ -74,7 +74,8 @@ function selectionRefusal(path, code, suppliedName, component) {
     const name = suppliedName ?? basename(path);
     const messageId = SELECTION_REASONS[code];
     const messageParams = { formats: supportedFormatList(), name,
-        ...(Object.hasOwn(PATH_COMPONENT_MESSAGES, code) || code === "wildcard-no-match" ? { path: component ?? path } : {}) };
+        ...(Object.hasOwn(PATH_COMPONENT_MESSAGES, code) || code === "wildcard-no-match" || code === "not-a-folder"
+            ? { path: component ?? path } : {}) };
     return { path, name, reason: message(messageId, messageParams), code, stage: "selection", messageId, messageParams };
 }
 function selectionContext(selection) {

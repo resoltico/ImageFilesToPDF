@@ -69,7 +69,7 @@ async function planDocuments(settings, selection, { destination, timestamp, advi
         sources, target: { kind, path }, exactParent, exactFile: destination.kind === "file"
     }));
     if (!advisory) { await requirePlanParent(names, destination, exactParent); }
-    if (!exact && (advisory || names.checkAutomatic)) {
+    if (!exact && advisory && !names.recoverAutomatic) {
         for (const directory of new Set(documents.map(({ target }) => dirname(target.path)))) { await parentOf(names, directory); }
     }
     if (advisory || destination.kind === "file") {
