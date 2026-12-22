@@ -9,7 +9,7 @@
 
 ### Changes
 
-- The Windows CLI expands final-component `*` and `?` patterns. Use `./-name` for dash-prefixed paths across shells and launchers.
+- The Windows CLI expands final-component `*` and `?` patterns. Dash-prefixed paths can use a relative prefix across shells and launchers.
 - UTF-8 settings and machine requests may start with one byte-order mark.
 
 ### Fixed

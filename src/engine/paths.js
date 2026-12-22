@@ -46,7 +46,10 @@ function firstMissingDirectory(directory) {
 
 function resolveNative(text, directory = false) {
     const absolute = absoluteSpelling(text);
-    if (WINDOWS && !isDriveAbsolute(absolute)) { throw new PathRefusal(PATH_PROBLEM.syntax); }
+    if (WINDOWS && !isDriveAbsolute(absolute)) {
+        const { problem, component } = ordinaryWindowsPath(absolute) ?? { problem: PATH_PROBLEM.syntax };
+        throw new PathRefusal(problem, undefined, component);
+    }
     const { root } = path.parse(absolute);
     const trimmed = root + absolute.slice(root.length).replace(/\/+$/u, "");
     const leaf = path.basename(trimmed);
@@ -56,7 +59,10 @@ function resolveNative(text, directory = false) {
     try {
         const observed = complete ? physicalDirectory(parent) : path.join(physicalDirectory(parent), leaf);
         const resolved = WINDOWS ? observed.replace(/\\/gu, "/") : observed;
-        if (WINDOWS && !isDriveAbsolute(resolved)) { throw new PathRefusal(PATH_PROBLEM.syntax); }
+        if (WINDOWS && !isDriveAbsolute(resolved)) {
+            const { problem, component } = ordinaryWindowsPath(resolved) ?? { problem: PATH_PROBLEM.syntax };
+            throw new PathRefusal(problem, undefined, component);
+        }
         const trailing = /\/(?:\.{1,2})?$/u.test(absolute);
         return trailing && !resolved.endsWith("/") ? `${resolved}/` : resolved;
     } catch (error) {

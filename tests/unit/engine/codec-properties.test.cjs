@@ -37,7 +37,11 @@ test("a helper reply line parses or is refused in the catalog's words", async ()
 
 test("Windows path syntax answers every string without an exception", async () => {
     await fc.assert(fc.property(fc.string({ unit: "binary" }), (value) => {
-        assert.equal(typeof ordinaryWindowsPath(value), "boolean");
+        const refusal = ordinaryWindowsPath(value);
+        if (refusal !== null) {
+            assert.equal(typeof refusal.problem, "string");
+            assert.ok(value.includes(refusal.component));
+        }
         assert.equal(typeof isDriveAbsolute(value), "boolean");
         assert.ok(windowsToolPath(value).startsWith("\\\\?\\"));
         assert.ok(windowsOutputName(value).endsWith(value));

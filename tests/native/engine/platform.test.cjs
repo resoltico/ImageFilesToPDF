@@ -197,14 +197,14 @@ test("executable observation propagates cancellation without starting the tool",
 });
 
 test("a Windows pathname that is reserved, or not on a drive, is refused", { skip: !WINDOWS }, async (context) => {
-    assert.equal((await resolvedSource("C:\\folder\\con")).refusal.code, "not-a-path");
+    assert.equal((await resolvedSource("C:\\folder\\con")).refusal.code, "reserved-device-name");
     // A relative name resolved inside a network folder is not on a local drive.
     context.mock.method(process, "cwd", () => "\\\\server\\share\\folder");
-    assert.equal((await resolvedSource("photo.png")).refusal.code, "not-a-path");
+    assert.equal((await resolvedSource("photo.png")).refusal.code, "network-path");
     const area = folder(context);
     assert.ok(resolvedSource(`${area}\\`).path.endsWith("/"));
     context.mock.method(fs.realpathSync, "native", () => "\\\\server\\share");
-    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "not-a-path");
+    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "network-path");
 });
 
 test("Downloads that cannot be found is no Downloads, and anything else that fails is a fault", async (context) => {

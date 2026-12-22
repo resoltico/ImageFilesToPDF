@@ -64,7 +64,7 @@ test("usage shows the supported settings and defaults", () => {
     assert.equal(usage().split("\n").filter((line) => line.startsWith("  --mode ")).length, 1);
     assert.match(usage(), /--image-metadata preserve\|strip \(default strip\)/u);
     assert.match(usage(), /--resolution-limit 72–1017 \(default 300\)/u);
-    assert.match(usage(), /--output .*--order given -- front.jpg -rear.jpg/u);
+    assert.match(usage(), /--output .*--order given front\.jpg \.\/-rear\.jpg/u);
     assert.throws(() => read(["--wrong"]), /Run image-files-to-pdf --help/u);
 });
 
@@ -72,10 +72,12 @@ test("exact Finder drafts validate one filename component at the engine", async 
     const { destinationIssues, resolvedDestination } = require("../../../src/core/conversion-request.js");
     const folder = "/case";
     const file = (filename) => ({ kind: "file", folder, filename });
-    for (const name of ["bad/path.pdf", "bad\nname.pdf", ".pdf", "name", `${"a".repeat(252)}.pdf`]) {
+    for (const name of ["bad/path.pdf", "bad\nname.pdf", ".pdf", "name"]) {
         await assert.rejects(() => resolvedDestination(file(name), (value) => value, true), ({ issues: [issue] }) =>
             issue.code === "destination-filename" && issue.field === "filename");
     }
+    await assert.rejects(() => resolvedDestination(file(`${"a".repeat(252)}.pdf`), (value) => value, true),
+        ({ issues: [issue] }) => issue.code === "name-too-long" && issue.field === "filename");
     const filename = "literal %2F e\u0301.PDF";
     assert.deepEqual(await resolvedDestination(file(filename), (value) => value, true), { kind: "file", path: `${folder}/${filename}` });
     assert.equal(destinationIssues({ kind: "file", path: "/out/a.pdf/" })[0].code, "destination-filename");
@@ -88,12 +90,10 @@ test("explicit PDF basenames accept the UTF-8 limit and remain exactly as reques
     assert.deepEqual(destinationIssues(file("a.pdf")), []);
     assert.equal(destinationIssues(file("a.pdf\n"))[0].code, "destination-filename");
     assert.deepEqual(destinationIssues(file(`${prefix}.PDF`)), []);
-    for (const name of [`${prefix}a.pdf`, "photo.pdf.backup"]) {
-        assert.deepEqual(destinationIssues(file(name)), [{
-            code: "destination-filename", stage: "request", params: {}, field: "destination.path",
-            message: "Choose a complete PDF filename ending in .pdf.", messageId: "destinationFileRequired"
-        }]);
-    }
+    assert.equal(destinationIssues(file(`${prefix}a.pdf`))[0].code, "name-too-long");
+    assert.equal(destinationIssues(file("photo.pdf.backup"))[0].code, "destination-filename");
+    assert.deepEqual(destinationIssues(file(`${"資".repeat(251)}.pdf`), (name) => name.length), []);
+    assert.equal(destinationIssues(file(`${"資".repeat(252)}.pdf`), (name) => name.length)[0].code, "name-too-long");
 });
 
 test("timestamp requires combined automatic placement and a valid civil date", () => {

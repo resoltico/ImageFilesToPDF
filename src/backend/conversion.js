@@ -25,9 +25,9 @@ async function decode(operations, argv, label, options) {
         const detail = diagnosticText(error);
         const codec = missingDecoder(detail);
         if (codec) {
-            const issue = sourceIssue("decoder-missing", { codec, platform: operations.platform },
-                { ...error.diagnostic, message: detail });
-            throw new OperationError(issue.message, { cause: error, issues: [{ ...issue, stage: "preparation" }] });
+            const diagnostic = { ...error.diagnostic, message: detail };
+            const issue = sourceIssue("decoder-missing", { codec, platform: operations.platform }, diagnostic);
+            throw new OperationError(issue.message, { cause: error, diagnostic, issues: [{ ...issue, stage: "preparation" }] });
         }
         if (decodingDamage(detail)) {
             throw new OperationError(message("sourceDamaged"), { cause: error, evidence: "damaged-source",

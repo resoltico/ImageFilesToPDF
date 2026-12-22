@@ -122,13 +122,17 @@ function destinationIssues(destination, measure = utf8Length) {
     return measure(name) > MAX_FILENAME_UNITS ? [destinationPathIssue(PATH_PROBLEM.nameTooLong, name)] : [];
 }
 
-async function resolvedDestination(value, resolve, draft = false) {
+async function resolvedDestination(value, resolve, draft = false, measure = utf8Length) {
     const destination = requireDestination(value, draft);
     if (destination.kind === BESIDE_SOURCES) { return destination; }
     let { path } = destination;
     if (draft && destination.kind === "file") {
         if (!validFilename(destination.filename) || /\p{Cc}/u.test(destination.filename)) {
             throw invalidRequest([requestIssue("destination-filename", "filename", "destinationFileRequired")]);
+        }
+        if (measure(destination.filename) > MAX_FILENAME_UNITS) {
+            throw invalidRequest([requestIssue(PATH_PROBLEM.nameTooLong, "filename", PATH_COMPONENT_MESSAGES[PATH_PROBLEM.nameTooLong],
+                { path: destination.filename })]);
         }
         // Resolve the folder first so URL syntax can never reinterpret literal filename bytes.
         const folder = await resolvedDestination({ kind: "directory", path: destination.folder }, resolve);
