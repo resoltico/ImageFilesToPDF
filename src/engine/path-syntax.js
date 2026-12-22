@@ -25,9 +25,26 @@ function forbiddenCharacters(value, pattern) {
     return INVALID.test(value) || (!pattern && WILDCARD.test(value));
 }
 
-function forbiddenWindowsDirectoryCharacters(value) {
-    // Namespace markers are path syntax. The remaining characters are literal.
-    return forbiddenCharacters(value.replace(NAMESPACE, ""), false);
+function windowsComponents(value) {
+    return value.slice(hasDrive(value) ? DRIVE_PREFIX_LENGTH : 0).split(/[/\\]/u).filter((part) => part !== "." && part !== "..");
+}
+
+function componentSyntaxProblem(component, pattern) {
+    if (component.includes(":")) { return "alternate-stream"; }
+    if (forbiddenCharacters(component, pattern)) { return "forbidden-character"; }
+    if (/[ .]$/u.test(component)) { return "trailing-dot-or-space"; }
+    return null;
+}
+
+function windowsScratchPathProblem(value) {
+    if (NAMESPACE.test(value)) { return "device-namespace"; }
+    // A quoted drive path is malformed, not a path with a stream suffix.
+    if (forbiddenCharacters(value, false)) { return "forbidden-character"; }
+    for (const component of windowsComponents(value)) {
+        const problem = componentSyntaxProblem(component, false);
+        if (problem) { return problem; }
+    }
+    return null;
 }
 
 function ordinaryWindowsPath(value, wildcardLeaf = false) {
@@ -37,12 +54,11 @@ function ordinaryWindowsPath(value, wildcardLeaf = false) {
     if (/^[/\\]/u.test(value)) { return { problem: "root-relative", component: value[0] }; }
     const drive = hasDrive(value);
     if (drive && !isDriveAbsolute(value)) { return { problem: "drive-relative", component: value.slice(0, DRIVE_PREFIX_LENGTH) }; }
-    const components = value.slice(drive ? DRIVE_PREFIX_LENGTH : 0).split(/[/\\]/u).filter((part) => part !== "." && part !== "..");
+    const components = windowsComponents(value);
     for (const [index, component] of components.entries()) {
         const pattern = wildcardLeaf && index === components.length - 1;
-        if (component.includes(":")) { return { problem: "alternate-stream", component }; }
-        if (forbiddenCharacters(component, pattern)) { return { problem: "forbidden-character", component }; }
-        if (/[ .]$/u.test(component)) { return { problem: "trailing-dot-or-space", component }; }
+        const problem = componentSyntaxProblem(component, pattern);
+        if (problem) { return { problem, component }; }
         if (DEVICE.test(component)) { return { problem: "reserved-device-name", component }; }
         if ((pattern ? component.replaceAll("*", "") : component).length > MAX_FILENAME_UNITS) { return { problem: "name-too-long", component }; }
     }
@@ -57,4 +73,4 @@ function windowsOutputName(name) {
     return DEVICE.test(name) ? `_${name}` : name;
 }
 
-module.exports = { isDriveAbsolute, forbiddenWindowsDirectoryCharacters, ordinaryWindowsPath, windowsToolPath, windowsOutputName };
+module.exports = { isDriveAbsolute, windowsScratchPathProblem, ordinaryWindowsPath, windowsToolPath, windowsOutputName };

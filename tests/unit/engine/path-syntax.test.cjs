@@ -49,15 +49,20 @@ test("Windows tool paths keep the normalized path behind the native prefix", () 
     assert.equal(windowsOutputName("photo.jpg"), "photo.jpg");
 });
 
-test("Windows directory character checks leave the path form for the filesystem", () => {
-    const { forbiddenWindowsDirectoryCharacters } = require("../../../src/engine/path-syntax.js");
+test("Windows scratch paths refuse ambiguous names without adopting source path restrictions", () => {
+    const { windowsScratchPathProblem } = require("../../../src/engine/path-syntax.js");
     for (const value of ["C:\\tēmp 資料", "relative path", "C:relative", "\\root",
-        "\\\\host\\share", "\\\\?\\C:\\temp", "\\??\\C:\\temp"]) {
-        assert.equal(forbiddenWindowsDirectoryCharacters(value), false, value);
+        "\\\\host\\share", ".\\parent\\..\\child", "C:/temp/."]) {
+        assert.equal(windowsScratchPathProblem(value), null, value);
     }
-    for (const value of ["part|name", "part<name", "part\tname", "part?name", "part*name",
-        '"C:\\temp"', "\\\\?\\C:\\bad?name"]) {
-        assert.equal(forbiddenWindowsDirectoryCharacters(value), true, value);
+    for (const [value, reason] of [
+        ["part|name", "forbidden-character"], ["part<name", "forbidden-character"], ["part\tname", "forbidden-character"],
+        ["part?name", "forbidden-character"], ["part*name", "forbidden-character"], ['"C:\\temp"', "forbidden-character"],
+        ["\\\\?\\C:\\temp", "device-namespace"], ["\\??\\C:\\temp", "device-namespace"],
+        ["\\\\.\\C:\\temp", "device-namespace"], ["C:\\temp:stream", "alternate-stream"],
+        ["C:\\foo.\\temp", "trailing-dot-or-space"], ["relative ", "trailing-dot-or-space"]
+    ]) {
+        assert.equal(windowsScratchPathProblem(value), reason, value);
     }
 });
 

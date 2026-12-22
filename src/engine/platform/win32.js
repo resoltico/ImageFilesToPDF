@@ -6,7 +6,7 @@ const { OperationError, UserCanceled } = require("../../core/errors.js");
 const { helperSession } = require("../line-helper.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
-const { forbiddenWindowsDirectoryCharacters, windowsToolPath } = require("../path-syntax.js");
+const { windowsScratchPathProblem, windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
 const { setupDirectoryProblem, windowsPlatformProblem } = require("../../core/setup.js");
 const { setupDirectoryError } = require("../filesystem-failure.js");
@@ -49,8 +49,9 @@ function scratchCreationProblem({ scratchParent, code, diagnostic: detail }, var
 function temporaryDirectoryIssue() {
     for (const variable of ["TEMP", "TMP"]) {
         const value = env[variable];
-        if (value && (!value.trim() || forbiddenWindowsDirectoryCharacters(value))) {
-            return setupDirectoryProblem(variable, value, "malformed-path");
+        if (value) {
+            const problem = value.trim() ? windowsScratchPathProblem(value) : "forbidden-character";
+            if (problem) { return setupDirectoryProblem(variable, value, problem === "forbidden-character" ? "malformed-path" : problem); }
         }
     }
     // On Windows, libuv can restore TEMP from the parent if it is omitted.

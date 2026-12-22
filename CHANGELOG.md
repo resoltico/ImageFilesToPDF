@@ -28,6 +28,7 @@
 - Windows setup explains how to correct an explicitly empty `TEMP` when `TMP` is unset or empty.
 - Windows setup refuses whitespace-only or invalid characters in temporary paths before creating scratch. Either temporary variable now names an unavailable drive.
 - The Windows CLI reports an invalid destination before checking temporary-directory setup.
+- Windows refuses namespace paths, alternate streams, and trailing dots or spaces in temporary directory names before creating scratch.
 - Machine setup and native timeout receipts preserve their diagnostics and validate against the exported result schema.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.

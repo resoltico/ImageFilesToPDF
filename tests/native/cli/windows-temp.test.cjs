@@ -90,9 +90,11 @@ function assertDirectoryRefusal({ human, machine, validate, variable, reason, co
     }, JSON.stringify(failure));
     assert.ok(human.stderr.includes(failure.message), human.stderr);
     const wording = { missing: /does not exist/u, "not-a-folder": /is not a directory/u,
-        denied: /Permission .* was denied/u, "malformed-path": /writable local folder.*double quotes/u };
+        denied: /Permission .* was denied/u, "malformed-path": /writable local folder.*double quotes/u,
+        "device-namespace": /namespace prefix/u, "alternate-stream": /alternate data stream/u,
+        "trailing-dot-or-space": /ending in a dot or space/u };
     assert.match(failure.message, wording[reason]);
-    if (reason === "malformed-path") {
+    if (["malformed-path", "device-namespace", "alternate-stream", "trailing-dot-or-space"].includes(reason)) {
         assert.equal(failure.diagnostic, undefined);
         return null;
     }
@@ -117,6 +119,45 @@ function resultValidator(run) {
     const schema = run(["schema", "result"], { operation: "machine" });
     assert.equal(schema.status, 0, schema.stderr);
     return new Ajv({ allErrors: true }).compile(JSON.parse(schema.stdout));
+}
+
+for (const operation of ["plan", "convert"]) {
+    test(`Windows ${operation} refuses trailing-dot TEMP without leaking probe directories`, { skip: process.platform !== "win32" }, (context) => {
+        const { root, run, short, input, output, request } = requestFixture(context);
+        const temp = path.join(root, "actual-temp");
+        fs.mkdirSync(temp);
+        const validate = resultValidator(run);
+        const component = `${temp}.`;
+        const variables = { TEMP: component, TMP: short };
+        const machine = run([operation, "--request", request], { operation: "machine", variables });
+        assert.deepEqual(fs.readdirSync(temp), [], "The underlying TEMP directory still contains tool probes.");
+        const human = run(["--output", output, input], { operation, variables });
+        assertDirectoryRefusal({ human, machine, validate, variable: "TEMP", reason: "trailing-dot-or-space", component });
+        assert.equal(fs.existsSync(output), false);
+        assert.deepEqual(fs.readdirSync(temp), []);
+        assert.deepEqual(fs.readdirSync(short), []);
+    });
+
+    for (const variable of ["TEMP", "TMP"]) {
+        test(`Windows ${operation} refuses unsupported scratch path forms in ${variable}`, { skip: process.platform !== "win32" }, (context) => {
+            const { root, run, short, input, output, request } = requestFixture(context);
+            const actual = path.join(root, "actual-scratch");
+            const cwd = path.join(root, "cwd");
+            fs.mkdirSync(actual);
+            fs.mkdirSync(cwd);
+            const validate = resultValidator(run);
+            for (const [component, reason] of [[path.toNamespacedPath(actual), "device-namespace"],
+                [`${actual}:stream`, "alternate-stream"], [`${actual} `, "trailing-dot-or-space"],
+                [path.join(`${actual}.`, "nested"), "trailing-dot-or-space"]]) {
+                const variables = { TEMP: short, TMP: short, [variable]: component };
+                const machine = run([operation, "--request", request], { operation: "machine", cwd, variables });
+                const human = run(["--output", output, input], { operation, cwd, variables });
+                assertDirectoryRefusal({ human, machine, validate, variable, reason, component });
+                assert.equal(fs.existsSync(output), false);
+                for (const directory of [actual, short, cwd]) { assert.deepEqual(fs.readdirSync(directory), []); }
+            }
+        });
+    }
 }
 
 function unassignedDrive() {
