@@ -26,10 +26,10 @@ if (IFTP_TEST_SOURCE_PHASE === "access") {
         if (target(file)) { throw failure; }
         return accessSync(file, ...args);
     };
-} else if (IFTP_TEST_SOURCE_PHASE === "inspection") {
+} else if (["inspection", "capture-open"].includes(IFTP_TEST_SOURCE_PHASE)) {
     const { open } = fs.promises;
     fs.promises.open = (file, ...args) => {
-        if (target(file)) { throw failure; }
+        if (target(file) && (IFTP_TEST_SOURCE_PHASE === "inspection" || new Error().stack.includes("Object.capture"))) { throw failure; }
         return open(file, ...args);
     };
 } else if (IFTP_TEST_SOURCE_PHASE) {

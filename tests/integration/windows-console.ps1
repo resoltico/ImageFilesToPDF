@@ -71,10 +71,6 @@ $ErrorActionPreference = 'Stop'
 try {
     Set-Location -LiteralPath $env:IFTP_CONSOLE_FIXTURE
     [IO.File]::WriteAllText((Join-Path $env:IFTP_CONSOLE_FIXTURE 'launched'), 'yes')
-    if ($env:IFTP_CONSOLE_SCENARIO -in @('Stop', 'Shim')) {
-        & $env:IFTP_CONSOLE_NODE (Join-Path $env:IFTP_CONSOLE_FIXTURE 'ctrl-check.cjs')
-        if ($LASTEXITCODE -ne 0) { throw 'The test console did not deliver Ctrl+C.' }
-    }
     $override = Join-Path $env:IFTP_CONSOLE_FIXTURE 'decoder.exe'
     if ($env:IFTP_CONSOLE_SCENARIO -eq 'Change') { $env:IMAGE_FILES_TO_PDF_VIPSHEADER = $override }
     else { $env:IMAGE_FILES_TO_PDF_VIPS = $override }
@@ -110,8 +106,9 @@ public static class ConsoleStopProbe
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GenerateConsoleCtrlEvent(uint controlEvent, uint group);
 
-    public static void Send(uint target)
+    public static void Main(string[] args)
     {
+        uint target = UInt32.Parse(args[0]);
         FreeConsole();
         if (!AttachConsole(target)) throw new Win32Exception();
         try
@@ -155,7 +152,7 @@ function Test-InterruptedWriter($Node, $Writer, $Helper) {
 }
 
 function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {
-    [ConsoleStopProbe]::Send([uint32]$Node.Id)
+    Send-ConsoleStop $Node.Id
     if (-not $Writer.WaitForExit(10000)) { throw 'The decoder survived Stop.' }
     if ([IO.File]::Exists((Join-Path $work 'settled'))) { throw 'Stop let the blocked decoder resume.' }
     if (-not $Node.WaitForExit(30000)) { throw 'Node did not settle after console Ctrl+C.' }
@@ -177,6 +174,25 @@ function Test-ConsoleStop($Node, $Writer, $Helper, $Shell = $null) {
     if ($Node.ExitCode -ne 1) { throw 'The console Stop exit status was not 1.' }
     if (-not $Helper.WaitForExit(10000)) { throw 'The PowerShell helper survived Stop.' }
     Write-Output 'Windows PowerShell console Ctrl+C stopped the blocked decoder and closed the platform helper.'
+}
+
+function Send-ConsoleStop($Target) {
+    & (Join-Path $work 'ctrl.exe') $Target
+    if ($LASTEXITCODE -ne 0) { throw 'The console control probe could not send Ctrl+C.' }
+}
+
+function Test-ConsoleDelivery {
+    $script = Join-Path $work 'ctrl-check.cjs'
+    $probe = Start-Process -FilePath $env:IFTP_CONSOLE_NODE -ArgumentList ('"{0}"' -f $script) -WorkingDirectory $work -PassThru -WindowStyle Hidden
+    try {
+        Wait-File (Join-Path $work 'ctrl-ready') 5
+        Send-ConsoleStop $probe.Id
+        Wait-File (Join-Path $work 'ctrl-received') 5
+    } catch {
+        throw 'The test console did not deliver Ctrl+C. Run this scenario from an interactive PowerShell window that accepts Ctrl+C.'
+    } finally {
+        if (-not $probe.HasExited) { $probe.Kill(); $probe.WaitForExit() }
+    }
 }
 
 function Test-SourceReplacement($Node) {
@@ -218,21 +234,16 @@ writeFileSync("ctrl-ready", String(process.pid));
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     & $compiler /nologo /target:exe "/out:$work\decoder.exe" "$work\decoder.cs"
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the native decoder fixture.' }
-    Add-Type -TypeDefinition $control
+    if ($Scenario -in @('Stop', 'Shim')) {
+        [IO.File]::WriteAllText((Join-Path $work 'ctrl.cs'), $control, $utf8)
+        & $compiler /nologo /target:exe "/out:$work\ctrl.exe" "$work\ctrl.cs"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not compile the console control probe.' }
+        Test-ConsoleDelivery
+    }
     $shell = (Get-Process -Id $PID).Path
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($launcher))
     $console = Start-Process -FilePath $shell -ArgumentList '-NoLogo', '-NoProfile', '-EncodedCommand', $encoded -WorkingDirectory $work -PassThru
     Wait-File (Join-Path $work 'launched')
-    if ($Scenario -in @('Stop', 'Shim')) {
-        try {
-            $ready = Join-Path $work 'ctrl-ready'
-            Wait-File $ready 5
-            [ConsoleStopProbe]::Send([uint32][IO.File]::ReadAllText($ready))
-            Wait-File (Join-Path $work 'ctrl-received') 5
-        } catch {
-            throw 'The test console did not deliver Ctrl+C. Run this scenario from an interactive PowerShell window that accepts Ctrl+C.'
-        }
-    }
     Wait-File (Join-Path $work 'started')
     Wait-File (Join-Path $work 'node-pid')
     $writerId = [int][IO.File]::ReadAllText((Join-Path $work 'started'))

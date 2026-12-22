@@ -56,11 +56,11 @@ for (const allowPartial of [false, true]) {
         const options = { errno: "EBUSY", allowPartial };
         const inspection = run("inspection", options);
         assert.equal(inspection.status, 1);
-        assert.equal(inspection.receipt.rejected[0].code, "in-use");
+        assert.deepEqual(inspection.receipt.rejected.map(({ code }) => code), ["in-use"], JSON.stringify(inspection.receipt.issues));
         assert.match(inspection.receipt.rejected[0].reason, /in use by another program/u);
         assert.deepEqual(states(inspection.receipt), allowPartial ? ["saved"] : []);
         if (allowPartial) { fs.unlinkSync(path.join(images, "b.pdf")); }
-        const capture = run("capture", options);
+        const capture = run("capture-open", options);
         assert.equal(capture.status, 1);
         assert.deepEqual(states(capture.receipt), ["failed", "saved"]);
         assert.deepEqual(capture.receipt.documents[0].issues.map(({ code, stage }) => [code, stage]), [["in-use", "capture"]]);

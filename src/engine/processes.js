@@ -17,6 +17,8 @@ const WINDOWS_UNITS = 32766;
 const POSIX_BYTES = 122880;
 const WINDOWS_ESCAPE_FACTOR = 2;
 const WINDOWS_ARGUMENT_PADDING = 3;
+// CreateProcess can succeed before the Windows loader discovers a missing DLL.
+const STATUS_DLL_NOT_FOUND = 0xC0000135;
 
 function fits(argv) {
     // Every Windows unit could need doubling under libuv's quoting rules.
@@ -78,9 +80,10 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         clearTimeout(drain);
         stop.removeEventListener("abort", abortListener);
         const outcome = reported ?? { status, signal };
+        const notStarted = !child.pid || outcome.started === false || (windows && outcome.status === STATUS_DLL_NOT_FOUND);
         resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
             settlement: uncertain ? "uncertain" : "settled", ...output(),
-            ...(!child.pid || outcome.started === false ? { started: false } : {}),
+            ...(notStarted ? { started: false } : {}),
             ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {
