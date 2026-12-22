@@ -25,7 +25,8 @@ test("a handle closes on success and a successful close preserves the original f
         return "copied";
     }), "copied");
     await assert.rejects(() => useFileHandle(handle, file, stage, () => { throw busy; }), (error) => error === busy);
-    assert.equal(closed, 2);
+    await assert.rejects(() => useFileHandle(handle, file, stage, () => Promise.reject(unknown)), (error) => error === unknown);
+    assert.equal(closed, 3);
 });
 
 test("a failed close retains its own issue alongside any primary failure", async () => {
