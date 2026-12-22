@@ -24,6 +24,7 @@
 - The Windows helper uses short private compiler paths and accepts writable temporary folders with Unicode characters.
 - Windows setup identifies the existing entry blocking a path configured in `TEMP` or `TMP`.
 - Windows setup names the temporary directory and variable when permissions prevent compiler scratch creation.
+- An empty `TMP` uses `TEMP` for the Windows helper. Setup names the missing path component when a temporary drive is unavailable.
 - Machine setup and native timeout receipts preserve their diagnostics and validate against the exported result schema.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.

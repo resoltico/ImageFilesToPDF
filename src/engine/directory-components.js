@@ -21,11 +21,11 @@ function firstDirectoryProblem(directory) {
     return null;
 }
 
-function blockingDirectoryComponent(value) {
+function observeSetupDirectory(value) {
     const absolute = path.resolve(value);
     try {
         const observed = firstDirectoryProblem(path.sep === "\\" ? absolute.replaceAll("\\", "/") : absolute);
-        return observed?.problem === PATH_PROBLEM.notDirectory ? path.normalize(observed.component) : null;
+        return observed && { problem: observed.problem, component: path.normalize(observed.component) };
     } catch {
         // A failed observation leaves the actual setup failure in charge.
         return null;
@@ -34,8 +34,13 @@ function blockingDirectoryComponent(value) {
 
 function setupEnvironmentError(error, variable, value) {
     const kind = filesystemFailure(error);
-    const blocker = ["missing", "not-a-folder"].includes(kind) ? blockingDirectoryComponent(value) : null;
-    return setupDirectoryError(error, variable, blocker ?? value, blocker ? "not-a-folder" : kind);
+    if (kind === "missing" || kind === "not-a-folder") {
+        const observed = observeSetupDirectory(value);
+        if (observed?.problem === PATH_PROBLEM.notDirectory) {
+            return setupDirectoryError(error, variable, observed.component, "not-a-folder");
+        }
+    }
+    return setupDirectoryError(error, variable, value, kind);
 }
 
-module.exports = { firstDirectoryProblem, blockingDirectoryComponent, setupEnvironmentError };
+module.exports = { firstDirectoryProblem, observeSetupDirectory, setupEnvironmentError };

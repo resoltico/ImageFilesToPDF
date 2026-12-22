@@ -10,15 +10,16 @@ const { windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
 const { windowsPlatformProblem } = require("../../core/setup.js");
 const { setupDirectoryError } = require("../filesystem-failure.js");
-const { blockingDirectoryComponent } = require("../directory-components.js");
+const { observeSetupDirectory } = require("../directory-components.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
 // Windows PowerShell can take longer to exit after EOF than the transport needs to drain an unexpected pipe closure.
 const SHUTDOWN_LIMIT_MS = 5000;
 const HRESULT_WIN32 = 0x80070000;
 const WIN32_ERROR_RANGE = 0x10000;
+const ERROR_PATH_NOT_FOUND = 3;
 const ERROR_ACCESS_DENIED = 5;
 const ENTRY_FAILURES = Object.freeze({
-    2: PATH_PROBLEM.missing, 3: PATH_PROBLEM.missing, [ERROR_ACCESS_DENIED]: PATH_PROBLEM.unreadable,
+    2: PATH_PROBLEM.missing, [ERROR_PATH_NOT_FOUND]: PATH_PROBLEM.missing, [ERROR_ACCESS_DENIED]: PATH_PROBLEM.unreadable,
     32: PATH_PROBLEM.inUse, 33: PATH_PROBLEM.inUse, 267: PATH_PROBLEM.notDirectory
 });
 
@@ -29,21 +30,34 @@ function win32ErrorCode(code) {
     return win32 >= 0 && win32 < WIN32_ERROR_RANGE ? win32 : code;
 }
 
-function scratchCreationProblem({ scratchParent, code, diagnostic: detail }) {
+function scratchCreationProblem({ scratchParent, code, diagnostic: detail }, variable) {
     const diagnostic = { code, message: detail };
-    const variable = env.TMP ? "TMP" : "TEMP";
-    if (win32ErrorCode(code) === ERROR_ACCESS_DENIED) {
+    const nativeCode = win32ErrorCode(code);
+    if (nativeCode === ERROR_ACCESS_DENIED) {
         return setupDirectoryError(diagnostic, variable, path.win32.resolve(scratchParent), "denied");
     }
-    const blocker = blockingDirectoryComponent(scratchParent);
-    if (blocker) { return setupDirectoryError(diagnostic, variable, blocker, "not-a-folder"); }
+    const observed = observeSetupDirectory(scratchParent);
+    if (observed?.problem === PATH_PROBLEM.notDirectory) {
+        return setupDirectoryError(diagnostic, variable, observed.component, "not-a-folder");
+    }
+    if (nativeCode === ERROR_PATH_NOT_FOUND && observed?.problem === PATH_PROBLEM.missing) {
+        return setupDirectoryError(diagnostic, variable, observed.component, "missing");
+    }
     return windowsPlatformProblem(diagnostic);
+}
+
+function helperEnvironment() {
+    // An empty TMP can send Windows PowerShell scratch files into its working directory.
+    const inherited = Object.entries(env).filter(([name, value]) => name.toUpperCase() !== "TMP" || value !== "");
+    // This child needs no persistent PowerShell module-discovery cache.
+    return { ...Object.fromEntries(inherited), PSMODULEANALYSISCACHEPATH: "NUL" };
 }
 
 function windowsNative(commands) {
     const root = env.SystemRoot;
     if (!root || !/^[a-z]:[/\\]/iu.test(root)) { throw new OperationError(message("windowsSystemDirectoryUnavailable")); }
     const executable = path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const scratchVariable = env.TMP ? "TMP" : "TEMP";
     const volumes = new Map();
     let native = null;
 
@@ -51,11 +65,10 @@ function windowsNative(commands) {
         try {
             native ??= helperSession(executable, windowsHelperArgs(), {
                 detached: false, validate: windowsReply, shutdownTimeoutMs: SHUTDOWN_LIMIT_MS,
-                // This child needs no persistent PowerShell module-discovery cache.
-                env: { ...env, PSMODULEANALYSISCACHEPATH: "NUL" }
+                env: helperEnvironment()
             });
             const reply = await native.request({ type, ...values }, options);
-            if (reply.scratchParent) { throw scratchCreationProblem(reply); }
+            if (reply.scratchParent) { throw scratchCreationProblem(reply, scratchVariable); }
             return reply;
         } catch (error) {
             if (!["move", "releaseCommand"].includes(type) && commands.stopped()) { throw new UserCanceled(); }

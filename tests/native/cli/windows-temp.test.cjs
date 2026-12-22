@@ -108,6 +108,67 @@ function requestFixture(context) {
     return { root, run, short, input, output, request };
 }
 
+function resultValidator(run) {
+    const schema = run(["schema", "result"], { operation: "machine" });
+    assert.equal(schema.status, 0, schema.stderr);
+    return new Ajv({ allErrors: true }).compile(JSON.parse(schema.stdout));
+}
+
+function unassignedDrive() {
+    const powershell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
+    const drives = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", "[IO.DriveInfo]::GetDrives().Name"],
+        { encoding: "utf8", env: { ...process.env, PSMODULEANALYSISCACHEPATH: "NUL" } }).trim().split(/\r?\n/u);
+    assert.ok(drives.includes(path.parse(process.env.SystemRoot).root), "Windows did not report its system drive.");
+    return [..."ZYXWVUTSRQPONMLKJIHGFEDCBA"].map((letter) => `${letter}:\\`).find((drive) => !drives.includes(drive));
+}
+
+for (const operation of ["plan", "convert"]) {
+    test(`Windows ${operation} accepts empty TMP like absent TMP without writing under the working directory`,
+        { skip: process.platform !== "win32" }, (context) => {
+            const { root, run, short, output, request } = requestFixture(context);
+            const cwd = path.join(root, "cwd");
+            const tmp = path.join(root, "tmp");
+            const cleanup = [];
+            fs.mkdirSync(cwd);
+            fs.mkdirSync(tmp);
+            const validate = resultValidator(run);
+            denyDirectoryRight(cwd, "AD,WD", cleanup);
+            try {
+                assert.throws(() => fs.mkdirSync(path.join(cwd, "folder")), { code: "EPERM" });
+                assert.throws(() => fs.writeFileSync(path.join(cwd, "file"), "probe"), { code: "EPERM" });
+                for (const value of [undefined, "", tmp]) {
+                    const variables = { TEMP: short, TMP: value };
+                    const result = run([operation, "--request", request], { operation: "machine", cwd, variables });
+                    assert.equal(result.status, 0, result.stdout + result.stderr);
+                    assert.equal(result.stderr, "");
+                    const receipt = JSON.parse(result.stdout);
+                    assert.equal(validate(receipt), true, JSON.stringify(validate.errors));
+                    assert.equal(receipt.state, "complete");
+                    if (operation === "convert") {
+                        execFileSync("qpdf", ["--check", output], { stdio: "pipe" });
+                        fs.unlinkSync(output);
+                    }
+                    for (const directory of [cwd, short, tmp]) { assert.deepEqual(fs.readdirSync(directory), []); }
+                }
+            } finally { cleanup.forEach((action) => action()); }
+        });
+
+    test(`Windows ${operation} names the unavailable TMP drive in human and machine output`,
+        { skip: process.platform !== "win32" }, (context) => {
+            const drive = unassignedDrive();
+            if (!drive) { context.skip("Requires an unassigned Windows drive letter."); return; }
+            const { run, short, input, output, request } = requestFixture(context);
+            const validate = resultValidator(run);
+            const variables = { TEMP: short, TMP: path.join(drive, "not-present", "scratch") };
+            const human = run(["--output", output, input], { operation, variables });
+            const machine = run([operation, "--request", request], { operation: "machine", variables });
+            const code = assertDirectoryRefusal({ human, machine, validate, variable: "TMP", reason: "missing", component: drive });
+            assert.equal(code, -2147024893);
+            assert.equal(fs.existsSync(output), false);
+            assert.deepEqual(fs.readdirSync(short), []);
+        });
+}
+
 for (const operation of ["plan", "convert"]) {
     test(`Windows ${operation} reports denied creation in TEMP or TMP in human and machine output`,
         { skip: process.platform !== "win32" }, (context) => {
@@ -118,13 +179,12 @@ for (const operation of ["plan", "convert"]) {
             denyDirectoryRight(denied, "AD", cleanup);
             try {
                 assert.throws(() => fs.mkdirSync(path.join(denied, "probe")), { code: "EPERM" });
-                const schema = run(["schema", "result"], { operation: "machine" });
-                assert.equal(schema.status, 0, schema.stderr);
-                const validate = new Ajv({ allErrors: true }).compile(JSON.parse(schema.stdout));
+                const validate = resultValidator(run);
                 for (const [variable, variables, nativeCode] of [
                     ["TEMP", { TEMP: denied, TMP: short }, "EPERM"],
                     ["TMP", { TEMP: short, TMP: denied }, -2147024891],
-                    ["TEMP", { TEMP: denied, TMP: undefined }, -2147024891]
+                    ["TEMP", { TEMP: denied, TMP: undefined }, -2147024891],
+                    ["TEMP", { TEMP: denied, TMP: "" }, -2147024891]
                 ]) {
                     const human = run(["--output", output, input], { operation, variables });
                     const machine = run([operation, "--request", request], { operation: "machine", variables });
@@ -145,9 +205,7 @@ for (const variable of ["TEMP", "TMP"]) {
                 const { root, run, short, input, output, request } = requestFixture(context);
                 const blocker = path.join(root, "blocker");
                 fs.writeFileSync(blocker, "keep");
-                const schema = run(["schema", "result"], { operation: "machine" });
-                assert.equal(schema.status, 0, schema.stderr);
-                const validate = new Ajv({ allErrors: true }).compile(JSON.parse(schema.stdout));
+                const validate = resultValidator(run);
                 for (const [value, reason, component] of [[blocker, "not-a-folder", blocker],
                     [path.join(blocker, "child"), "not-a-folder", blocker],
                     ...(variable === "TEMP" ? [[path.join(root, "missing"), "missing", path.join(root, "missing")]] : [])]) {
