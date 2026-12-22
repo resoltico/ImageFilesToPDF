@@ -96,7 +96,7 @@ test("workspace storage rechecks a parent created at the same time and leaves a 
                 assert.equal(workspaces.removeWorkspace(made).state, "removed");
             } else {
                 await assert.rejects(store(context, { files }), (error) =>
-                    isMessage("workspaceParentUnverified")(error) || setupRefusal("missing", "ENOTDIR")(error));
+                    isMessage("workspaceParentUnverified")(error) || setupRefusal("not-a-folder", "ENOTDIR")(error));
                 assert.equal(fs.readFileSync(parent, "utf8"), "concurrent owner");
             }
         } finally { race.mock.restore(); }
