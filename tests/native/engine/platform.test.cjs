@@ -260,12 +260,16 @@ test("on Windows, the helper needs the system folder, and a fact it cannot give 
     assert.throws(() => windowsNative(running), (error) => error.message === message("windowsSystemDirectoryUnavailable"));
     environment(context, { SystemRoot: process.env.windir });
     const native = windowsNative(running);
-    await assert.rejects(native.entries(path.join(folder(context), "missing")),
-        (error) => error.message === message("windowsPlatformFactUnavailable", { type: "entries" }));
+    context.after(() => native.close());
+    const directory = folder(context);
+    assert.deepEqual(await native.entries(path.join(directory, "missing")), { kind: "missing" });
+    await assert.rejects(native.entries(path.join(directory, "<invalid>")), ({ issues }) =>
+        issues?.[0].code === "windows-platform" && Boolean(issues[0].diagnostic.diagnostic));
     await native.close();
     await assert.rejects(native.downloads(), "a helper that has ended answers nothing");
     // A helper that fails once Stop was asked is the stop, not a fault.
     const stopping = windowsNative({ stopped: () => true });
+    context.after(() => stopping.close());
     await stopping.entries(folder(context));
     await stopping.close();
     await assert.rejects(stopping.downloads(), { name: "UserCanceled" });

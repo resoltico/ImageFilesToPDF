@@ -21,6 +21,21 @@ test("Windows path grammar distinguishes ordinary names from ambiguous namespace
     }
 });
 
+test("Windows patterns validate their literal parts and count the shortest possible filename", () => {
+    const { ordinaryWindowsPath } = require("../../../src/engine/path-syntax.js");
+    const atLimit = `${"x".repeat(250)}?*.png`;
+    const overLimit = `${"x".repeat(251)}?*.png`;
+    assert.equal(ordinaryWindowsPath(`C:/Photos/${atLimit}`, true), null);
+    for (const [file, problem, component] of [
+        ["C:/Photos/bad:*", "alternate-stream", "bad:*"],
+        ["C:/bad*/photo?.png", "forbidden-character", "bad*"],
+        ["C:/Photos/CON .png", "reserved-device-name", "CON .png"],
+        [`C:/Photos/${overLimit}`, "name-too-long", overLimit]
+    ]) {
+        assert.deepEqual(ordinaryWindowsPath(file, true), { problem, component });
+    }
+});
+
 test("Windows tool paths keep the normalized path behind the native prefix", () => {
     const { isDriveAbsolute, windowsToolPath, windowsOutputName } = require("../../../src/engine/path-syntax.js");
     assert.equal(isDriveAbsolute("C:/"), true);
