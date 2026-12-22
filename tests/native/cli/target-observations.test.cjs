@@ -9,6 +9,7 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 const { spawnSync, execFileSync } = require("node:child_process");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
+const { denyDirectoryRight } = require("../../integration/lib/windows-acl.cjs");
 
 const CLI = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs"));
 const TIMEOUT = 30000;
@@ -49,13 +50,6 @@ function machinePlan(root, env, inputs, destination) {
         inputs, destination, allowPartial: true }));
     const run = cli(env, "machine", "plan", "--request", request);
     return { ...run, receipt: JSON.parse(run.stdout) };
-}
-
-function denyDirectoryRight(directory, right, cleanup) {
-    const user = execFileSync(path.join(process.env.SystemRoot, "System32/whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
-    const [sid] = /S-1-[\d-]+/u.exec(user);
-    execFileSync("icacls.exe", [directory, "/deny", `*${sid}:(${right})`]);
-    cleanup.push(() => execFileSync("icacls.exe", [directory, "/remove:d", `*${sid}`]));
 }
 
 test("Windows wildcard enumeration denial refuses one operand", { skip: process.platform !== "win32" }, (context) => {

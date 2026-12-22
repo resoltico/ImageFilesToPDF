@@ -8,6 +8,7 @@ const test = require("node:test");
 const Ajv = require("ajv/dist/2020");
 const { fixture } = require("../../integration/lib/workspace-fixture.cjs");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
+const { denyDirectoryRight } = require("../../integration/lib/windows-acl.cjs");
 
 for (const [label, length] of [["tēmp 資料", null], ["206 ASCII units", 206], ["220 ASCII units", 220]]) {
     test(`Windows converts with TEMP containing ${label}`, { skip: process.platform !== "win32" }, (context) => {
@@ -42,7 +43,8 @@ test("Windows compiler path failure leaves TEMP empty and tells the user how to 
 test("Windows helper scratch creation can create a missing TMP directory", { skip: process.platform !== "win32" }, (context) => {
     const { root, run } = fixture(context);
     const temp = path.join(root, "short");
-    const tmp = path.join(root, "missing");
+    const parent = path.join(root, "missing");
+    const tmp = path.join(parent, "nested");
     const input = path.join(root, "small.png");
     const output = path.join(root, "out.pdf");
     fs.mkdirSync(temp);
@@ -51,6 +53,7 @@ test("Windows helper scratch creation can create a missing TMP directory", { ski
     assert.equal(result.status, 0, result.stdout + result.stderr);
     execFileSync("qpdf", ["--check", output], { stdio: "pipe" });
     assert.deepEqual(fs.readdirSync(temp), []);
+    assert.deepEqual(fs.readdirSync(parent), ["nested"]);
     assert.deepEqual(fs.readdirSync(tmp), []);
 });
 
@@ -84,28 +87,64 @@ function assertDirectoryRefusal({ human, machine, validate, variable, reason, co
     const [failure] = receipt.issues;
     assert.deepEqual({ code: failure.code, params: failure.params }, {
         code: "setup-directory", params: { variable, filesystem: reason, path: component }
-    });
+    }, JSON.stringify(failure));
     assert.ok(human.stderr.includes(failure.message), human.stderr);
-    assert.match(failure.message, reason === "missing" ? /does not exist/u : /is not a directory/u);
-    assert.equal(typeof failure.diagnostic.code, variable === "TEMP" ? "string" : "number");
+    const wording = { missing: /does not exist/u, "not-a-folder": /is not a directory/u, denied: /Permission .* was denied/u };
+    assert.match(failure.message, wording[reason]);
     assert.ok(failure.diagnostic.message);
+    return failure.diagnostic.code;
+}
+
+function requestFixture(context) {
+    const { root, run } = fixture(context);
+    const short = path.join(root, "short");
+    const input = path.join(root, "small.png");
+    const output = path.join(root, "out.pdf");
+    const request = path.join(root, "request.json");
+    fs.mkdirSync(short);
+    fs.writeFileSync(input, pngFixtures().still);
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        inputs: [input], destination: { kind: "file", path: output } }));
+    return { root, run, short, input, output, request };
+}
+
+for (const operation of ["plan", "convert"]) {
+    test(`Windows ${operation} reports denied creation in TEMP or TMP in human and machine output`,
+        { skip: process.platform !== "win32" }, (context) => {
+            const { root, run, short, input, output, request } = requestFixture(context);
+            const denied = path.join(root, "denied");
+            const cleanup = [];
+            fs.mkdirSync(denied);
+            denyDirectoryRight(denied, "AD", cleanup);
+            try {
+                assert.throws(() => fs.mkdirSync(path.join(denied, "probe")), { code: "EPERM" });
+                const schema = run(["schema", "result"], { operation: "machine" });
+                assert.equal(schema.status, 0, schema.stderr);
+                const validate = new Ajv({ allErrors: true }).compile(JSON.parse(schema.stdout));
+                for (const [variable, variables, nativeCode] of [
+                    ["TEMP", { TEMP: denied, TMP: short }, "EPERM"],
+                    ["TMP", { TEMP: short, TMP: denied }, -2147024891],
+                    ["TEMP", { TEMP: denied, TMP: undefined }, -2147024891]
+                ]) {
+                    const human = run(["--output", output, input], { operation, variables });
+                    const machine = run([operation, "--request", request], { operation: "machine", variables });
+                    const code = assertDirectoryRefusal({ human, machine, validate, variable, reason: "denied", component: denied });
+                    assert.equal(code, nativeCode);
+                    assert.equal(fs.existsSync(output), false);
+                    assert.deepEqual(fs.readdirSync(short), []);
+                    assert.deepEqual(fs.readdirSync(denied), []);
+                }
+            } finally { cleanup.forEach((action) => action()); }
+        });
 }
 
 for (const variable of ["TEMP", "TMP"]) {
     for (const operation of ["plan", "convert"]) {
         test(`Windows ${operation} names a file blocking ${variable} in human and machine output`,
             { skip: process.platform !== "win32" }, (context) => {
-                const { root, run } = fixture(context);
-                const short = path.join(root, "short");
+                const { root, run, short, input, output, request } = requestFixture(context);
                 const blocker = path.join(root, "blocker");
-                const input = path.join(root, "small.png");
-                const output = path.join(root, "out.pdf");
-                const request = path.join(root, "request.json");
-                fs.mkdirSync(short);
                 fs.writeFileSync(blocker, "keep");
-                fs.writeFileSync(input, pngFixtures().still);
-                fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
-                    inputs: [input], destination: { kind: "file", path: output } }));
                 const schema = run(["schema", "result"], { operation: "machine" });
                 assert.equal(schema.status, 0, schema.stderr);
                 const validate = new Ajv({ allErrors: true }).compile(JSON.parse(schema.stdout));
@@ -115,7 +154,8 @@ for (const variable of ["TEMP", "TMP"]) {
                     const variables = { TEMP: short, TMP: short, [variable]: value };
                     const human = run(["--output", output, input], { operation, variables });
                     const machine = run([operation, "--request", request], { operation: "machine", variables });
-                    assertDirectoryRefusal({ human, machine, validate, variable, reason, component });
+                    const code = assertDirectoryRefusal({ human, machine, validate, variable, reason, component });
+                    assert.equal(typeof code, variable === "TEMP" ? "string" : "number");
                     assert.equal(fs.existsSync(output), false);
                     assert.deepEqual(fs.readdirSync(short), []);
                     assert.equal(fs.readFileSync(blocker, "utf8"), "keep");
@@ -127,17 +167,9 @@ for (const variable of ["TEMP", "TMP"]) {
 for (const [variable, length, issue] of [["TEMP", 230, "setup-directory"], ["TMP", 241, "windows-platform"]]) {
     for (const operation of ["plan", "convert"]) {
         test(`Windows machine ${operation} reports a long ${variable} in a schema-valid receipt`, { skip: process.platform !== "win32" }, (context) => {
-            const { root, run } = fixture(context);
-            const short = path.join(root, "short");
+            const { root, run, short, output, request } = requestFixture(context);
             const long = path.join(root, "t".repeat(length - root.length - 1));
-            fs.mkdirSync(short);
             fs.mkdirSync(long);
-            const input = path.join(root, "small.png");
-            const output = path.join(root, "out.pdf");
-            const request = path.join(root, "request.json");
-            fs.writeFileSync(input, pngFixtures().still);
-            fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
-                inputs: [input], destination: { kind: "file", path: output } }));
             assertFailedReceipt(run, { operation, request, variables: { TEMP: short, TMP: short, [variable]: long }, issue });
             assert.equal(fs.existsSync(output), false);
             assert.deepEqual(fs.readdirSync(short), []);

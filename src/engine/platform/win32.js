@@ -16,16 +16,28 @@ const COMMAND_PROTECTION_LIMIT_MS = 60000;
 const SHUTDOWN_LIMIT_MS = 5000;
 const HRESULT_WIN32 = 0x80070000;
 const WIN32_ERROR_RANGE = 0x10000;
+const ERROR_ACCESS_DENIED = 5;
 const ENTRY_FAILURES = Object.freeze({
-    2: PATH_PROBLEM.missing, 3: PATH_PROBLEM.missing, 5: PATH_PROBLEM.unreadable,
+    2: PATH_PROBLEM.missing, 3: PATH_PROBLEM.missing, [ERROR_ACCESS_DENIED]: PATH_PROBLEM.unreadable,
     32: PATH_PROBLEM.inUse, 33: PATH_PROBLEM.inUse, 267: PATH_PROBLEM.notDirectory
 });
 
-function entryFailure(code) {
+function win32ErrorCode(code) {
     // Managed filesystem exceptions carry HRESULT_FROM_WIN32; P/Invoke errors carry Win32 codes.
     const unsigned = code >>> 0; // eslint-disable-line no-bitwise -- Read the 32-bit HRESULT without its signed interpretation.
     const win32 = unsigned - HRESULT_WIN32;
-    return ENTRY_FAILURES[win32 >= 0 && win32 < WIN32_ERROR_RANGE ? win32 : code];
+    return win32 >= 0 && win32 < WIN32_ERROR_RANGE ? win32 : code;
+}
+
+function scratchCreationProblem({ scratchParent, code, diagnostic: detail }) {
+    const diagnostic = { code, message: detail };
+    const variable = env.TMP ? "TMP" : "TEMP";
+    if (win32ErrorCode(code) === ERROR_ACCESS_DENIED) {
+        return setupDirectoryError(diagnostic, variable, path.win32.resolve(scratchParent), "denied");
+    }
+    const blocker = blockingDirectoryComponent(scratchParent);
+    if (blocker) { return setupDirectoryError(diagnostic, variable, blocker, "not-a-folder"); }
+    return windowsPlatformProblem(diagnostic);
 }
 
 function windowsNative(commands) {
@@ -43,11 +55,8 @@ function windowsNative(commands) {
                 env: { ...env, PSMODULEANALYSISCACHEPATH: "NUL" }
             });
             const reply = await native.request({ type, ...values }, options);
-            if (!reply.scratchParent) { return reply; }
-            const diagnostic = { code: reply.code, message: reply.diagnostic };
-            const blocker = blockingDirectoryComponent(reply.scratchParent);
-            if (blocker) { throw setupDirectoryError(diagnostic, env.TMP ? "TMP" : "TEMP", blocker, "not-a-folder"); }
-            throw windowsPlatformProblem(diagnostic);
+            if (reply.scratchParent) { throw scratchCreationProblem(reply); }
+            return reply;
         } catch (error) {
             if (!["move", "releaseCommand"].includes(type) && commands.stopped()) { throw new UserCanceled(); }
             throw error;
@@ -69,7 +78,7 @@ function windowsNative(commands) {
         if (reply.ok && Array.isArray(reply.value) &&
             reply.value.every((entry) => typeof entry?.name === "string" && typeof entry.hidden === "boolean")) { return reply.value; }
         if (reply.refusal === WINDOWS_DIRECTORY_LIMIT) { return { kind: "too-large" }; }
-        const kind = entryFailure(reply.code);
+        const kind = ENTRY_FAILURES[win32ErrorCode(reply.code)];
         if (kind) { return { kind }; }
         throw windowsPlatformProblem(reply);
     }

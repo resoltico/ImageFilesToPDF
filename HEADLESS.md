@@ -207,6 +207,9 @@ cannot use the temporary directory, create a writable local directory and
 set `TMPDIR` on macOS or Linux to its path. On Windows, set both `TEMP` and
 `TMP` to the same folder. With both variables set, Node uses `TEMP` for the
 tool check and Windows PowerShell uses `TMP` for helper compilation.
+The helper can create a missing `TMP` directory and its parents. It removes
+its private scratch directory after compilation and leaves the configured
+directory and its parents in place.
 This temporary-directory requirement also applies to conversion. If a file
 blocks the temporary path, the setup error identifies the variable and the
 blocking path component.
@@ -296,8 +299,10 @@ Take the schema and results from the same artifact when testing unreleased
 builds. Earlier local v4 candidates declared different allowed refusal or
 diagnostic values.
 
-Use `machine convert --request request.json` with a regular file on Windows
-as well. PowerShell 7.4 or later can redirect native stdout as bytes. Read
+Use `machine convert --request request.json` with a regular file on Windows.
+Windows PowerShell 5.1's default text pipeline can replace non-ASCII request
+characters, and its default `>` redirection writes UTF-16LE. PowerShell 7.4 or
+later can redirect native stdout as bytes. Read
 `$LASTEXITCODE` immediately in PowerShell, `%ERRORLEVEL%` in Command Prompt,
 or `$?` in a POSIX shell.
 [PowerShell redirection documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection#redirecting-output-from-native-commands)
