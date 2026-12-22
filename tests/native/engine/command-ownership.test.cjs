@@ -101,6 +101,21 @@ test("a Windows process is never sent arguments when job protection fails", { sk
     } finally { await commands.close(); }
 });
 
+test("Windows reports missing DLLs as launch failures", { skip: !WIN }, async (context) => {
+    const windows = { protectCommand: acknowledged, releaseCommand: acknowledged };
+    const { child, close, commands } = command(context, { windows });
+    try {
+        const pending = commands.request(argv);
+        await Promise.resolve();
+        child.emit("message", { outcome: { status: 0xC0000135, signal: null } });
+        child.emit("message", { drained: true });
+        close();
+        const outcome = await pending;
+        assert.equal(outcome.status, 0xC0000135);
+        assert.equal(outcome.started, false);
+    } finally { await commands.close(); }
+});
+
 test("a Windows job release failure leaves settlement uncertain", { skip: !WIN }, async (context) => {
     const windows = { protectCommand: acknowledged, releaseCommand: () => Promise.reject(new Error("Cannot release the command job.")) };
     const { child, commands } = command(context, { windows });
