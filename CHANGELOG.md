@@ -6,6 +6,7 @@
 
 - Update machine result readers to accept schema v4 and its new refusal codes. Request schema v2 is unchanged. [Machine interface](HEADLESS.md#machine-interface)
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
+- Replace Windows `TEMP` or `TMP` values that use namespaces, streams, or directory names ending in dots or spaces with ordinary folder paths. [Setup](HEADLESS.md#run-syntax)
 
 ### Changes
 
@@ -28,7 +29,6 @@
 - Windows setup explains how to correct an explicitly empty `TEMP` when `TMP` is unset or empty.
 - Windows setup refuses whitespace-only or invalid characters in temporary paths before creating scratch. Either temporary variable now names an unavailable drive.
 - The Windows CLI reports an invalid destination before checking temporary-directory setup.
-- Windows refuses namespace paths, alternate streams, and trailing dots or spaces in temporary directory names before creating scratch.
 - Machine setup and native timeout receipts preserve their diagnostics and validate against the exported result schema.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.
