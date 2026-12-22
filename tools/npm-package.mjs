@@ -66,7 +66,10 @@ async function stagePackage(directory, bundle) {
     await stageGuides(directory, manifest.homepage);
     const guide = `# Image Files to PDF
 
-Convert images to PDF on macOS, Linux, and Windows. Install Node.js ${manifest.engines.node}, libvips and pdfcpu, and put the native tools on PATH.
+Convert images to PDF on macOS, Linux, and Windows. Conversion requires Node.js
+${manifest.engines.node}, libvips with ICC color management, and pdfcpu. Put the
+native tools on PATH. The command-line guide lists the required versions and
+the tools needed for advisory planning.
 
 Run \`image-files-to-pdf --help\` for the installed version's options and \`image-files-to-pdf --version\` for its version.
 

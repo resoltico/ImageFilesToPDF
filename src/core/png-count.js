@@ -10,6 +10,11 @@ const CHUNK_HEADER = 8;
 const CRC_BYTES = 4;
 const CONTROL_SIZE = { acTL: 8, cICP: 4, fcTL: 26, IEND: 0, IHDR: 13 };
 const WORD = 4;
+const IHDR_FORMAT_OFFSET = 8;
+// The fixed RGB8 source and sRGB thumbnail use PNG's default non-interlaced RGB encoding.
+// eslint-disable-next-line no-magic-numbers -- PNG §11.2.1 defines these IHDR field values.
+const THUMBNAIL_FORMAT = [8, 2, 0, 0, 0];
+const THUMBNAIL_CRITICAL_CHUNKS = ["IHDR", "IDAT", "IEND"];
 const FRAME_FIELDS = { width: 4, height: 8, xOffset: 12, yOffset: 16, dispose: 24, blend: 25 };
 const LAST_DISPOSE_OP = 2;
 const CICP_TRANSFER = { pq: 16, hlg: 18 };
@@ -93,6 +98,15 @@ function animationData(reader, offset, state, length) {
     state.frameData ||= length > WORD;
 }
 
+function checkThumbnailChunk(reader, offset, chunk) {
+    // Ancillary metadata such as iCCP is allowed. All chunks must have intact CRCs.
+    requirePng(THUMBNAIL_CRITICAL_CHUNKS.includes(chunk.type) || /^[a-z]/u.test(chunk.type));
+    const data = controlData(reader, offset, chunk, chunk.length);
+    if (chunk.type === "IHDR") {
+        requirePng(THUMBNAIL_FORMAT.every((value, index) => data[IHDR_FORMAT_OFFSET + index] === value));
+    }
+}
+
 function observeChunk(reader, offset, chunk, state) {
     const { length, type } = chunk;
     const control = () => controlData(reader, offset, chunk, CONTROL_SIZE[type]);
@@ -126,16 +140,18 @@ function observeChunk(reader, offset, chunk, state) {
 }
 
 // Counts images using PNG §4.9 and §11.3.6. Native decoding checks pixel data.
-function inspectPng(reader, fileSize) {
+function inspectPng(reader, fileSize, { thumbnail = false } = {}) {
     requirePng(Number.isSafeInteger(fileSize) && fileSize >= PNG_SIGNATURE.length &&
         readAt(reader, PNG_SIGNATURE.length, 0).every((byte, index) => byte === PNG_SIGNATURE[index]));
     const state = { idat: false, endedIdat: false, imageData: false, declared: 0, frames: 0, sequence: 0, defaultFrame: false };
     let offset = PNG_SIGNATURE.length;
     for (let index = 0; index < MAX_CHUNKS; index += 1) {
         const chunk = readChunk(reader, offset, fileSize, index === 0);
+        if (thumbnail) { checkThumbnailChunk(reader, offset, chunk); }
         if (chunk.type === "IEND") {
             controlData(reader, offset, chunk, CONTROL_SIZE.IEND);
             requirePng(chunk.end === fileSize && state.imageData && state.frames === state.declared && completedFrame(state));
+            if (thumbnail) { requirePng(state.width === 1 && state.height === 1); }
             const count = state.frames + Number(!state.defaultFrame);
             return { kind: state.declared > 0 ? "sequence" : "still", count, ...(state.hdrPng === undefined ? {} : { hdrPng: state.hdrPng }) };
         }

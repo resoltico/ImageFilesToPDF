@@ -1,8 +1,9 @@
 # Incompatible machine fixtures
 
-These schemas and exact-file examples use synthetic paths. The current
-machine interface refuses the incompatible v2 request and v3 result shapes.
+These synthetic inputs exercise rejection in
+`tests/native/cli/machine-compatibility.test.cjs`. Matching the request or
+result schema version alone does not establish compatibility. The request
+and result must carry the declared contract identifier and match its shape.
 
-`destination-result.json` uses the current contract identifier and version.
-It also uses `intended` and omits the metadata count, so the current schema
-refuses it.
+`destination-result.json` uses the declared result identifier and version.
+The result schema rejects its `intended` field and missing metadata count.

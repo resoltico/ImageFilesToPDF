@@ -258,7 +258,7 @@ function removePreferenceDomain(domain) {
     fs.rmSync(preferenceFile(domain), { force: true });
 }
 
-async function verifyChosenDiscovery(folder, fixture) {
+async function verifyChosenDiscovery(folder, fixture, artifactProbe) {
     const chosen = path.join(folder, "chosen-discovery");
     const choices = installFixtures(path.join(chosen, "chosen tools"));
     const { probe } = await discoveryHarness(chosen);
@@ -272,13 +272,15 @@ async function verifyChosenDiscovery(folder, fixture) {
         verifyConversion(recalled);
         assert.deepEqual(recalled.offers, []);
         fs.unlinkSync(choices.vips);
-        fs.symlinkSync("/usr/bin/true", choices.vips);
+        fs.writeFileSync(choices.vips, `#!/bin/sh\nif [ "$1" = --version ]; then echo vips-8.19.0; exit 0; fi\necho 'VipsOperation: class "icc_transform" not found' >&2\nexit 1\n`, { mode: 0o700 });
         const replacement = installFixtures(path.join(chosen, "replacement tools")).vips;
-        const retry = invoke(probe, fixture, { ...options, choices: { vips: replacement } });
+        const retry = invoke(artifactProbe, fixture, { ...options, choices: { vips: replacement } });
         verifyConversion(retry);
         assert.deepEqual(retry.offers.map(({ name }) => name), ["vips"]);
-        assert.deepEqual(retry.offers[0].issues[0].params, { name: "vips", cause: "unrecognized-output", path: choices.vips });
-        assert.equal(retry.offers[0].issues[0].code, "chosen-executable-invalid");
+        const [issue] = retry.offers[0].issues;
+        assert.deepEqual(issue.params, { name: "vips", cause: "failed", capability: "icc-color-management", path: choices.vips });
+        assert.equal(issue.code, "chosen-executable-invalid");
+        assert.match(issue.message, /ICC color management is unavailable.*liblcms2-dev/u);
     } finally {
         removePreferenceDomain(domain);
     }
@@ -385,7 +387,7 @@ async function main() {
     verifyMissingRuntimes(probe, fixture, work.path);
     verifyRejectedRuntimes(probe, fixture);
     await verifySystemDiscovery(work.path, fixture);
-    await verifyChosenDiscovery(work.path, fixture);
+    await verifyChosenDiscovery(work.path, fixture, probe);
     verifySettingsFallback(probe, fixture);
     verifySessionFaults(invoke, { probe, fixture, bundle, work: work.path });
     assert.equal(fs.existsSync(fixture.marker), false);

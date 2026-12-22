@@ -1,176 +1,140 @@
 IMAGE FILES TO PDF 8.0.0 - INSTALLATION
 
-Source, releases and build attestation:
+Download the Quick Action for Finder on macOS, or install the command for
+macOS, Linux, or Windows. Both turn selected images into PDFs.
 
-    https://github.com/resoltico/ImageFilesToPDF
+    https://github.com/resoltico/ImageFilesToPDF/releases/tag/v8.0.0
 
-Requirements
-============
+Finder Quick Action
+===================
 
-macOS 13.5 or later with Shortcuts and Node.js 26.15.0 or later.
-The Finder floor comes from the Node.js platform requirements. Finder execution
-on macOS 13.5–14 has not been tested.
+Install the tools
+-----------------
 
-    https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list
+Finder requires macOS 13.5 or later with Shortcuts. Conversion needs Node.js
+26.15.0 or later, ICC-capable libvips 8.19.0 or later with vips and
+vipsheader, and stable pdfcpu 0.16.4 or later. ICC color management converts
+image colors to sRGB for the PDF.
 
-Installing the tools
-====================
-
-macOS
------
-
-Install libvips 8.19.0 or later with vips and vipsheader, and stable
-pdfcpu 0.16.4 or later.
-
-Homebrew supports macOS 15 and later on Apple Silicon.
+On supported Apple Silicon Macs with Homebrew, open Terminal and run:
 
     brew install node vips pdfcpu
 
-MacPorts offers nodejs26, vips and pdfcpu. Use port info to check each version
-and platform against the requirements above. Use the upstream installer or
-build instructions below for any tool whose port cannot meet the requirements.
+Check the installed versions against the requirements above. For MacPorts,
+check the ports nodejs26, vips, and pdfcpu. The macOS setup guide lists these
+routes and the upstream installers or source builds.
 
-Upstream downloads include the Node.js macOS installer, libvips sources and
-build instructions, and pdfcpu release binaries.
+    https://github.com/resoltico/ImageFilesToPDF/blob/v8.0.0/README.md#macos
 
-    https://nodejs.org/en/blog/release/v26.15.0
-    https://www.libvips.org/install.html
-    https://github.com/pdfcpu/pdfcpu/releases
+Install in Shortcuts
+--------------------
 
-Finder reads absolute directories from /etc/paths and then the files in
-/etc/paths.d in name order, with numeric prefixes ordered numerically when
-both names have one. It appends /opt/homebrew/bin, /usr/local/bin and
-/opt/local/bin, keeping each directory's first occurrence. If setup fails,
-use Choose… to select each missing or unusable executable. Finder remembers
-and checks a chosen path first on every run. Setup reports why the path or its
-capability check failed. A release below the minimum is identified by its version.
+1. Download Image-Files-to-PDF.jxa and SHA256SUMS from the same GitHub release.
+   Follow Verify a download below before pasting the script.
+2. Open Shortcuts and create a shortcut.
+3. In its details, enable "Use as Quick Action" and Finder. Configure it to
+   receive Files from Finder.
+4. Add "Run JavaScript for Mac Automation".
+5. Replace the sample code with the complete contents of Image-Files-to-PDF.jxa.
+   To replace the action, paste the complete file again.
+6. Name the shortcut "Image Files to PDF".
+7. If Finder omits it from Quick Actions, enable it under Finder extensions
+   in System Settings.
 
-Linux and Windows
------------------
+    https://support.apple.com/guide/shortcuts-mac/apd163eb9f95/mac
 
-On Linux, use distribution packages or upstream releases. On Windows, use
-upstream installers and executable distributions or your choice of package
-manager. On both platforms put the executable directories on PATH. The CLI
-platform and codec requirements are in HEADLESS.md.
+Convert images
+--------------
+
+1. Select the files or folders in Finder, Control-click the selection, and
+   choose Quick Actions > Image Files to PDF. Shortcuts finishes when the
+   conversion interface starts. Continue in the Image Files to PDF windows.
+2. If setup asks for a tool, select Choose… and pick the named program file.
+   Finder remembers the location for the next run.
+3. Review any excluded items. Choose the page settings, then choose
+   Beside Sources or Save to… in the Destination row. For a combined PDF in a
+   picked folder, supply the complete PDF filename.
+4. Select Preview to check your selections, then Create to save the PDFs.
+   Changes to the draft require another preview. Stop keeps confirmed saves.
+5. The final report names saved and recovered PDFs. Use Show in Finder when
+   it is offered. If a save fails, the app may recover the PDF to Downloads
+   or report a retained private copy.
+
+For an automated workflow that waits for the PDF, use the command line.
+The Finder guide describes the supported images, settings, and output names.
+
+    https://github.com/resoltico/ImageFilesToPDF/blob/v8.0.0/README.md
+
+Remove the Quick Action
+-----------------------
+
+1. Delete "Image Files to PDF" in Shortcuts.
+2. To clear page settings and chosen tools for all installed copies, run:
+
+       defaults delete com.resoltico.ImageFilesToPDF
+
+3. Check ~/Library/Application Support/Image Files to PDF/Workspaces for
+   retained PDFs. Copy PDFs you want to keep before removing that folder.
+
+Command line
+============
+
+Install Node.js and the conversion tools for your platform using the
+command-line guide below. Put vips, vipsheader, and pdfcpu on PATH. The
+upstream Node.js installer includes npm. Install npm separately if using
+the MacPorts Node.js port.
+See the platform and codec directions in the command-line guide.
+
+    https://github.com/resoltico/ImageFilesToPDF/blob/v8.0.0/HEADLESS.md#installing-the-tools
+
+Install with npm and check which version is installed:
+
+    npm install -g image-files-to-pdf
+    image-files-to-pdf --version
+
+To install this GitHub release specifically, verify the tarball and run this
+command from the download directory:
+
+    npm install -g ./image-files-to-pdf-8.0.0.tgz
+
+Example conversion from a directory containing two photos:
+
+    image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
+
+Remove either npm installation with npm uninstall -g image-files-to-pdf.
+You can also run the verified standalone file with node Image-Files-to-PDF.cjs.
+Use the command-line guide from the package or release for its options and
+JSON requests.
 
 Verify a download
 =================
 
-The release workflow attests every release file. Download SHA256SUMS with the
-files you need. With GitHub CLI installed, verify the Quick Action and
-check the manifest from the download directory:
+Download SHA256SUMS from the same release as your artifact. In the download
+directory, use GitHub CLI (https://cli.github.com/) to verify the build
+attestation.
 
     gh attestation verify Image-Files-to-PDF.jxa --repo resoltico/ImageFilesToPDF
-    shasum --check --ignore-missing SHA256SUMS
 
-For the CLI, verify its tarball or CJS file in the same way, using that file
-as the attestation subject. In Windows PowerShell, compare the SHA-256
-hash with its SHA256SUMS entry:
+Substitute Image-Files-to-PDF.cjs or image-files-to-pdf-8.0.0.tgz when
+verifying a CLI download.
+
+Compare the SHA-256 digest with the downloaded file's entry in SHA256SUMS.
+Use shasum on macOS or sha256sum on Linux:
+
+    shasum -a 256 Image-Files-to-PDF.jxa
+    sha256sum image-files-to-pdf-8.0.0.tgz
+
+On Windows, use PowerShell:
 
     Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-8.0.0.tgz
 
-Install the CLI
-===============
-
-Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and
-stable pdfcpu 0.16.4 or later. Put vips, vipsheader and pdfcpu on PATH.
-The upstream Node.js installer includes npm. If you use the MacPorts Node.js
-port, install npm separately. In the directory with the verified tarball,
-install the command with npm:
-
-    npm install -g ./image-files-to-pdf-8.0.0.tgz
-    image-files-to-pdf --version
-
-For HEIC, HEIF and AVIF, use libvips built with libheif 1.23.2 or later and
-the corresponding decoders.
-
-If 8.0.0 is available in the npm registry, you can also install it with
-"npm install -g image-files-to-pdf@8.0.0". Remove the command with
-"npm uninstall -g image-files-to-pdf". On Windows, use PowerShell 7.4 or
-later to redirect native stdout as bytes. See HEADLESS.md for settings,
-machine request and result schemas, and examples.
-
-    image-files-to-pdf convert --output "annex photos.pdf" -- "photo 1.jpg" "photo 2.jpg"
-
-Install the Quick Action
-========================
-
-1. Open Shortcuts and create a new shortcut.
-2. In its details, enable "Use as Quick Action" and Finder.
-3. Configure it to receive Files from Finder.
-4. Add "Run JavaScript for Mac Automation".
-5. Replace the example code with the COMPLETE contents of the downloaded
-   Image-Files-to-PDF.jxa. In a repository checkout, that file is at
-   dist/Image-Files-to-PDF.jxa.
-6. Name the shortcut "Image Files to PDF".
-7. If Finder omits it from Quick Actions, enable the shortcut under Finder
-   extensions in System Settings.
-
-To install a newer build, replace the complete pasted script so the launcher,
-conversion interface, and engine stay paired. Download checksums verify the
-artifact before you paste it.
-
-Use it
-======
-
-Select images or folders in Finder and run Image Files to PDF. Shortcuts
-finishes when the conversion interface starts. Continue in the Image Files
-to PDF windows. Use the CLI in workflows that wait for and consume the PDF.
-Review any items that cannot be included, then choose the page settings and open the
-Destination row. Choose Beside Sources for automatic placement or Save to…
-to pick an existing folder. When saving a combined PDF to a picked folder,
-enter the complete PDF filename in the form.
-
-Review the engine preview, then click Create. Changes switch the action
-back to Preview. Correct any confirmed exact-name conflict before continuing.
-Separate results pair each PDF with its source. Generated names can receive
-numbers. The originals stay untouched. If saved settings cannot be read,
-choose Use Defaults or Cancel. The action remembers accepted page settings.
-Destination choices apply to one run.
-
-With Beside Sources, exactly one admitted image produces a PDF named after the image in either mode,
-for example photo.pdf, then photo 2.pdf if occupied. A combined PDF of two or
-more images uses the name Images YYYY-MM-DD at HH.MM.SS.pdf. HDR JPEG photos
-are converted as standard-range images without their gain maps.
-
-Finder and the CLI strip metadata by default. Choose Keep in Finder or pass
---image-metadata preserve to keep eligible JPEGs byte for byte.
-
-If a save fails, the action can recover the verified PDF to Downloads under
-the intended name. If that name is taken, the action fits a numbered name in
-Downloads. If Downloads is unavailable, the verified PDF can remain in a
-private workspace. Stop discards unsaved work and keeps confirmed saves.
-When publication is uncertain, the engine can retain a private copy for
-recovery. Completion reports confirmed locations and unresolved issues.
-
-README.md in the repository describes the settings, supported images and output
-in full. HEADLESS.md describes command-line use.
-
-Remove it
-=========
-
-1. Delete the "Image Files to PDF" shortcut in Shortcuts.
-2. To forget the page settings and chosen executable locations shared by
-   installed copies, run the following command.
-
-       defaults delete com.resoltico.ImageFilesToPDF
-
-A message that the domain does not exist means there is nothing to remove.
-3. Inspect ~/Library/Application Support/Image Files to PDF/Workspaces for
-   retained PDFs. Copy any PDFs you want to keep before deleting the private
-   workspace folder.
-
-vips and pdfcpu may be used by other software. If nothing needs them, follow
-your installation method's removal instructions.
+Continue when the attestation succeeds and the computed digest matches.
 
 License terms
 =============
 
-Image Files to PDF is licensed under the GNU Affero General Public License,
-version 3 only (AGPL-3.0-only). The complete terms are in LICENSE and at
-https://www.gnu.org/licenses/agpl-3.0.html. It comes without any warranty.
-Keep license and source notices and make the corresponding source available as
-the license requires when you distribute the script or a modified version. Each
-script header names the source for its version. Dependencies retain their own
-licenses. No separate commercial license is currently offered through this
-repository; see LICENSE-COMMERCIAL.md in the source repository.
+Image Files to PDF uses the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only). See LICENSE and https://www.gnu.org/licenses/agpl-3.0.html for
+the terms. The software comes without warranty. Keep notices and make the
+corresponding source available as required when distributing the software or
+a modified version. Dependencies retain their own licenses.

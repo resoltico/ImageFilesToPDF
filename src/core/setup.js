@@ -5,9 +5,11 @@ const { message, issueMessage, issueMessages } = require("./messages.js");
 const { FINDER_EXECUTABLES } = require("./executable-search.js");
 const { RUN_OUTCOME } = require("./outcomes.js");
 const { INSTALL_GUIDES, INSTALL_OVERVIEW } = require("./installation-guide.js");
+const { displayPath } = require("./display-path.js");
 
 const MINIMUM_PDFCPU_VERSION = "0.16.4";
 const MINIMUM_VIPS_VERSION = "8.19.0";
+const ICC_COLOR_MANAGEMENT = "icc-color-management";
 
 function setupIssue(code, wording, params, rendered = params) {
     return { ...issueMessage(code, "setup", wording, rendered), params, ...(rendered === params ? {} : { messageParams: rendered }) };
@@ -36,10 +38,11 @@ function setupDirectoryProblem(variable, path, filesystem) {
     return setupIssue("setup-directory", DIRECTORY_FAILURES[filesystem] ?? "setupDirectoryUnusable", params);
 }
 
-function setupToolProblem(code, name, override, failure) {
+function setupToolProblem(code, name, override, { selectedPath, ...failure }) {
     const { cause } = failure;
     const params = { name, ...failure };
-    const id = TOOL_CHECK_CAUSES[cause];
+    const missingIcc = failure.capability === ICC_COLOR_MANAGEMENT;
+    const id = missingIcc ? "toolMissingIcc" : TOOL_CHECK_CAUSES[cause];
     const detail = message(id, params);
     if (override && Object.hasOwn(override, "path")) {
         const chosen = { ...params, path: override.path };
@@ -47,7 +50,10 @@ function setupToolProblem(code, name, override, failure) {
     }
     if (override) {
         const located = { ...params, variable: override.variable, value: override.value };
-        return setupIssue(code, "toolOverrideProblem", located, { ...located, value: JSON.stringify(located.value), detail });
+        return setupIssue(code, "toolOverrideProblem", located, { ...located, value: displayPath(JSON.stringify(located.value)), detail });
+    }
+    if (missingIcc) {
+        return setupIssue(code, "selectedExecutableProblem", { ...params, path: selectedPath }, { ...params, path: selectedPath, detail });
     }
     return setupIssue(code, id, params);
 }
@@ -83,4 +89,4 @@ function executableChoices({ state, issues }) {
     return FINDER_EXECUTABLES.filter((name) => offered.has(name));
 }
 
-module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, TOOL_CHECK_CAUSES, setupToolProblem, setupDirectoryProblem, setupFailure, chosenExecutableIssue, executableChoices };
+module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES, setupToolProblem, setupDirectoryProblem, setupFailure, chosenExecutableIssue, executableChoices };

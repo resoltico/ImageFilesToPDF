@@ -1,29 +1,45 @@
 # Command line
 
-Install Node.js 26.15.0 or later, libvips 8.19.0 or later (`vips` and
-`vipsheader`), and stable pdfcpu 0.16.4 or later as described below. Download
-`image-files-to-pdf-8.0.0.tgz` from the [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases)
-and [verify it](README.md#verify-a-download). The upstream Node.js installer
-includes npm. Install the verified tarball from the download directory:
+## Install the command
+
+Install Node.js 26.15.0 or later. The upstream Node.js installer includes npm.
+For conversion, install ICC-capable libvips 8.19.0 or later (`vips` and
+`vipsheader`) and stable pdfcpu 0.16.4 or later. For advisory planning, you need
+only `vipsheader` at the libvips minimum and a writable system temporary
+directory in addition to Node.js. See [tool setup](#installing-the-tools).
+
+Install the published CLI from [npm](https://www.npmjs.com/package/image-files-to-pdf).
 
 ```sh
-npm install -g ./image-files-to-pdf-8.0.0.tgz
+npm install -g image-files-to-pdf
 image-files-to-pdf --version
 ```
 
-If 8.0.0 is available in the npm registry, you can also install it with
-`npm install -g image-files-to-pdf@8.0.0`. Remove the command with
-`npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
+To install a specific [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases),
+[verify](README.md#verify-a-download) its tarball and run
+`npm install -g ./image-files-to-pdf-8.0.0.tgz` from the download directory,
+using the actual tarball name. Remove either npm installation with
+`npm uninstall -g image-files-to-pdf`. For an npm permission error, see
 [resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
 You can run the verified `Image-Files-to-PDF.cjs` directly with
 `node Image-Files-to-PDF.cjs`. Installing with npm puts the command on
 `PATH`, adds the Windows launchers, and handles removal.
 
-See [the platform matrix](QA.md#native-platform-matrix) for the tested operating
-systems, architectures, and filesystems.
+This guide describes the artifact in this checkout. For an installed release,
+consult the guide shipped with the npm package or the source tag for that
+release. `image-files-to-pdf --help` and the machine schema commands report
+the installed executable's interface. See the [verification matrix](QA.md#native-platform-matrix)
+for the required platforms and filesystems.
 
 ## Installing the tools
+
+Conversion on macOS, Linux and Windows requires libvips built with Little CMS 2
+(LCMS2) for ICC color management, even for images without an embedded profile.
+If setup reports that ICC color management is unavailable, install an
+ICC-capable build or select one you already have. For example, set
+`IMAGE_FILES_TO_PDF_VIPS=/opt/vips/bin/vips` to use that executable in the CLI.
+In Finder, choose the executable when prompted.
 
 ### macOS
 
@@ -41,17 +57,19 @@ Put the executable directories on `PATH`.
 ### Linux
 
 Use distribution packages or upstream releases for Node.js 26.15.0 or later,
-libvips 8.19.0 or later with the codecs you need, and stable pdfcpu 0.16.4 or later for your
+ICC-capable libvips 8.19.0 or later, and stable pdfcpu 0.16.4 or later for your
 architecture. Put the executable directories on `PATH`.
 
 Debian 13's `libvips-tools` package is below the required version. On Debian 13,
-build libvips from upstream source. [Debian libvips-tools](https://packages.debian.org/trixie/libvips-tools)
+build libvips from upstream source. Install `liblcms2-dev` before configuring
+Meson and pass `-Dlcms=enabled` so configuration fails if LCMS2 is missing.
+[Debian libvips-tools](https://packages.debian.org/trixie/libvips-tools) · [Debian liblcms2-dev](https://packages.debian.org/trixie/liblcms2-dev)
 
 ### Windows
 
 Use upstream installers and binary distributions or a package manager of your
-choice. Use Node.js 26.15.0 or later, the libvips **all** distribution with
-the codecs you need, and stable pdfcpu 0.16.4 or later for your architecture
+choice. Use Node.js 26.15.0 or later, the ICC-capable libvips **all** distribution,
+and stable pdfcpu 0.16.4 or later for your architecture
 or supported emulation. Put the executable directories on `PATH`. The
 engine uses the built-in Windows PowerShell 5.1 helper for platform queries.
 
@@ -60,6 +78,9 @@ PowerShell if its execution policy blocks the `.ps1` launcher. On a Windows
 console, Ctrl+C stops conversion through the `.cmd` launcher and returns exit 1.
 
 ### Codec requirements
+
+Install the codecs for the formats you convert. HDR PNG inputs require a
+libvips build that reads PNG `cICP` metadata.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. libvips marks the loader untrusted when built
@@ -149,12 +170,19 @@ valid settings, setup and destination. Combined mode requires every admitted
 page to prepare successfully. Separate PDFs commit independently, so a later
 failure can leave earlier confirmed output.
 
-A plan is advisory. It requires `vipsheader` and reports effective settings,
-source order, grouping and destination intent using read-only destination
-checks. An explicit destination folder must exist, be a folder, and be
-readable and writable. Plans and conversions check it without creating a
-probe file. The exclusive claim still determines whether a PDF can be saved.
-Plans leave destination names and workspaces untouched. Windows may
+A plan is advisory. It inspects image headers and structure, then reports
+effective settings, source order, grouping, and destination intent. Full image
+decoding and the exclusive claim to save a PDF take place during conversion.
+An explicit destination folder must exist and allow read, search, and write
+access. Plans and conversions check those permissions without writing a file
+in the destination.
+
+Plans qualify `vipsheader` by checking its version and reading a private PNG
+in the system temporary directory before inspecting your images. If setup
+cannot use the temporary directory, create a writable local directory and
+set `TMPDIR` on macOS or Linux, or `TEMP` on Windows, to its path. This
+temporary-directory requirement also applies to conversion.
+Plans leave destination names and conversion workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source
 captures before rendering.
@@ -218,6 +246,9 @@ request and result schemas. It accepts request schema v2 with
 with `contract: "image-files-to-pdf/result/destination"`. Validate both
 `schemaVersion` and `contract` at each boundary.
 
+Save the example below as `request.json` and set its inputs and destination
+to paths on your machine before running a plan or conversion.
+
 ```sh
 image-files-to-pdf machine schema request
 image-files-to-pdf machine schema result
@@ -273,8 +304,12 @@ Finder preferences. Destination validation names the offending field. Setup
 issues can carry the environment variable, path and filesystem class, or the
 executable and its check cause. Check causes distinguish `missing`,
 `not-executable`, `timed-out`, `unrecognized-output`, `too-old` and `failed`.
-The `too-old` cause includes the detected and minimum releases. Raw native
-messages and tool output appear in diagnostics.
+The `too-old` cause includes the detected and minimum releases. When conversion
+setup confirms that `vips` lacks ICC color management, it returns exit 3 and
+reports `params.cause: "failed"` with `params.capability: "icc-color-management"`.
+The issue gives the selected executable in `params.path` for automatic
+discovery or in `params.value` with `params.variable` for a CLI override.
+Raw native messages and tool output appear in diagnostics.
 
 Each handled machine operation writes one newline-terminated JSON result.
 Its `toolVersion` is the product version printed by `--version`. Both plan

@@ -41,6 +41,8 @@ fuzzing, distribution bytes, and compiled dependency boundaries.
 Local lint allows absent static tools unless `IFTP_REQUIRE_STATIC_TOOLS=1`.
 The shared PR and tag source gate requires both tools. The repository tests add forbidden imports to isolated
 copies and require the production builder to reject peer and application-to-backend dependencies.
+On Linux, Stryker needs `ps` for both the repository self-test and mutation
+campaigns. Install `procps` when using a minimal Debian environment.
 The source gate rejects AppKit globals outside Finder and dynamic imports
 that would escape the compiled graph. The test import gate checks both `tests/` and `tools/tests/` and rejects
 imports of adapter copies, including unlisted modules in the tooling tree.
@@ -225,7 +227,7 @@ See [release instructions](CONTRIBUTING.md#documentation-and-releases).
 | --- | --- | --- |
 | macOS arm64 | macOS 26 CI and current macOS, local APFS, Homebrew libvips and pdfcpu | Committed Node bundle, APFS variants, a second volume, Apple-only HFS+/FAT/exFAT and JXA native probes |
 | Linux arm64 | Debian 13 Docker image at the libvips floor, with HEIF plugins and pdfcpu as [the image](tests/integration/linux-native.Dockerfile) pins them | Committed Node bundle on overlay and a distinct tmpfs device, terminal and crash lifecycle, npm route with the image's npm |
-| Linux x86-64 | The same Debian 13 image on an x86-64 runner, with its x86-64 pdfcpu | The same checks as Linux arm64 |
+| Linux x86-64 | The Debian 13 image and x86-64 pdfcpu, plus an LCMS-disabled build at the same libvips version | The Linux arm64 checks and the pinned no-LCMS setup and planning check |
 | Windows arm64 | Windows 11 ARM runner, NTFS, PowerShell 7, the ARM64 libvips "all" build and x64 pdfcpu under emulation as [the tools script](tests/integration/windows-tools.ps1) pins them | Node from `.node-version`, PowerShell argv and encoding, console Ctrl+C, NTFS ownership and publication, cross-volume NTFS, FAT32 and exFAT publication, npm route and launchers |
 | Windows x86-64 | Windows Server 2025 runner, NTFS, PowerShell 7, the x64 libvips "all" build, qpdf and pdfcpu as the tools script pins them | Native CLI suite and npm launchers, PowerShell Unicode arguments and UTF-8 redirection, oversized open-stdin refusal, private workspace ACL and identity, direct-console Ctrl+C |
 
@@ -474,6 +476,9 @@ The PDF writer guard remains until close is known, including cancellation.
 An uncertain writer leaves its guard in place for inspection. pdfcpu
 independently counts and strictly validates the completed candidate before
 exclusive publication.
+The setup check for pdfcpu qualifies its executable and version. Native PDF
+tests extract 16-bit RGB image samples with qpdf and compare a non-HDR,
+ICC-tagged Display P3 input against independently calculated sRGB values.
 
 ## Setup and runtime refusals
 
@@ -485,6 +490,20 @@ schema-valid receipt. Finder checks both discovery adapters against registered
 and conventional directories, remembered paths, failed capability probes, and
 reselection. The Finder probe checks below-minimum runtimes when their paths are supplied
 through `IFTP_REJECTED_NODE`.
+
+Plans qualify `vipsheader` against a private PNG before reading user images.
+Native tests check a version-only header reader, unavailable temporary
+storage, and planning with no conversion tools. Conversion checks the
+bounded thumbnail for the fixed probe's non-interlaced, 1×1 RGB8 PNG header
+and its critical chunk layout (IHDR, consecutive IDAT chunks, IEND). It
+permits ancillary metadata such as an ICC profile and checks chunk framing
+and checksums. Independent PDF tests check pixel colors.
+
+The Linux x86-64 artifact job also builds the same pinned Docker image with
+`--build-arg VIPS_LCMS=disabled` and runs `tests/integration/linux-no-lcms.cjs`
+against the selected CLI artifact. That check requires a successful plan,
+exit 3 with actionable setup guidance from both conversion transports, a
+valid machine receipt, and no PDF. The main native image enables LCMS.
 
 Check missing, unrunnable, timed-out, unrecognized, below-minimum and failed
 tool probes separately. For unavailable setup directories, check the selected

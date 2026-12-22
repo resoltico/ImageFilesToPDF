@@ -100,8 +100,14 @@ jobs:
           MACOS_RESULT: ${{ needs.macos-integration.result }}
           COVERAGE_ARTIFACT_ID: ${{ needs.macos-integration.outputs.coverage-artifact-id }}
         run: |
-          test "$MACOS_RESULT" = success
-          test -n "$COVERAGE_ARTIFACT_ID"
+          if [ "$MACOS_RESULT" != success ]; then
+            printf 'macOS coverage producer state: %s. Check its annotations or test log and the recovery procedure in QA.md.\n' "$MACOS_RESULT" >&2
+            exit 1
+          fi
+          if [ -z "$COVERAGE_ARTIFACT_ID" ]; then
+            echo 'The successful macOS coverage producer did not report an artifact ID. See QA.md for recovery.' >&2
+            exit 1
+          fi
 
   # Every line, branch and function of the engine, command line and serve ran
   # in the native suites on some platform.

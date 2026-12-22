@@ -5,20 +5,20 @@ one image on each page. Combine a selection into one PDF or make one PDF per
 image. Both interfaces center each image without cropping or enlargement and
 leave the originals untouched.
 
-[Source and releases](https://github.com/resoltico/ImageFilesToPDF)
+[Releases](https://github.com/resoltico/ImageFilesToPDF/releases) · [Install the Finder Quick Action](#install-in-shortcuts) · [Install the command line](HEADLESS.md)
 
 ## Finder and CLI compared
 
 | Capability | Finder Quick Action | Command line |
 | --- | --- | --- |
 | Platform | macOS with Shortcuts | macOS, Linux, and Windows |
-| Input | Files and folders passed by Shortcuts, or the current Finder selection | File and folder paths or local file URLs |
-| Folder depth | Recursive | One level by default, with optional recursion |
-| Refused inputs | Review excluded items before continuing with admitted images | Refusals prevent publication by default. Allow partial conversion explicitly. |
+| Input | Files and folders passed by Shortcuts, or the current Finder selection if none are passed | File and folder paths or local file URLs |
+| Folder depth | Includes subfolders | Scans one level by default. Use `--recursive` to include subfolders. |
+| Refused inputs | If usable images remain, review excluded items and choose whether to continue | Refusals prevent publication unless you allow partial conversion. Skips and duplicates are reported separately. |
 | Page order | Natural order by full path | Natural order by full path, or given order for explicit files |
-| Eligible JPEG metadata | Strip by default, with a Keep setting | `strip` by default, with `--image-metadata preserve` |
-| Destination | **Save to…** opens a folder picker. Combined mode also takes a PDF filename. **Beside Sources** uses automatic placement. | Exact filename, existing output directory, or automatic placement beside sources |
-| Review and reporting | Shortcuts returns at startup. The conversion window provides preview, confirmation, progress, and a final report. | Advisory `plan`, unattended `convert`, and a versioned JSON interface |
+| Eligible JPEG metadata | **Strip image metadata** by default. Select **Keep when the original JPEG can be used** to retain it. | `strip` by default. Use `--image-metadata preserve` to retain it. |
+| Destination | **Beside Sources**, or **Save to…** to pick a folder. For a combined PDF in a picked folder, enter a filename. | Explicit PDF filename for combined output, existing directory for separate PDFs, or automatic placement beside sources |
+| Review and reporting | Shortcuts finishes when the conversion interface acknowledges startup. Preview, progress, and results appear in the Image Files to PDF windows. | Advisory `plan`, unattended `convert`, and versioned JSON for both operations |
 
 Both use the same conversion engine. See [the CLI guide](HEADLESS.md) for
 commands and machine results.
@@ -27,25 +27,25 @@ commands and machine results.
 
 - Finder requires macOS 13.5 or later with Shortcuts. Finder and the CLI
   require Node.js 26.15.0 or later.
-- libvips 8.19.0 or later with `vips` and `vipsheader`, and stable pdfcpu 0.16.4 or later.
+- For conversion, use libvips 8.19.0 or later with ICC color management
+  (`vips` and `vipsheader`) and stable pdfcpu 0.16.4 or later. ICC color
+  management translates image colors to sRGB for the PDF.
+- CLI planning needs Node.js, a working `vipsheader`, and a writable system
+  temporary directory. Conversion also uses that directory.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. See [codec requirements](HEADLESS.md#codec-requirements).
 
 The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list).
-Finder execution on macOS 13.5–14 has not been tested.
-The action is a single JavaScript for Automation (JXA) file with the embedded
-conversion engine. Setup checks all three backend commands before inspecting images.
-Setup reports a missing or unrunnable executable, a timed-out check, unrecognized
-output, a below-minimum version or another failed check. A remembered executable
-is identified by path.
+See the [verification scope](QA.md#scope-and-limits) for platform evidence.
 
 ## Installing the tools
 
 ### macOS
 
-- **Homebrew** supports macOS 15 and later on Apple Silicon. Run
-  `brew install node vips pdfcpu`. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
+- **Homebrew** supports macOS 15 and later on Apple Silicon. In Terminal, run
+  `brew install node vips pdfcpu`. Check the installed versions against the
+  requirements above. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
 - **MacPorts** offers `nodejs26`, `vips` and `pdfcpu`. Check the port version
   and supported macOS versions for each tool before installing. Check
   `port info nodejs26` against the 26.15.0 minimum. Use the
@@ -56,14 +56,10 @@ is identified by path.
   and [pdfcpu release binaries](https://github.com/pdfcpu/pdfcpu/releases).
   Put the executables in a searched directory or select them with **Choose…**.
 
-Finder reads absolute directories from `/etc/paths`, then from the individual
-`/etc/paths.d` files in name order, with numeric prefixes ordered numerically
-when both names have one. It ignores empty and relative entries, including
-paths starting with `~`. It appends `/opt/homebrew/bin`, `/usr/local/bin` and
-`/opt/local/bin` and keeps the first occurrence of each directory. Setup offers
-**Choose…** for each missing or unusable executable. Finder remembers the
-chosen path and checks it first on every run. If the check fails, Finder reports
-the path and offers **Choose…** again.
+If Finder asks for a tool, select **Choose…** and pick the named program file
+in its installation folder. Finder remembers the choice and checks it first
+on each run. See [how Finder finds tools](#how-finder-finds-tools) for the
+search order.
 
 ### Linux
 
@@ -79,9 +75,10 @@ See [Windows CLI setup](HEADLESS.md#windows).
 
 ## Install in Shortcuts
 
-1. Download `Image-Files-to-PDF.jxa` from a
-   [release](https://github.com/resoltico/ImageFilesToPDF/releases), or use
-   `dist/Image-Files-to-PDF.jxa` from a source checkout.
+1. Install the [required tools for macOS](#macos). Download and
+   [verify](#verify-a-download) `Image-Files-to-PDF.jxa` from the
+   [latest release](https://github.com/resoltico/ImageFilesToPDF/releases/latest),
+   or use `dist/Image-Files-to-PDF.jxa` from this checkout.
 2. In Shortcuts, create a shortcut and enable **Use as Quick Action → Finder**
    in its details. Configure it to receive **Files** from Finder.
 3. Add **Run JavaScript for Mac Automation** and replace its example code with
@@ -90,13 +87,13 @@ See [Windows CLI setup](HEADLESS.md#windows).
 5. If Finder omits it from Quick Actions, enable the shortcut under Finder
    extensions in System Settings. [Apple Shortcuts guide](https://support.apple.com/guide/shortcuts-mac/apd163eb9f95/mac)
 
-To install a newer build, replace the entire pasted script.
-[INSTALL.txt](INSTALL.txt) has plain-text steps for verifying a download,
-installing and removing the action.
+Use the complete script whenever you install or replace the action. The release
+includes [plain-text installation and removal instructions](INSTALL.txt).
 
 ## Use it
 
-1. Select images or folders in Finder and run **Image Files to PDF**. If the
+1. In Finder, select images or folders, Control-click the selection, and choose
+   **Quick Actions → Image Files to PDF**. If the
    shortcut receives no files, it uses the current Finder selection. Shortcuts
    finishes when the conversion interface starts. Continue in the Image Files
    to PDF windows. Use the CLI in workflows that must wait for the output and
@@ -122,7 +119,8 @@ installing and removing the action.
 6. Completion pairs separate PDFs with their sources and counts hidden skips.
    The elapsed time excludes time spent choosing settings or reviewing the
    preview. When available, **Show in Finder** reveals saved or recovered PDFs.
-   **Details** shows diagnostics and **Back** returns to the summary.
+   When diagnostics are available, **Details** opens them and **Back** returns
+   to the summary.
 
 Confirmed settings and chosen executable locations are remembered for the next
 run in the preferences domain `com.resoltico.ImageFilesToPDF`, shared by every
@@ -137,6 +135,14 @@ with the following command.
 defaults delete com.resoltico.ImageFilesToPDF
 ```
 
+### How Finder finds tools
+
+Finder checks remembered tool locations first. Automatic discovery reads
+absolute directories from `/etc/paths`, then the files in `/etc/paths.d` in
+name order, comparing numeric prefixes numerically when both names have one.
+It appends `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. It uses
+the first occurrence of each directory and ignores empty and relative entries.
+
 ## Settings
 
 Choose one combined PDF or one PDF per image when saving beside sources.
@@ -144,7 +150,7 @@ An explicit file creates a combined PDF, and an explicit folder creates separate
 
 | Field | Setting | Values | Default |
 | --- | --- | --- | --- |
-| `imageMetadata` | Image metadata | `preserve` for eligible JPEGs, or `strip` | `strip` |
+| `imageMetadata` | Image metadata | **Keep when the original JPEG can be used** (`preserve`) or **Strip image metadata** (`strip`) | `strip` |
 | `paperSize` | Paper size | `A4` (595.28 × 841.89 pt) or `Letter` (US Letter, 612 × 792 pt) | `A4` |
 | `orientation` | Orientation | `Portrait` or `Landscape` | `Portrait` |
 | `resolutionLimit` | Maximum resolution | 72–1017 ppi | 300 |
@@ -178,7 +184,7 @@ depth. The conversion clips colors and highlights outside the sRGB range.
 This requires a libvips build that reads PNG `cICP` metadata. Re-export
 unsupported HDR PNG encodings as sRGB PNG.
 
-Selected folders are searched recursively. The search skips dot-hidden and
+Finder searches selected folders recursively. The search skips dot-hidden and
 macOS-hidden entries, packages, links and regular files with unsupported
 names. It reports visible pipes, sockets, devices and entries it cannot
 examine. A hidden image or folder selected directly is assessed. A selected
@@ -227,64 +233,44 @@ conversion raster exceeds 1 GiB.
 ## Privacy and safety
 
 **A JPEG embedded unchanged keeps its metadata**, including any location or
-camera details, inside the PDF. Re-encoded images carry no metadata into the PDF.
+camera details, inside the PDF. Re-encoding removes source image metadata.
 The completion report names PDFs with pages that embed original JPEGs.
 
 Image Files to PDF processes selected images in private workspaces and opens
 inputs read-only. The conversion engine makes no network requests. Windows
 may hydrate cloud placeholders through the registered provider during inspection.
-Writable FAT32 and exFAT destinations can save PDFs on the card. A new PDF
-may be visible while it is being written. Plans identify read-only cards before
-conversion.
-When a save fails, the engine attempts verified recovery in Downloads under the
-intended name. If that name is taken, the engine adds a number and shortens the
-stem if needed to fit. If Downloads is unavailable, the
-verified PDF can stay in the private workspace. Stop discards unsaved work and
-keeps confirmed saves. An unconfirmed save can keep a private copy for recovery.
-Completion shows the recovery location or explains what could not be confirmed.
-If Downloads is unavailable, completion names the waiting PDF and tells you
-how to retry after Downloads returns.
-On the next conversion, a complete PDF found at the original destination counts
-as saved. The app removes a partial PDF it can verify and recovers the finished
-PDF to Downloads. It reports any files left in place. If the
-destination is offline or has been replaced, the cleanup record stays until
-the original destination can be verified. Recovery discards a conclusively
-invalid private PDF and defers unreadable candidates while the new conversion
-continues. When a recovery record cannot be read, the next conversion
-checks its PDFs, recovers valid ones to Downloads as `Recovered PDF.pdf` with
-numbering, and reports the result once. [SECURITY.md](SECURITY.md) describes
-the file-safety rules in full.
+On destinations such as writable FAT32 and exFAT cards, a new PDF can be
+visible during the save. Wait for the final report before using the file.
+
+If a save fails, the engine tries to recover the verified PDF to Downloads.
+If Downloads is unavailable, it can keep a private copy and report its
+location. Run another conversion when Downloads is available to retry
+interrupted recovery. The report lists confirmed locations and explains
+any uncertainty. See the [recovery rules](SECURITY.md#interrupted-work-and-recovery)
+for how the engine verifies existing files and handles pending cleanup.
 
 ## Command line
 
-The `image-files-to-pdf` command runs the same engine on macOS, Linux and
-Windows. Install Node.js 26.15.0 or later, libvips 8.19.0 or later, and stable pdfcpu
-0.16.4 or later as described in [Installing the tools](#installing-the-tools),
-then download and [verify the 8.0.0 tarball](#verify-a-download) from the
-[GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases).
-In the download directory, run:
+The [CLI guide](HEADLESS.md) covers installation from npm or a verified release
+download, platform requirements, and JSON requests. Here is a plan and a conversion
+for two images in your current directory.
 
 ```sh
-npm install -g ./image-files-to-pdf-8.0.0.tgz
-```
-
-If 8.0.0 is available in the npm registry, you can also use
-`npm install -g image-files-to-pdf@8.0.0`. Check the installed version with
-`image-files-to-pdf --version` and remove the command with
-`npm uninstall -g image-files-to-pdf`. If npm reports a permission error, see
-[resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
-
-```sh
+image-files-to-pdf plan --output "annex photos.pdf" --order given -- front.jpg rear.jpg
 image-files-to-pdf convert --output "annex photos.pdf" --order given -- front.jpg rear.jpg
-image-files-to-pdf machine plan --request request.json
 ```
 
-See [HEADLESS.md](HEADLESS.md) for platform setup, settings and machine results.
+This checkout's guides describe the artifacts in `dist/`. For a published
+package or download, use the guides supplied with that release and check the
+CLI's `--help` or the Finder report's version.
 
 ## Verify a download
 
-Each release carries a checksum manifest and GitHub build attestations. From the
-download folder, with GitHub CLI installed:
+Download the artifact you want and `SHA256SUMS` from the same
+[release](https://github.com/resoltico/ImageFilesToPDF/releases). From the
+download folder, verify the artifact's build attestation with
+[GitHub CLI](https://cli.github.com/) and check its checksum. Proceed only
+when both checks pass and the checksum output names your artifact.
 
 ```sh
 gh attestation verify Image-Files-to-PDF.jxa --repo resoltico/ImageFilesToPDF
@@ -294,7 +280,7 @@ shasum --check --ignore-missing SHA256SUMS
 Paste the complete verified file into Shortcuts. The script's header and
 completion details state its version.
 
-For the CLI, use `Image-Files-to-PDF.cjs` or `image-files-to-pdf-8.0.0.tgz` as
+For the CLI, use `Image-Files-to-PDF.cjs` or the downloaded npm tarball as
 the attestation subject. In Windows PowerShell, compare the result of
 `Get-FileHash -Algorithm SHA256 .\image-files-to-pdf-8.0.0.tgz` with that
 file's entry in `SHA256SUMS`. See [HEADLESS.md](HEADLESS.md) for installing

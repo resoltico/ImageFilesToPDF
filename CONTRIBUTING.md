@@ -39,6 +39,9 @@ brew install vips pdfcpu qpdf poppler libtiff exiftool
 ```
 
 See [QA.md](QA.md) for verification requirements and live-host checks.
+Run the full source gate on Linux or macOS. On Windows, you can run it
+inside WSL with the Linux toolchain. Use a native Windows shell for the
+Windows integration suites.
 The hosted source gate requires ShellCheck and actionlint. To require the
 same checks locally, install both and set `IFTP_REQUIRE_STATIC_TOOLS=1`.
 Commit both generated bundles and checksums alongside source changes that affect them.
@@ -151,10 +154,6 @@ one set of interface conventions and one document layout. When coordinating a vo
   to stdout and diagnostics to stderr, with escaped control characters.
   Machine plan and convert emit one schema-versioned result without stack
   keys. Discover the schemas with the installed command. See [HEADLESS.md](HEADLESS.md).
-- Documents: README (users), INSTALL.txt (release asset), HEADLESS.md (command
-  line), SECURITY.md (trust and file safety), QA.md (verification), and this file.
-  Documents describe the current state. Record product release notes in
-  `CHANGELOG.md`.
 
 ## Tests and build
 
@@ -211,8 +210,9 @@ from it, and a bundle carries only those fields, so a development change to the
 manifest does not change what ships. Where the data lives is a separate fact,
 owned by `src/core/data-locations.js`.
 
-CI tests on the floors it promises. `.node-version`, `mise.toml` and the Linux
-test image run the Node floor itself, and Linux and Windows CI install exactly
+CI tests the toolchain floors described in the [verification matrix](QA.md#native-platform-matrix).
+`.node-version`, `mise.toml` and the Linux test image run the Node floor
+itself. Linux and Windows CI install exactly
 the oldest pdfcpu accepted (`MINIMUM_PDFCPU_VERSION`); raising a floor raises
 them with it. Linux CI builds the libvips floor (`MINIMUM_VIPS_VERSION`) from
 upstream source. Windows uses a pinned libvips build for its supported architectures.
@@ -226,10 +226,12 @@ to their owners. Homebrew on macOS CI stays unpinned, as a compatibility probe.
 
 ## Documentation and releases
 
-Keep user guidance in [README.md](README.md), the machine contract in
+Keep Finder guidance and the interface comparison in [README.md](README.md),
+CLI operation and the machine contract in
 [HEADLESS.md](HEADLESS.md), verification in [QA.md](QA.md), and security boundaries
 in [SECURITY.md](SECURITY.md). `INSTALL.txt` is a plain-text release asset; retain
-its version heading and actionable installation/removal instructions.
+its version heading, installation and removal instructions, and absolute links
+to the corresponding release's guides.
 Keep operational docs about supported current behavior. Store run-specific logs,
 artifact hashes, audit narratives and superseded evidence outside these guides.
 

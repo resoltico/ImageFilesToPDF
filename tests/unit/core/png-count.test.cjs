@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { crc32 } = require("node:zlib");
 const { inspectPng } = require("../../../src/core/png-count.js");
-const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
+const { pngFixtures, pngWithHeaderFields } = require("../../integration/lib/png-fixtures.cjs");
 
 const signature = Buffer.from("89504e470d0a1a0a", "hex");
 const dimensions = Buffer.from("00000003000000020802000000", "hex");
@@ -45,6 +45,11 @@ function images(...chunks) {
     const bytes = Buffer.concat([signature, ...chunks]);
     return inspectPng(reader(bytes), bytes.length).count;
 }
+
+test("source image counting leaves the PNG decoder responsible for header format fields", () => {
+    const bytes = pngWithHeaderFields([8, 2, 1, 0, 0]);
+    assert.deepEqual(inspectPng(reader(bytes), bytes.length), { kind: "still", count: 1 });
+});
 
 test("a static PNG and each valid APNG default-image arrangement count as images", () => {
     const { still: staticPng, oneFrame: animated, twoFrames, separateDefault } = pngFixtures();
