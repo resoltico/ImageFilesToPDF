@@ -122,6 +122,36 @@ function unassignedDrive() {
     return [..."ZYXWVUTSRQPONMLKJIHGFEDCBA"].map((letter) => `${letter}:\\`).find((drive) => !drives.includes(drive));
 }
 
+test("Windows refuses empty TEMP with no TMP before the helper touches the working directory",
+    { skip: process.platform !== "win32" }, (context) => {
+    const { root, run, output, request } = requestFixture(context);
+    const cwd = path.join(root, "cwd");
+    const profile = path.join(root, "profile");
+    const cleanup = [];
+    fs.mkdirSync(cwd);
+    fs.mkdirSync(profile);
+    denyDirectoryRight(cwd, "AD,WD", cleanup);
+    try {
+        const validate = resultValidator(run);
+        for (const operation of ["plan", "convert"]) {
+            const result = run([operation, "--request", request], {
+                operation: "machine", cwd, variables: { TEMP: "", TMP: undefined, USERPROFILE: profile }
+            });
+            assert.equal(result.status, 3, result.stdout + result.stderr);
+            assert.equal(result.stderr, "");
+            const receipt = JSON.parse(result.stdout);
+            assert.equal(validate(receipt), true, JSON.stringify(validate.errors));
+            const [issue] = receipt.issues;
+            assert.equal(issue.code, "setup-directory");
+            assert.deepEqual(issue.params, { variable: "TEMP", path: "", filesystem: "empty-path" });
+            assert.match(issue.message, /TEMP is empty.*writable local folder/u);
+            assert.equal(fs.existsSync(output), false);
+            assert.deepEqual(fs.readdirSync(cwd), []);
+            assert.deepEqual(fs.readdirSync(profile), []);
+        }
+    } finally { cleanup.forEach((action) => action()); }
+    });
+
 for (const operation of ["plan", "convert"]) {
     test(`Windows ${operation} accepts empty TMP like absent TMP without writing under the working directory`,
         { skip: process.platform !== "win32" }, (context) => {

@@ -8,7 +8,7 @@ const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
 const { windowsToolPath } = require("../path-syntax.js");
 const { PATH_PROBLEM } = require("../../core/path-refusal.js");
-const { windowsPlatformProblem } = require("../../core/setup.js");
+const { setupDirectoryProblem, windowsPlatformProblem } = require("../../core/setup.js");
 const { setupDirectoryError } = require("../filesystem-failure.js");
 const { observeSetupDirectory } = require("../directory-components.js");
 const COMMAND_PROTECTION_LIMIT_MS = 60000;
@@ -47,7 +47,12 @@ function scratchCreationProblem({ scratchParent, code, diagnostic: detail }, var
 }
 
 function helperEnvironment() {
-    // An empty TMP can send Windows PowerShell scratch files into its working directory.
+    // On Windows, libuv can restore TEMP from the parent if it is omitted.
+    if (env.TEMP === "" && !env.TMP) {
+        const issue = setupDirectoryProblem("TEMP", "", "empty-path");
+        throw new OperationError(issue.message, { issues: [issue] });
+    }
+    // Omit empty TMP before PowerShell can use it for startup scratch files.
     const inherited = Object.entries(env).filter(([name, value]) => name.toUpperCase() !== "TMP" || value !== "");
     // This child needs no persistent PowerShell module-discovery cache.
     return { ...Object.fromEntries(inherited), PSMODULEANALYSISCACHEPATH: "NUL" };
