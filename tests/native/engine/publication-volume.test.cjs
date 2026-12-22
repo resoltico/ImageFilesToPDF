@@ -117,6 +117,40 @@ test("staging refuses unidentified parents and exposes unexpected parent observa
     assert.throws(() => adapter.confirmedStagingVolume(area, "/destination/out.pdf", { entryIdentity: "1:2:3" }), fault);
 });
 
+test("staging recovery keeps the copy when recorded entry generations cannot be rebound", async () => {
+    using scratch = fs.mkdtempDisposableSync(`${os.tmpdir()}/iftp-volume-stage-`);
+    const root = fs.realpathSync.native(scratch.path).replaceAll("\\", "/");
+    const volume = { uuid: "recorded volume", root: false };
+    const mac = { request: () => Promise.resolve(volume) };
+    const { operations, publication } = destinationOperations(localFilesystem(), mac);
+    const area = operations.stagingArea(`${root}/output.pdf`);
+    area.volume = volume;
+    operations.openStaging(area);
+    fs.writeFileSync(area.file, "retained PDF");
+    area.fileIdentity = publication.facts(area.file).entryIdentity;
+    for (const field of ["owned", "fileIdentity"]) {
+        const unknownBirth = area[field].replace(/:[^:]+$/u, ":0");
+        const [issue] = await operations.recoverStaging({ ...area, [field]: unknownBirth });
+        assert.match(issue.diagnostic.message, /destination directory changed/u);
+        assert.equal(fs.readFileSync(area.file, "utf8"), "retained PDF");
+    }
+});
+
+test("only known removable filesystems receive the exclusive-create hint", async () => {
+    let filesystem = "apfs";
+    const directory = "/verified-directory/";
+    const mac = { request(request) {
+        assert.deepEqual(request, { type: "filesystem", path: directory });
+        return Promise.resolve(filesystem);
+    } };
+    const { destinationNames } = destinationOperations(localFilesystem(), mac);
+    assert.equal(await destinationNames.claimHint(directory), "unknown");
+    for (const known of ["msdos", "exfat"]) {
+        filesystem = known;
+        assert.equal(await destinationNames.claimHint(directory), "exclusive-create-expected");
+    }
+});
+
 test("a missing observation or unavailable volume yields no remount evidence", async () => {
     let current = original;
     const mac = { request: () => Promise.resolve(null) };

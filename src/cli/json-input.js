@@ -12,8 +12,8 @@ const MEBIBYTE = 1048576;
 const MAX_REQUEST_BYTES = MAX_REQUEST_MIB * MEBIBYTE;
 const DECODER = new TextDecoder("utf-8", { fatal: true });
 
-function inputError({ stage, field }, code, text, params = {}) {
-    const issue = { stage, field, code, message: text, params };
+function inputError({ stage, field }, code, text) {
+    const issue = { stage, field, code, message: text, params: {} };
     return new OperationError(issue.message, { issues: [issue] });
 }
 

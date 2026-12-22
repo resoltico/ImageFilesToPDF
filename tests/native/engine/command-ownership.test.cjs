@@ -12,6 +12,8 @@ const { setImmediate } = require("node:timers");
 const { setTimeout: delay } = require("node:timers/promises");
 const host = require("../../../src/engine/command-host.js");
 const win32 = require("../../../src/engine/platform/win32.js");
+const { UserCanceled } = require("../../../src/core/errors.js");
+const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 
 const { inspectModule } = require("../../unit/ports/inspect-module.cjs");
 
@@ -107,6 +109,33 @@ test("a Windows process is never sent arguments when job protection fails", { sk
     try {
         await assert.rejects(() => commands.request(argv), ({ issues: [issue] }) =>
             issue.code === "windows-platform" && issue.diagnostic.message === "Cannot assign the command job.");
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("Windows job protection keeps the structured failure unless Stop intervenes", { skip: !WIN }, async (context) => {
+    const registration = Promise.withResolvers();
+    const refused = windowsPlatformProblem({ code: 5, message: "Job registration was denied." });
+    const windows = { protectCommand: () => registration.promise, releaseCommand: acknowledged };
+    const { child, commands } = command(context, { windows });
+    try {
+        const request = commands.request(argv);
+        registration.reject(refused);
+        await assert.rejects(request, (error) => error === refused);
+        assert.equal(child.send.mock.callCount(), 0);
+    } finally { await commands.close(); }
+});
+
+test("Stop takes precedence over a delayed Windows job protection failure", { skip: !WIN }, async (context) => {
+    const registration = Promise.withResolvers();
+    const unstructured = Object.assign(new Error("Job registration failed."), { diagnostic: { code: 5, message: "Denied." } });
+    const windows = { protectCommand: () => registration.promise, releaseCommand: acknowledged };
+    const { child, commands } = command(context, { windows });
+    try {
+        const request = commands.request(argv);
+        commands.requestStop();
+        registration.reject(unstructured);
+        await assert.rejects(request, UserCanceled);
         assert.equal(child.send.mock.callCount(), 0);
     } finally { await commands.close(); }
 });

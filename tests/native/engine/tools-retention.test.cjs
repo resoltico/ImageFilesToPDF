@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { checkTools } = require("../../../src/engine/tools.js");
+const { firstDirectoryProblem, setupEnvironmentError } = require("../../../src/engine/directory-components.js");
 const { commandSession } = require("../../../src/engine/processes.js");
 const { crc32 } = require("node:zlib");
 const { Buffer } = require("node:buffer");
@@ -135,4 +136,73 @@ test("the setup error can name a system temporary directory when the environment
     await assert.rejects(checkTools(commands, undefined, "conversion"), ({ issues: [issue] }) =>
         issue.code === "setup-directory" && issue.params.variable === variables[0] &&
         issue.params.path === missing && issue.params.filesystem === "missing");
+});
+
+test("setup diagnostics use component evidence without replacing the initial failure", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    const area = fs.realpathSync.native(scratch.path);
+    const windows = process.platform === "win32";
+    const { root } = path.parse(area);
+    const nativeRoot = windows ? root.replaceAll("\\", "/") : root;
+    const missing = Object.assign(new Error("Original setup failure."), { code: "ENOENT" });
+    const notDirectory = Object.assign(new Error("Original setup failure."), { code: "ENOTDIR" });
+    const denied = Object.assign(new Error("Cannot inspect the component."), { code: "EACCES" });
+    const absent = path.join(area, "absent", "nested");
+    const variable = windows ? "TEMP" : "TMPDIR";
+    const check = (error, value, filesystem, component) => {
+        const failure = setupEnvironmentError(error, variable, value);
+        assert.equal(failure.cause, error);
+        const [issue] = failure.issues;
+        assert.deepEqual(issue.params, { variable, path: component, filesystem });
+        assert.deepEqual(issue.diagnostic, { code: error.code, message: error.message });
+    };
+
+    assert.equal(firstDirectoryProblem(nativeRoot), null);
+    check(missing, area, "missing", area);
+    check(notDirectory, area, "not-a-folder", area);
+    check(notDirectory, absent, "not-a-folder", absent);
+
+    const ordinary = path.join(area, "ordinary");
+    fs.writeFileSync(ordinary, "not a directory");
+    check(missing, path.join(ordinary, "nested"), "not-a-folder", ordinary);
+
+    const { statSync } = fs;
+    const rootLookup = context.mock.method(fs, "statSync", (file, ...args) => {
+        if (file === nativeRoot) { throw missing; }
+        return statSync(file, ...args);
+    });
+    check(missing, absent, "missing", root);
+    rootLookup.mock.restore();
+
+    context.mock.method(fs, "statSync", (file, ...args) => {
+        if (path.normalize(file) === path.normalize(area)) { throw denied; }
+        return statSync(file, ...args);
+    });
+    check(missing, absent, "missing", absent);
+});
+
+test("Finder discovers tools through path fragments without using shell overrides", { skip: process.platform === "win32" }, async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    const area = fs.realpathSync.native(scratch.path);
+    const executable = path.join(area, "vipsheader");
+    const fragment = path.join(area, "test-paths");
+    fs.symlinkSync(process.execPath, executable);
+    fs.writeFileSync(fragment, `${area}\n`);
+    const name = "IMAGE_FILES_TO_PDF_VIPSHEADER";
+    const saved = process.env[name];
+    process.env[name] = "relative-vipsheader";
+    context.after(() => { if (saved === undefined) { delete process.env[name]; } else { process.env[name] = saved; } });
+    const { lstatSync, readFileSync, readdirSync } = fs;
+    const configuration = (file) => file === "/etc/paths.d/test-paths" ? fragment : file;
+    context.mock.method(fs, "lstatSync", (file, ...args) => lstatSync(configuration(file), ...args));
+    context.mock.method(fs, "readFileSync", (file, ...args) => readFileSync(configuration(file), ...args));
+    context.mock.method(fs, "readdirSync", (file, ...args) => file === "/etc/paths.d" ? ["test-paths"] : readdirSync(file, ...args));
+    const commands = {
+        checkpoint: () => undefined,
+        request([file, action]) {
+            assert.equal(file, executable);
+            return { status: 0, stdout: action === "--version" ? "vips-8.19.0" : "1" };
+        }
+    };
+    assert.deepEqual(await checkTools(commands, {}, "inspection"), { vipsheader: executable });
 });

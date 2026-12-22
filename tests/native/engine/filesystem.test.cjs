@@ -200,7 +200,7 @@ test("the macOS helper's word on packages and aliases is taken, and a muddled an
     fs.writeFileSync(`${base}/alias`, "");
     const opened = await openFolder(remembered.tree, base);
     assert.deepEqual(opened.names.sort(), ["Thing.app", "a.png", "alias"]);
-    assert.deepEqual([(await opened.inspect("Thing.app")).kind, (await opened.inspect("alias")).kind], ["package", "link"]);
+    assert.deepEqual([(await remembered.tree.inspect(`${base}/Thing.app`)).kind, (await opened.inspect("Thing.app")).kind, (await opened.inspect("alias")).kind], ["package", "package", "link"]);
     // The folder's own check is answered plainly; only what is said about its children is odd.
     const childrenOnly = (record) => listing((paths) => paths.map((entry) => (path.dirname(entry) === base ? record : { package: false, alias: false, hidden: false })));
     for (const record of [{ package: 1, alias: false }, { package: false, alias: "no" }, null]) {

@@ -324,3 +324,16 @@ test("an oversized Windows listing refuses its own branch and keeps later siblin
     assert.deepEqual(selection.rejected.map(({ path: file, code }) => [file, code]), [[oversized, "folder-too-large"]]);
     assert.deepEqual(selection.images.map(({ path: file }) => file), [`${sibling}/admitted.png`]);
 });
+
+test("folder enumeration preserves a structured failure from the native helper", async (context) => {
+    const { root } = fixture(context);
+    const base = new OperationError("Folder enumeration failed.");
+    const structured = new OperationError(base.message, { issues: [{ code: "windows-platform", message: base.message }] });
+    let failure = base;
+    const helper = { local: () => true, entries() { throw failure; } };
+    const { tree } = localFilesystem(helper, null);
+    const selected = await tree.inspect(root);
+    assert.deepEqual(await tree.entries(root, selected, true), { kind: "unreadable", path: root });
+    failure = structured;
+    await assert.rejects(() => tree.entries(root, selected, true), (error) => error === structured);
+});

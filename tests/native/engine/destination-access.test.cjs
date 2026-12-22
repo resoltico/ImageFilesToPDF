@@ -87,3 +87,18 @@ test("failure to create a staging directory reports the filesystem cause without
     });
     assert.equal(fs.existsSync(area.directory), false);
 });
+
+test("an unobservable destination occupant remains unknown and unexpected faults propagate", (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-destination-"));
+    const target = path.join(scratch.path, "target.pdf");
+    const { destinationNames } = destinationOperations(localFilesystem());
+    const { lstatSync } = fs;
+    let failure = Object.assign(new Error("Observation denied."), { code: "EACCES" });
+    context.mock.method(fs, "lstatSync", (file, ...args) => {
+        if (file === target) { throw failure; }
+        return lstatSync(file, ...args);
+    });
+    assert.equal(destinationNames.occupant(target), undefined);
+    failure = new TypeError("Unexpected observation failure.");
+    assert.throws(() => destinationNames.occupant(target), (error) => error === failure);
+});

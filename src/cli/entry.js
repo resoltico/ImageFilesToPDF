@@ -16,7 +16,7 @@ const USER_ARGUMENTS = 2;
 async function result(command, commands, locale) {
     try {
         const request = await cliInvocation(command, commands?.signal);
-        const expandInputItems = !command.machine && commands?.windows
+        const expandInputItems = !command.machine && commands.windows
             ? (items) => windowsOperands(items, commands.windows) : undefined;
         return await convert(request, commands, { expandInputItems, sink: command.machine ? undefined : terminalProgress(locale) });
     } catch (error) { return failedRun(error); }

@@ -39,12 +39,16 @@ function directoryProblem(error, parent) {
     return new PathRefusal(problem, error);
 }
 
-function resolveNative(text, directory = false) {
-    const absolute = absoluteSpelling(text);
-    if (WINDOWS && !isDriveAbsolute(absolute)) {
-        const { problem, component } = ordinaryWindowsPath(absolute) ?? { problem: PATH_PROBLEM.syntax };
+function requireLocalDrive(value) {
+    if (WINDOWS && !isDriveAbsolute(value)) {
+        const { problem, component } = ordinaryWindowsPath(value) ?? { problem: PATH_PROBLEM.syntax };
         throw new PathRefusal(problem, undefined, component);
     }
+}
+
+function resolveNative(text, directory = false) {
+    const absolute = absoluteSpelling(text);
+    requireLocalDrive(absolute);
     const { root } = path.parse(absolute);
     const trimmed = root + absolute.slice(root.length).replace(/\/+$/u, "");
     const leaf = path.basename(trimmed);
@@ -54,10 +58,7 @@ function resolveNative(text, directory = false) {
     try {
         const observed = complete ? physicalDirectory(parent) : path.join(physicalDirectory(parent), leaf);
         const resolved = WINDOWS ? observed.replace(/\\/gu, "/") : observed;
-        if (WINDOWS && !isDriveAbsolute(resolved)) {
-            const { problem, component } = ordinaryWindowsPath(resolved) ?? { problem: PATH_PROBLEM.syntax };
-            throw new PathRefusal(problem, undefined, component);
-        }
+        requireLocalDrive(resolved);
         const trailing = /\/(?:\.{1,2})?$/u.test(absolute);
         return trailing && !resolved.endsWith("/") ? `${resolved}/` : resolved;
     } catch (error) { throw directoryProblem(error, parent); }

@@ -184,11 +184,12 @@ test("the workflow prepares operands after destination resolution and before too
     const { app, caps, operations } = exactFixture();
     const order = [];
     const options = workflowOptions(app, { interaction: unattended, capabilities: caps, operations: {
-        ...operations, resolvePath(...args) { order.push("destination"); return operations.resolvePath(...args); }
+        ...operations, resolvePath(...args) { order.push("destination"); return operations.resolvePath(...args); },
+        resolve() { assert.fail("An already resolved operand must be passed through."); }
     }, prepareInputItems(inputItems) {
         order.push("operands");
         assert.deepEqual(inputItems, ["/pattern.png"]);
-        return ["/page10.png"];
+        return [{ path: "/page10.png" }];
     } });
     const { conversion } = options;
     options.conversion = (capability) => {

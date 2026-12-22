@@ -389,3 +389,11 @@ test("a root whose folder cannot be written in is refused", { skip: !UNPRIVILEGE
     try { await assert.rejects(store(context), setupRefusal("denied", "EACCES")); }
     finally { fs.chmodSync(path.dirname(root), 0o700); }
 });
+
+test("Linux workspace storage ignores relative XDG state settings", { skip: process.platform !== "linux" }, (context) => {
+    const root = home(context);
+    process.env.XDG_STATE_HOME = "relative-state";
+    const location = locations(localFilesystem(null, null), null);
+    assert.deepEqual([location.variable, location.value, location.root],
+        ["HOME", root, path.join(root, ".local/state/image-files-to-pdf/workspaces")]);
+});

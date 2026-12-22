@@ -203,8 +203,11 @@ test("a Windows pathname that is reserved, or not on a drive, is refused", { ski
     assert.equal((await resolvedSource("photo.png")).refusal.code, "network-path");
     const area = folder(context);
     assert.ok(resolvedSource(`${area}\\`).path.endsWith("/"));
-    context.mock.method(fs.realpathSync, "native", () => "\\\\server\\share");
+    let resolvedParent = "\\\\server\\share";
+    context.mock.method(fs.realpathSync, "native", () => resolvedParent);
     assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "network-path");
+    resolvedParent = "relative-parent";
+    assert.equal(resolvedSource(`${area}\\photo.png`).refusal.code, "syntax");
 });
 
 test("Downloads that cannot be found is no Downloads, and anything else that fails is a fault", async (context) => {
