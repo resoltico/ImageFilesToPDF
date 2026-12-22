@@ -205,8 +205,10 @@ Windows PowerShell 5.1 compiles the native helper in a private folder there.
 The path can contain spaces and Unicode characters. The .NET Framework compiler
 also needs room for its own filenames. If compilation fails with a long path,
 set both `TEMP` and `TMP` to the same shorter, writable local folder and retry.
-Windows x64 field tests passed with a 206-UTF-16-unit temporary directory
-path. Longer paths can reach the compiler's scratch path limit.
+On the Windows x64 field host, conversion passed with a 229-UTF-16-unit
+temporary path. At 230 units, the tool check could no longer create its
+test directory. The helper compiler itself reached its path limit at 241
+units.
 Plans leave destination names and conversion workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source

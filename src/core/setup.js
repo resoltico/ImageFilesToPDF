@@ -31,7 +31,7 @@ const TOOL_CHECK_CAUSES = Object.freeze({
 
 const DIRECTORY_FAILURES = Object.freeze({
     missing: "setupDirectoryMissing", denied: "setupDirectoryDenied", "read-only": "setupDirectoryReadOnly",
-    "no-space": "setupDirectoryNoSpace", unsupported: "setupDirectoryUnsupported"
+    "no-space": "setupDirectoryNoSpace", unsupported: "setupDirectoryUnsupported", "name-too-long": "setupDirectoryPathTooLong"
 });
 
 function setupDirectoryProblem(variable, path, filesystem) {

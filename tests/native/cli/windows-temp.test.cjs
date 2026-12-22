@@ -8,7 +8,7 @@ const test = require("node:test");
 const { fixture } = require("../../integration/lib/workspace-fixture.cjs");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
 
-for (const [label, length] of [["tēmp 資料", null], ["206 ASCII units", 206]]) {
+for (const [label, length] of [["tēmp 資料", null], ["206 ASCII units", 206], ["220 ASCII units", 220]]) {
     test(`Windows converts with TEMP containing ${label}`, { skip: process.platform !== "win32" }, (context) => {
         const { root, run } = fixture(context);
         const temp = path.join(root, length === null ? label : "t".repeat(length - root.length - 1));

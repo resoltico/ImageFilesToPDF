@@ -72,3 +72,12 @@ test("setup directory failures name the selected variable and keep native detail
         assert.deepEqual(issue.diagnostic, { code, message: error.message });
     }
 });
+
+test("a setup directory path that is too long gives an actionable refusal", () => {
+    const path = "/run/private-temp";
+    const error = Object.assign(new Error("Native setup error."), { code: "ENAMETOOLONG" });
+    const [issue] = loaded.setupEnvironmentError(error, "TEMP", path).issues;
+    assert.equal(issue.code, "setup-directory");
+    assert.deepEqual(issue.params, { variable: "TEMP", path, filesystem: "name-too-long" });
+    assert.match(issue.message, /too long for TEMP\. Use a shorter, writable local folder\./u);
+});

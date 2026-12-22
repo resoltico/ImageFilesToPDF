@@ -19,6 +19,7 @@ const DIAGNOSTIC_MESSAGES = Object.freeze({
     setupDirectoryNoSpace: "The directory for {variable} has insufficient free space: {path}.",
     setupDirectoryUnsupported: "The directory for {variable} is on an unsupported filesystem: {path}.",
     setupDirectoryUnusable: "The directory for {variable} could not be used: {path}.",
+    setupDirectoryPathTooLong: "The path {path} is too long for {variable}. Use a shorter, writable local folder.",
     destinationModeChoice: "Choose combined or separate for the PDF mode.",
     destinationPathRequired: "Provide a local destination path.",
     clientProtocolRefused: "The Finder session ended because it received an invalid message.",

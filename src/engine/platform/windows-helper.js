@@ -201,6 +201,12 @@ function Assert-PrivateDirectory($p, $sid) {
     }
 }
 
+function Write-CompilerFile($file, [byte[]]$bytes) {
+    $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try { $stream.Write($bytes, 0, $bytes.Length) }
+    finally { $stream.Dispose() }
+}
+
 # Windows PowerShell 5.1 Add-Type can misread compiler paths from its CodeDOM
 # response file. See https://github.com/trycua/cua/issues/2106 for a related failure.
 # Use Add-Type again only if the native Unicode TEMP regression passes with it.
@@ -210,11 +216,12 @@ $compileParent = [IO.Path]::GetTempPath()
 $compileDirectory = [IO.Path]::Combine($compileParent, [IO.Path]::GetRandomFileName())
 $pendingDirectory = [IO.Path]::Combine($compileParent, [IO.Path]::GetRandomFileName())
 $compileSecurity = New-PrivateDirectorySecurity
+$compileOwner = $compileSecurity.GetOwner([Security.Principal.SecurityIdentifier])
 if ([IO.Directory]::Exists($pendingDirectory) -or [IO.File]::Exists($pendingDirectory)) {
     throw 'The compiler scratch path already exists.'
 }
 [void][IO.Directory]::CreateDirectory($pendingDirectory, $compileSecurity)
-Assert-PrivateDirectory $pendingDirectory ($compileSecurity.GetOwner([Security.Principal.SecurityIdentifier]))
+Assert-PrivateDirectory $pendingDirectory $compileOwner
 try {
     # A same-volume directory move reserves the working name without reusing an existing entry.
     [IO.Directory]::Move($pendingDirectory, $compileDirectory)
@@ -222,25 +229,27 @@ try {
     [IO.Directory]::Delete($pendingDirectory)
     throw
 }
-Assert-PrivateDirectory $compileDirectory ($compileSecurity.GetOwner([Security.Principal.SecurityIdentifier]))
+Assert-PrivateDirectory $compileDirectory $compileOwner
 $sourceFile = [IO.Path]::Combine($compileDirectory, 'h.cs')
 $assemblyFile = [IO.Path]::Combine($compileDirectory, 'h.dll')
-$sourceCreated = $false
+$resourceFile = [IO.Path]::Combine($compileDirectory, 'h.res')
 try {
-    $stream = [IO.File]::Open($sourceFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
-    $sourceCreated = $true
-    try {
-        $bytes = [Text.Encoding]::UTF8.GetBytes($nativeSource)
-        $stream.Write($bytes, 0, $bytes.Length)
-    } finally { $stream.Dispose() }
-    $compilerOutput = & $compiler /nologo /target:library "/out:$assemblyFile" $sourceFile
+    Write-CompilerFile $sourceFile ([Text.Encoding]::UTF8.GetBytes($nativeSource))
+    # The helper is loaded in memory and needs no Win32 resources. Supply the
+    # empty .res header so csc does not generate a long temporary resource name.
+    # https://learn.microsoft.com/dotnet/csharp/language-reference/compiler-messages/cs1567
+    # The 32-byte header has zero data and uses ordinal zero for type and name.
+    $resource = [byte[]]::new(32)
+    $resource[4] = 32
+    $resource[8] = $resource[9] = $resource[12] = $resource[13] = 255
+    Write-CompilerFile $resourceFile $resource
+    $compilerOutput = & $compiler /nologo /target:library "/out:$assemblyFile" "/win32res:$resourceFile" $sourceFile
     if ($LASTEXITCODE -ne 0) { throw ('The Windows helper compiler failed. ' + ($compilerOutput -join [Environment]::NewLine)) }
     [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assemblyFile))
 } finally {
-    if ($sourceCreated) {
-        [IO.File]::Delete($sourceFile)
-        [IO.File]::Delete($assemblyFile)
-    }
+    [IO.File]::Delete($sourceFile)
+    [IO.File]::Delete($assemblyFile)
+    [IO.File]::Delete($resourceFile)
     [IO.Directory]::Delete($compileDirectory)
 }
 
