@@ -65,7 +65,6 @@ async function expand(value, entries) {
     if (["device-namespace", "network-path", "drive-relative", "root-relative"].includes(problem)) { return [value]; }
     const { dir, base } = path.win32.parse(value);
     if (WILDCARD.test(dir) || /[/\\]$/u.test(value)) { return [refusal(value, "wildcard-folder")]; }
-    if (!WILDCARD.test(base)) { return [value]; }
     if (problem) { return [refusal(value, problem, component)]; }
     try {
         const folder = resolvedPath(dir || ".", false, "directory");
@@ -89,8 +88,8 @@ async function windowsOperands(values, windows) {
         return listings.get(folder);
     }
     const items = [];
-    for (const value of values) {
-        for (const item of await expand(value, entries)) { items.push(item); }
+    for (let index = 0; index < values.length; index += 1) {
+        (await expand(values[index], entries)).forEach((item) => items.push(item));
     }
     return items;
 }

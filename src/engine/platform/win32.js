@@ -46,16 +46,16 @@ function scratchCreationProblem({ scratchParent, code, diagnostic: detail }, var
     return windowsPlatformProblem(diagnostic);
 }
 
+function temporaryPathIssue(variable, value) {
+    if (!value) { return null; }
+    const problem = value.trim() ? windowsScratchPathProblem(value) : "forbidden-character";
+    return problem ? setupDirectoryProblem(variable, value, problem === "forbidden-character" ? "malformed-path" : problem) : null;
+}
+
 function temporaryDirectoryIssue() {
-    for (const variable of ["TEMP", "TMP"]) {
-        const value = env[variable];
-        if (value) {
-            const problem = value.trim() ? windowsScratchPathProblem(value) : "forbidden-character";
-            if (problem) { return setupDirectoryProblem(variable, value, problem === "forbidden-character" ? "malformed-path" : problem); }
-        }
-    }
     // On Windows, libuv can restore TEMP from the parent if it is omitted.
-    return env.TEMP === "" && !env.TMP ? setupDirectoryProblem("TEMP", "", "empty-path") : null;
+    return temporaryPathIssue("TEMP", env.TEMP) ?? temporaryPathIssue("TMP", env.TMP) ??
+        (env.TEMP === "" && !env.TMP ? setupDirectoryProblem("TEMP", "", "empty-path") : null);
 }
 
 function helperEnvironment() {
