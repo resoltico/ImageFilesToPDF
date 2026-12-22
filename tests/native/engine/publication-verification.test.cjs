@@ -100,6 +100,7 @@ test("publication refuses a file size that cannot be represented exactly", (cont
         return file === target ? Object.assign(stats, { size: BigInt(Number.MAX_SAFE_INTEGER) + 1n }) : stats;
     });
     assert.deepEqual(pdfFacts(target), { identity: "", size: -1 });
+    assert.deepEqual(pdfFacts(scratch.path), { identity: "", size: -1 });
 });
 
 test("a complete publication listing can establish the canonically equivalent stored name", (context) => {

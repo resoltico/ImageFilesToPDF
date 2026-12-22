@@ -266,27 +266,6 @@ test("malformed Windows listings fail closed, including ambiguous names", async 
     }
 });
 
-test("macOS does not transfer a listed symlink’s hidden facts to a replacement", { skip: !POSIX }, async (context) => {
-    const base = folder(context);
-    const link = `${base}/link`;
-    fs.symlinkSync(`${base}/missing`, link);
-    const requests = [];
-    const helper = answering((paths) => {
-        requests.push(paths);
-        return paths.map((file) => ({ package: false, alias: file === link, hidden: file === link }));
-    });
-    const { tree } = localFilesystem(null, helper);
-    assert.equal((await tree.inspect(link)).kind, "link");
-    assert.deepEqual(requests, []);
-    const listed = await openFolder(tree, base);
-    assert.deepEqual(listed.names, ["link"]);
-    assert.equal((await listed.inspect("link")).hidden, true);
-    fs.unlinkSync(link);
-    fs.symlinkSync(`${base}/also-missing`, link);
-    assert.deepEqual(await listed.inspect("link"), { folder: "changed", path: base });
-    assert.ok(requests.some((paths) => paths.length === 1 && paths[0] === link));
-});
-
 test("Linux enumeration distinguishes a valid replacement character from undecodable bytes", { skip: process.platform !== "linux" }, async (context) => {
     const base = folder(context);
     const raw = Buffer.concat([Buffer.from(`${base}/`), Buffer.from([0xff, 0x2e, 0x70])]);

@@ -123,6 +123,9 @@ test("staging recovery keeps the copy when recorded entry generations cannot be 
     const volume = { uuid: "recorded volume", root: false };
     const mac = { request: () => Promise.resolve(volume) };
     const { operations, publication } = destinationOperations(localFilesystem(), mac);
+    const unopened = operations.stagingArea(`${root}/unopened.pdf`);
+    unopened.volume = volume;
+    assert.deepEqual(await operations.recoverStaging(unopened), []);
     const area = operations.stagingArea(`${root}/output.pdf`);
     area.volume = volume;
     operations.openStaging(area);
