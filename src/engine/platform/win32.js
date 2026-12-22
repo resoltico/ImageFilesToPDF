@@ -36,7 +36,9 @@ function windowsNative(commands) {
     async function ask(type, values, options) {
         try {
             native ??= helperSession(executable, windowsHelperArgs(), {
-                detached: false, validate: windowsReply, shutdownTimeoutMs: SHUTDOWN_LIMIT_MS
+                detached: false, validate: windowsReply, shutdownTimeoutMs: SHUTDOWN_LIMIT_MS,
+                // This child needs no persistent PowerShell module-discovery cache.
+                env: { ...env, PSMODULEANALYSISCACHEPATH: "NUL" }
             });
             return await native.request({ type, ...values }, options);
         } catch (error) {

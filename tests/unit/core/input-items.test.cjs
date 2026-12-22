@@ -50,6 +50,16 @@ test("a file URL must start the item, not appear later in it", () => {
     assert.deepEqual(classifyInput("file:///tmp/x.png"), { kind: "file-url", path: "/tmp/x.png" });
 });
 
+test("Windows treats dotted stream spellings as paths and keeps explicit URLs", () => {
+    for (const value of ["a.png:stream", "output.pdf:stream", "a.png:stream*", "a.png::$DATA"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "path", path: value });
+        assert.deepEqual(classifyInput(value), { kind: "remote-url" });
+    }
+    for (const value of ["https://example.invalid/a.png", "sample.scheme://example.invalid/a.png", "mailto:a@example.com"]) {
+        assert.deepEqual(classifyInput(value, true), { kind: "remote-url" });
+    }
+});
+
 test("replacement characters require Unicode filename provenance", () => {
     assert.deepEqual(classifyInput("raw\uFFFD.png"), { kind: "ambiguous-path" });
     assert.deepEqual(classifyInput("raw\uFFFD.png", false, true), { kind: "path", path: "raw\uFFFD.png" });

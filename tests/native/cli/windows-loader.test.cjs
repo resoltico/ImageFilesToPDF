@@ -36,3 +36,28 @@ test("Windows reports the loader status and missing DLL for the selected tool", 
     assert.equal(problem.diagnostic.status, 0xC0000135);
     assert.match(problem.diagnostic.message, /required Windows DLL could not be found/u);
 });
+
+test("Windows explains a generic native start failure without guessing its cause", { skip: process.platform !== "win32" }, (context) => {
+    const { root, run } = fixture(context);
+    const selected = path.join(root, "vips.exe");
+    fs.writeFileSync(selected, "This fixture is plain text.");
+    const { error } = spawnSync(selected, ["--version"]);
+    assert.equal(typeof error?.code, "string", "The invalid image must be refused by the Windows launch API.");
+    const variables = { IMAGE_FILES_TO_PDF_VIPS: selected };
+    const destination = path.join(root, "out.pdf");
+    const human = run(["--output", destination, image], { variables });
+    assert.equal(human.status, 3, human.stdout + human.stderr);
+    assert.ok(human.stderr.includes(`The native error code was ${error.code}.`), human.stderr);
+    assert.match(human.stderr, /ImageFilesToPDF#windows/u);
+    assert.doesNotMatch(human.stderr, /Application Control/u);
+    const request = path.join(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        inputs: [image], destination: { kind: "file", path: destination } }));
+    const machine = run(["convert", "--request", request], { operation: "machine", variables });
+    assert.equal(machine.status, 3, machine.stdout + machine.stderr);
+    const { issues } = JSON.parse(machine.stdout);
+    assert.equal(issues[0].diagnostic.code, error.code);
+    assert.equal(issues[0].diagnostic.errno, error.errno);
+    assert.ok(issues[0].diagnostic.message.includes(`spawn ${error.code}`));
+    assert.ok(issues[0].message.includes(`The native error code was ${error.code}.`));
+});

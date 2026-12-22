@@ -124,6 +124,10 @@ literal `?` and `#` in a filename as `%3F` and `%23`. Windows accepts ordinary r
 such as `C:\Photos\a.jpg`. Results use native Windows path separators.
 Drive-relative paths, root-relative paths, UNC shares, device namespaces,
 alternate data streams and names with trailing dots or spaces are refused.
+On Windows, dotted bare names such as `photo.png:stream` are treated as path
+spellings. Explicit URLs such as `https://example.com/photo.png` retain their
+URL meaning. Win32 can normalize away a preceding component before `..`.
+Use an ordinary path without redundant components when identifying a file.
 
 The human plan displays PDF grouping under Destination. The conversion report
 pairs separate PDFs with their source paths, counts hidden skips, and gives
@@ -198,7 +202,11 @@ cannot use the temporary directory, create a writable local directory and
 set `TMPDIR` on macOS or Linux, or `TEMP` on Windows, to its path. This
 temporary-directory requirement also applies to conversion.
 Windows PowerShell 5.1 compiles the native helper in a private folder there.
-The path can contain spaces and Unicode characters.
+The path can contain spaces and Unicode characters. The .NET Framework compiler
+also needs room for its own filenames. If compilation fails with a long path,
+set both `TEMP` and `TMP` to the same shorter, writable local folder and retry.
+Windows x64 field tests passed with a 206-UTF-16-unit temporary directory
+path. Longer paths can reach the compiler's scratch path limit.
 Plans leave destination names and conversion workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source

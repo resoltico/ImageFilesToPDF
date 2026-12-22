@@ -34,7 +34,12 @@ function classifyInput(value, windows = false, verifiedText = false) {
     if (typeof value !== "string" || value === "") { return INVALID_LOCAL_PATH; }
     if (UNTRANSPORTABLE.test(value)) { return INVALID_CHARACTERS; }
     if (!verifiedText && value.includes("\uFFFD")) { return { kind: "ambiguous-path" }; }
-    if (!SCHEME.test(value) || (windows && DRIVE.test(value))) { return { kind: "path", path: value }; }
+    const scheme = SCHEME.exec(value)?.[0];
+    // A dotted filename can also spell an opaque URI scheme. On Windows
+    // prefer the filename for a bare stream and keep explicit scheme URLs.
+    if (!scheme || (windows && (DRIVE.test(value) || (scheme.includes(".") && !value.startsWith("//", scheme.length))))) {
+        return { kind: "path", path: value };
+    }
     if (!FILE_SCHEME.test(value)) { return REMOTE_URL; }
     const match = FILE_URL.exec(value);
     return match ? fileUrl(match, windows) : INVALID_LOCAL_PATH;

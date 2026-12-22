@@ -43,8 +43,9 @@ function setupToolProblem(code, name, override, { selectedPath, ...failure }) {
     const { cause } = failure;
     const params = { name, ...failure };
     const missingIcc = failure.capability === ICC_COLOR_MANAGEMENT;
-    const wording = failure.launchProblem === "missing-dll" ? "toolMissingDll" : TOOL_CHECK_CAUSES[cause];
-    const id = missingIcc ? "toolMissingIcc" : wording;
+    const wording = cause === "not-started" && failure.nativeCode ? "toolNativeStartError" : TOOL_CHECK_CAUSES[cause];
+    const launchWording = failure.launchProblem === "missing-dll" ? "toolMissingDll" : wording;
+    const id = missingIcc ? "toolMissingIcc" : launchWording;
     const detail = message(id, params);
     if (override && Object.hasOwn(override, "path")) {
         const chosen = { ...params, path: override.path };

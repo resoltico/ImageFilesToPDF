@@ -10,7 +10,9 @@ const SETUP_BUDGET = { timeoutMs: 15000 };
 function failedProbe(result) {
     if (result.cause === "timeout") { return { cause: "timed-out" }; }
     if (result.started === false) {
-        return { cause: "not-started", ...(result.launchProblem ? { launchProblem: result.launchProblem } : {}) };
+        const code = result.launchDiagnostic?.code;
+        return { cause: "not-started", ...(result.launchProblem ? { launchProblem: result.launchProblem } : {}),
+            ...(code ? { nativeCode: code } : {}) };
     }
     return result.status === 0 && !result.error && result.settlement !== "uncertain" ? null : { cause: "failed" };
 }

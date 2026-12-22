@@ -16,11 +16,12 @@
 
 - A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
 - Windows names the missing folder or the file blocking path traversal, and measures filenames in UTF-16 units.
+- Windows identifies alternate data streams in bare filenames, wildcard operands and destinations.
 - Windows folder scans refuse reserved names, trailing dots or spaces, and invalid Unicode one entry at a time.
 - Windows wildcard operands get individual refusals for unreadable folders or invalid filename patterns.
 - Windows accepts quoted PATH directories and reports a platform helper failure separately from the results of tool checks.
-- Setup identifies executables that could not start, explains the Windows missing-DLL loader error, and links to the installation guide.
-- The Windows helper compiles under writable temporary paths containing Unicode characters.
+- Setup explains a missing Windows DLL or reports the available native launch error code and links to the installation guide.
+- The Windows helper uses short private compiler paths and accepts writable temporary folders with Unicode characters.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.
 - `machine --help` prints usage, and plans with no documents print the refusals without page settings.

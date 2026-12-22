@@ -205,20 +205,42 @@ function Assert-PrivateDirectory($p, $sid) {
 # response file. See https://github.com/trycua/cua/issues/2106 for a related failure.
 # Use Add-Type again only if the native Unicode TEMP regression passes with it.
 $compiler = [IO.Path]::Combine([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory(), 'csc.exe')
-$compileDirectory = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'iftp-helper-' + [Guid]::NewGuid().ToString('N'))
+# Leave room for both filenames within the .NET Framework compiler's path budget.
+$compileParent = [IO.Path]::GetTempPath()
+$compileDirectory = [IO.Path]::Combine($compileParent, [IO.Path]::GetRandomFileName())
+$pendingDirectory = [IO.Path]::Combine($compileParent, [IO.Path]::GetRandomFileName())
 $compileSecurity = New-PrivateDirectorySecurity
-[void][IO.Directory]::CreateDirectory($compileDirectory, $compileSecurity)
-Assert-PrivateDirectory $compileDirectory ($compileSecurity.GetOwner([Security.Principal.SecurityIdentifier]))
-$sourceFile = [IO.Path]::Combine($compileDirectory, 'native.cs')
-$assemblyFile = [IO.Path]::Combine($compileDirectory, 'native.dll')
+if ([IO.Directory]::Exists($pendingDirectory) -or [IO.File]::Exists($pendingDirectory)) {
+    throw 'The compiler scratch path already exists.'
+}
+[void][IO.Directory]::CreateDirectory($pendingDirectory, $compileSecurity)
+Assert-PrivateDirectory $pendingDirectory ($compileSecurity.GetOwner([Security.Principal.SecurityIdentifier]))
 try {
-    [IO.File]::WriteAllText($sourceFile, $nativeSource)
+    # A same-volume directory move reserves the working name without reusing an existing entry.
+    [IO.Directory]::Move($pendingDirectory, $compileDirectory)
+} catch {
+    [IO.Directory]::Delete($pendingDirectory)
+    throw
+}
+Assert-PrivateDirectory $compileDirectory ($compileSecurity.GetOwner([Security.Principal.SecurityIdentifier]))
+$sourceFile = [IO.Path]::Combine($compileDirectory, 'h.cs')
+$assemblyFile = [IO.Path]::Combine($compileDirectory, 'h.dll')
+$sourceCreated = $false
+try {
+    $stream = [IO.File]::Open($sourceFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    $sourceCreated = $true
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($nativeSource)
+        $stream.Write($bytes, 0, $bytes.Length)
+    } finally { $stream.Dispose() }
     $compilerOutput = & $compiler /nologo /target:library "/out:$assemblyFile" $sourceFile
     if ($LASTEXITCODE -ne 0) { throw ('The Windows helper compiler failed. ' + ($compilerOutput -join [Environment]::NewLine)) }
     [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assemblyFile))
 } finally {
-    [IO.File]::Delete($sourceFile)
-    [IO.File]::Delete($assemblyFile)
+    if ($sourceCreated) {
+        [IO.File]::Delete($sourceFile)
+        [IO.File]::Delete($assemblyFile)
+    }
     [IO.Directory]::Delete($compileDirectory)
 }
 
