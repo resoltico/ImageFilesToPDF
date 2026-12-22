@@ -340,7 +340,8 @@ function localFilesystem(windows, mac, checkpoint = () => undefined) {
             if (children.kind) { return { ...children, path: directory }; }
             return directoryListing(children, [...ancestors, selected], validate);
         } catch (error) {
-            if (isUserCanceled(error) || error?.issues?.length || (!(error instanceof OperationError) && !nativePathProblem(error))) { throw error; }
+            const expectedFailure = error instanceof OperationError ? !error.issues?.length : nativePathProblem(error);
+            if (isUserCanceled(error) || !expectedFailure) { throw error; }
             return { kind: "unreadable", path: directory };
         }
     }
