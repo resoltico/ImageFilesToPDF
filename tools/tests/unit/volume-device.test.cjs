@@ -10,7 +10,6 @@ const attached = (image = IMAGE, device = "/dev/disk42") => ({
     "system-entities": [{ "dev-entry": device, "content-hint": "GUID_partition_scheme" }, { "dev-entry": `${device}s1` }]
 });
 
-
 test("image identity selects its whole device, including an unmounted image", () => {
     assert.equal(imageDevice({ images: [attached("/other.dmg"), attached()] }, [IMAGE]), "/dev/disk42");
     assert.equal(imageDevice({ images: [attached("/other.dmg")] }, [IMAGE]), "");
@@ -36,4 +35,3 @@ test("APFS synthesized disks cannot be mistaken for the backing partition map", 
         assert.equal(imageDevice({ images: [image] }, [IMAGE]), "/dev/disk42");
     }
 });
-
