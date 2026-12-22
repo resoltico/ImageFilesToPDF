@@ -31,9 +31,12 @@ async function closeHandle(handle, file, stage, primary) {
 /** A file operation and its mandatory close can fail independently. */
 async function useFileHandle(handle, file, stage, use) {
     let primary = null;
-    try { return await use(); }
-    catch (error) { primary = { error }; throw error; }
-    finally { await closeHandle(handle, file, stage, primary); }
+    let result = null;
+    try { result = await use(); }
+    catch (error) { primary = { error }; }
+    await closeHandle(handle, file, stage, primary);
+    if (primary) { throw primary.error; }
+    return result;
 }
 
 module.exports = { isFileIOError, useFileHandle };
