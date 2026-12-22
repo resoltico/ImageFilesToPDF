@@ -14,7 +14,8 @@ const CLI = path.resolve(process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, ".
 const PRELOAD = path.resolve(__dirname, "../faults/source-observation.cjs");
 
 function fixture(context, names) {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-source-observation-")));
+    // Match the native spelling the CLI uses when resolving the fixture inputs.
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-source-observation-")));
     context.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const images = path.join(root, "images");
     const home = path.join(root, "home");
