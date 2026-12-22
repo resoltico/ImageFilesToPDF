@@ -39,6 +39,10 @@ function setupEnvironmentError(error, variable, value) {
         if (observed?.problem === PATH_PROBLEM.notDirectory) {
             return setupDirectoryError(error, variable, observed.component, "not-a-folder");
         }
+        if (kind === "missing" && observed?.problem === PATH_PROBLEM.missing &&
+            observed.component === path.parse(observed.component).root) {
+            return setupDirectoryError(error, variable, observed.component, kind);
+        }
     }
     return setupDirectoryError(error, variable, value, kind);
 }

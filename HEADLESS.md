@@ -210,6 +210,8 @@ tool check and Windows PowerShell uses `TMP` for helper compilation.
 The helper treats empty `TMP` as unset and uses a configured `TEMP` instead.
 If `TMP` is unset and `TEMP` is explicitly empty, set `TEMP` to a writable local
 folder or unset it before running the CLI.
+Windows setup refuses whitespace-only values and literal double quotes in
+`TEMP` and `TMP`. Use the directory path itself, including any spaces in its name.
 The helper can create a missing `TMP` directory and its parents. It removes
 its private scratch directory after compilation and leaves the configured
 directory and its parents in place.

@@ -89,8 +89,13 @@ function assertDirectoryRefusal({ human, machine, validate, variable, reason, co
         code: "setup-directory", params: { variable, filesystem: reason, path: component }
     }, JSON.stringify(failure));
     assert.ok(human.stderr.includes(failure.message), human.stderr);
-    const wording = { missing: /does not exist/u, "not-a-folder": /is not a directory/u, denied: /Permission .* was denied/u };
+    const wording = { missing: /does not exist/u, "not-a-folder": /is not a directory/u,
+        denied: /Permission .* was denied/u, "malformed-path": /writable local folder.*double quotes/u };
     assert.match(failure.message, wording[reason]);
+    if (reason === "malformed-path") {
+        assert.equal(failure.diagnostic, undefined);
+        return null;
+    }
     assert.ok(failure.diagnostic.message);
     return failure.diagnostic.code;
 }
@@ -153,6 +158,29 @@ test("Windows refuses empty TEMP with no TMP before the helper touches the worki
     });
 
 for (const operation of ["plan", "convert"]) {
+    for (const variable of ["TEMP", "TMP"]) {
+        test(`Windows ${operation} refuses malformed ${variable} before creating scratch`,
+            { skip: process.platform !== "win32" }, (context) => {
+                const { root, run, short, input, output, request } = requestFixture(context);
+                const cwd = path.join(root, "cwd");
+                fs.mkdirSync(cwd);
+                const cleanup = [];
+                const validate = resultValidator(run);
+                denyDirectoryRight(cwd, "AD,WD", cleanup);
+                try {
+                    for (const value of ["  ", "\t", `"${short}"`]) {
+                        const variables = { TEMP: short, TMP: short, [variable]: value };
+                        const human = run(["--output", output, input], { operation, cwd, variables });
+                        const machine = run([operation, "--request", request], { operation: "machine", cwd, variables });
+                        assertDirectoryRefusal({ human, machine, validate, variable, reason: "malformed-path", component: value });
+                        assert.equal(fs.existsSync(output), false);
+                        assert.deepEqual(fs.readdirSync(cwd), []);
+                        assert.deepEqual(fs.readdirSync(short), []);
+                    }
+                } finally { cleanup.forEach((action) => action()); }
+            });
+    }
+
     test(`Windows ${operation} accepts empty TMP like absent TMP without writing under the working directory`,
         { skip: process.platform !== "win32" }, (context) => {
             const { root, run, short, output, request } = requestFixture(context);
@@ -183,19 +211,21 @@ for (const operation of ["plan", "convert"]) {
             } finally { cleanup.forEach((action) => action()); }
         });
 
-    test(`Windows ${operation} names the unavailable TMP drive in human and machine output`,
+    test(`Windows ${operation} names the unavailable TEMP or TMP drive in human and machine output`,
         { skip: process.platform !== "win32" }, (context) => {
             const drive = unassignedDrive();
             if (!drive) { context.skip("Requires an unassigned Windows drive letter."); return; }
             const { run, short, input, output, request } = requestFixture(context);
             const validate = resultValidator(run);
-            const variables = { TEMP: short, TMP: path.join(drive, "not-present", "scratch") };
-            const human = run(["--output", output, input], { operation, variables });
-            const machine = run([operation, "--request", request], { operation: "machine", variables });
-            const code = assertDirectoryRefusal({ human, machine, validate, variable: "TMP", reason: "missing", component: drive });
-            assert.equal(code, -2147024893);
-            assert.equal(fs.existsSync(output), false);
-            assert.deepEqual(fs.readdirSync(short), []);
+            for (const [variable, nativeCode] of [["TMP", -2147024893], ["TEMP", "ENOENT"]]) {
+                const variables = { TEMP: short, TMP: short, [variable]: path.join(drive, "not-present", "scratch") };
+                const human = run(["--output", output, input], { operation, variables });
+                const machine = run([operation, "--request", request], { operation: "machine", variables });
+                const code = assertDirectoryRefusal({ human, machine, validate, variable, reason: "missing", component: drive });
+                assert.equal(code, nativeCode);
+                assert.equal(fs.existsSync(output), false);
+                assert.deepEqual(fs.readdirSync(short), []);
+            }
         });
 }
 
@@ -234,11 +264,12 @@ for (const variable of ["TEMP", "TMP"]) {
             { skip: process.platform !== "win32" }, (context) => {
                 const { root, run, short, input, output, request } = requestFixture(context);
                 const blocker = path.join(root, "blocker");
+                const missing = path.join(root, "missing", "nested");
                 fs.writeFileSync(blocker, "keep");
                 const validate = resultValidator(run);
                 for (const [value, reason, component] of [[blocker, "not-a-folder", blocker],
                     [path.join(blocker, "child"), "not-a-folder", blocker],
-                    ...(variable === "TEMP" ? [[path.join(root, "missing"), "missing", path.join(root, "missing")]] : [])]) {
+                    ...(variable === "TEMP" ? [[missing, "missing", missing]] : [])]) {
                     const variables = { TEMP: short, TMP: short, [variable]: value };
                     const human = run(["--output", output, input], { operation, variables });
                     const machine = run([operation, "--request", request], { operation: "machine", variables });

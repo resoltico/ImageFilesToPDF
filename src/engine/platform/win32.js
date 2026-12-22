@@ -47,6 +47,13 @@ function scratchCreationProblem({ scratchParent, code, diagnostic: detail }, var
 }
 
 function helperEnvironment() {
+    for (const variable of ["TEMP", "TMP"]) {
+        const value = env[variable];
+        if (value && (!value.trim() || value.includes('"'))) {
+            const issue = setupDirectoryProblem(variable, value, "malformed-path");
+            throw new OperationError(issue.message, { issues: [issue] });
+        }
+    }
     // On Windows, libuv can restore TEMP from the parent if it is omitted.
     if (env.TEMP === "" && !env.TMP) {
         const issue = setupDirectoryProblem("TEMP", "", "empty-path");
@@ -62,6 +69,7 @@ function windowsNative(commands) {
     const root = env.SystemRoot;
     if (!root || !/^[a-z]:[/\\]/iu.test(root)) { throw new OperationError(message("windowsSystemDirectoryUnavailable")); }
     const executable = path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const childEnvironment = helperEnvironment();
     const scratchVariable = env.TMP ? "TMP" : "TEMP";
     const volumes = new Map();
     let native = null;
@@ -70,7 +78,7 @@ function windowsNative(commands) {
         try {
             native ??= helperSession(executable, windowsHelperArgs(), {
                 detached: false, validate: windowsReply, shutdownTimeoutMs: SHUTDOWN_LIMIT_MS,
-                env: helperEnvironment()
+                env: childEnvironment
             });
             const reply = await native.request({ type, ...values }, options);
             if (reply.scratchParent) { throw scratchCreationProblem(reply, scratchVariable); }

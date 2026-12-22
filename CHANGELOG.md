@@ -26,6 +26,7 @@
 - Windows setup names the temporary directory and variable when permissions prevent compiler scratch creation.
 - An empty `TMP` uses `TEMP` for the Windows helper. Setup names the missing path component when a temporary drive is unavailable.
 - Windows setup explains how to correct an explicitly empty `TEMP` when `TMP` is unset or empty.
+- Windows setup identifies whitespace-only or double-quoted temporary paths before creating scratch. Either temporary variable now names an unavailable drive.
 - Machine setup and native timeout receipts preserve their diagnostics and validate against the exported result schema.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - Windows checks add-file permission for explicit destinations. Each blocked beside-source save can recover to Downloads independently.
