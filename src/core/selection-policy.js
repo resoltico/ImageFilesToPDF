@@ -69,8 +69,9 @@ function selectionReason(kind, path, regular) {
     return regular ? "" : "not-a-file";
 }
 
-function selectionRefusal(path, code, name = basename(path), component) {
+function selectionRefusal(path, code, suppliedName, component) {
     if (!Object.hasOwn(SELECTION_REASONS, code)) { throw new Error(`Unknown selection refusal code: ${code}`); }
+    const name = suppliedName ?? basename(path);
     const messageId = SELECTION_REASONS[code];
     const messageParams = { formats: supportedFormatList(), name,
         ...(Object.hasOwn(PATH_COMPONENT_MESSAGES, code) || code === "wildcard-no-match" ? { path: component ?? path } : {}) };

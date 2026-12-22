@@ -26,8 +26,8 @@ function ordinaryWindowsPath(value) {
     if (/^[/\\]/u.test(value)) { return { problem: "root-relative", component: value[0] }; }
     const drive = hasDrive(value);
     if (drive && !isDriveAbsolute(value)) { return { problem: "drive-relative", component: value.slice(0, DRIVE_PREFIX_LENGTH) }; }
-    for (const component of value.slice(drive ? DRIVE_PREFIX_LENGTH : 0).split(/[/\\]/u)) {
-        if (component === "." || component === "..") { continue; }
+    const components = value.slice(drive ? DRIVE_PREFIX_LENGTH : 0).split(/[/\\]/u).filter((part) => part !== "." && part !== "..");
+    for (const component of components) {
         if (component.includes(":")) { return { problem: "alternate-stream", component }; }
         if (INVALID.test(component)) { return { problem: "forbidden-character", component }; }
         if (/[ .]$/u.test(component)) { return { problem: "trailing-dot-or-space", component }; }

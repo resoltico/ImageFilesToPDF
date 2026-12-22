@@ -16,14 +16,14 @@ function matcher(pattern) {
     const tokens = [...pattern].map((character) => WILDCARD.test(character) ? character : new RegExp(RegExp.escape(character), "iu"));
     return (name) => {
         const characters = [...name];
-        let index = 0, token = 0, star = -1, restart = 0;
+        let index = 0, restart = 0, star = -1, token = 0;
         // A star consumes another character only if the suffix tried so far cannot match.
         while (index < characters.length) {
             const current = tokens[token];
-            if (current === "*") { star = token++; restart = index; }
-            else if (current === "?" || current?.test(characters[index])) { index++; token++; }
+            if (current === "*") { star = token; token += 1; restart = index; }
+            else if (current === "?" || current?.test(characters[index])) { index += 1; token += 1; }
             else if (star < 0) { return false; }
-            else { token = star + 1; index = ++restart; }
+            else { token = star + 1; restart += 1; index = restart; }
         }
         return tokens.slice(token).every((part) => part === "*");
     };
@@ -40,7 +40,7 @@ async function expand(value, entries) {
     const { dir, base } = path.win32.parse(value);
     if (WILDCARD.test(dir)) { return [refusal(value, "wildcard-folder")]; }
     if (!WILDCARD.test(base)) { return [value]; }
-    let folder;
+    let folder = "";
     try { folder = resolvedPath(dir || ".", false, "directory"); }
     catch (error) {
         if (!(error instanceof PathRefusal)) { throw error; }

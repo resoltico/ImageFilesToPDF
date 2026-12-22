@@ -95,8 +95,8 @@ test("a Windows process is never sent arguments when job protection fails", { sk
     const windows = { protectCommand: () => Promise.reject(new Error("Cannot assign the command job.")), releaseCommand: acknowledged };
     const { child, commands } = command(context, { windows });
     try {
-        const result = await commands.request(argv);
-        assert.equal(result.error, "Cannot assign the command job.");
+        await assert.rejects(() => commands.request(argv), ({ issues: [issue] }) =>
+            issue.code === "windows-platform" && issue.diagnostic.message === "Cannot assign the command job.");
         assert.equal(child.send.mock.callCount(), 0);
     } finally { await commands.close(); }
 });

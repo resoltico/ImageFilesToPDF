@@ -80,7 +80,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
         const outcome = reported ?? { status, signal };
         resolve({ status: outcome.status, signal: outcome.signal, error: error || outcome.error || "",
             settlement: uncertain ? "uncertain" : "settled", ...output(),
-            ...(outcome.started === false ? { started: false } : {}),
+            ...(!child.pid || outcome.started === false ? { started: false } : {}),
             ...(cause ? { cause } : {}) });
     };
     function abandonOutput(reason) {
@@ -141,7 +141,7 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
 function runChild(argv, options, stop, windows) {
     return new Promise((resolve, reject) => {
         const child = commandHost(argv[0], options.env);
-        let platformFailure;
+        let platformFailure = null;
         const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows },
             (result) => platformFailure ? reject(platformFailure) : resolve(result));
         if (!child.pid) { return; }

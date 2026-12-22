@@ -10,9 +10,7 @@ const { createHash } = require("node:crypto");
 const development = require("../../../package.json");
 
 for (const bundled of [false, true]) {
-    test(`Windows selects npm from a ${bundled ? "bundled shim" : "private prefix shim"}`, {
-        skip: process.platform !== "win32" && "Exercises Windows npm.cmd selection."
-    }, () => {
+    test(`Windows selects npm from a ${bundled ? "bundled shim" : "private prefix shim"}`, () => {
         using fixture = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-npm-selection-"));
         const globalPrefix = path.join(fixture.path, "global");
         const localBin = path.join(fixture.path, "node_modules/npm/bin");
@@ -26,7 +24,7 @@ for (const bundled of [false, true]) {
         const selected = path.resolve(__dirname, "../../selected-npm.mjs");
         const wrapperVariable = "npm_execpath";
         const result = spawnSync(process.execPath, ["--input-type=module", "-e",
-            'const { runSelectedNpm } = await import(process.argv[1]); process.stdout.write(runSelectedNpm(["--version"]));',
+            'Object.defineProperty(process, "platform", { value: "win32" }); const { runSelectedNpm } = await import(process.argv[1]); process.stdout.write(runSelectedNpm(["--version"]));',
             require("node:url").pathToFileURL(selected).href], {
             env: { ...process.env, PATH: fixture.path, [wrapperVariable]: "" }, encoding: "utf8"
         });

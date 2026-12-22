@@ -35,9 +35,9 @@ function classifyPublicationError(error) {
 }
 
 function setupEnvironmentError(error, variable, value) {
-    const problem = filesystemFailure(error);
-    const issue = setupDirectoryProblem(variable, value, problem === "not-a-folder" ? "missing" :
-        Object.hasOwn(FAILURES, problem) ? problem : undefined);
+    const kind = filesystemFailure(error);
+    const problem = kind === "not-a-folder" ? "missing" : kind;
+    const issue = setupDirectoryProblem(variable, value, Object.hasOwn(FAILURES, problem) ? problem : undefined);
     return new OperationError(issue.message, { cause: error,
         issues: [{ ...issue, diagnostic: { code: error.code, message: error.message } }] });
 }

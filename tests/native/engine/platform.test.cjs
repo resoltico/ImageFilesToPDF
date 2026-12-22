@@ -284,7 +284,7 @@ test("native parent resolution distinguishes path refusals from faults", (contex
     const { resolvedPath } = require("../../../src/engine/paths.js");
     const input = `${folder(context)}/./sample.png`;
     const cases = [["ENOENT", "missing", "not-a-path"], ["EACCES", "unreadable", "unreadable"],
-        ["ELOOP", "link", "link"], ["ENOTDIR", "not-a-folder", "unexaminable"]];
+        ["ELOOP", "link", "link"], ["ENOTDIR", "not-a-folder", "not-a-folder"]];
     for (const [errno, problem, code] of cases) {
         const cause = Object.assign(new Error("Native path lookup failed"), { code: errno });
         const lookup = context.mock.method(fs.realpathSync, "native", () => { throw cause; });

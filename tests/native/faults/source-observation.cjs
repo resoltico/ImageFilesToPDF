@@ -8,7 +8,7 @@ const message = `Injected ${IFTP_TEST_SOURCE_PHASE} observation failure.`;
 const failure = IFTP_TEST_SOURCE_ERRNO
     ? Object.assign(new Error(message), { code: IFTP_TEST_SOURCE_ERRNO })
     : new TypeError(message);
-const target = (file) => file === IFTP_TEST_SOURCE;
+const target = (file) => typeof file === "string" && path.normalize(file) === IFTP_TEST_SOURCE;
 
 function injectStat() {
     // Named call sites identify the source phase in both source and bundle.

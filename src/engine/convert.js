@@ -67,12 +67,10 @@ function configure(commands, verifiedPathText) {
         Object.assign(area, { volume });
         commands.checkpoint();
         storage.rememberStaging(area);
-        if (!staging.openStaging(area)) {
-            storage.forgetStaging(area);
-            return false;
-        }
-        storage.rememberStaging(area);
-        return true;
+        const opened = staging.openStaging(area);
+        if (opened) { storage.rememberStaging(area); }
+        else { storage.forgetStaging(area); }
+        return opened;
     }
     function closeStaging(area) {
         const issues = staging.closeStaging(area);

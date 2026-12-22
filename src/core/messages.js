@@ -1,4 +1,5 @@
 "use strict";
+const { DESTINATION_MESSAGES } = require("./destination-messages.js");
 const { REPORT_MESSAGES } = require("./report-messages.js");
 const { DIAGNOSTIC_MESSAGES } = require("./diagnostic-messages.js");
 const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
@@ -16,40 +17,10 @@ const ACTIONS = Object.freeze({
 });
 
 const MESSAGES = Object.freeze({
-    destinationIntentRequired: "Choose an exact PDF, an existing folder for separate PDFs, or a PDF mode beside sources.",
-    destinationFileRequired: "Choose a complete PDF filename ending in .pdf.",
+    ...DESTINATION_MESSAGES,
     ...DIAGNOSTIC_MESSAGES,
-    destinationModeMismatch: "Choose a PDF file for combined mode or an existing directory for separate mode.",
-    destinationComponentMissing: "The destination folder does not exist: {path}.",
-    destinationComponentUnreadable: "The destination folder could not be read: {path}.",
-    destinationComponentUnverified: "A directory component of the destination could not be verified: {path}.",
-    destinationNotLocal: "The destination must be an unambiguous local path or file URL.",
-    destinationReadOnly: "The destination {path} is on a read-only volume.",
     ...FILESYSTEM_MESSAGES,
-    destinationDenied: "You don't have permission to save in {path}.",
-    destinationNotDirectory: "The destination is not a folder: {path}.",
-    destinationInvalidCharacters: "The destination path contains characters a file or folder name can't have.",
-    destinationUnavailable: "The destination directory could not be verified: {path}.",
-    destinationChanged: "The destination directory changed after planning: {path}.",
-    exactOutputNextStep: "Choose a different PDF filename or folder.",
-    destinationFilenameLabel: "PDF filename",
-    destinationFilenameHint: "Include .pdf.",
     pdfCloseUnconfirmed: "The working PDF could not be confirmed closed.",
-    outputExists: "The requested PDF destination is occupied: {path}.",
-    pathReservedDevice: "The name {path} is reserved for a Windows device.",
-    pathForbiddenCharacter: "The name {path} contains a character Windows forbids in filenames.",
-    pathTrailingDotOrSpace: "The name {path} ends in a dot or space, which Windows does not allow here.",
-    pathAlternateStream: "The name {path} addresses a Windows alternate data stream.",
-    pathNetwork: "The path {path} points to a network location. Choose a local path.",
-    pathDeviceNamespace: "The prefix {path} addresses a Windows device namespace. Use an ordinary local path.",
-    pathDriveRelative: "The path uses the drive-relative prefix {path}. Add a separator after the drive letter.",
-    pathRootRelative: "The path uses the root-relative prefix {path}. Include a drive letter.",
-    pathNameTooLong: "The name {path} exceeds the filesystem name limit.",
-    invalidLocalPath: "Choose an unambiguous local path or file URL.",
-    wildcardNoMatch: "No visible entries matched {path}.",
-    wildcardFolder: "Wildcards are only allowed in the last path component.",
-    planExactFile: "Exact PDF destination: {path}",
-    planExactDirectory: "Estimated PDF in the selected folder: {path}",
     previewStripMetadata: "Image metadata will be stripped.",
     previewKeepMetadata: "Eligible JPEGs will keep their image metadata.",
     effectivePageSettings: "Effective page settings",

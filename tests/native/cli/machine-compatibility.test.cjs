@@ -58,21 +58,22 @@ test("correct numeric request versions with missing or wrong identity fail befor
     }
 });
 
-test("interim and current result readers reject each other's receipts at the same numeric version", (context) => {
+test("the system emits result v4 and rejects v3 and interim result records", (context) => {
     const folder = workArea(context);
     const { accept, acceptInterim } = schemas("result", oldResultSchema);
     const converted = requestCli(folder, "convert", { ...oldRequest, contract: REQUEST_ID });
     assert.equal(converted.status, 0);
     const { receipt } = converted;
-    assert.equal(receipt.schemaVersion, oldResult.schemaVersion);
+    assert.equal(receipt.schemaVersion, 4);
     assert.equal(receipt.contract, RESULT_ID);
     assert.equal(accept(receipt), true);
     assert.equal(acceptInterim(oldResult), true);
     assert.equal(acceptInterim(receipt), false);
     assert.equal(accept(oldResult), false);
-    assert.equal(beforeFieldFixes.schemaVersion, receipt.schemaVersion);
+    assert.equal(beforeFieldFixes.schemaVersion, 3);
     assert.equal(beforeFieldFixes.contract, receipt.contract);
     assert.equal(accept(beforeFieldFixes), false);
+    assert.equal(accept({ ...receipt, schemaVersion: 3 }), false);
     assert.equal(accept({ ...receipt, destination: null }), false);
     assert.equal(accept({ ...receipt, contract: oldResult.contract }), false);
     assert.equal(accept({ ...receipt, contract: undefined }), false);

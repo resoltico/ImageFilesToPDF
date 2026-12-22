@@ -71,11 +71,11 @@ test("Windows plans long Unicode names and identifies invalid or missing path co
 }, (context) => {
     const { root, env } = area(context);
     const source = image(root, "page.png");
-    const leaf = "資".repeat(120) + ".pdf";
+    const leaf = `${"資".repeat(120)}.pdf`;
     const good = cli(env, "plan", "--output", path.join(root, leaf), source);
     assert.equal(good.status, 0, good.stderr);
     assert.ok(good.stdout.includes(leaf));
-    const tooLong = cli(env, "plan", "--output", path.join(root, "資".repeat(252) + ".pdf"), source);
+    const tooLong = cli(env, "plan", "--output", path.join(root, `${"資".repeat(252)}.pdf`), source);
     assert.equal(tooLong.status, 2, tooLong.stdout + tooLong.stderr);
     assert.match(tooLong.stderr, /exceeds the filesystem name limit/u);
     const absent = path.join(root, "missing");
@@ -97,7 +97,7 @@ test("Windows denies a destination lacking add-file permission before preparatio
     const blocked = path.join(root, "blocked");
     fs.mkdirSync(blocked);
     const user = execFileSync(path.join(process.env.SystemRoot, "System32/whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
-    const sid = /S-1-[\d-]+/u.exec(user)[0];
+    const [sid] = /S-1-[\d-]+/u.exec(user);
     execFileSync("icacls.exe", [blocked, "/deny", `*${sid}:(WD)`]);
     try {
         for (const verb of ["plan", "convert"]) {
@@ -137,7 +137,15 @@ test("Windows expands only final-component wildcards and skips hidden matches", 
     const nested = cli(env, ...prefix, path.join(root, "p*", "input.png"));
     assert.equal(nested.status, 1, nested.stdout + nested.stderr);
     assert.match(nested.stderr, /Wildcards are only allowed in the last path component/u);
-    const request = image(root, "request.json");
+});
+
+test("Windows machine requests treat wildcards as literal path characters", {
+    skip: process.platform !== "win32" && "Exercises the Windows machine argument contract."
+}, (context) => {
+    const { root, env } = area(context);
+    image(root, "photo.png");
+    const target = path.join(root, "out.pdf");
+    const request = path.join(root, "request.json");
     fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
         inputs: [path.join(root, "*.png")], destination: { kind: "file", path: target } }));
     const machine = cli(env, "machine", "plan", "--request", request);

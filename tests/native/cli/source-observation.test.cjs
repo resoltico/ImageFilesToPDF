@@ -24,14 +24,15 @@ function fixture(context, names) {
     const inputs = names.map((name) => path.join(images, `${name}.png`));
     for (const file of inputs) { fs.writeFileSync(file, pngFixtures().still); }
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, order: "given", allowPartial: true,
+    const specification = {
+        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, order: "given",
         destination: { kind: "beside-sources", mode: "separate" }
-    }));
-    const run = (phase, { index = 0, errno, deny, handle, primary, closeFails, crossDevice } = {}) => {
+    };
+    const run = (phase, { allowPartial = true, index = 0, errno, deny, handle, primary, closeFails, crossDevice } = {}) => {
+        fs.writeFileSync(request, JSON.stringify({ ...specification, allowPartial }));
         const preload = phase || handle ? ["--require", PRELOAD] : [];
         const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home,
-            XDG_STATE_HOME: path.join(root, "state"), IFTP_TEST_SOURCE: inputs[index], IFTP_TEST_SOURCE_PHASE: phase,
+            LOCALAPPDATA: home, XDG_STATE_HOME: path.join(root, "state"), IFTP_TEST_SOURCE: inputs[index], IFTP_TEST_SOURCE_PHASE: phase,
             IFTP_TEST_SOURCE_ERRNO: errno, IFTP_TEST_PUBLICATION_DENIED: deny ? path.join(images, `${deny}.pdf`) : undefined,
             IFTP_TEST_HANDLE: handle, IFTP_TEST_HANDLE_PRIMARY: primary, IFTP_TEST_HANDLE_CLOSE_FAILS: closeFails ? "1" : undefined,
             IFTP_TEST_PUBLICATION_CROSS_DEVICE: crossDevice ? path.join(images, `${crossDevice}.pdf`) : undefined };
@@ -48,6 +49,24 @@ function fixture(context, names) {
 function outputs(images) { return fs.readdirSync(images).filter((file) => file.endsWith(".pdf")).sort(); }
 const states = (receipt) => receipt.documents.map(({ state }) => state);
 const fault = (phase) => `Injected ${phase} observation failure.`;
+
+for (const allowPartial of [false, true]) {
+    test(`a busy source is a recoverable refusal at inspection and capture with allowPartial=${allowPartial}`, (context) => {
+        const { run, images } = fixture(context, ["a", "b"]);
+        const options = { errno: "EBUSY", allowPartial };
+        const inspection = run("inspection", options);
+        assert.equal(inspection.status, 1);
+        assert.equal(inspection.receipt.rejected[0].code, "in-use");
+        assert.match(inspection.receipt.rejected[0].reason, /in use by another program/u);
+        assert.deepEqual(states(inspection.receipt), allowPartial ? ["saved"] : []);
+        if (allowPartial) { fs.unlinkSync(path.join(images, "b.pdf")); }
+        const capture = run("capture", options);
+        assert.equal(capture.status, 1);
+        assert.deepEqual(states(capture.receipt), ["failed", "saved"]);
+        assert.deepEqual(capture.receipt.documents[0].issues.map(({ code, stage }) => [code, stage]), [["in-use", "capture"]]);
+        assert.deepEqual(outputs(images), ["b.pdf"]);
+    });
+}
 
 for (const phase of ["access", "admission", "inspection"]) {
     test(`an unexpected ${phase} fault stops separate conversion before publication`, { skip: WINDOWS }, (context) => {

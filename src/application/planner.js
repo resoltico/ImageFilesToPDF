@@ -16,9 +16,7 @@ function directoryOf(destination) {
 async function parentOf(names, path) {
     try { return await names.inspectParent(path); }
     catch (error) {
-        let problem;
-        if (error instanceof PathRefusal) { ({ problem } = error); }
-        if (error instanceof OperationError) { problem = PATH_PROBLEM.unexaminable; }
+        const problem = error instanceof OperationError ? PATH_PROBLEM.unexaminable : error instanceof PathRefusal && error.problem;
         if (!problem) { throw error; }
         const issue = destinationPathIssue(problem, path);
         throw new OperationError(issue.message, { issues: [issue], cause: error });
