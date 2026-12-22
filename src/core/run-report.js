@@ -104,7 +104,7 @@ function conversionReport(summary, result, view) {
 }
 
 function describePlan(plan, { tell, renderPath, locale }) {
-    if (!plan) { return ""; }
+    if (!plan?.documents.length) { return ""; }
     const number = new Intl.NumberFormat(renderingLocale(locale));
     const settings = Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];

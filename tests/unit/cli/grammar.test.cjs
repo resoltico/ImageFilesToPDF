@@ -46,7 +46,7 @@ test("human argument errors identify the offending option and how to fix it", ()
     for (const [args, expected] of [
         [["convert", "--output", "--", "a.png"], /--output needs a value/u],
         [["convert", "--beside-sources", "--order", "natural", "--order", "given", "a.png"], /--order can only be used once/u],
-        [["plan", "--beside-sources", "--invalid", "a.png"], /Unknown option --invalid.*-- before dash-prefixed/u],
+        [["plan", "--beside-sources", "--invalid", "a.png"], /Unknown option --invalid.*\.\/-photo\.png/u],
         [["convert", "--output", "a.pdf", "--output-dir", "folder", "a.png"], /Choose one of --output, --output-dir or --beside-sources/u],
         [["plan", "--beside-sources"], /at least one input path/u]
     ]) {

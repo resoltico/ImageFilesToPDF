@@ -48,6 +48,14 @@ try {
     $photo = Join-Path $work 'photo.png'
     & vips black $photo 64 48 --bands 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the fixture.' }
+    [IO.File]::Copy($photo, (Join-Path $work '-dash.png'))
+    Push-Location -LiteralPath $work
+    try {
+        $dash = & $cmd plan --output dash.pdf ./-dash.png | Out-String
+        if ($LASTEXITCODE -ne 0 -or $dash -notmatch '-dash\.png') { throw 'Relative dash path through npm .cmd failed.' }
+        $dash = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $ps1 plan --output dash.pdf ./-dash.png | Out-String
+        if ($LASTEXITCODE -ne 0 -or $dash -notmatch '-dash\.png') { throw 'Relative dash path through npm .ps1 failed.' }
+    } finally { Pop-Location }
     foreach ($expected in ([ordered]@{ request = 2; result = 4 }).GetEnumerator()) {
         $schema = (& $cmd machine schema $expected.Key) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $schema.title -ne "Image Files to PDF $($expected.Key) v$($expected.Value)") {

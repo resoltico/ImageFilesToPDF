@@ -7,6 +7,11 @@
 - Update machine result readers to accept schema v4 and its new refusal codes. Request schema v2 is unchanged. [Machine interface](HEADLESS.md#machine-interface)
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
 
+### Changes
+
+- The Windows CLI expands final-component `*` and `?` patterns. Use `./-name` for dash-prefixed paths across shells and launchers.
+- UTF-8 settings and machine requests may start with one byte-order mark.
+
 ### Fixed
 
 - A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
@@ -16,6 +21,7 @@
 - Setup identifies executables that could not start and links to the installation guide.
 - Conversion names the missing decoder when libvips reports an unavailable codec, such as HEVC.
 - Windows plans and conversions check the destination's permission to add a file before preparing the PDFs.
+- `machine --help` prints usage, and plans with no documents print the refusals without page settings.
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
 - Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.

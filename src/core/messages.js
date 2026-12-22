@@ -46,6 +46,8 @@ const MESSAGES = Object.freeze({
     pathRootRelative: "The path uses the root-relative prefix {path}. Include a drive letter.",
     pathNameTooLong: "The name {path} exceeds the filesystem name limit.",
     invalidLocalPath: "Choose an unambiguous local path or file URL.",
+    wildcardNoMatch: "No visible entries matched {path}.",
+    wildcardFolder: "Wildcards are only allowed in the last path component.",
     planExactFile: "Exact PDF destination: {path}",
     planExactDirectory: "Estimated PDF in the selected folder: {path}",
     previewStripMetadata: "Image metadata will be stripped.",
@@ -312,7 +314,7 @@ const MESSAGES = Object.freeze({
     settingsUnknownField: "Unknown setting: {field}.",
     cliMachineSyntax: "Use {machineLine} or {command} machine schema <request|result>.",
     cliRepeatedOption: "The option {option} can only be used once.",
-    cliUnknownOption: "Unknown option {option}. Use -- before dash-prefixed paths.",
+    cliUnknownOption: "Unknown option {option}. Prefix a dash-prefixed name with ./, as in ./-photo.png.",
     cliInlineOption: "Write {option} and its value as separate arguments.",
     cliOptionNeedsValue: "The option {option} needs a value.",
     cliChooseDestination: "Choose one of --output, --output-dir or --beside-sources.",
@@ -334,6 +336,7 @@ Usage
   {runLine}
   {machineLine}
   {command} machine schema <request|result>
+  {command} machine --help
   {command} --help or --version
 
 Choose one destination
@@ -353,8 +356,9 @@ Options
 Enter numeric options without grouping separators.
 
 Examples
-  {command} convert --output "annex photos.pdf" --order given -- front.jpg -rear.jpg
+  {command} convert --output "annex photos.pdf" --order given front.jpg ./-rear.jpg
   {command} plan --output-dir converted "Trip photos"
+  On Windows, use * or ? in the last path component, as in "Trip photos/*.png".
 `,
     finderStalePreview: "The previous preview is stale. Preview the current draft before creating PDFs.",
     finderChoosePreview: "Choose the settings and destination, then preview.",
@@ -382,7 +386,6 @@ Examples
     jsonTerminal: "Pipe or redirect a JSON request to standard input.",
     jsonDuplicateKey: "Duplicate JSON key {key}.",
     jsonUtf8: "JSON input must be UTF-8.",
-    jsonBom: "JSON input must omit the UTF-8 BOM.",
     jsonMalformed: "Provide one well-formed JSON object.",
     jsonObject: "Provide one JSON object.",
     settingPdfFiles: "PDF files",

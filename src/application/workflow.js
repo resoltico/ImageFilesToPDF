@@ -29,7 +29,7 @@ async function prepareSelection(options, capability) {
 async function select(invocation, { operations, progress }, { tree, sources, conversion }, run) {
     progress.phase("progressFindingImages");
     const items = [];
-    for (const value of invocation.inputItems) { items.push(await operations.resolve(value)); }
+    for (const value of invocation.inputItems) { items.push(typeof value === "string" ? await operations.resolve(value) : value); }
     const selected = await collectImageFiles(operations, items, tree,
         { order: invocation.order, recursive: invocation.recursive, evidence: run.selection });
     return inspectCandidates(conversion, selected, { sources, progress, order: invocation.order });

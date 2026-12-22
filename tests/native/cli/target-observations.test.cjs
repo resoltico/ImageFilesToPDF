@@ -110,6 +110,41 @@ test("Windows denies a destination lacking add-file permission before preparatio
     } finally { execFileSync("icacls.exe", [blocked, "/remove:d", `*${sid}`]); }
 });
 
+test("Windows expands only final-component wildcards and skips hidden matches", {
+    skip: process.platform !== "win32" && "Exercises native Windows argument gathering."
+}, (context) => {
+    const { root, env } = area(context);
+    const photoA = image(root, "photo[1]A.PNG");
+    const photoB = image(root, "photo[1]b.png");
+    const other = image(root, "photo1.png");
+    const hidden = image(root, "photo[1]hidden.png");
+    execFileSync(path.join(process.env.SystemRoot, "System32/attrib.exe"), ["+h", hidden]);
+    const target = path.join(root, "out.pdf");
+    const prefix = ["plan", "--output", target];
+    const selected = cli(env, ...prefix, "--order", "given", other, path.join(root, "photo[1]?.png"));
+    assert.equal(selected.status, 0, selected.stdout + selected.stderr);
+    const order = [other, photoA, photoB].map((file) => selected.stdout.indexOf(file));
+    assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], selected.stdout);
+    assert.doesNotMatch(selected.stdout, /hidden\.png/u);
+    const all = cli(env, ...prefix, path.join(root, "*.png"));
+    assert.equal(all.status, 0, all.stdout + all.stderr);
+    for (const file of [photoA, photoB, other]) { assert.ok(all.stdout.includes(file), all.stdout); }
+    assert.doesNotMatch(all.stdout, /hidden\.png/u);
+    const none = cli(env, ...prefix, path.join(root, "none*.png"));
+    assert.equal(none.status, 1, none.stdout + none.stderr);
+    assert.equal(none.stdout, "");
+    assert.match(none.stderr, /No visible entries matched.*none\*\.png/u);
+    const nested = cli(env, ...prefix, path.join(root, "p*", "input.png"));
+    assert.equal(nested.status, 1, nested.stdout + nested.stderr);
+    assert.match(nested.stderr, /Wildcards are only allowed in the last path component/u);
+    const request = image(root, "request.json");
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        inputs: [path.join(root, "*.png")], destination: { kind: "file", path: target } }));
+    const machine = cli(env, "machine", "plan", "--request", request);
+    assert.equal(machine.status, 1, machine.stdout + machine.stderr);
+    assert.equal(JSON.parse(machine.stdout).rejected[0].code, "forbidden-character");
+});
+
 test("the built CLI reports an automatic collision before it publishes under the verified numbered name", (context) => {
     const { root, env } = area(context);
     const source = image(root, "page.png");

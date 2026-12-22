@@ -25,6 +25,7 @@ test("core owns file-selection policy and its receipt codes",()=>{
 
 test("every selection refusal code reads as a full sentence",()=>{
     assert.deepEqual(Object.keys(SELECTION_REASONS),["folder","given-order-folder","unsupported-format","not-a-file","not-a-path","syntax",
+        "wildcard-no-match","wildcard-folder",
         "invalid-path-characters","ambiguous-path","unrepresentable-name","remote-url","file-url-qualifier","not-a-folder",
         "package","link","special-file","unreadable","in-use","unexaminable","folder-changed","folder-too-large","empty-folder",
         "reserved-device-name","forbidden-character","trailing-dot-or-space","alternate-stream","network-path","device-namespace",

@@ -9,6 +9,7 @@ const { COMMAND } = require("../core/product.js");
 const RUN_LINE = `${COMMAND} <convert|plan> <destination> [options] [--] PATH ...`;
 const MACHINE_LINE = `${COMMAND} machine <convert|plan> --request FILE|-`;
 const OPERATIONS = new Set(["plan", "convert"]);
+const HELP = new Set(["--help", "-h", "help"]);
 const SETTING_FLAGS = Object.fromEntries(Object.keys(SETTINGS_SCHEMA)
     .map((key) => [`--${key.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`, key]));
 const DESTINATION_FLAGS = Object.fromEntries(Object.entries(DESTINATIONS).map(([kind, { flag }]) => [flag, kind]));
@@ -16,6 +17,7 @@ const SWITCHES = new Set(["--beside-sources", "--recursive", "--allow-partial"])
 const VALUES = new Set(["--output", "--output-dir", "--order", "--settings", "--timestamp", "--mode", ...Object.keys(SETTING_FLAGS)]);
 
 function machineArgs(args) {
+    if (args.length === 1 && HELP.has(args[0])) { return { kind: "help" }; }
     const [verb, flag, file, ...extra] = args;
     const operation = OPERATIONS.has(verb) ? verb : null;
     if (verb === "schema" && file === undefined && ["request", "result"].includes(flag)) {
@@ -62,7 +64,7 @@ function humanArgs(args) {
 
 function parseArgs(args) {
     const [verb, ...rest] = args;
-    if (args.length === 1 && ["--help", "-h", "help"].includes(verb)) { return { kind: "help" }; }
+    if (args.length === 1 && HELP.has(verb)) { return { kind: "help" }; }
     if (verb === "--version") {
         return rest.length === 0 ? { kind: "version" } : { problem: message("cliStandaloneOption", { option: verb }) };
     }

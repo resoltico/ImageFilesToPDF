@@ -98,19 +98,29 @@ test("a synchronous receipt write failure keeps the report and ends with failure
     assert.match(result.stderr, /Standard output could not be completed\./u);
 });
 
-test("request validation refuses syntax, BOM, missing paths, and directories", async (context) => {
-    for (const [content, code] of [["[1,", "request-json"], ["\uFEFF{}", "request-encoding"], ["[]", "request-object"]]) {
+test("request validation refuses syntax, a repeated BOM, missing paths, and directories", async (context) => {
+    for (const [content, code] of [["[1,", "request-json"], ["\uFEFF\uFEFF{}", "request-json"], ["[]", "request-object"]]) {
         const { file } = requestFile(context, content);
         assert.equal((await refusal(file, 2)).code, code);
     }
     const { file, folder } = requestFile(context);
     const missing = await refusal(file, 2);
     assert.equal(missing.code, "request-unreadable");
-    const portablePath = missing.params.path.split(path.sep).join("/");
-    assert.equal(missing.message, `The JSON file does not exist: ${portablePath}.`);
+    assert.equal(missing.message, `The JSON file does not exist: ${missing.params.path}.`);
     assert.equal(path.basename(missing.params.path), "settings.json");
     assert.equal((await refusal(path.join(folder, "absent", "request.json"), 2)).code, "request-unreadable");
     assert.equal((await refusal(folder, 2)).code, "request-not-regular");
+    const single = requestFile(context, "\uFEFF{}");
+    assert.equal((await refusal(single.file, 2)).code, "request-version");
+});
+
+test("machine help aliases print usage as text", async () => {
+    for (const option of ["--help", "-h", "help"]) {
+        const result = await run(["machine", option]);
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.match(result.stdout, /^Usage$/mu);
+        assert.equal(result.stderr, "");
+    }
 });
 
 test("a usable explicit tool reports unexpected observation faults separately from missing executables", {

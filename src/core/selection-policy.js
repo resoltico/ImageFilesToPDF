@@ -14,6 +14,8 @@ const SELECTION_REASONS = Object.freeze({
     "not-a-file": "sourceUnavailable",
     "not-a-path": "selectionMissing",
     syntax: "invalidLocalPath",
+    "wildcard-no-match": "wildcardNoMatch",
+    "wildcard-folder": "wildcardFolder",
     "invalid-path-characters": "selectionInvalidCharacters",
     "ambiguous-path": "selectionAmbiguousPath",
     "unrepresentable-name": "selectionUnrepresentableName",
@@ -71,7 +73,7 @@ function selectionRefusal(path, code, name = basename(path), component) {
     if (!Object.hasOwn(SELECTION_REASONS, code)) { throw new Error(`Unknown selection refusal code: ${code}`); }
     const messageId = SELECTION_REASONS[code];
     const messageParams = { formats: supportedFormatList(), name,
-        ...(Object.hasOwn(PATH_COMPONENT_MESSAGES, code) ? { path: component ?? name } : {}) };
+        ...(Object.hasOwn(PATH_COMPONENT_MESSAGES, code) || code === "wildcard-no-match" ? { path: component ?? path } : {}) };
     return { path, name, reason: message(messageId, messageParams), code, stage: "selection", messageId, messageParams };
 }
 function selectionContext(selection) {

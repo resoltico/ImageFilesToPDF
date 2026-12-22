@@ -161,7 +161,7 @@ async function verifyHevcRefusal(folder) {
     const following = path.join(folder, "z-after-hevc.png");
     fs.writeFileSync(file, heifFixtures.heic);
     fs.writeFileSync(following, pngFixtures().still);
-    const result = parseReceipt(await cli(config(folder), [file, following], folder, { expected: 1 }));
+    const result = parseReceipt(await cli(config(folder, "separate"), [file, following], folder, { expected: 1 }));
     const [record, saved] = result.documents;
     assert.equal(record.state, "failed");
     assert.ok(record.issues.some(({ code, message }) => code === "decoder-missing" && /\bHEVC\b/u.test(message) && /ImageFilesToPDF#windows/u.test(message)),

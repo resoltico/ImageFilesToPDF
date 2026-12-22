@@ -5,15 +5,20 @@ const { Buffer } = require("node:buffer");
 const { TextDecoder } = require("node:util");
 const { stdin } = require("node:process");
 const { UserCanceled, OperationError } = require("../core/errors.js");
-const { message } = require("../core/messages.js");
+const { message, issueMessage } = require("../core/messages.js");
 
 const MAX_REQUEST_MIB = 1;
 const MEBIBYTE = 1048576;
 const MAX_REQUEST_BYTES = MAX_REQUEST_MIB * MEBIBYTE;
-const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const DECODER = new TextDecoder("utf-8", { fatal: true });
 
 function inputError({ stage, field }, code, text, params = {}) {
     const issue = { stage, field, code, message: text, params };
+    return new OperationError(issue.message, { issues: [issue] });
+}
+
+function fileInputError(field, code, id, path) {
+    const issue = { ...issueMessage(code, "request", id, { path }), field };
     return new OperationError(issue.message, { issues: [issue] });
 }
 
@@ -23,8 +28,7 @@ function oversized(field) {
 
 async function readFileBytes(path, field, signal) {
     let file = null;
-    const notRegular = () => inputError({ stage: "request", field }, "request-not-regular",
-        message("jsonNotRegular", { path }), { path });
+    const notRegular = () => fileInputError(field, "request-not-regular", "jsonNotRegular", path);
     try {
         if (!(await fs.promises.stat(path)).isFile()) {
             throw notRegular();
@@ -53,7 +57,7 @@ async function fileBytes(path, field, signal) {
         if (signal.aborted) { throw new UserCanceled(); }
         if (typeof error.code !== "string") { throw error; }
         const id = error.code === "ENOENT" ? "jsonFileMissing" : "jsonFileUnreadable";
-        throw inputError({ stage: "request", field }, "request-unreadable", message(id, { path }), { path });
+        throw fileInputError(field, "request-unreadable", id, path);
     }
 }
 
@@ -114,7 +118,6 @@ function decode(data, field) {
 }
 
 function parse(text, field) {
-    if (text.startsWith("\uFEFF")) { throw inputError({ stage: "request", field }, "request-encoding", message("jsonBom")); }
     try { return JSON.parse(text); }
     catch { throw inputError({ stage: "request", field }, "request-json", message("jsonMalformed")); }
 }

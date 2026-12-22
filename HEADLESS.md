@@ -98,13 +98,14 @@ For Finder, follow [the shortcut installation instructions](INSTALL.txt).
 ## Run syntax
 
 Use `convert` to save PDFs and `plan` to inspect the proposed work. Quote
-paths with spaces and use `--` before dash-prefixed paths. Options may appear
-between ordinary paths and before `--`. Help and version are text.
+paths with spaces and prefix dash-prefixed names with `./`. Options may appear
+between ordinary paths and before `--`. Help and version are text. The machine
+command also accepts `--help`, `-h` and `help`.
 
 ```sh
 image-files-to-pdf convert --output 'materials/converted/annex-photos.pdf' --order given -- materials/source/front.jpg materials/source/rear.jpg
 image-files-to-pdf plan 'Trip photos' --output-dir converted --recursive
-image-files-to-pdf convert --beside-sources -- '-album'
+image-files-to-pdf convert --beside-sources ./-album
 image-files-to-pdf --help
 ```
 
@@ -154,6 +155,12 @@ For overlapping folders, verified directory observations give a selected ancesto
 priority for images its scan finds. This applies when the ancestor and child use
 different spellings. Equivalent folder operands keep the spelling of the first operand.
 
+On Windows, human CLI operands expand `*` and `?` in the last path
+component, ignoring case and excluding hidden entries. Square brackets and
+braces are literal. Under `--order given`, matching names sort in ordinal
+order in the pattern's position. A pattern with no matches is an input
+refusal. Machine requests take literal paths.
+
 Directory scans and UTF-8 machine requests accept a genuine U+FFFD in a name.
 Use a percent-encoded file URL for such a name on the command line. A literal
 U+FFFD in an argument is ambiguous and produces an `ambiguous-path` refusal.
@@ -163,6 +170,9 @@ bytes in `name`. It counts as an input refusal under strict and partial rules.
 On Windows, a directory whose complete native listing exceeds the
 transport limit produces a `folder-too-large` refusal. Other selected
 branches remain eligible under partial rules.
+Windows names with a reserved device spelling, a trailing dot or space, or
+other unsupported syntax are refused by name. Windows measures the 255-unit
+filename limit in UTF-16 code units. Other platforms measure it in UTF-8 bytes.
 
 By default, an input refusal prevents publication. `--allow-partial` permits
 saving the admitted images and yields an incomplete result. It still requires
@@ -175,13 +185,18 @@ effective settings, source order, grouping, and destination intent. Full image
 decoding and the exclusive claim to save a PDF take place during conversion.
 An explicit destination folder must exist and allow read, search, and write
 access. Plans and conversions check those permissions without writing a file
-in the destination.
+in the destination. On Windows, the check requests permission to add a file
+to the folder. Recovery to Downloads still applies when permission is lost
+after planning.
 
 Plans qualify `vipsheader` by checking its version and reading a private PNG
 in the system temporary directory before inspecting your images. If setup
 cannot use the temporary directory, create a writable local directory and
 set `TMPDIR` on macOS or Linux, or `TEMP` on Windows, to its path. This
 temporary-directory requirement also applies to conversion.
+Windows PowerShell 5.1 must also be able to compile the native helper there.
+On systems where it fails for characters outside the active Windows code
+page, use a writable Windows temporary path with ASCII characters.
 Plans leave destination names and conversion workspaces untouched. Windows may
 hydrate cloud placeholders during source inspection. Conversion qualifies all
 three tools, rechecks inputs and destinations, and verifies private source
@@ -197,8 +212,8 @@ advisory. An occupied explicit file is refused. Generated names are candidates a
 ## Page settings
 
 Page settings use defaults, then values from `--settings FILE`, then explicit
-flags. The optional settings file is one UTF-8 JSON object without a BOM or
-duplicate keys. It accepts a subset of the fields below and rejects unknown
+flags. The optional settings file is one UTF-8 JSON object with an optional
+leading BOM and no duplicate keys. It accepts a subset of the fields below and rejects unknown
 fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `--mode` with `--beside-sources` to choose `combined` (the default) or `separate`. In a machine request, set `destination.mode`. Supply `--timestamp` as a calendar label in `YYYYMMDD_HHMMSS` form, starting with year `0001`.
 
 | Field | Setting | Flag | Values | CLI default |
@@ -262,7 +277,8 @@ as well. PowerShell 7.4 or later can redirect native stdout as bytes. Read
 or `$?` in a POSIX shell.
 [PowerShell redirection documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection#redirecting-output-from-native-commands)
 
-A request is one UTF-8 JSON object without a BOM, with at most 1 MiB of input.
+A request is one UTF-8 JSON object with an optional leading BOM and at most
+1 MiB of input.
 Surrounding whitespace is allowed. Duplicate keys, malformed UTF-8 or JSON,
 unknown fields, unsupported versions, missing or unsupported contract identifiers, and wrong types are refused. An unreadable request file or terminal used as stdin produces `invalid-request` and exit 2. Stop can interrupt a pipe read.
 
