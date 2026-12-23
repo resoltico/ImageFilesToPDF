@@ -2,11 +2,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { calculatePageGeometry, calculatePlacement, canPassThrough } = require("../../../src/core/geometry.js");
-const settings = { paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, background: "#FFFFFF" };
+const settings = { paperSize: "A4", orientation: "Portrait", marginPercent: "0", resolutionLimit: 300, background: "#FFFFFF" };
 
 test("paper is point geometry without a page pixel canvas", () => {
-    assert.deepEqual(calculatePageGeometry(settings), { widthPoints: 595.2756, heightPoints: 841.8898, resolutionLimit: 300, background: { red: 255, green: 255, blue: 255 } });
-    assert.deepEqual(calculatePageGeometry({ ...settings, paperSize: "Letter", orientation: "Landscape", resolutionLimit: 72 }), { widthPoints: 792, heightPoints: 612, resolutionLimit: 72, background: { red: 255, green: 255, blue: 255 } });
+    assert.deepEqual(calculatePageGeometry(settings), { widthPoints: 595.2756, heightPoints: 841.8898, insetPoints: 0, resolutionLimit: 300, background: { red: 255, green: 255, blue: 255 } });
+    assert.deepEqual(calculatePageGeometry({ ...settings, paperSize: "Letter", orientation: "Landscape", marginPercent: "0", resolutionLimit: 72 }), { widthPoints: 792, heightPoints: 612, insetPoints: 0, resolutionLimit: 72, background: { red: 255, green: 255, blue: 255 } });
 });
 
 test("embedded samples are bounded by source dimensions and the resolution ceiling", () => {

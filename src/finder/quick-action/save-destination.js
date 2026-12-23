@@ -9,6 +9,7 @@ const { ISSUE } = require("../../core/outcomes.js");
 const { UserCanceled, OperationError } = require("../../core/errors.js");
 const { displayPath } = require("../../core/display-path.js");
 const { targetLine, destinationNotes } = require("../../core/plan-diagnostics.js");
+const { pageMarginSummary } = require("../../core/output-description.js");
 const { showDetails } = require("./details-dialog.js");
 const { appkitBridge } = require("./objc-bridge.js");
 
@@ -60,6 +61,7 @@ function previewText(plan, selection, diagnostics, locale) {
     const metadata = message(plan.settings.imageMetadata === "strip" ? "previewStripMetadata" : "previewKeepMetadata", {}, displayPath, locale);
     return [
         metadata,
+        pageMarginSummary(plan.settings, locale),
         diagnostics?.map((issue) => renderDiagnostic(issue, displayPath, locale)).filter(Boolean).join("\n\n"),
         ...plan.documents.map(({ target, sources }) => [target.kind === "exact-file" && target.occupancy === "occupied" ? "" : targetLine(target, displayPath, locale),
             ...sources.map(displayPath)].filter(Boolean).join("\n")),

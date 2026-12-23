@@ -33,12 +33,13 @@ function combinations(choices) {
 }
 
 function everySettings() {
-    const rows = combinations([PAPERS, ORIENTATIONS, MODES, ["preserve", "strip"], COLORS, NUMBERS]);
+    const rows = combinations([PAPERS, ORIENTATIONS, MODES, ["preserve", "strip"], COLORS, NUMBERS, ["0", "5"]]);
 
-    return rows.map(([paperSize, orientation, mode, imageMetadata, background, numbers]) =>
+    return rows.map(([paperSize, orientation, mode, imageMetadata, background, numbers, marginPercent]) =>
         normalizeSettings({
             paperSize,
             orientation,
+            marginPercent,
             mode,
             imageMetadata,
             background,
@@ -54,7 +55,7 @@ test("a remembered run comes back as the settings it was", () => {
     // other five prove nothing.
     const all = everySettings();
 
-    assert.equal(all.length, 384, "every combination of these values, not one of them");
+    assert.equal(all.length, 768, "every combination of these values, not one of them");
 
     for (const settings of all) {
         const decoded = decodePreference(encode(settings));
@@ -71,7 +72,7 @@ test("a remembered run comes back as the settings it was", () => {
 test("what comes back is answers the form could have been given", () => {
     const settings = normalizeSettings({
         paperSize: "Letter",
-        orientation: "Landscape",
+        orientation: "Landscape", marginPercent: "5",
         mode: "separate", imageMetadata: "preserve",
         background: "#C7DAE8",
         resolutionLimit: 600,
@@ -80,7 +81,7 @@ test("what comes back is answers the form could have been given", () => {
 
     assert.deepEqual(answersFromSettings(decodePreference(encode(settings)).settings), {
         paperSize: "Letter",
-        orientation: "Landscape",
+        orientation: "Landscape", marginPercent: "5",
         mode: "separate", imageMetadata: "preserve",
         background: "#C7DAE8",
         resolutionLimit: "600",
@@ -93,7 +94,7 @@ test("corrupt and incompatible settings are visibly distinguishable from absence
     // compiled defaults rather than on whatever was found there.
     const settings = normalizeSettings({
         paperSize: "A4",
-        orientation: "Portrait",
+        orientation: "Portrait", marginPercent: "0",
         mode: "combined", imageMetadata: "preserve",
         background: "#FFFFFF",
         resolutionLimit: 300,
@@ -122,9 +123,9 @@ test("the version is in the name of the key, so an older run cannot reach it", (
     // the run is already pointed at the key it is about to write. People keep
     // more than one copy of this action pasted about, at more than one
     // version, so this is the ordinary case rather than a remote one.
-    assert.match(KEY, /\.v3$/u);
+    assert.match(KEY, /\.v4$/u);
     assert.equal(DOMAIN, "com.resoltico.ImageFilesToPDF");
-    assert.equal(KEY, "lastSettings.v3");
+    assert.equal(KEY, "lastSettings.v4");
 });
 
 test("the stored preference rejects duplicate grouping fields and all per-run paths", () => {
@@ -134,6 +135,6 @@ test("the stored preference rejects duplicate grouping fields and all per-run pa
     for (const rejected of [{ ...valid, path: "/out/result.pdf" }, { ...valid, settings: { ...settings, mode } }, { ...valid, grouping: undefined }]) {
         assert.deepEqual(recallSettings({ recall: () => JSON.stringify(rejected) }), { state: "refused" });
     }
-    const before = { recall: (key) => key === "lastSettings.v2" ? JSON.stringify({ ...settings, mode }) : undefined };
+    const before = { recall: (key) => key === "lastSettings.v3" ? JSON.stringify({ ...settings, mode }) : undefined };
     assert.deepEqual(recallSettings(before), { state: "older" });
 });

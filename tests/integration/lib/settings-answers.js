@@ -2,7 +2,7 @@
 
 const { chooseSettings } = require("../../../src/finder/quick-action/settings-form.js");
 
-const FORM_ANSWERS = { mode: "separate", imageMetadata: "strip", paperSize: "Letter", orientation: "Landscape",
+const FORM_ANSWERS = { mode: "separate", imageMetadata: "strip", paperSize: "Letter", orientation: "Landscape", marginPercent: "5",
     resolutionLimit: "360", quality: "74", background: "8e79e0" };
 const CREATE_RESPONSE = 1000;
 const TIMER_DELAY = 0.05;
@@ -77,7 +77,10 @@ function answerSettings(scenario, context, observation, exchange) {
         },
         openMemory: () => ({
             recall: () => {
-                if (retrying) { return JSON.stringify({ ...FORM_ANSWERS, quality: 42, resolutionLimit: 300 }); }
+                if (retrying) {
+                    const { mode, ...settings } = FORM_ANSWERS;
+                    return JSON.stringify({ grouping: mode, settings: { ...settings, quality: 42, resolutionLimit: 300 } });
+                }
                 return scenario === "refused-preferences" ? "{corrupt" : undefined;
             },
             remember(text) {

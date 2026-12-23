@@ -15,7 +15,7 @@ function retryingPresenter(offered, throws) {
         offered.push(spec);
         if (offered.length === 1) {
             return { answers: {
-                ...defaultAnswers(), paperSize: "Letter", orientation: "Landscape",
+                ...defaultAnswers(), paperSize: "Letter", orientation: "Landscape", marginPercent: "0",
                 mode: "separate", resolutionLimit: "bad", background: "#000000"
             } };
         }
@@ -49,7 +49,7 @@ test("fallback keeps submitted corrections and selection context after a native 
         const { app, offered, settings } = fallbackAfterRetry(throws);
 
         assert.deepEqual(settings, {
-            paperSize: "Letter", orientation: "Landscape", mode: "separate", imageMetadata: "strip",
+            paperSize: "Letter", orientation: "Landscape", marginPercent: "0", mode: "separate", imageMetadata: "strip",
             background: "#000000", resolutionLimit: 92, quality: 92
         });
         assert.match(offered[1].fullDetail, /2 images →/u);

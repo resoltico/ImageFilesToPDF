@@ -6,7 +6,7 @@ const { APP_NAME } = require("../../core/product.js");
 const { UserCanceled } = require("../../core/errors.js");
 const { CREATE_BUTTON, CANCEL_BUTTON } = require("./settings-model.js");
 const { PAPER_SIZE, labelOfValue } = require("./settings-model.js");
-const { destinationSummary } = require("../../core/output-description.js");
+const { destinationSummary, pageMarginSummary } = require("../../core/output-description.js");
 const { basename, dirname } = require("../../core/paths.js");
 const { displayPath } = require("../../core/display-path.js");
 
@@ -69,6 +69,7 @@ function confirmSettings(app, settings, context) {
     confirmAction(app, [
         output,
         wording("pageLayoutNote", {}, undefined, context.locale),
+        pageMarginSummary(settings, context.locale),
         wording("settingsReviewNumbers", { paper: labelOfValue(PAPER_SIZE, settings.paperSize),
             orientation: settings.orientation, resolutionLimit: settings.resolutionLimit, quality: settings.quality }, undefined, context.locale),
         wording("finderBackgroundValue", { background: settings.background }),

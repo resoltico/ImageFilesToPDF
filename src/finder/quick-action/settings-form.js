@@ -63,7 +63,7 @@ function formRound(bridge, present, state) {
 
 /*
  * Redisplayed with the previous answers and every problem at once, so
- * correcting a mistyped DPI does not mean answering the other five again.
+ * correcting a mistyped DPI does not mean answering the other questions again.
  * A form that stops working part way hands the dialogs the answers last
  * submitted, not the ones it opened with: corrections already made are not
  * asked for twice. Edits never submitted are lost with the widget.

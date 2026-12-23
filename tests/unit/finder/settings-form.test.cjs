@@ -31,7 +31,7 @@ test("the form's answers become the settings", () => {
 
     assert.deepEqual(collectViaForm(BRIDGE, present).settings, {
         paperSize: "A4",
-        orientation: "Portrait",
+        orientation: "Portrait", marginPercent: "0",
         mode: "combined", imageMetadata: "strip",
         background: "#FFFFFF",
         resolutionLimit: 300,
@@ -49,6 +49,7 @@ test("the form's answers become the settings", () => {
     assert.deepEqual(
         present.seen[0].rows.map((row) => [row.key, row.value, row.invalid]),
         [["mode", "combined", false], ["imageMetadata", "strip", false], ["paperSize", "A4", false], ["orientation", "Portrait", false],
+        ["marginPercent", "0", false],
             ["background", "#FFFFFF", false], ["resolutionLimit", "300", false], ["quality", "82", false]]
     );
 });

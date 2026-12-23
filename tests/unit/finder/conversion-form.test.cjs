@@ -270,7 +270,7 @@ test("the detected mode can invalidate approval even when the native change noti
     port.present({}, {});
     assert.equal(displays[0].note, "Destination: Beside Sources");
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nExact PDF destination: /case/annex.pdf\n/input/photo.png");
+    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nMinimum margin: 0% (None).\n\nExact PDF destination: /case/annex.pdf\n/input/photo.png");
     assert.deepEqual(port.present({}, {}).destination, separateAutomatic);
 });
 
@@ -312,14 +312,14 @@ test("the inline filename changes exact intent and does not become a page settin
     assert.equal(port.preview(makePlan({ kind: "file", path: "/case/Other.pdf" }, { ...settings, mode }), []), true);
 });
 
-test("editing another setting after preview requires a second, matching consent", () => {
-    const { port } = form({ actions: [step("submit"), step("submit", { quality: "17" }), step("submit", { quality: "17" })] });
+test("editing only the margin after Preview requires new consent and keeps the exact destination", () => {
+    const margin = step("submit", { marginPercent: "5" });
+    const { port } = form({ actions: [step("choose"), margin, margin], choices: [exact] });
     port.present({}, {});
-    assert.equal(port.preview(makePlan(automatic), []), false);
-    assert.equal(port.present({}, {}).settings.quality, 17);
-    assert.equal(port.preview(makePlan(automatic, { ...DEFAULT_SETTINGS, quality: 17 }), []), true);
+    assert.equal(port.preview(makePlan(exact), []), false);
+    assert.partialDeepStrictEqual(port.present({}, {}), { settings: { marginPercent: "5" }, destination: exact });
+    assert.equal(port.preview(makePlan(exact, { ...DEFAULT_SETTINGS, marginPercent: "5" }), []), true);
 });
-
 test("changing mode while choosing then canceling clears the previous path and preview", () => {
     const { port, displays } = form({
         actions: [step("choose"), step("choose", { mode: "separate" }, true), step("submit", { mode: "separate" })],

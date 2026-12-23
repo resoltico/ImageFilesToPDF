@@ -102,7 +102,7 @@ test("an unknown label is refused rather than passed through", () => {
 
 const BASELINE = {
     paperSize: "A4",
-    orientation: "Portrait",
+    orientation: "Portrait", marginPercent: "0",
     resolutionLimit: Number(RESOLUTION.defaultAnswer),
     quality: Number(QUALITY.defaultAnswer),
     mode: "combined", imageMetadata: "preserve",

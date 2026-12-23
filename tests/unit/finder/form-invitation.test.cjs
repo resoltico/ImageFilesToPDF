@@ -8,9 +8,10 @@ const { invitation } = inspectModule(require.resolve("../../../src/finder/quick-
 test("summary follows grouping and retains complete save locations", () => {
     const context = previewContext(2, ["/Pictures/One/", "/Pictures/Two/"]);
     const first = formSpec(defaultAnswers(), [], context);
-    assert.equal(first.fullDetail, "2 images → 1 PDF with 2 pages, saved in One/\n\nSave locations:\n/Pictures/One/");
+    assert.ok(first.fullDetail.startsWith("2 images → 1 PDF with 2 pages, saved in One/\n\nSave locations:\n/Pictures/One/"));
+    assert.match(first.fullDetail, /percentage of the page’s shorter side/u);
     const second = formSpec({ ...defaultAnswers(), mode: "separate" }, [], context);
-    assert.equal(second.fullDetail, "2 images → 2 single-page PDFs, saved in 2 folders\n\nSave locations:\n/Pictures/One/\n/Pictures/Two/");
+    assert.ok(second.fullDetail.startsWith("2 images → 2 single-page PDFs, saved in 2 folders\n\nSave locations:\n/Pictures/One/\n/Pictures/Two/"));
     assert.equal(first.summaryDetails.separate, second.fullDetail);
 });
 test("an unknown selection count is not invented", () => { assert.equal(invitation(), "Choose the PDF settings."); });
@@ -35,7 +36,7 @@ test("a combined PDF with no known folder lists no save location", () => {
 
 test("the Finder form formats the whole preview sentence in the passed locale", () => {
     const context = previewContext(123456);
-    const render = (locale) => formSpec(defaultAnswers(), [], { ...context, locale }).fullDetail;
+    const render = (locale) => formSpec(defaultAnswers(), [], { ...context, locale }).fullDetail.split("\n\n")[0];
     assert.equal(render("en-IN"), "1,23,456 images → 1 PDF with 1,23,456 pages, saved in the source folder");
     assert.equal(render("fr-FR"), "123,456 images → 1 PDF with 123,456 pages, saved in the source folder");
     assert.equal(context.count, 123456);

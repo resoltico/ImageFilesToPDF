@@ -39,8 +39,10 @@ test("collectDialogSettings asks for every setting", () => {
     app.nextAnswer = "92";
     const settings = collectDialogSettings(app);
 
-    assert.deepEqual(Object.keys(settings).sort(), ["background", "imageMetadata", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
-    assert.equal(app.listPrompts.length, 5);
+    assert.deepEqual(Object.keys(settings).sort(), ["background", "imageMetadata", "marginPercent", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
+    const margin = app.listPrompts.find(({ settings: prompt }) => /Minimum margin/u.test(prompt.withPrompt));
+    assert.deepEqual(margin.options, ["0% (None)", "5%"]);
+    assert.match(margin.settings.withPrompt, /shorter side/u);
 });
 
 test("every prompt actually asks something", () => {

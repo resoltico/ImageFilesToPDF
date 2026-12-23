@@ -153,12 +153,15 @@ An explicit file creates a combined PDF, and an explicit folder creates separate
 | `imageMetadata` | Image metadata | **Keep when the original JPEG can be used** (`preserve`) or **Strip image metadata** (`strip`) | `strip` |
 | `paperSize` | Paper size | `A4` (595.28 × 841.89 pt) or `Letter` (US Letter, 612 × 792 pt) | `A4` |
 | `orientation` | Orientation | `Portrait` or `Landscape` | `Portrait` |
+| `marginPercent` | Minimum margin | **0% (None)** (`"0"`) or **5%** (`"5"`) | `"0"` |
 | `resolutionLimit` | Maximum resolution | 72–1017 ppi | 300 |
 | `quality` | JPEG quality | 1–100; used only when an image is re-encoded as JPEG | 82 |
 | `background` | Page background | `#RRGGBB`; presets White, Black, Purple `#8E79E0`, Dark blue `#204486` | `#FFFFFF` |
 
-Each image is centered and scaled to the largest size that fits the page
-without cropping or changing its aspect ratio. Maximum resolution caps the
+Each image is centered and scaled to the largest size that fits inside the
+page’s margins without cropping or changing its aspect ratio. The minimum
+margin is measured against the shorter side of the page and applied equally
+to all four edges. Image proportions can leave extra space. Maximum resolution caps the
 embedded pixel density. Small images can occupy a larger area on the page
 with their original pixel count. The page background fills any space around
 the image and shows through transparent pixels. A typed background color may

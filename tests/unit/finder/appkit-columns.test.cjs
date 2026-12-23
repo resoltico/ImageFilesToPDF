@@ -53,7 +53,7 @@ test("a hint sits past the control it belongs to, whatever its width", () => {
 
     assert.equal(hints.length, 3, "the color and the two numbers");
 
-    for (const row of spec.rows.filter((candidate) => candidate.hint)) {
+    for (const row of spec.rows.filter((candidate) => candidate.hint && candidate.kind !== "choice")) {
         const control = controls[row.key];
         const hint = hints.find((candidate) => candidate.stringValue === row.hint);
 

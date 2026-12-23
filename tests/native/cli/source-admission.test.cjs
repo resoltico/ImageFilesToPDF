@@ -26,7 +26,7 @@ test("structural refusals identify unsupported JPEG coding, animated AVIF and tr
     };
     const request = path.join(root, "request.json");
     fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
         inputs: [...Object.keys(expected).slice(0, -1).map((name) => path.join(fixtures, name)), stub],
         destination: { kind: "file", path: path.join(root, "result.pdf") }
     }));
@@ -51,7 +51,7 @@ test("folder scans admit jfif, jpe and hif images and remove their extensions fr
     }
     const request = path.join(root, "request.json");
     fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [inputs],
+        schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [inputs],
         destination: { kind: "directory", path: root }
     }));
     const result = spawnSync(process.execPath, [cli, "machine", "plan", "--request", request], {

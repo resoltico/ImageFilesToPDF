@@ -291,7 +291,7 @@ async function verifyTransport(folder, photo) {
 async function exactSecondVolume(folder, photo, target) {
     const output = path.join(target, "external exact.pdf");
     const request = path.join(folder, "exact-volume.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [photo], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [photo], destination: { kind: "file", path: output } }));
     const args = [artifact, "machine", "convert", "--request", request];
     const written = await runChild(process.execPath, args, { cwd: folder, timeout: 90000 });
     const details = { context: "exact cross-volume publication", cwd: folder, files: target };

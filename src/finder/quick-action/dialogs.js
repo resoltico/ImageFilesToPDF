@@ -7,7 +7,7 @@ const { readColor } = require("./settings-model.js");
 const { chooseRequired, askUntil, promptInteger } = require("./prompts.js");
 
 /*
- * The interactive front end when the form cannot be shown: the same seven
+ * The interactive front end when the form cannot be shown: the same
  * questions, one at a time. What the run reports afterwards is completion.js.
  *
  * It opens on the answers it is given, which are the last run's when there
@@ -73,7 +73,8 @@ function dialogSetting(app, field, answers, context) {
     if (kind === "color") { return chooseColor(app, answers[field]); }
     if (kind === "integer") { return promptInteger(app, control, answers[field], context.locale); }
     const prompt = field === "mode"
-        ? { ...control, prompt: [selectionSummary(context, context.locale), outputAlternatives(context, context.locale), control.prompt].join("\n") } : control;
+        ? { ...control, prompt: [selectionSummary(context, context.locale), outputAlternatives(context, context.locale), control.prompt].join("\n") }
+        : { ...control, prompt: [control.hint, control.prompt].filter(Boolean).join("\n") };
     return chooseRequired(app, prompt, answers[field]);
 }
 

@@ -110,7 +110,7 @@ function requestFixture(context) {
     const request = path.join(root, "request.json");
     fs.mkdirSync(short);
     fs.writeFileSync(input, pngFixtures().still);
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
         inputs: [input], destination: { kind: "file", path: output } }));
     return { root, run, short, input, output, request };
 }
@@ -297,7 +297,7 @@ test("Windows checks invalid destinations before temporary setup on both CLI sur
         [path.join(root, "out.txt"), "destination-filename"],
         [output, "setup-directory"]
     ]) {
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
             inputs: [input], destination: { kind: "file", path: destination } }));
         for (const [variables, filesystem] of [[{ TEMP: short, TMP: "  " }, "malformed-path"],
             [{ TEMP: "", TMP: undefined }, "empty-path"]]) {

@@ -6,7 +6,7 @@ const { unitsOf } = require("../../../src/application/job.js");
 const {createConversionFixture}=require("../ports/fake-conversion.cjs");
 const {imageOf}=require("../ports/fake-job.cjs");
 const {createProgress}=require("../ports/fake-progress.cjs");
-const settings={paperSize:"A4",orientation:"Portrait",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
+const settings={paperSize:"A4",orientation:"Portrait",marginPercent:"0",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
 const tools={vips:"/v/vips",vipsheader:"/v/vipsheader",pdfcpu:"/v/pdfcpu"};
 const stamp="20261029_070000";
 
@@ -26,7 +26,7 @@ test("job carries validated settings, exact geometry, ownership and explicit pro
     const {job}=(await jobFixture());
     assert.equal(job.timestamp,stamp);assert.equal(typeof job.operations.writePdf, "function");
     assert.deepEqual(job.settings,settings);
-    assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898,resolutionLimit:72,background:{red:255,green:255,blue:255}});
+    assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898, insetPoints: 0,resolutionLimit:72,background:{red:255,green:255,blue:255}});
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
     assert.equal(unitsOf(settings,2),3);assert.equal(unitsOf({...settings,mode:"separate"},2),2);
     job.progress.phase("Checking");assert.deepEqual(job.progress.diagnostics,[]);

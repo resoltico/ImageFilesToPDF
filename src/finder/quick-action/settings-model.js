@@ -9,7 +9,7 @@ const { displayPath } = require("../../core/display-path.js");
 function controlFor(field, locale) {
     const rule = EFFECTIVE_SETTINGS[field];
     const range = rule.kind === "integer" ? message(rule.unit ? "settingsRangeWithUnit" : "settingsRange", rule, undefined, locale) : "";
-    const hint = rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : rule.formHint ?? range;
+    const hint = rule.formHint ?? (rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : range);
     return { field, label: `${rule.name}:`, prompt: range ? `${rule.name} (${range}):` : `${rule.name}:`, defaultValue: rule.default,
         defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint,
         get choices() {
@@ -69,6 +69,7 @@ function formRows(answers, invalid, locale) {
         label: control.label,
         value: String(answers[key]),
         invalid: invalid.has(key),
+        ...(control.hint ? { hint: control.hint } : {}),
         options: control.choices
     }));
 
@@ -134,7 +135,8 @@ function correctionLine(problems, destinationReview) {
 }
 
 function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
-    const note = (mode) => [problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n"), invitation(context, mode)].filter(Boolean).join("\n\n");
+    const note = (mode) => [problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n"),
+        invitation(context, mode), message("settingMarginHint", {}, undefined, context.locale)].filter(Boolean).join("\n\n");
     return {
         title: APP_NAME,
         detail: correctionLine(problems, context.destinationReview),

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "contract": "image-files-to-pdf/request/destination",
   "inputs": [
     "materials/source/front.jpg",
@@ -7,7 +7,8 @@
   ],
   "order": "given",
   "settings": {
-    "imageMetadata": "strip"
+    "imageMetadata": "strip",
+    "marginPercent": "5"
   },
   "destination": {
     "kind": "file",

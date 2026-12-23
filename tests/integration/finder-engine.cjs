@@ -316,7 +316,7 @@ function verifyResolutionRetry({ text, opening }) {
 
 function verifySettingsFallback(probe, fixture) {
     const run = (settingsScenario) => invoke(probe, fixture, { settingsScenario });
-    const expectedSettings = { mode: "separate", imageMetadata: "strip", paperSize: "Letter", orientation: "Landscape",
+    const expectedSettings = { mode: "separate", imageMetadata: "strip", paperSize: "Letter", orientation: "Landscape", marginPercent: "5",
         resolutionLimit: 360, quality: 74, background: "#8E79E0" };
     const source = path.join(fixture.photos, "visible.png");
     const checkSaved = ({ engineReceipt, settingsProbe }) => {
@@ -336,12 +336,12 @@ function verifySettingsFallback(probe, fixture) {
     for (const [scenario, confirmations] of [["valid", 1], ["refused-preferences", 2]]) {
         const dialogs = run(scenario);
         checkSaved(dialogs);
-        assert.deepEqual([dialogs.settingsProbe.forms, dialogs.settingsProbe.lists, dialogs.settingsProbe.confirmed], [1, 5, confirmations]);
+        assert.deepEqual([dialogs.settingsProbe.forms, dialogs.settingsProbe.lists, dialogs.settingsProbe.confirmed], [1, 6, confirmations]);
         assert.equal(dialogs.settingsProbe.prompts.length, 3);
     }
     const corrected = run("corrected");
     checkSaved(corrected);
-    assert.deepEqual([corrected.settingsProbe.forms, corrected.settingsProbe.lists, corrected.settingsProbe.confirmed], [1, 5, 1]);
+    assert.deepEqual([corrected.settingsProbe.forms, corrected.settingsProbe.lists, corrected.settingsProbe.confirmed], [1, 6, 1]);
     assert.equal(corrected.settingsProbe.prompts.length, 4);
     verifyResolutionRetry(corrected.settingsProbe.prompts[1]);
     const canceled = run("cancel");

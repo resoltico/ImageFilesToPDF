@@ -4,11 +4,22 @@ const assert = require("node:assert/strict");
 const { SETTINGS_FIELDS, SETTINGS_SCHEMA, PDF_MODE } = require("../../../src/core/settings.js");
 
 test("the documented settings order and kinds are canonical", () => {
-    assert.deepEqual(SETTINGS_FIELDS, ["mode", "imageMetadata", "paperSize", "orientation", "resolutionLimit", "quality", "background"]);
-    assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "integer", "integer", "color"]);
+    assert.deepEqual(SETTINGS_FIELDS, ["mode", "imageMetadata", "paperSize", "orientation", "marginPercent", "resolutionLimit", "quality", "background"]);
+    assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "choice", "integer", "integer", "color"]);
     assert.equal(Object.hasOwn(SETTINGS_SCHEMA, "mode"), false);
     assert.deepEqual(PDF_MODE, { combined: "combined", separate: "separate" });
     assert.equal(SETTINGS_SCHEMA.quality.description, "JPEG re-encoding only");
+});
+
+test("the margin accepts only the two exact preset tokens", () => {
+    const { DEFAULT_SETTINGS, validatePageSettings } = require("../../../src/core/settings.js");
+    assert.equal(DEFAULT_SETTINGS.marginPercent, "0");
+    for (const marginPercent of ["0", "5"]) {
+        assert.deepEqual(validatePageSettings({ marginPercent }, true), { issues: [], settings: { marginPercent } });
+    }
+    for (const marginPercent of ["5%", "05", " 5", "2.5", "-1", "50", 5, null, undefined]) {
+        assert.equal(validatePageSettings({ marginPercent }, true).issues[0].field, "marginPercent");
+    }
 });
 
 test("setting issues preserve GUI wording and carry authoritative missing/type facts", () => {
@@ -25,7 +36,7 @@ test("setting issues preserve GUI wording and carry authoritative missing/type f
 
 test("settings validation carries field facts and adapters supply the subject", () => {
     const { validateSettings, presentSettingIssue } = require("../../../src/core/settings.js");
-    const fields = { mode: "many", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait",
+    const fields = { mode: "many", imageMetadata: "strip", paperSize: "A4", orientation: "Portrait", marginPercent: "0",
         resolutionLimit: "300", quality: 0, background: "blue" };
     const { issues } = validateSettings(fields);
     const [mode, resolution, quality, background] = issues;

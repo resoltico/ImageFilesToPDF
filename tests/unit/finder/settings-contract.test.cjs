@@ -20,7 +20,7 @@ test("quoted and hexadecimal numeric strings and unknown fields are errors",()=>
     }
     assert.equal(validateSettings({...DEFAULT_SETTINGS,resolutionLimit:3e2}).settings.resolutionLimit,300);
     assert.equal(validateSettings({...DEFAULT_SETTINGS,quailty:92}).issues[0].code,"unknown");
-    assert.equal(validateSettings({}).issues.length,7);
+    assert.equal(validateSettings({}).issues.length,8);
     for(const value of [null,[],false,0,"settings"]) { assert.equal(validateSettings(value).issues[0].code,"object"); }
 });
 

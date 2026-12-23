@@ -155,7 +155,8 @@ test("plans publish settings and copyable paths separately from their refusals",
         target: { kind: "exact-file", path: "/result.pdf", occupancy: "available" } }] };
     assert.deepEqual(loaded.reportSections({ plan, issues: [], rejected: refused }, view), [
         { channel: "result", text: ["Plan includes 1 PDF.", "Effective page settings",
-            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait", "  Maximum resolution — 1,017 ppi",
+            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait",
+        "  Minimum margin — 0% (Percent of the shorter page side, applied to each edge)", "  Maximum resolution — 1,017 ppi",
             "  JPEG quality — 82 (JPEG re-encoding only)", "  Page background — #FFFFFF", "Destination", "  PDF files — combined", "Exact PDF destination: /result.pdf",
             "  /photo.jpg"].join("\n") },
         { channel: "diagnostic", text: "Not included from your selection:\n/broken.jpg: Damaged." }

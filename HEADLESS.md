@@ -254,9 +254,18 @@ fields and wrong types. Each supplied layer must be valid before precedence appl
 | `imageMetadata` | Image metadata | `--image-metadata` | `strip`, `preserve` | `strip` |
 | `paperSize` | Paper size | `--paper-size` | `A4`, `Letter` | `A4` |
 | `orientation` | Orientation | `--orientation` | `Portrait`, `Landscape` | `Portrait` |
+| `marginPercent` | Minimum margin | `--margin-percent` | `"0"`, `"5"` | `"0"` |
 | `resolutionLimit` | Maximum resolution | `--resolution-limit` | 72–1017 ppi | 300 |
 | `quality` | JPEG quality | `--quality` | 1–100, for JPEG re-encoding | 82 |
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
+
+The margin is a percentage of the shorter page side, applied equally to each
+edge. Use JSON strings for the two presets. Images fit inside that area
+without cropping, with extra space where the aspect ratio requires it.
+
+```sh
+image-files-to-pdf convert --output photos.pdf --margin-percent 5 photo.jpg
+```
 
 The [source and color rules](README.md#images-and-pdfs) apply to both
 interfaces. The engine verifies raster signatures and source structure before
@@ -289,9 +298,9 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 ## Machine interface
 
 Use the dedicated JSON interface from scripts. The running command exposes its
-request and result schemas. It accepts request schema v2 with
+request and result schemas. It accepts request schema v3 with
 `contract: "image-files-to-pdf/request/destination"` and emits result schema v4
-with `contract: "image-files-to-pdf/result/destination"`. Validate both
+with `contract: "image-files-to-pdf/result/page-settings"`. Validate both
 `schemaVersion` and `contract` at each boundary.
 
 Save the example below as `request.json` and set its inputs and destination
@@ -305,8 +314,7 @@ image-files-to-pdf machine convert --request - < request.json
 ```
 
 Take the schema and results from the same artifact when testing unreleased
-builds. Earlier local v4 candidates declared different allowed refusal or
-diagnostic values.
+builds. Earlier local v4 candidates used a different result contract identifier.
 
 Use `machine convert --request request.json` with a regular file on Windows.
 Windows PowerShell 5.1's default text pipeline can replace non-ASCII request
@@ -323,7 +331,7 @@ unknown fields, unsupported versions, missing or unsupported contract identifier
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "contract": "image-files-to-pdf/request/destination",
   "inputs": [
     "materials/source/front.jpg",
@@ -333,7 +341,8 @@ unknown fields, unsupported versions, missing or unsupported contract identifier
     "kind": "file",
     "path": "materials/converted/annex-photos.pdf"
   },
-  "order": "given"
+  "order": "given",
+  "settings": { "marginPercent": "5" }
 }
 ```
 

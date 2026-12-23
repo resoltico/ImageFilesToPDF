@@ -9,10 +9,10 @@ const { SKIP_CODES, DUPLICATE_KIND } = require("../core/selection-policy.js");
 const { RUN_OUTCOME, DOCUMENT_OUTCOME, DOCUMENT_OUTPUT } = require("../core/outcomes.js");
 const { TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-diagnostics.js");
 
-const REQUEST_VERSION = 2;
+const REQUEST_VERSION = 3;
 const REQUEST_CONTRACT = "image-files-to-pdf/request/destination";
 const RESULT_VERSION = 4;
-const RESULT_CONTRACT = "image-files-to-pdf/result/destination";
+const RESULT_CONTRACT = "image-files-to-pdf/result/page-settings";
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const text = { type: "string" };
 const path = { ...text, minLength: 1 };

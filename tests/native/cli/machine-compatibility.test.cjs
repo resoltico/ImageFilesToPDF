@@ -16,7 +16,8 @@ const beforeFieldFixes = fixture("destination-result.json");
 
 const cli = path.resolve(process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
 const REQUEST_ID = "image-files-to-pdf/request/destination";
-const RESULT_ID = "image-files-to-pdf/result/destination";
+const RESULT_ID = "image-files-to-pdf/result/page-settings";
+const CURRENT_REQUEST = { ...oldRequest, schemaVersion: 3, contract: REQUEST_ID };
 
 function workArea(testContext) {
     const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "iftp-machine-compat-")));
@@ -42,17 +43,18 @@ function schemas(name, interim) {
 test("correct numeric request versions with missing or wrong identity fail before an output can be written", (context) => {
     const folder = workArea(context);
     const { accept, acceptInterim } = schemas("request", oldRequestSchema);
-    const current = { ...oldRequest, contract: REQUEST_ID };
     assert.equal(acceptInterim(oldRequest), true);
-    assert.equal(acceptInterim(current), false);
-    assert.equal(accept(current), true);
-    for (const request of [oldRequest, { ...oldRequest, contract: null }, { ...oldRequest, contract: "image-files-to-pdf/request/2" }, { ...oldRequest, contract: RESULT_ID }]) {
+    assert.equal(acceptInterim(CURRENT_REQUEST), false);
+    assert.equal(accept(CURRENT_REQUEST), true);
+    for (const [request, code] of [[{ ...oldRequest, contract: REQUEST_ID }, "request-version"],
+        [{ ...CURRENT_REQUEST, contract: null }, "request-contract"],
+        [{ ...CURRENT_REQUEST, contract: RESULT_ID }, "request-contract"]]) {
         assert.equal(accept(request), false);
         for (const operation of ["plan", "convert"]) {
             const { status, receipt } = requestCli(folder, operation, request);
             assert.equal(status, 2);
             assert.equal(receipt.state, "invalid-request");
-            assert.equal(receipt.issues[0].code, "request-contract");
+            assert.equal(receipt.issues[0].code, code);
         }
         assert.deepEqual(fs.readdirSync(folder), ["source.png"]);
     }
@@ -61,7 +63,7 @@ test("correct numeric request versions with missing or wrong identity fail befor
 test("the system emits result v4 and rejects v3 and interim result records", (context) => {
     const folder = workArea(context);
     const { accept, acceptInterim } = schemas("result", oldResultSchema);
-    const converted = requestCli(folder, "convert", { ...oldRequest, contract: REQUEST_ID });
+    const converted = requestCli(folder, "convert", { ...CURRENT_REQUEST, settings: { marginPercent: "5" } });
     assert.equal(converted.status, 0);
     const { receipt } = converted;
     assert.equal(receipt.schemaVersion, 4);
@@ -71,7 +73,7 @@ test("the system emits result v4 and rejects v3 and interim result records", (co
     assert.equal(acceptInterim(receipt), false);
     assert.equal(accept(oldResult), false);
     assert.equal(beforeFieldFixes.schemaVersion, 3);
-    assert.equal(beforeFieldFixes.contract, receipt.contract);
+    assert.notEqual(beforeFieldFixes.contract, receipt.contract);
     assert.equal(accept(beforeFieldFixes), false);
     assert.equal(accept({ ...receipt, schemaVersion: 3 }), false);
     assert.equal(accept({ ...receipt, destination: null }), false);
@@ -79,4 +81,14 @@ test("the system emits result v4 and rejects v3 and interim result records", (co
     assert.equal(accept({ ...receipt, contract: undefined }), false);
     assert.deepEqual(receipt.documents[0].target, { kind: "exact-file", path: receipt.destination.path });
     assert.equal(receipt.documents[0].embeddedSourceMetadata, 0);
+    assert.equal(receipt.settings.marginPercent, "5");
+});
+
+test("results require the current contract even when settings are absent", (context) => {
+    const folder = workArea(context);
+    const { accept } = schemas("result", oldResultSchema);
+    const failure = requestCli(folder, "plan", { ...CURRENT_REQUEST, schemaVersion: 2 }).receipt;
+    assert.equal(failure.plan, null);
+    assert.equal(accept(failure), true);
+    assert.equal(accept({ ...failure, contract: beforeFieldFixes.contract }), false);
 });

@@ -4,8 +4,8 @@ const { pageSettings } = require("../../core/conversion-request.js");
 const { PDF_MODE, validatePageSettings } = require("../../core/settings.js");
 
 const { PREFERENCES_DOMAIN: DOMAIN } = require("../../core/data-locations.js");
-const KEY = "lastSettings.v3";
-const OLD_KEYS = ["lastSettings.v2", "lastSettings.v1"];
+const KEY = "lastSettings.v4";
+const OLD_KEYS = ["lastSettings.v3", "lastSettings.v2", "lastSettings.v1"];
 
 function encode(settings) {
     return JSON.stringify({ grouping: settings.mode, settings: pageSettings(settings) });

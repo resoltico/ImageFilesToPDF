@@ -28,7 +28,7 @@ test("human settings layer defaults, a file URL and individual flags", async (co
         "--beside-sources", "--timestamp", "20261130_010203", "--", "-front.jpg"];
     const request = await read(args);
     assert.deepEqual(request.inputItems, ["-front.jpg"]);
-    assert.deepEqual(request.settings, { imageMetadata: "preserve", paperSize: "Letter", orientation: "Portrait",
+    assert.deepEqual(request.settings, { imageMetadata: "preserve", paperSize: "Letter", orientation: "Portrait", marginPercent: "0",
         resolutionLimit: 300, quality: 92, background: "#FFFFFF" });
     assert.equal(request.destination.timestamp, "20261130_010203");
     assert.equal(request.order, "natural");
@@ -42,7 +42,7 @@ test("human settings layer defaults, a file URL and individual flags", async (co
 
 test("machine and human transports normalize equivalent requests", async (context) => {
     const file = settingsAt(context);
-    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg", "two.jpg"],
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg", "two.jpg"],
         destination: { kind: "file", path: "case/out.pdf" }, order: "given", allowPartial: true }));
     const human = await read(["convert", "--output", "case/out.pdf", "--order", "given", "--allow-partial", "one.jpg", "two.jpg"]);
     assert.deepEqual(await read(["machine", "convert", "--request", file]), { ...human, verifiedPathText: true });
@@ -50,7 +50,7 @@ test("machine and human transports normalize equivalent requests", async (contex
 
 test("machine request reports field errors collectively where validated together", async (context) => {
     const file = settingsAt(context);
-    const original = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg"], destination };
+    const original = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg"], destination };
     for (const [override, code] of [[{ inputs: [] }, "request-inputs"], [{ order: "unknown" }, "request-order"],
         [{ recursive: "false" }, "request-type"], [{ settings: null }, "object"], [{ destination: { ...destination, timestamp: "20260230_010203" } }, "timestamp"],
         [{ destination: { ...destination, path: "out.pdf" } }, "request-field"]]) {

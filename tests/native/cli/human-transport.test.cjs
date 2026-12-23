@@ -56,13 +56,13 @@ test("human plan lists effective settings, directory targets, duplicates and ski
     const run = cli(env, "plan", "--output-dir", output, "--settings", config, "--paper-size", "Letter", "--quality", "17",
         album, first, remote, missing);
     const escaped = `${path.join(album, "photo2")}\\u{202e}.png`;
-    const firstTarget = path.join(output, "photo2.pdf");
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.equal(run.stdout, [
         "Plan includes 2 PDFs.", "Effective page settings", "  Image metadata — strip",
-        "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
+        "  Paper size — Letter", "  Orientation — Landscape",
+        "  Minimum margin — 0% (Percent of the shorter page side, applied to each edge)", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030", "Destination", "  PDF files — separate",
-        `Estimated PDF in the selected folder: ${firstTarget}`, `  ${escaped}`,
+        `Estimated PDF in the selected folder: ${path.join(output, "photo2.pdf")}`, `  ${escaped}`,
         `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}`, `  ${second}`,
         `In ${output}${path.sep}, existing names get a number. If saving fails, the PDF goes to Downloads.`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
@@ -108,7 +108,7 @@ test("human planning distinguishes a control from literal escape spelling while 
     assert.equal(occupied.status, 1);
     assert.equal(occupied.stderr, `The requested PDF destination is occupied: ${root}/result\\u{a}.pdf.\n`);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [control, literal, mixed],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [control, literal, mixed],
         order: "given", destination: { kind: "file", path: target } }));
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1);
@@ -123,7 +123,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     const output = path.join(root, "out");
     fs.mkdirSync(output);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs,
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs,
         destination: { kind: "directory", path: output } }));
     assert.equal(cli(env, "machine", "plan", "--request", request).status, 0);
     const target = path.join(output, "front.pdf");
@@ -345,7 +345,7 @@ test("repeated empty folders account for every operand without claiming an admit
     assert.equal(human.stdout.split("Only the first selection was considered.").length, 3);
     assert.doesNotMatch(human.stdout, /\(using /u);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
     for (const operation of ["plan", "convert"]) {
         const machine = cli(env, "machine", operation, "--request", request);
         assert.equal(machine.status, 1);

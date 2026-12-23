@@ -18,7 +18,7 @@ const {
 function settings(overrides) {
     return {
         paperSize: "A4",
-        orientation: "Portrait",
+        orientation: "Portrait", marginPercent: "0",
         resolutionLimit: 300,
         quality: 92,
         mode: "combined", imageMetadata: "preserve",
@@ -57,6 +57,23 @@ test("an image with the paper's aspect ratio reaches all four edges", () => {
         widthPoints: 612, heightPoints: 792, leftPoints: 0, bottomPoints: 0,
         widthPixels: 153, heightPixels: 198
     });
+});
+
+test("a 5% margin fits the oriented image within an equal inset on every edge", () => {
+    const cases = [
+        ["A4", "Portrait", 480, 640, [535.74804, 714.33072, 29.76378, 63.77954]],
+        ["A4", "Landscape", 640, 480, [714.33072, 535.74804, 63.77954, 29.76378]],
+        ["A4", "Portrait", 322, 640, [393.626002, 782.36224, 100.824799, 29.76378]],
+        ["Letter", "Portrait", 153, 198, [550.8, 712.8, 30.6, 39.6]],
+        ["Letter", "Portrait", 153, 203, [550.8, 730.8, 30.6, 30.6]]
+    ];
+    for (const [paperSize, orientation, width, height, expected] of cases) {
+        const page = calculatePageGeometry(settings({ paperSize, orientation, marginPercent: "5" }));
+        const { widthPoints, heightPoints, leftPoints, bottomPoints, widthPixels, heightPixels } = calculatePlacement(page, { width, height });
+        const actual = [widthPoints, heightPoints, leftPoints, bottomPoints];
+        assert.ok(actual.every((value, index) => Math.abs(value - expected[index]) < 0.000001), actual.join(", "));
+        assert.deepEqual([widthPixels, heightPixels], [width, height]);
+    }
 });
 
 test("placement never depends on the resolution", () => {
@@ -102,11 +119,11 @@ test("a placement is never smaller than a pixel", () => {
 test("orientation changes which edge constrains the placement", () => {
     const source = { width: 1200, height: 800 };
     const portrait = calculatePlacement(
-        calculatePageGeometry(settings({ orientation: "Portrait", resolutionLimit: 300 })),
+        calculatePageGeometry(settings({ orientation: "Portrait", marginPercent: "0", resolutionLimit: 300 })),
         source
     );
     const landscape = calculatePlacement(
-        calculatePageGeometry(settings({ orientation: "Landscape", resolutionLimit: 300 })),
+        calculatePageGeometry(settings({ orientation: "Landscape", marginPercent: "0", resolutionLimit: 300 })),
         source
     );
 

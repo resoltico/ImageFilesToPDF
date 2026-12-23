@@ -56,8 +56,8 @@ function rasterFixture(file, channels, values, { depth = 8, width = 2, height = 
         chunk("IHDR", header), ...colorChunks, chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]));
 }
 
-function point(file, horizontal) {
-    return execFileSync("vips", ["getpoint", file, String(horizontal), "0"], { encoding: "utf8" }).trim().split(/\s+/u).map(Number);
+function point(file, horizontal, vertical = 0) {
+    return execFileSync("vips", ["getpoint", file, String(horizontal), String(vertical)], { encoding: "utf8" }).trim().split(/\s+/u).map(Number);
 }
 
 test("lossless alpha mattes have exact RGB independently of the page margin",
@@ -231,7 +231,7 @@ test("narrow-range HDR PNG is refused before a PDF target is offered", (context)
     const pdf = path.join(dir, "unpublished.pdf");
     const cicp = chunk("cICP", Buffer.from([9, 16, 0, 0]));
     rasterFixture(png, 1, [16384, 32768], { depth: 16, colorChunks: [cicp] });
-    const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [png],
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [png],
         destination: { kind: "file", path: pdf } };
     for (const action of ["plan", "convert"]) {
         const run = spawnSync(process.execPath, [cli, "machine", action, "--request", "-"],
@@ -261,7 +261,7 @@ test("exact centered page rectangles honor per-axis sampling bounds", (context) 
                 const expectedScale = Math.min(pageWidth / width, pageHeight / height);
                 const rectangle = [expectedScale * width, 0, 0, expectedScale * height,
                     (pageWidth - expectedScale * width) / 2, (pageHeight - expectedScale * height) / 2];
-                const matrix = objectStream(pdf, objects.content[0]).toString().match(/^(?<matrix>[\d. ]+) cm$/mu).groups.matrix.split(" ").map(Number);
+                const matrix = objectStream(pdf, objects.content[0]).toString().match(/^(?<matrix>[-\d. ]+) cm$/mu).groups.matrix.split(" ").map(Number);
                 rectangle.forEach((value, index) => assert.ok(Math.abs(value - matrix[index]) < 0.000001, matrix));
                 const page = JSON.parse(qpdf("--json", pdf));
                 const pageRef = page.pages[0].object;
@@ -276,13 +276,30 @@ test("exact centered page rectangles honor per-axis sampling bounds", (context) 
     }
 });
 
-test("eligible JPEG streams preserve source bytes", (context) => {
+test("the margin preserves an eligible JPEG until the inset requires downsampling", (context) => {
     const dir = area(context);
     const jpeg = path.join(dir, "original.jpg");
-    execFileSync("vips", ["black", jpeg, "64", "48", "--bands=3"]);
+    execFileSync("vips", ["black", jpeg, "560", "420", "--bands=3"]);
     const pdf = `${jpeg}.pdf`;
-    convert(pdf, [jpeg], ["--image-metadata", "preserve"]);
+    const options = ["--image-metadata", "preserve", "--resolution-limit", "72"];
+    convert(pdf, [jpeg], options);
     assert.deepEqual(objectStream(pdf, pdfObjects(pdf).images[0], false), fs.readFileSync(jpeg));
+
+    const inset = path.join(dir, "inset.pdf");
+    convert(inset, [jpeg], [...options, "--margin-percent", "5", "--background", "#8E79E0"]);
+    const { images, content } = pdfObjects(inset);
+    assert.notDeepEqual(objectStream(inset, images[0], false), fs.readFileSync(jpeg));
+    assert.match(objectStream(inset, content[0]).toString(), /^535\.74804 0 0 401\.81103 29\.76378 220\.039385 cm$/mu);
+    const written = JSON.parse(qpdf("--json", inset));
+    const [{ object, images: [{ width, height }] }] = written.pages;
+    assert.deepEqual(written.qpdf[1][`obj:${object}`].value["/MediaBox"], [0, 0, 595.2756, 841.8898]);
+    assert.ok(width > 0 && width <= 535 && height > 0 && height <= 401, `${width} × ${height} embedded samples`);
+    if (process.platform !== "win32") {
+        const rendered = path.join(dir, "inset");
+        execFileSync("pdftoppm", ["-r", "72", "-singlefile", inset, rendered]);
+        assert.deepEqual(point(`${rendered}.ppm`, 15, 421), [142, 121, 224]);
+        assert.deepEqual(point(`${rendered}.ppm`, 34, 421), [0, 0, 0]);
+    }
 });
 
 test("105 distinct input paths keep their independently read image samples in given order", (context) => {
@@ -316,7 +333,7 @@ test("JPEG plan and conversion distinguish the header budget from unsupported co
     convert(pdf, [lower], ["--image-metadata", "preserve"]);
     assert.deepEqual(objectStream(pdf, pdfObjects(pdf).images[0], false), fs.readFileSync(lower));
     for (const action of ["plan", "convert"]) {
-        const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [higher], destination: { kind: "file", path: path.join(dir, "refused.pdf") } };
+        const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [higher], destination: { kind: "file", path: path.join(dir, "refused.pdf") } };
         const result = spawnSync(process.execPath, [cli, "machine", action, "--request", "-"], { input: JSON.stringify(request), encoding: "utf8" });
         assert.equal(result.status, 1, result.stderr);
         const [refusal] = JSON.parse(result.stdout).rejected;

@@ -1,6 +1,6 @@
 function Write-BesideRequest([string]$File, [string[]]$Inputs, [string]$Mode = 'combined') {
     $request = @{
-        schemaVersion = 2
+        schemaVersion = 3
         contract = "image-files-to-pdf/request/destination"
         inputs = $Inputs
         destination = @{ kind = 'beside-sources'; mode = $Mode }

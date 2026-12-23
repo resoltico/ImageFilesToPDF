@@ -9,15 +9,19 @@ const { UserCanceled } = require("../../../src/core/errors.js");
 function consentEditor({ path, reselect, stop, intended }, observations) {
     const exact = path ? { kind: "file", folder: dirname(path), filename: basename(path) } : null;
     const actions = [path ? "choose" : "submit", reselect, "submit"];
+    const answers = defaultAnswers();
     let selection = null;
     const editor = conversionForm(null, () => ({
-        show(unused, primary) {
+        show(unused, primary, onEdit) {
             selection = actions.shift();
-            const action = selection === "automatic" ? "choose" : selection;
+            const action = { automatic: "choose", margin: "submit" }[selection] ?? selection;
+            const edited = selection === "margin";
+            if (edited) { answers.marginPercent = "5"; }
+            const visible = edited ? onEdit(answers, false, true).label : primary;
             const exists = $.NSFileManager.defaultManager.fileExistsAtPath(intended);
-            observations.push({ action: selection, primary, exists });
-            if (action === "submit" && primary === "Create" && stop) { throw new UserCanceled(); }
-            return { action, primary, answers: defaultAnswers(), modeChanged: false };
+            observations.push({ action: selection, primary: visible, exists });
+            if (action === "submit" && visible === "Create" && stop) { throw new UserCanceled(); }
+            return { action, primary: visible, answers: { ...answers }, modeChanged: false, edited };
         },
         choose: (settings) => selection === "automatic" ? besideSources(settings.mode) : { ...exact }
     }));

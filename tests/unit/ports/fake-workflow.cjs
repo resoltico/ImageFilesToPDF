@@ -8,7 +8,7 @@ const { createProgress } = require("./fake-progress.cjs");
 const { createConversionFixture } = require("./fake-conversion.cjs");
 const { treeOf } = require("./fake-tree.cjs");
 
-const settings = { imageMetadata: "preserve", paperSize: "A4", orientation: "Portrait", mode: "combined",
+const settings = { imageMetadata: "preserve", paperSize: "A4", orientation: "Portrait", marginPercent: "0", mode: "combined",
     resolutionLimit: 72, quality: 85, background: "#FFFFFF" };
 
 function fixture(options = {}) {

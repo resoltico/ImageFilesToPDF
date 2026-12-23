@@ -77,22 +77,26 @@ function verifyExactPreview(invoke, probe, fixture) {
 }
 
 function verifyExplicitConsent(invoke, probe, fixture) {
-    for (const reselect of ["choose", "automatic"]) {
+    for (const reselect of ["choose", "automatic", "margin"]) {
         for (const stop of [true, false]) {
             const directory = fs.mkdtempSync(path.join(fixture.home, "consent-"));
             const source = path.join(directory, "photo.png");
             fs.copyFileSync(path.join(fixture.photos, "visible.png"), source);
-            const intended = path.join(directory, reselect === "choose" ? "annex.pdf" : "photo.pdf");
-            const destination = reselect === "choose" ? intended : null;
+            const automatic = reselect === "automatic";
+            const intended = path.join(directory, automatic ? "photo.pdf" : "annex.pdf");
+            const destination = automatic ? null : intended;
             const { consentEvents, engineReceipt } = invoke(probe, fixture,
                 { consent: { path: destination, source, intended, reselect, stop } });
             assert.deepEqual(consentEvents.slice(1), [
-                { action: reselect, primary: "Create", exists: false },
+                { action: reselect, primary: reselect === "margin" ? "Preview" : "Create", exists: false },
                 { action: "submit", primary: "Create", exists: false }
             ]);
             assert.equal(engineReceipt.state, stop ? "canceled" : "complete");
             assert.equal(fs.existsSync(intended), !stop);
-            if (!stop) { assert.equal(engineReceipt.documents[0].output, intended); }
+            if (!stop) {
+                assert.equal(engineReceipt.documents[0].output, intended);
+                assert.equal(engineReceipt.settings.marginPercent, reselect === "margin" ? "5" : "0");
+            }
         }
     }
 }

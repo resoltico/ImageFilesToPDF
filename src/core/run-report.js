@@ -108,7 +108,7 @@ function describePlan(plan, { tell, renderPath, locale }) {
     const number = new Intl.NumberFormat(renderingLocale(locale));
     const settings = Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];
-        const value = [displayed, unit].filter(Boolean).join(" ");
+        const value = [displayed, unit].filter(Boolean).join(unit === "%" ? "" : " ");
         const hint = description ? ` (${description})` : "";
         return `  ${name} — ${visibleText(value)}${hint}`;
     });

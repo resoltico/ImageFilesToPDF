@@ -15,6 +15,10 @@ const SETTINGS_SCHEMA = Object.freeze({
     ] },
     paperSize: { kind: "choice", name: message("settingPaperSize"), default: "A4", choices: Object.entries(PAGE_DEFINITIONS).map(([value, definition]) => ({ value, label: definition.label })) },
     orientation: { kind: "choice", name: message("settingOrientation"), default: "Portrait", choices: ["Portrait", "Landscape"].map((value) => ({ value, label: value })) },
+    marginPercent: { kind: "choice", name: message("settingMargin"), default: "0", unit: "%", formHint: message("settingMarginHint"),
+        description: message("settingMarginRule"), choices: [
+            { value: "0", label: message("settingMarginNone") }, { value: "5", label: message("settingMarginFive") }
+        ] },
     resolutionLimit: { kind: "integer", name: message("settingResolution"), default: 300, minimum: MINIMUM_RESOLUTION_LIMIT, maximum: MAXIMUM_RESOLUTION_LIMIT, unit: "ppi" },
     quality: { kind: "integer", name: message("settingQuality"), default: 82, minimum: MINIMUM_QUALITY, maximum: MAXIMUM_QUALITY, description: message("settingQualityScope") },
     background: { kind: "color", name: message("settingBackground"), default: "#FFFFFF", formHint: message("settingsColorFormHint"), choices: [

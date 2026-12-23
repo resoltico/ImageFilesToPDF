@@ -1,5 +1,5 @@
 "use strict";
-const { PDF_MODE } = require("./settings.js");
+const { PDF_MODE, SETTINGS_SCHEMA } = require("./settings.js");
 
 const { basename } = require("./paths.js");
 const { DEFAULT_LOCALE, message } = require("./messages.js");
@@ -73,8 +73,14 @@ function formSummary(context, mode, locale = DEFAULT_LOCALE) {
     return message(mode === PDF_MODE.combined ? "formCombined" : "formSeparate", { count, location }, undefined, locale);
 }
 
+function pageMarginSummary(settings, locale) {
+    const { label } = SETTINGS_SCHEMA.marginPercent.choices.find(({ value }) => value === settings.marginPercent);
+    return message("settingMarginSummary", { margin: label }, undefined, locale);
+}
+
 module.exports = {
     formSummary,
+    pageMarginSummary,
     selectionSummary,
     outputAlternatives,
     destinationSummary

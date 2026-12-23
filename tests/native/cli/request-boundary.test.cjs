@@ -53,7 +53,7 @@ exit 1
 test("a version-only header reader fails setup before the CLI inspects a selected source", (context) => {
     const { cwd, run } = fixture(context);
     const { env, witness, params, files } = versionOnlyHeader(cwd);
-    const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["missing.png"],
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["missing.png"],
         destination: { kind: "file", path: "planned.pdf" } };
     const result = run(["machine", "plan", "--request", "-"], JSON.stringify(request), env);
     assert.equal(result.status, 3, result.stderr + result.stdout);
@@ -110,7 +110,7 @@ case "$1:$2" in
 esac
 `, { mode: 0o700 });
         const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_PROBE_OUTPUT: sample, TMPDIR: temporary, XDG_STATE_HOME: state };
-        const request = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
+        const request = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
             destination: { kind: "file", path: "result.pdf" } });
         fs.writeFileSync(sample, bytes);
         const result = run(["machine", "convert", "--request", "-"], request, env);
@@ -139,7 +139,7 @@ function machineRefusal(result, code, field) {
 
 test("machine plan refuses mistyped fields before opening a plan", (context) => {
     const { run } = fixture(context);
-    const base = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
+    const base = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
     const args = ["machine", "plan", "--request", "-"];
     const valid = run(args, JSON.stringify(base));
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);

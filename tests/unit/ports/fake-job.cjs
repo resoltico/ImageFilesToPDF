@@ -18,7 +18,7 @@ const { createProgress } = require("../../../src/application/progress.js");
 
 const geometry = () => calculatePageGeometry({
     paperSize: "A4",
-    orientation: "Portrait",
+    orientation: "Portrait", marginPercent: "0",
     resolutionLimit: 72,
     quality: 85,
     mode: "combined",
