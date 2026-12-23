@@ -629,6 +629,14 @@ Check the source order and metadata policy in each preview.
 
 Edit the combined filename after an accepted preview. Verify **Create**
 returns to **Preview**, and request a new preview before authorizing output.
+In both modes, edit **Minimum margin** after Preview. Verify the explanation
+remains visible, the chosen destination stays selected, and **Preview** replaces
+**Create**. Request a fresh preview and check the new percentage before
+selecting **Create**. On a small supported screen, test keyboard access and
+VoiceOver for the margin control, explanation and preview. In the stepwise
+fallback, check that the margin choice and effective preview percentage are
+also accessible.
+
 Switch modes after choosing a destination and verify the explicit destination
 is cleared and the preview reflects **Beside Sources**. Cancel the chooser
 and check keyboard focus and the retained preview. Cancel the review and check
@@ -646,7 +654,7 @@ The native form probe posts an AppKit event to check delivery through the
 progress panel’s run loop. Physical Stop remains part of installed acceptance.
 
 Check Finder selection and running without files, the
-selection review, all seven settings, keyboard navigation, Maximum resolution `1018`,
+selection review, all page settings and grouping, keyboard navigation, Maximum resolution `1018`,
 JPEG quality `101` and background `purple` reported together with other choices
 kept, the form note opening at its first line, Preview/Create/Cancel, remembered settings,
 visible progress/Stop with disabled “Stopping…” feedback, document-level PDF

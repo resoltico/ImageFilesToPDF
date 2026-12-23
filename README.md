@@ -2,8 +2,8 @@
 
 A Finder Quick Action and command-line tool that turn images into PDFs, with
 one image on each page. Combine a selection into one PDF or make one PDF per
-image. Both interfaces center each image without cropping or enlargement and
-leave the originals untouched.
+image. Both interfaces center each image and scale it to fit the page within
+the selected margins, without cropping or changing the originals.
 
 [Releases](https://github.com/resoltico/ImageFilesToPDF/releases) · [Install the Finder Quick Action](#install-in-shortcuts) · [Install the command line](HEADLESS.md)
 
@@ -161,8 +161,8 @@ An explicit file creates a combined PDF, and an explicit folder creates separate
 Each image is centered and scaled to the largest size that fits inside the
 page’s margins without cropping or changing its aspect ratio. The minimum
 margin is measured against the shorter side of the page and applied equally
-to all four edges. Image proportions can leave extra space. Maximum resolution caps the
-embedded pixel density. Small images can occupy a larger area on the page
+to all four edges. Image proportions can leave extra space. Maximum resolution
+caps the embedded pixel density. Small images can occupy a larger area on the page
 with their original pixel count. The page background fills any space around
 the image and shows through transparent pixels. A typed background color may
 use either case and an optional `#`.
