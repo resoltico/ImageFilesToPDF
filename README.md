@@ -87,8 +87,10 @@ See [Windows CLI setup](HEADLESS.md#windows).
 5. If Finder omits it from Quick Actions, enable the shortcut under Finder
    extensions in System Settings. [Apple Shortcuts guide](https://support.apple.com/guide/shortcuts-mac/apd163eb9f95/mac)
 
-Use the complete script whenever you install or replace the action. The release
-includes [plain-text installation and removal instructions](INSTALL.txt).
+When updating an existing Image Files to PDF shortcut, paste the complete
+script and remove any trailing **Stop and output** action that uses the script
+result. The script hands off to the conversion window, where the results
+appear. The release includes [plain-text installation and removal instructions](INSTALL.txt).
 
 ## Use it
 

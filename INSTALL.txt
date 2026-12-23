@@ -36,7 +36,9 @@ Install in Shortcuts
    receive Files from Finder.
 4. Add "Run JavaScript for Mac Automation".
 5. Replace the sample code with the complete contents of Image-Files-to-PDF.jxa.
-   To replace the action, paste the complete file again.
+   When updating an existing shortcut, paste the complete file again and
+   remove any trailing "Stop and output" action that uses the script result.
+   The script hands off to the conversion window, where the results appear.
 6. Name the shortcut "Image Files to PDF".
 7. If Finder omits it from Quick Actions, enable it under Finder extensions
    in System Settings.

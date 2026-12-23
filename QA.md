@@ -610,6 +610,10 @@ Use synthetic inputs and keep personal shortcuts and settings out of the
 test. Back up and restore preferences if a local probe uses the product
 preference domain.
 
+If reusing an older test shortcut, remove a trailing **Stop and output**
+action that expects a script result. That action can report a Shortcuts error
+after a successful handoff to the conversion window.
+
 In both modes, select **Save to…** and choose an existing folder. Verify the
 folder's full absolute path in the form, including its parent directories.
 Check the source order and metadata policy in each preview.
