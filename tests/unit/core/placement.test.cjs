@@ -104,6 +104,19 @@ test("enlarging the page rectangle keeps the original sample dimensions", () => 
     assert.ok(at72.widthPoints > source.width);
 });
 
+test("sample limits include the exact density threshold and truncate fractional samples", () => {
+    const inset = calculatePageGeometry(settings({ paperSize: "Letter", marginPercent: "5", resolutionLimit: 120 }));
+    const exact = calculatePlacement(inset, { width: 918, height: 400 });
+    assert.deepEqual([exact.widthPixels, exact.heightPixels], [918, 400]);
+
+    const above = calculatePlacement(inset, { width: 919, height: 400 });
+    assert.deepEqual([above.widthPixels, above.heightPixels], [918, 399]);
+
+    const noInset = calculatePageGeometry(settings({ paperSize: "Letter", resolutionLimit: 74 }));
+    const exactWithoutInset = calculatePlacement(noInset, { width: 629, height: 99 });
+    assert.deepEqual([exactWithoutInset.widthPixels, exactWithoutInset.heightPixels], [629, 99]);
+});
+
 test("a placement is never smaller than a pixel", () => {
     // A very small image at a very low resolution rounds towards nothing, and
     // vips cannot make an image of zero width.

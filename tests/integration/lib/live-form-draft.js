@@ -25,6 +25,25 @@ function editQuality(window, value, requireNative) {
     requireNative(ObjC.unwrap(text.string) === value, "The native field editor did not contain the new quality.");
 }
 
+function button(window, title) { return nativeControl(window.contentView, title, "title"); }
+
+function details(window) {
+    return ObjC.unwrap(nativeControl(window.contentView, "Full details (selectable and scrollable)").string);
+}
+
+function checkMarginExplanation(window, requireNative) {
+    requireNative(details(window).includes("percentage of the page’s shorter side"), "The Finder draft lost the minimum margin explanation.");
+}
+
+function editMargin(window, requireNative) {
+    requireNative(button(window, "Create"), "The initial preview has no Create action.");
+    const margin = nativeControl(window.contentView, "Minimum margin:");
+    margin.selectItemAtIndex(1);
+    margin.sendActionTo(margin.action, margin.target);
+    requireNative(button(window, "Preview") && !button(window, "Create"), "Changing the margin should require Preview.");
+    checkMarginExplanation(window, requireNative);
+}
+
 function sendReturn(window) {
     const event = $.NSEvent.keyEventWithTypeLocationModifierFlagsTimestampWindowNumberContextCharactersCharactersIgnoringModifiersIsARepeatKeyCode(
         $.NSEventTypeKeyDown, $.NSMakePoint(0, 0), 0, 0, window.windowNumber, $(), "\r", "\r", false, 36
@@ -67,14 +86,17 @@ function checkLiveDraft(requireNative, modalDelay) {
             return result;
         } catch (error) { throw failure ?? error; }
     };
-    const button = (window, title) => nativeControl(window.contentView, title, "title");
     try {
-        withAction(() => application.stopModalWithCode(1000), () => editor.present(bridge, formSpec()));
+        withAction((window) => {
+            checkMarginExplanation(window, requireNative);
+            application.stopModalWithCode(1000);
+        }, () => editor.present(bridge, formSpec()));
         const accepted = withAction((window) => {
-            requireNative(button(window, "Create"), "The initial preview has no Create action.");
+            editMargin(window, requireNative);
             editQuality(window, "999", requireNative);
             const preview = button(window, "Preview");
             requireNative(preview && !preview.enabled, "An invalid live edit must disable Preview.");
+            checkMarginExplanation(window, requireNative);
             const quality = nativeControl(window.contentView, "JPEG quality:");
             requireNative(ObjC.unwrap(quality.accessibilityHelp).includes("must be a whole number"), "Live errors must update accessibility help.");
             requireNative(nativeControl(window.contentView, "InvalidSettingFill", "identifier"), "Live errors must tint the field.");
@@ -86,10 +108,6 @@ function checkLiveDraft(requireNative, modalDelay) {
                 requireNative(button(correction, "Preview").enabled, "Correcting the setting must enable Preview.");
                 requireNative(!nativeControl(correction.contentView, "InvalidSettingFill", "identifier"), "A corrected value still has an invalid tint.");
                 requireNative(!ObjC.unwrap(field.accessibilityHelp).includes("must be a whole number"), "A corrected value still exposes an error.");
-                const orientation = nativeControl(correction.contentView, "Orientation:");
-                orientation.selectItemAtIndex(1);
-                orientation.sendActionTo(orientation.action, orientation.target);
-                requireNative(button(correction, "Preview"), "Changing a native pop-up should disable Create.");
                 editQuality(correction, "36", requireNative);
                 requireNative(button(correction, "Preview") && !button(correction, "Create"), "Create stayed visible while typing.");
                 expecting = "Preview from the edited field";
@@ -100,9 +118,10 @@ function checkLiveDraft(requireNative, modalDelay) {
         }, () => editor.preview(plan(DEFAULT_SETTINGS), []));
         requireNative(!accepted, "Return created from stale consent.");
         const { settings } = editor.present(bridge, formSpec());
-        requireNative(settings.quality === 36 && settings.orientation === "Landscape", "Return did not submit the edited draft.");
+        requireNative(settings.quality === 36 && settings.marginPercent === "5", "Return did not submit the edited draft.");
         const approved = withAction((window) => {
             requireNative(button(window, "Create"), "Fresh engine preview should enable Create.");
+            requireNative(details(window).includes("Minimum margin: 5%."), "The renewed preview has no effective margin.");
             expecting = "Create after the renewed preview";
             sendReturn(window);
         }, () => editor.preview(plan(settings), []));

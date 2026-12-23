@@ -135,13 +135,17 @@ function correctionLine(problems, destinationReview) {
 }
 
 function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
-    const note = (mode) => [problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n"),
-        invitation(context, mode), message("settingMarginHint", {}, undefined, context.locale)].filter(Boolean).join("\n\n");
+    const settingsHelp = message("settingMarginHint", {}, undefined, context.locale);
+    const selectionDetails = { combined: invitation(context, PDF_MODE.combined), separate: invitation(context, PDF_MODE.separate) };
+    const corrections = problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n");
+    const note = (mode) => [corrections, selectionDetails[mode], settingsHelp].filter(Boolean).join("\n\n");
     return {
         title: APP_NAME,
         detail: correctionLine(problems, context.destinationReview),
         fullDetail: note(answers.mode),
         summaryDetails: { combined: note(PDF_MODE.combined), separate: note(PDF_MODE.separate) },
+        selectionDetails,
+        settingsHelp,
         rows: formRows(answers, new Set(problems.map((problem) => problem.key)), context.locale),
         buttons: [context.destinationReview ? ACTIONS.continue : CREATE_BUTTON, CANCEL_BUTTON]
     };

@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Preserve eligible JPEGs byte for byte when their fitted size lands exactly at the maximum resolution.
 - A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
 - Windows names the missing folder or the file blocking path traversal, and measures filenames in UTF-16 units.
 - Windows distinguishes alternate streams from ambiguous bare colon spellings in inputs, wildcard operands and destinations.

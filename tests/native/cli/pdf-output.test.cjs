@@ -302,6 +302,18 @@ test("the margin preserves an eligible JPEG until the inset requires downsamplin
     }
 });
 
+test("a JPEG exactly at the inset resolution limit is embedded byte for byte", (context) => {
+    const dir = area(context);
+    const jpeg = path.join(dir, "threshold.jpg");
+    const pdf = path.join(dir, "threshold.pdf");
+    execFileSync("vips", ["black", jpeg, "918", "400", "--bands=3"]);
+    convert(pdf, [jpeg], ["--paper-size", "Letter", "--margin-percent", "5", "--resolution-limit", "120", "--image-metadata", "preserve"]);
+
+    const { images, content } = pdfObjects(pdf);
+    assert.match(objectStream(pdf, content[0]).toString(), /^550\.8 0 0 240 30\.6 276 cm$/mu);
+    assert.ok(objectStream(pdf, images[0], false).equals(fs.readFileSync(jpeg)), "The PDF should contain the original JPEG bytes.");
+});
+
 test("105 distinct input paths keep their independently read image samples in given order", (context) => {
     const dir = area(context);
     const inputs = Array.from({ length: 105 }, (unused, index) => {

@@ -53,8 +53,8 @@ function chooseDestination(app, settings, draft,
     }
 }
 
-function formDetails(note, selection, ready) {
-    return ready ? note : [note, selection].filter(Boolean).join("\n\n");
+function formDetails(note, selection, settingsHelp, ready) {
+    return ready ? note : [note, selection, settingsHelp].filter(Boolean).join("\n\n");
 }
 
 function previewText(plan, selection, diagnostics, locale) {

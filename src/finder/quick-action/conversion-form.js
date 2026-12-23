@@ -52,27 +52,34 @@ function openDraft(bridge, spec, app, createModal = settingsModal) {
     const details = modal.built.details.documentView;
     const primary = modal.alert.buttons.objectAtIndex(0);
     const destinationButton = modal.built.controls[DESTINATION_FIELD];
+    const { objc } = bridge;
+
+    function renderDraft({ note, label, problems, destinationKind }, mode) {
+        const ready = label === ACTIONS.create;
+        const selection = destinationKind === AUTOMATIC_DESTINATION.kind ? spec.selectionDetails[mode] : undefined;
+        const text = formDetails(note, selection, spec.settingsHelp, ready);
+        const instruction = message(ready ? "finderReviewCreate" : "finderChoosePreview");
+        const destination = destinationTitle(destinationKind);
+        if (objc.unwrap(details.string) !== text) { details.string = text; }
+        if (objc.unwrap(modal.alert.informativeText) !== instruction) { modal.alert.informativeText = instruction; }
+        if (objc.unwrap(primary.title) !== label) { primary.title = label; }
+        if (objc.unwrap(destinationButton.title) !== destination) { destinationButton.title = destination; }
+        primary.enabled = !blockPrimary(problems);
+    }
+
     return {
-        show(note, label, onEdit, { problems, focusInvalid, filenameVisible, ready = false, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
+        show(note, label, onEdit, { problems, focusInvalid, filenameVisible, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
             modal.setRowVisible(FILENAME_FIELD, filenameVisible);
-            details.string = formDetails(note, spec.fullDetail, ready);
-            modal.alert.informativeText = message(ready ? "finderReviewCreate" : "finderChoosePreview");
-            primary.title = label;
-            primary.enabled = !blockPrimary(problems);
-            destinationButton.title = destinationTitle(destinationKind);
-            modal.showProblems(problems, focusInvalid);
             const opening = modal.answers(false);
+            renderDraft({ note, label, problems, destinationKind }, opening.mode);
+            modal.showProblems(problems, focusInvalid);
             let modeChanged = false;
             let edited = false;
             const response = modal.run((answers) => {
                 modeChanged ||= answers.mode !== opening.mode;
                 edited ||= !sameDraft(answers, opening);
                 const current = onEdit(answers, modeChanged, edited);
-                if (bridge.objc.unwrap(primary.title) !== current.label) { primary.title = current.label; }
-                if (bridge.objc.unwrap(details.string) !== current.note) { details.string = current.note; }
-                primary.enabled = !blockPrimary(current.problems);
-                const choice = destinationTitle(current.destinationKind);
-                if (bridge.objc.unwrap(destinationButton.title) !== choice) { destinationButton.title = choice; }
+                renderDraft(current, answers.mode);
                 modal.showProblems(current.problems);
             });
             if (response === MODAL_UNAVAILABLE) { return null; }
@@ -152,7 +159,7 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
             const primary = ready ? ACTIONS.create : ACTIONS.preview;
             const feedback = draftFeedback({ submitted, destination, note, problems, primary, locale });
             const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid,
-                filenameVisible: destination.kind === "file", destinationKind: destination.kind, ready });
+                filenameVisible: destination.kind === "file", destinationKind: destination.kind });
             if (!next) { return null; }
 
             const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);

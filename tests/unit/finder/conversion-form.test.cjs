@@ -129,7 +129,7 @@ function nativeAdapter(responses) {
         NSOpenPanel: { openPanel: { runModal: 1, URL: { path: "/case" } } }, NSModalResponseOK: 1
     });
     const app = { displayDialog: () => ({ buttonReturned: "Save to…" }) };
-    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, { rows: [{ key: "quality" }] }, app, fakeModal);
+    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, { rows: [{ key: "quality" }], selectionDetails: {} }, app, fakeModal);
     return { native, shown, details, primary, destinationControl, written, highlighting, reads, visibility,
         setCommitted(answers) { committed = answers; }, enableUnchangedEdit() { unchangedEdit = true; } };
 }
