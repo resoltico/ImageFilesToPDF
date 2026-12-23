@@ -105,7 +105,7 @@ assert_pixel "$WORK/color.png" 297 421 224 16 16 18 \
     "Display P3 source must be ICC-converted, not passed through"
 
 # ---------------------------------------------------------------------------
-# A 64px source must cover only the middle of the page.
+# A small square reaches both side edges and keeps its original pixel count.
 # ---------------------------------------------------------------------------
 
 write_config "$WORK/tiny.json" A4 Portrait "combined" "#FFFFFF" 20260904_040506
@@ -114,8 +114,13 @@ run_headless "$WORK/tiny.json" "$WORK/tiny.png"
 TINY="$WORK/tiny.pdf"
 test -s "$TINY"
 pdftoppm -f 1 -singlefile -r 72 -png "$TINY" "$WORK/tiny-page" >/dev/null 2>&1
-assert_pixel "$WORK/tiny-page.png" 397 421 255 255 255 10 \
-    "a 64px source must not be upscaled to fill the page"
+assert_pixel "$WORK/tiny-page.png" 0 421 48 128 192 10 \
+    "a small square reaches the page edge"
+assert_pixel "$WORK/tiny-page.png" 298 100 255 255 255 10 \
+    "the page keeps the top gap required by the square aspect ratio"
+pdfimages -png "$TINY" "$WORK/tiny-embedded"
+test "$(vipsheader -f width "$WORK/tiny-embedded-000.png")" = 64
+test "$(vipsheader -f height "$WORK/tiny-embedded-000.png")" = 64
 
 # ---------------------------------------------------------------------------
 # Accept iPhone HEIC; refuse multi-page TIFF instead of losing pages.

@@ -27,17 +27,15 @@ function settings(overrides) {
     };
 }
 
-test("placement is the image's own size on paper, capped to the page", () => {
-    // One source pixel is one point. An image smaller than the page keeps its
-    // natural size; a larger one is scaled down to fit and never enlarged
-    // beyond that.
+test("placement makes the whole image as large as the page allows", () => {
     const a4 = calculatePageGeometry(settings({ resolutionLimit: 300 }));
 
-    // 300x200 fits comfortably: it stays 300x200 points.
-    const small = calculatePlacement(a4, { width: 300, height: 200 });
-
-    assert.equal(Math.round(small.widthPoints), 300);
-    assert.equal(Math.round(small.heightPoints), 200);
+    // A small 3:4 portrait reaches both side edges and has equal top and bottom gaps.
+    const small = calculatePlacement(a4, { width: 480, height: 640 });
+    assert.equal(small.widthPoints.toFixed(4), "595.2756");
+    assert.equal(small.heightPoints.toFixed(4), "793.7008");
+    assert.equal(small.leftPoints.toFixed(4), "0.0000");
+    assert.equal(small.bottomPoints.toFixed(4), "24.0945");
 
     // 1200x800 is wider than A4's 595 points: scaled down to the width.
     const wide = calculatePlacement(a4, { width: 1200, height: 800 });
@@ -50,6 +48,15 @@ test("placement is the image's own size on paper, capped to the page", () => {
 
     assert.equal(Math.round(tall.heightPoints), 842);
     assert.ok(tall.widthPoints < 595);
+});
+
+test("an image with the paper's aspect ratio reaches all four edges", () => {
+    const letter = calculatePageGeometry(settings({ paperSize: "Letter" }));
+    const placement = calculatePlacement(letter, { width: 153, height: 198 });
+    assert.deepEqual(placement, {
+        widthPoints: 612, heightPoints: 792, leftPoints: 0, bottomPoints: 0,
+        widthPixels: 153, heightPixels: 198
+    });
 });
 
 test("placement never depends on the resolution", () => {
@@ -69,15 +76,15 @@ test("placement never depends on the resolution", () => {
     assert.equal(new Set(points).size, 1, points.join(" "));
 });
 
-test("raising the resolution ceiling does not upsample a source", () => {
-    // Physical size is fixed; sampling density is what ppi selects.
+test("enlarging the page rectangle keeps the original sample dimensions", () => {
     const source = { width: 300, height: 200 };
     const at72 = calculatePlacement(calculatePageGeometry(settings({ resolutionLimit: 72 })), source);
     const at144 = calculatePlacement(calculatePageGeometry(settings({ resolutionLimit: 144 })), source);
 
-    assert.equal(at72.widthPixels, 300);
-    assert.equal(at144.widthPixels, 300, "source pixels cap the embedded dimensions");
+    assert.deepEqual([at72.widthPixels, at72.heightPixels], [300, 200]);
+    assert.deepEqual([at144.widthPixels, at144.heightPixels], [300, 200]);
     assert.equal(at72.widthPoints, at144.widthPoints);
+    assert.ok(at72.widthPoints > source.width);
 });
 
 test("a placement is never smaller than a pixel", () => {

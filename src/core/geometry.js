@@ -12,10 +12,9 @@ function calculatePageGeometry(settings) {
         background: rgbOf(settings.background) };
 }
 
-/** Natural size is one source pixel per point, fitted without enlargement. */
+/** Fit the entire image to the page and cap embedded samples independently. */
 function calculatePlacement(geometry, source) {
-    const fit = Math.min(geometry.widthPoints / source.width, geometry.heightPoints / source.height);
-    const scale = Math.min(1, fit);
+    const scale = Math.min(geometry.widthPoints / source.width, geometry.heightPoints / source.height);
     const widthPoints = source.width * scale;
     const heightPoints = source.height * scale;
     return { widthPoints, heightPoints,

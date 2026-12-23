@@ -4,6 +4,7 @@
 
 ### Action required
 
+- Review layouts that rely on small images staying at their original size. Images now fit the page at the largest size their aspect ratio allows, without cropping.
 - Update machine result readers to accept schema v4 and its new refusal codes. Request schema v2 is unchanged. [Machine interface](HEADLESS.md#machine-interface)
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
 - Replace Windows `TEMP` or `TMP` values that use namespaces, streams, or directory names ending in dots or spaces with ordinary folder paths. [Setup](HEADLESS.md#run-syntax)

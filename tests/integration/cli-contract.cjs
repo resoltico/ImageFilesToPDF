@@ -162,7 +162,7 @@ function embedding() {
 
 function placementAndNaming(pdf) {
     const qdf=execFileSync("qpdf",["--qdf","--object-streams=disable",pdf,"-"],{encoding:"latin1"});
-    assert.match(qdf,/400(?:\.0+)? 0(?:\.0+)? 0(?:\.0+)? 200(?:\.0+)? 97\.6\d* 320\.9\d* cm/u,"natural-size centered placement");
+    assert.match(qdf,/^595\.2756 0 0 297\.6378 0 272\.126 cm$/mu,"full-width centered placement");
     assert.match(qdf,/ rg\s+0 0 [\d.]+ [\d.]+ re f/u,"vector page background");
     const separate=at("separate.json");fs.writeFileSync(separate,JSON.stringify({...settings,mode:"separate"}));
     const names=convert(0,["photo.jpg","photo.png"],separate).documents.map((document)=>path.basename(document.output)).sort();

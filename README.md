@@ -157,11 +157,12 @@ An explicit file creates a combined PDF, and an explicit folder creates separate
 | `quality` | JPEG quality | 1–100; used only when an image is re-encoded as JPEG | 82 |
 | `background` | Page background | `#RRGGBB`; presets White, Black, Purple `#8E79E0`, Dark blue `#204486` | `#FFFFFF` |
 
-Each image is placed at one pixel per point and scaled down to fit the page,
-never up. Maximum resolution caps the pixel density an image is stored at; a
-larger image is downsampled, a smaller one is left as it is. The page background
-fills the margins and any transparent pixels; it does not recolor opaque image
-content. A typed background color may use either case and an optional `#`.
+Each image is centered and scaled to the largest size that fits the page
+without cropping or changing its aspect ratio. Maximum resolution caps the
+embedded pixel density. Small images can occupy a larger area on the page
+with their original pixel count. The page background fills any space around
+the image and shows through transparent pixels. A typed background color may
+use either case and an optional `#`.
 
 ## Images and PDFs
 

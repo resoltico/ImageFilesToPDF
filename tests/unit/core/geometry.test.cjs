@@ -9,11 +9,9 @@ test("paper is point geometry without a page pixel canvas", () => {
     assert.deepEqual(calculatePageGeometry({ ...settings, paperSize: "Letter", orientation: "Landscape", resolutionLimit: 72 }), { widthPoints: 792, heightPoints: 612, resolutionLimit: 72, background: { red: 255, green: 255, blue: 255 } });
 });
 
-test("natural placement is independent of the downsampling ceiling and never enlarges", () => {
+test("embedded samples are bounded by source dimensions and the resolution ceiling", () => {
     const small = calculatePlacement(calculatePageGeometry(settings), { width: 400, height: 200 });
-    assert.deepEqual([small.widthPoints, small.heightPoints, small.widthPixels, small.heightPixels], [400, 200, 400, 200]);
-    assert.equal(small.leftPoints, (595.2756 - 400) / 2);
-    assert.equal(small.bottomPoints, 320.9449);
+    assert.deepEqual([small.widthPixels, small.heightPixels], [400, 200]);
     const large = calculatePlacement(calculatePageGeometry({ ...settings, resolutionLimit: 72 }), { width: 2000, height: 1000 });
     assert.deepEqual([large.widthPixels, large.heightPixels, large.leftPoints], [595, 297, 0]);
     const thin = calculatePlacement(calculatePageGeometry(settings), { width: 1, height: 20000 });
