@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { shellLiteral } = require("../../integration/lib/shell-literal.cjs");
 const { once } = require("node:events");
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
@@ -208,15 +209,14 @@ test("a native preparation refusal names the source and produces no PDF", { skip
     fs.writeFileSync(wrapper, `#!/bin/sh
 case "$1:$2" in
     thumbnail:*/input-0*)
-        printf '%s\\n' 'Preparation was attempted' > "$IFTP_DECODER_MARKER"
+        printf '%s\\n' 'Preparation was attempted' > ${shellLiteral(marker)}
         printf '%s\\n' 'Synthetic decoder refusal' >&2
         exit 42
         ;;
 esac
-exec "$IFTP_NATIVE_VIPS" "$@"
+exec ${shellLiteral(nativeVips)} "$@"
 `, { mode: 0o700 });
-    const run = cli({ ...env, IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_NATIVE_VIPS: nativeVips, IFTP_DECODER_MARKER: marker },
-        "convert", "--output", target, source);
+    const run = cli({ ...env, IMAGE_FILES_TO_PDF_VIPS: wrapper }, "convert", "--output", target, source);
     const escaped = `${path.join(root, "image")}\\u{202e}.png`;
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, /^Finished with issues\.\nNo PDF was created\.\n1 PDF failed\.\nElapsed: \d/u);

@@ -110,7 +110,7 @@ jobs:
             df -T /tmp /dev/shm
             node --version
             vips --version
-            pdfcpu version
+            node tools/check-pdfcpu.mjs
             node tests/integration/native-cli.cjs --case-set full --second-volume /dev/shm
             node tests/integration/redesign.cjs
             python3 tests/integration/posix-process.py
@@ -196,7 +196,8 @@ jobs:
           Get-Volume | Format-Table DriveLetter,FileSystem,DriveType
           node --version
           vips --version
-          pdfcpu version
+          node tools/check-pdfcpu.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Independent pdfcpu validator setup failed.' }
           qpdf --version
           ./tests/integration/powershell.ps1
       - name: Verify the selected CLI on NTFS

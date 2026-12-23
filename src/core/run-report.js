@@ -140,6 +140,7 @@ function reportSections(result, viewOptions = {}) {
         if (kind === "unreadable-journal-cleared") { return [tell("unreadableJournalCleared", { path })]; }
         if (kind === "unreadable-journal-deferred") { return [tell("unreadableJournalDeferred", { path })]; }
         if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred", { path })]; }
+        if (kind === "interrupted-validation-pending") { return [tell("interruptedValidationPending", { path })]; }
         if (kind === "interrupted-downloads-unavailable") { return [tell("interruptedDownloadsUnavailable", { path })]; }
         if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained", { path })]; }
         if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained", { path })]; }

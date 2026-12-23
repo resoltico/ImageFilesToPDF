@@ -5,6 +5,7 @@ const { message } = require("../core/messages.js");
 const { JPEG_HEADER_RECORD_LIMIT, INSPECTION_BUDGETS } = require("../core/limits.js");
 const { pdfJpegFrameLength, pdfJpegFrame, isJpegFrame, supportedJpegCoding } = require("../core/raster-signatures.js");
 const { jpegStreamEnd } = require("./jpeg-stream.js");
+const { sourceLayout } = require("../core/source-policy.js");
 
 /* eslint-disable no-magic-numbers -- These widths, tags and marker values are defined by the respective file formats. */
 function read(reader, offset, length) {
@@ -99,29 +100,65 @@ function jpegFrame(reader, offset, marker, length) {
     return pdfJpegFrame(read(reader, offset + 4, pdfJpegFrameLength(marker, length)));
 }
 
+function jpegColorSegment(reader, offset, marker, length) {
+    if (marker === 0xe0 && length >= 7 && tag(read(reader, offset + 4, 5)) === "JFIF\0") {
+        return { jfif: length >= 16 };
+    }
+    if (marker === 0xee && length >= 7 && tag(read(reader, offset + 4, 5)) === "Adobe") {
+        return { adobeTransform: length === 14 ? read(reader, offset + 15, 1)[0] : null };
+    }
+    return {};
+}
+
 function jpegSegment(reader, offset, marker, size) {
     if ([0, 0xd8, 0xd9].includes(marker)) { return null; }
     const length = view(read(reader, offset + WORD, WORD)).getUint16(0);
     const end = offset + WORD + length;
     if (length < WORD || end >= size) { return null; }
     const mpf = marker === 0xe2 && length >= 6 && tag(read(reader, offset + 4, 4)) === "MPF\0";
-    return { end, mpf, frame: isJpegFrame(marker) ? jpegFrame(reader, offset, marker, length) : null };
+    return { end, mpf, frame: isJpegFrame(marker) ? jpegFrame(reader, offset, marker, length) : null,
+        ...jpegColorSegment(reader, offset, marker, length) };
 }
 
-async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame }) {
+function observeJpegColor(reader, offset, segment, signals) {
+    if (segment.jfif !== undefined) { signals.jfif = signals.jfif === undefined && segment.jfif; }
+    if (segment.adobeTransform !== undefined) {
+        signals.adobeTransform = signals.adobeTransform === undefined ? segment.adobeTransform : null;
+    }
+    if (segment.frame) {
+        // SOF component triples start after precision, dimensions and count.
+        const componentOffset = offset + 10;
+        signals.ycbcrComponents = segment.frame.channels === 3 && segment.end === componentOffset + 9 &&
+            [1, 2, 3].every((id, component) => read(reader, componentOffset + component * 3, 1)[0] === id);
+    }
+}
+
+async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame, jfif, adobeTransform, ycbcrComponents }) {
     if (index && index.kind !== "auxiliary") { return index; }
     const limit = index?.primaryEnd ?? size;
-    const end = await jpegStreamEnd(reader, offset, limit);
+    let lateColor = false;
+    const end = await jpegStreamEnd(reader, offset, limit, (marker) => { lateColor ||= marker === 0xe0 || marker === 0xee || isJpegFrame(marker); });
     if (end === null) { return { kind: "malformed" }; }
     if (typeof end !== "number") { return end; }
     if (index ? end !== limit : gainMap) { return { kind: "ambiguous" }; }
+    // For the supported lossy SOFs, libjpeg interprets markerless component
+    // IDs 1/2/3 as YCbCr. The PDF DCT decoder also expects YCbCr for three
+    // components without Adobe signaling. An explicit conflict disqualifies it.
+    const jpegYcbcr = !lateColor && ycbcrComponents && jfif !== false && (adobeTransform === undefined || adobeTransform === 1);
     return { kind: index ? "auxiliary" : "still", count: 1, ...(frame ? { frame } : {}),
-        ...(end === limit ? {} : { primaryEnd: end }) };
+        ...(jpegYcbcr ? { jpegYcbcr } : {}), ...(adobeTransform === undefined ? {} : { adobeTransform }),
+        ...(end === size ? {} : { primaryEnd: end }) };
+}
+
+function jpegIndex(reader, segment, { offset, size, gainMap, beforeHeader }) {
+    if (!segment.mpf) { return null; }
+    const base = offset + 8;
+    return beforeHeader ? { kind: "header-required" } : indexedPictures(reader, read(reader, base, segment.end - base), { base, size, gainMap });
 }
 
 function jpegPictures(reader, size, { gainMap, beforeHeader }) {
     if (!startsJpeg(reader, 0, Math.min(size, WORD))) { return { kind: "malformed" }; }
-    let frame = null, index = null;
+    const header = { frame: null, index: null };
     let offset = WORD;
     for (let marker = 0; marker < JPEG_HEADER_RECORD_LIMIT; marker += 1) {
         const pair = read(reader, offset, Math.min(size - offset, WORD));
@@ -130,15 +167,12 @@ function jpegPictures(reader, size, { gainMap, beforeHeader }) {
         else {
             const segment = jpegSegment(reader, offset, pair[1], size);
             if (!segment) { return { kind: "malformed" }; }
-            if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, index, frame }); }
+            if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, ...header }); }
             if (segment.frame?.kind) { return segment.frame; }
-            frame ??= segment.frame;
-            if (segment.mpf) {
-                if (index) { return { kind: "ambiguous" }; }
-                const base = offset + 8;
-                index = beforeHeader ? { kind: "header-required" }
-                    : indexedPictures(reader, read(reader, base, segment.end - base), { base, size, gainMap });
-            }
+            if ((header.frame && segment.frame) || (header.index && segment.mpf)) { return { kind: "ambiguous" }; }
+            observeJpegColor(reader, offset, segment, header);
+            header.frame ??= segment.frame;
+            header.index ??= jpegIndex(reader, segment, { offset, size, gainMap, beforeHeader });
             offset = segment.end;
         }
     }
@@ -194,30 +228,64 @@ function heifPictures(reader, size, { pages, beforeHeader }) {
     return pages ? { kind: pages === 1 ? "still" : "multiple", count: pages } : { kind: "ambiguous" };
 }
 
-function tiffHeader(reader, size) {
+function tiffDirectory(reader, size) {
     const signature = view(read(reader, 0, Math.min(size, 4)));
-    if (signature.byteLength !== 4) { return { kind: "malformed" }; }
+    if (signature.byteLength !== 4) { return null; }
     const littleEndian = signature.getUint8(0) === 0x49;
     const big = signature.getUint16(2, littleEndian) === 43;
     const headerBytes = big ? 16 : 8;
     const directoryFields = big ? 16 : 6;
     const latest = size - directoryFields;
-    if (latest < headerBytes) { return { kind: "malformed" }; }
+    if (latest < headerBytes) { return null; }
     const header = view(read(reader, 0, headerBytes));
     const offset = big ? Number(header.getBigUint64(8, littleEndian)) : header.getUint32(4, littleEndian);
-    return { kind: offset >= headerBytes && offset <= latest ? "header-required" : "malformed" };
+    return offset >= headerBytes && offset <= latest ? { offset, big, littleEndian } : null;
+}
+
+function tiffExtraSample(fields, { big, littleEndian }) {
+    const entryWidth = big ? 20 : 12;
+    const extraSamples = 338;
+    const shortType = 3;
+    let alpha = null;
+    for (let entry = 0; entry < fields.byteLength; entry += entryWidth) {
+        if (fields.getUint16(entry, littleEndian) === extraSamples) {
+            const values = big ? Number(fields.getBigUint64(entry + 4, littleEndian)) : fields.getUint32(entry + 4, littleEndian);
+            if (alpha !== null || fields.getUint16(entry + 2, littleEndian) !== shortType || values !== 1) { return null; }
+            alpha = fields.getUint16(entry + (big ? 12 : 8), littleEndian);
+        }
+    }
+    // TIFF ExtraSamples designates associated or unassociated opacity as 1 or 2.
+    return [1, 2].includes(alpha) ? alpha : null;
+}
+
+function tiffAlpha(reader, size) {
+    const directory = tiffDirectory(reader, size);
+    if (!directory) { return null; }
+    const { offset, big, littleEndian } = directory;
+    const countWidth = big ? 8 : 2;
+    const entryWidth = big ? 20 : 12;
+    const countField = view(read(reader, offset, countWidth));
+    const count = big ? Number(countField.getBigUint64(0, littleEndian)) : countField.getUint16(0, littleEndian);
+    // Bound the metadata read even for a BigTIFF with a 64-bit directory count.
+    if (count > 65535 || count > Math.floor((size - offset - countWidth) / entryWidth)) { return null; }
+    return tiffExtraSample(view(read(reader, offset + countWidth, count * entryWidth)), directory);
 }
 
 /** Combine native format structure with the loader's independently reported picture count. */
-function pictureFacts(reader, size, { format, pages, gainMap, beforeHeader }) {
+function pictureFacts(reader, size, facts) {
+    const { format, pages, gainMap, beforeHeader } = facts;
     if (!Number.isSafeInteger(size) || size < 0 || pages === 0) { return { kind: "malformed" }; }
     if (format === "JPEG") { return jpegPictures(reader, size, { gainMap, beforeHeader }); }
     if (format === "WebP") { return webpPictures(reader, size, pages); }
     if (format === "HEIF") { return heifPictures(reader, size, { pages, beforeHeader }); }
     // TIFF's native loader supplies the directory count for this input.
     if (format === "TIFF") {
-        if (beforeHeader) { return tiffHeader(reader, size); }
-        if (pages) { return { kind: pages === 1 ? "still" : "multiple", count: pages }; }
+        if (beforeHeader) { return { kind: tiffDirectory(reader, size) ? "header-required" : "malformed" }; }
+        if (pages > 1) { return { kind: "multiple", count: pages }; }
+        if (pages === 1) {
+            const alpha = sourceLayout(facts)?.alpha;
+            return { kind: "still", count: pages, ...(alpha ? { tiffAlpha: tiffAlpha(reader, size) } : {}) };
+        }
     }
     return { kind: "ambiguous" };
 }

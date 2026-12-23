@@ -19,7 +19,7 @@ const context = { ...evidence, count: 1, selectedFolders: 0, previews: { combine
 const issue = { code: "tool-missing", stage: "setup", params: {}, message: "A required tool is missing.", diagnostic: { stack: "private", detail: true } };
 const receipt = { ...evidence, settings: null, state: "setup-failed", documents: [], rejected: [], issues: [issue], diagnostics: [] };
 const client = [
-    { type: "start", inputItems: ["/photos/one.png"], toolPaths: { vips: "/my tools/vips", pdfcpu: "/bin/pdfcpu" } },
+    { type: "start", inputItems: ["/photos/one.png"], toolPaths: { vips: "/my tools/vips", vipsheader: "/bin/vipsheader" } },
     { type: "continue" }, { type: "cancel" }, { type: "settings", values: pageSettings(settings), destination: besideSources(settings.mode) }, { type: "stop" }
 ];
 const engine = [
@@ -57,6 +57,7 @@ test("required and optional wire values are separately validated", () => {
     for (const value of [{ type: "start" }, { type: "start", inputItems: [] },
         { type: "start", inputItems: {}, toolPaths: {} }, { type: "start", inputItems: [true], toolPaths: {} },
         { type: "start", inputItems: [], toolPaths: { node: "/bin/node" } },
+        { type: "start", inputItems: [], toolPaths: { pdfcpu: "/bin/pdfcpu" } },
         { type: "start", inputItems: [], toolPaths: { vipsheader: 2 } },
         { type: "settings", values: null }, { type: "settings", values: [] }, { type: "settings", values: 6 }]) {
         assert.throws(() => loaded.validateMessage("client", value), /message fields are invalid/u);

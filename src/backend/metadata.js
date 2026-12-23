@@ -8,9 +8,12 @@ const LOADERS = {
     tiffload: { format: "TIFF", gainMap: false }, heifload: { format: "HEIF", gainMap: false }, webpload: { format: "WebP", gainMap: false }
 };
 const REQUIRED_FIELDS = ["width", "height", "bands", "vips-loader", "interpretation"];
-const OPTIONAL_FIELDS = ["orientation", "n-pages", "icc-profile-data", "format"];
+const CICP_FIELDS = ["cicp-colour-primaries", "cicp-transfer-characteristics", "cicp-matrix-coefficients", "cicp-full-range-flag"];
+const HEIF_FIELDS = [...CICP_FIELDS, "heif-primary"];
+const BASE_OPTIONAL_FIELDS = ["orientation", "n-pages", "icc-profile-data", "format"];
+const OPTIONAL_FIELDS = [...BASE_OPTIONAL_FIELDS, ...HEIF_FIELDS];
 // Lines are already split, so the value runs to the end of its line.
-const FIELD = /^(?<field>width|height|bands|vips-loader|n-pages|icc-profile-data|interpretation|orientation|format):[ \t]*(?<value>.*)/u;
+const FIELD = new RegExp(`^(?<field>${[...REQUIRED_FIELDS, ...OPTIONAL_FIELDS].join("|")}):[ \\t]*(?<value>.*)`, "u");
 const PATH_SEPARATOR = ": ";
 // `.+` starts at the line start whenever the line matches, so no anchor is needed.
 const HEADER = /(?<path>.+):[ \t]+\d+x\d+[ \t]/u;
@@ -61,6 +64,13 @@ function rawMetadata(fields) {
         icc: Object.hasOwn(fields, "icc-profile-data"), ...(fields.format ? { sampleFormat: sampleFormat(fields.format) } : {}), interpretation: interpretationFrom(fields.interpretation) };
 }
 
+function optionalFields(raw) { return raw.format === "HEIF" ? OPTIONAL_FIELDS : BASE_OPTIONAL_FIELDS; }
+
+function parsedFields(fields) {
+    const raw = rawMetadata(fields);
+    return { raw, optional: optionalFields(raw).filter((field) => Object.hasOwn(fields, field)) };
+}
+
 /*
  * Exact filename removal prevents embedded newlines in a filename becoming
  * metadata: the header line loses the name, whose remainder ("WxH ...") is no
@@ -72,7 +82,7 @@ function readMetadata(text, path) {
     const body = (header.startsWith(`${name}: `) ? header.slice(name.length) : header).replace(`filename: ${name}\n`, "");
     const fields = {};
     for (const line of body.split("\n")) { addField(fields, line); }
-    return { raw: rawMetadata(fields), optional: OPTIONAL_FIELDS.filter((field) => Object.hasOwn(fields, field)) };
+    return parsedFields(fields);
 }
 
 /** Parse each header block once, in argv order. Ambiguity triggers per-file fallback. */
@@ -91,17 +101,19 @@ function readMetadataBatch(text, paths) {
         }
     }
     if (index !== paths.length) { throw metadataError("metadataIncompleteBlocks"); }
-    return paths.map((path) => {
-        const fields = records.get(path);
-        return { raw: rawMetadata(fields), optional: OPTIONAL_FIELDS.filter((field) => Object.hasOwn(fields, field)) };
-    });
+    return paths.map((path) => parsedFields(records.get(path)));
 }
 
 function finishMetadata(raw) {
-    return { ...raw, ...orientedSize(raw.width, raw.height, raw.orientation) };
+    const dimensions = orientedSize(raw.width, raw.height, raw.orientation);
+    return dimensions.width === raw.width ? raw : { ...raw, ...dimensions };
 }
 
 function optionalValue(raw, field, value) {
+    if (HEIF_FIELDS.includes(field)) {
+        if (value === undefined) { return raw; }
+        return { ...raw, heifDecoder: { ...raw.heifDecoder, [field]: value.trim() } };
+    }
     if (field === "format") { return { ...raw, sampleFormat: sampleFormat(value) }; }
     if (field === "orientation") { return { ...raw, orientation: value === undefined ? 1 : positiveIntegerFrom(value) }; }
     if (field === "n-pages") { return { ...raw, pages: value === undefined ? undefined : positiveIntegerFrom(value) }; }
@@ -141,4 +153,5 @@ function headerFailureCode(text) {
     if (decodingDamage(text)) { return "damaged"; }
     return "unknown";
 }
-module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage, missingDecoder };
+module.exports = { REQUIRED_FIELDS, OPTIONAL_FIELDS, CICP_FIELDS, readMetadata, readMetadataBatch, rawMetadata, optionalFields,
+    finishMetadata, optionalValue, scalarValues, fieldAbsent, headerFailureCode, decodingDamage, missingDecoder };

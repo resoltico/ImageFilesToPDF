@@ -122,20 +122,20 @@ test("PDF writing, validation and publication clear image detail and new images 
 
 test("writing, validation and cleanup keep their progress and ownership boundaries", async () => {
     const { job, app, events } = (await jobFixture("combined"));
-    const { run } = job.operations;
+    const { readPdf } = job.operations;
     const { write } = job.storage;
     let retained = false;
     job.storage.write = (path, text) => {
         assert.ok(path.endsWith("/retain"));
         assert.deepEqual(JSON.parse(text), {
-            version: 8, file: "staged-0.pdf", intended: "/a/1.pdf", pages: 1, claim: null, staging: []
+            version: 9, file: "staged-0.pdf", intended: "/a/1.pdf", pages: 1, claim: null, staging: [], validationPending: true
         });
         retained = true;
         write(path, text);
     };
-    job.operations.run = (argv, label) => {
-        if (argv[1] === "validate") { assert.equal(retained, true); }
-        return run(argv, label);
+    job.operations.readPdf = (...args) => {
+        assert.equal(retained, true);
+        return readPdf(...args);
     };
     const outcome = (await runJob(job, [imageOf("/a/1.png")]));
     assert.equal(outcome.state, "complete");

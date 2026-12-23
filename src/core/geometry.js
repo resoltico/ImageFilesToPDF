@@ -49,6 +49,6 @@ const RGB_BANDS = 3;
 
 function canPassThrough(source, placement) {
     return source.format === "JPEG" && source.pdfJpeg === true && source.gainMap === false && source.bands === RGB_BANDS && !source.icc && source.orientation === 1 &&
-        ["", "srgb"].includes(source.interpretation) && source.width <= placement.widthPixels && source.height <= placement.heightPixels;
+        source.interpretation === "srgb" && source.width <= placement.widthPixels && source.height <= placement.heightPixels;
 }
 module.exports = { calculatePlacement, calculatePageGeometry, canPassThrough };

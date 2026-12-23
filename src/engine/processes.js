@@ -5,6 +5,8 @@ const { setTimeout, clearTimeout } = require("node:timers");
 const { platform, kill } = require("node:process");
 const { IssueError, OperationError, UserCanceled } = require("../core/errors.js");
 const { commandHost } = require("./command-host.js");
+const { systemEnvironment, toolEnvironment } = require("./command-environment.js");
+const { MAC_PS } = require("../core/system-executables.js");
 const { windowsNative } = require("./platform/win32.js");
 const { windowsPlatformProblem } = require("../core/setup.js");
 const { ISSUE } = require("../core/outcomes.js");
@@ -69,13 +71,16 @@ function commandStartup(child, windows, outcome) {
 }
 
 function settleChild(child, { stop, timeoutMs, windows }, resolve) {
-    let deadline = null, drain = null;
-    let error = "";
+    let abortListener = null, deadline = null, drain = null, output = null;
+    let cause = null, error = "";
     let stopping = false, uncertain = false;
-    let cause = null;
-    let abortListener = null, output = null;
     let released = false, reported = null;
-    function recordError(failure) { error ||= failure.message; }
+    function recordError(failure) {
+        error ||= failure.message;
+        if (!child.pid && failure.code) {
+            reported = { status: null, signal: null, started: false, launchDiagnostic: { code: failure.code, errno: failure.errno } };
+        }
+    }
     function release() {
         if (released) { return; }
         released = true;
@@ -117,12 +122,10 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
             abandonOutput("The native command did not drain its output.");
         }, EXIT_DRAIN_LIMIT_MS);
     }
+    function startDeadline() { deadline = setTimeout(() => terminate("The native command timed out.", "timeout"), timeoutMs); }
+    if (!windows) { startDeadline(); }
     abortListener = () => terminate("The native command was stopped.", "canceled");
     output = captureOutput(child, terminate);
-    function startDeadline() {
-        deadline = setTimeout(() => terminate("The native command timed out.", "timeout"), timeoutMs);
-    }
-    if (!windows) { startDeadline(); }
     child.on("error", recordError);
     child.on("message", (event) => {
         if (event.drained) { release(); }
@@ -139,30 +142,31 @@ function settleChild(child, { stop, timeoutMs, windows }, resolve) {
     stop.addEventListener("abort", abortListener, { once: true });
     return {
         terminate,
-        start(argv) {
+        start(argv, environment) {
             if (stopping || !child.connected) { return; }
             // Windows registration can initialize the platform helper before the tool can run.
             if (windows) { startDeadline(); }
-            child.send(argv);
+            child.send({ argv, environment });
         }
     };
 }
 
 function runChild(argv, options, stop, windows) {
     return new Promise((resolve, reject) => {
-        const child = commandHost(argv[0], options.env);
+        const environment = platform === "darwin" && argv[0] === MAC_PS ? systemEnvironment() : toolEnvironment(options.env);
+        const child = commandHost(argv[0]);
         let platformFailure = null;
         const { terminate, start } = settleChild(child, { stop, timeoutMs: options.timeoutMs ?? DEFAULT_COMMAND_BUDGET_MS, windows },
             (result) => platformFailure ? reject(platformFailure) : resolve(result));
         if (!child.pid) { return; }
         if (windows) {
-            windows.protectCommand(child.pid).then(() => start(argv), (error) => {
+            windows.protectCommand(child.pid).then(() => start(argv, environment), (error) => {
                 platformFailure = error.issues?.length ? error : windowsPlatformProblem(error.diagnostic ?? { message: error.message });
                 if (stop.aborted) { platformFailure = new UserCanceled(); }
                 child.kill("SIGKILL");
                 terminate(error.message);
             });
-        } else { start(argv); }
+        } else { start(argv, environment); }
     });
 }
 

@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { inspectSelection } = require("../../../src/application/inspection.js");
 const { IssueError, OperationError, UserCanceled } = require("../../../src/core/errors.js");
-const image = { loader: "pngload", format: "PNG", width: 600, height: 400, bands: 3, pages: 1, orientation: 1, icc: false, interpretation: "srgb" };
+const image = { loader: "pngload", format: "PNG", width: 600, height: 400, bands: 3, pages: 1, orientation: 1, icc: false, interpretation: "srgb", sampleFormat: "uchar" };
 
 function fixture(count = 2, overrides = {}) {
     const events = [];

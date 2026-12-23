@@ -1,8 +1,10 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { setImmediate } = require("node:timers/promises");
 const { inspectCaptures } = require("../../../src/application/source-inspection.js");
 const { beginPagePreparation } = require("../../../src/application/pages.js");
+const { executeDocuments } = require("../../../src/application/documents.js");
 const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
 const { issuesOf } = require("../../../src/core/outcomes.js");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
@@ -37,7 +39,7 @@ test("preparation preserves cancellation and software faults instead of wrapping
 });
 
 test("captured facts that differ from admission refuse before rendering", async () => {
-    for (const patch of [{ width: 601 }, { orientation: 6 }, { loader: "jpegload" }]) {
+    for (const patch of [{ width: 601 }, { orientation: 6 }, { icc: true }]) {
         const app = createConversionFixture({ files: ["/source.png"] });
         Object.assign(app, patch);
         await assert.rejects(() => preparePage(makeJob(app), imageOf("/source.png"), 0), (error) => {
@@ -105,7 +107,7 @@ test("successful pass-through owns a verified private JPEG copy after full decod
 test("pass-through carries the verified primary JPEG boundary into the page", async () => {
     const host = createConversionFixture({ files: ["/source.jpg"] });
     Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
-    host.sources.pictures = () => ({ kind: "still", count: 1, frame: { width: 64, height: 48, channels: 3 }, primaryEnd: 742 });
+    host.sources.pictures = () => ({ kind: "still", count: 1, jpegYcbcr: true, frame: { width: 64, height: 48, channels: 3 }, primaryEnd: 742 });
     const job = makeJob(host);
     const source = imageOf("/source.jpg");
     Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48, primaryEnd: 742 });
@@ -193,7 +195,9 @@ test("successful full decode does not establish that the JPEG capture stayed own
         let changed = false;
         job.conversion.checkDecode = () => { changed = true; };
         job.sources.verifyCaptured = () => { if (changed) { throw mismatch; } };
-        await assert.rejects(() => work.verify({ capture: captured, facts }), (error) => error === mismatch);
+        const verified = work.verify({ capture: captured, facts });
+        assert.equal(changed, false);
+        await assert.rejects(() => work.finish(verified), (error) => error === mismatch);
     } finally { work.close(); }
 });
 
@@ -207,7 +211,58 @@ test("capture ownership can change between inspection and the ordered handoff", 
         const verified = await work.verify({ capture: captured, facts });
         const mismatch = new OperationError("Prepared capture ownership changed.");
         job.sources.verifyCaptured = () => { throw mismatch; };
-        assert.throws(() => work.finish(verified), (error) => error === mismatch);
+        await assert.rejects(() => work.finish(verified), (error) => error === mismatch);
         assert.ok(!host.commands.some((argv) => argv[1] === "thumbnail"));
     } finally { work.close(); }
+});
+
+test("a four-JPEG wave overlaps captures and serializes full decodes; Stop waits for the active decode", async () => {
+    for (const stop of [false, true]) {
+        const images = Array.from({ length: 4 }, (unused, index) => imageOf(`/source-${index}.jpg`));
+        for (const { admission } of images) {
+            Object.assign(admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48 });
+        }
+        const host = createConversionFixture({ files: images.map(({ path }) => path) });
+        Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
+        const job = makeJob(host);
+        const { capture } = job.sources;
+        const { removeFile } = job.operations;
+        const counts = { captures: 0, capturePeak: 0, decodes: 0, decodePeak: 0, started: 0, appended: 0 };
+        job.sources.capture = async (...args) => {
+            counts.captures += 1;
+            counts.capturePeak = Math.max(counts.capturePeak, counts.captures);
+            await setImmediate();
+            counts.captures -= 1;
+            return capture(...args);
+        };
+        job.conversion.checkDecode = async (file) => {
+            counts.started += 1;
+            counts.decodes += 1;
+            counts.decodePeak = Math.max(counts.decodePeak, counts.decodes);
+            await setImmediate();
+            assert.ok(host.files.has(file));
+            counts.decodes -= 1;
+            if (stop) { throw new UserCanceled(); }
+        };
+        job.operations.removeFile = (file) => {
+            if (file.includes("/input-")) { assert.equal(counts.decodes, 0); }
+            return removeFile(file);
+        };
+        const noOp = () => undefined;
+        const [record] = await executeDocuments({
+            allocate: () => ({ path: `${job.workspace}/draft.pdf`, state: "building" }),
+            parallelism: 4, capturing: noOp, beginning: noOp, prepared: noOp, completed: noOp, retain: noOp,
+            capture: (image, index) => beginPagePreparation(job, image, index),
+            inspect: (captures) => inspectCaptures(job, captures),
+            verify: (work, facts) => work.verify(facts),
+            prepare: (unused, index, work, facts) => work.finish(facts).finally(work.close),
+            write: (unused, expected, produce) => produce({ append() { counts.appended += 1; } }),
+            validate: () => ({}), publish: () => ({ state: "saved", issues: [] }),
+            remove: job.operations.removeFile
+        }, [{ sources: images, target: { path: "/out.pdf" } }]);
+        assert.deepEqual([counts.capturePeak, counts.decodePeak, counts.started, counts.appended], [4, 1, stop ? 1 : 4, stop ? 0 : 4]);
+        assert.equal(record.state, stop ? "canceled" : "saved");
+        assert.ok(!host.commands.some((argv) => argv[1] === "thumbnail"));
+        assert.ok(![...host.files.keys()].some((file) => file.includes("/input-")));
+    }
 });

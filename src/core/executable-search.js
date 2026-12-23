@@ -4,7 +4,7 @@ const { compareText } = require("./ordering.js");
 const SYSTEM_PATHS = "/etc/paths";
 const SYSTEM_FRAGMENTS = "/etc/paths.d";
 const CONVENTIONAL_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
-const TOOL_NAMES = Object.freeze(["vips", "vipsheader", "pdfcpu"]);
+const TOOL_NAMES = Object.freeze(["vips", "vipsheader"]);
 const FINDER_EXECUTABLES = Object.freeze(["node", ...TOOL_NAMES]);
 
 function absoluteMacPath(value) {

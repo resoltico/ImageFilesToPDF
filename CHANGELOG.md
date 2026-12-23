@@ -4,10 +4,14 @@
 
 ### Action required
 
+- Upgrade to Node.js 26.15.1 or later for the fix for [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
 - Review layouts that rely on small images staying at their original size. Images now fit the page at the largest size their aspect ratio allows, without cropping.
 - Use request v3 and result v4 with the new result contract, effective page settings and refusal codes. [Machine interface](HEADLESS.md#machine-interface)
 - Choose Use Defaults when Finder reports older saved settings, then review your choices before creating PDFs.
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
+- Remove `IMAGE_FILES_TO_PDF_PDFCPU` from conversion scripts and pdfcpu setup issues from receipt-handling rules. Conversion and recovery verify PDFs without pdfcpu.
+- Review interrupted PDFs manually if they use an older writer profile or recovery journal, or if fresh read-back was never confirmed. The private files are kept.
+- Re-export images with unsupported channel layouts, such as five-band TIFFs, to a supported layout before converting. Planning and conversion now give the same refusal.
 - Replace Windows `TEMP` or `TMP` values that use namespaces, streams, or directory names ending in dots or spaces with ordinary folder paths. [Setup](HEADLESS.md#run-syntax)
 
 ### Changes
@@ -15,6 +19,8 @@
 - Choose a 0% or 5% minimum margin in Finder or the CLI. The percentage is measured against the shorter page side and applied equally to every edge. [Settings](README.md#settings)
 - The Windows CLI expands final-component `*` and `?` patterns. Dash-prefixed paths can use a relative prefix across shells and launchers.
 - UTF-8 settings and machine requests may start with one byte-order mark.
+- PDF page backgrounds and rasters with established sRGB encoding carry an sRGB profile. Grayscale and unchanged JPEGs keep device color spaces.
+- PNG conversion honors supported SDR cICP signals, including Display P3, even when the file contains a conflicting ICC profile.
 
 ### Fixed
 

@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { runChild, assertCompleted } = require("../../integration/lib/cli-diagnostics.cjs");
+const { shellLiteral } = require("../../integration/lib/shell-literal.cjs");
 
 const diagnostics = { context: "synthetic deadline control", cwd: process.cwd() };
 const posix = { skip: process.platform === "win32" };
@@ -65,20 +66,21 @@ function stalledHeader(folder) {
     const marker = path.join(folder, "tool.pid");
     const source = path.join(folder, "stall.png");
     const request = path.join(folder, "request.json");
+    const actual = execFileSync("which", ["vipsheader"], { encoding: "utf8" }).trim();
     execFileSync("vips", ["black", source, "24", "24", "--bands", "3"]);
     fs.writeFileSync(header, `#!/bin/sh
 for arg in "$@"; do
     case "$arg" in *stall.png)
-        printf '%s\\n' "$$" > "$IFTP_TOOL_PID.new" && mv "$IFTP_TOOL_PID.new" "$IFTP_TOOL_PID" || exit 1
+        printf '%s\\n' "$$" > ${shellLiteral(`${marker}.new`)} &&
+            mv ${shellLiteral(`${marker}.new`)} ${shellLiteral(marker)} || exit 1
         exec /bin/sleep 30
     ;; esac
 done
-exec "$IFTP_REAL_HEADER" "$@"
+exec ${shellLiteral(actual)} "$@"
 `, { mode: 0o700 });
     const target = path.join(folder, "exact.pdf");
     fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: target } }));
-    return { marker, request, target, env: { ...process.env, HOME: folder, IMAGE_FILES_TO_PDF_VIPSHEADER: header,
-        IFTP_TOOL_PID: marker, IFTP_REAL_HEADER: execFileSync("which", ["vipsheader"], { encoding: "utf8" }).trim() } };
+    return { marker, request, target, env: { ...process.env, HOME: folder, IMAGE_FILES_TO_PDF_VIPSHEADER: header } };
 }
 
 test("Linux escalation reaps a detached native tool before an expired bundled CLI run settles", {

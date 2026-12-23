@@ -3,6 +3,8 @@ const { message, issueMessage } = require("../core/messages.js");
 const fs = require("node:fs");
 const { open } = require("node:fs/promises");
 const { pdfWriter } = require("./pdf-writer.js");
+const { readStagedPdf } = require("./pdf-reader.js");
+const { rasterEvidence } = require("./pdf-raster.js");
 const { availableParallelism } = require("node:os");
 const { platform } = require("node:process");
 const { performance } = require("node:perf_hooks");
@@ -33,6 +35,7 @@ async function closePdf(handle, error) {
 }
 
 async function writePdf(storage, { path, geometry, expected }, checkpoint, produce) {
+    const pages = [];
     const { error } = await storage.writePdf(path, async () => {
         let handle = null;
         try {
@@ -40,7 +43,13 @@ async function writePdf(storage, { path, geometry, expected }, checkpoint, produ
             handle = await open(path, "wx", PRIVATE_FILE_MODE);
             const writer = pdfWriter(handle, geometry, expected, checkpoint);
             await writer.start();
-            await produce(writer);
+            await produce({
+                async append(page) {
+                    const evidence = await rasterEvidence(page, checkpoint);
+                    await writer.append(page);
+                    pages.push(evidence);
+                }
+            });
             await writer.finish();
         } catch (failure) {
             // Throw only after close, so a failed write with known settlement can be discarded.
@@ -49,6 +58,14 @@ async function writePdf(storage, { path, geometry, expected }, checkpoint, produ
         return await closePdf(handle);
     });
     if (error) { throw error; }
+    return { geometry, pages };
+}
+
+function pdfOperations(workspace, checkpoint) {
+    return {
+        writePdf: (path, geometry, expected, produce) => writePdf(workspace(), { path, geometry, expected }, checkpoint, produce),
+        readPdf: (path, observed, expectation) => readStagedPdf(path, observed, expectation, checkpoint)
+    };
 }
 
 function configure(commands, verifiedPathText) {
@@ -97,7 +114,7 @@ function configure(commands, verifiedPathText) {
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,
-            writePdf: (path, geometry, expected, produce) => writePdf(storage, { path, geometry, expected }, commands.checkpoint, produce),
+            ...pdfOperations(() => storage, commands.checkpoint),
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
             async run(argv, label, { readOnly = false, env, timeoutMs }) {
                 commands.checkpoint();

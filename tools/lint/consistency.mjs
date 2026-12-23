@@ -106,11 +106,12 @@ function allMatches(text, pattern, where) {
     return found;
 }
 
-// Linux and Windows CI install exactly the oldest pdfcpu the product accepts; macOS CI takes Homebrew's.
+// Linux and Windows CI pin the independent PDF validator; macOS QA takes Homebrew's.
 export async function checkPdfcpuVersion(read = readFromDisk) {
     const download = /pdfcpu\/releases\/download\/v(?<value>[\d.]+)\//gu;
-    return assertAll("pdfcpu versions", [
-        extract(await read("src/core/setup.js"), /const MINIMUM_PDFCPU_VERSION = "(?<value>[\d.]+)"/u, "src/core/setup.js"),
+    const checker = "tools/check-pdfcpu.mjs";
+    return assertAll("QA pdfcpu versions", [
+        extract(await read(checker), /const MINIMUM_PDFCPU_VERSION = "(?<value>[\d.]+)"/u, checker),
         ...allMatches(await read(LINUX_IMAGE), download, LINUX_IMAGE),
         ...allMatches(await read(WINDOWS_TOOLS), download, WINDOWS_TOOLS)
     ]);
@@ -149,7 +150,6 @@ export async function checkStatedFloors(read = readFromDisk) {
     const floor = await read("tools/finder-floor.mjs");
     const owners = {
         "Node.js": nodeFloor(packageJson),
-        pdfcpu: extract(await read("src/core/setup.js"), /const MINIMUM_PDFCPU_VERSION = "(?<value>[\d.]+)"/u, "src/core/setup.js")[1],
         libvips: (await vipsFloor(read))[1],
         macOS: extract(floor, /MINIMUM_MACOS = "(?<value>[\d.]+)"/u, "tools/finder-floor.mjs")[1],
         Safari: extract(floor, /FINDER_JAVASCRIPTCORE = "safari(?<value>[\d.]+)"/u, "tools/finder-floor.mjs")[1]
@@ -157,7 +157,6 @@ export async function checkStatedFloors(read = readFromDisk) {
     const claims = {
         "Node.js": [/Node\.js (?<value>\d+\.\d+\.\d+)(?: or (?:later|newer)|\+)/gu, /the (?<value>\d+\.\d+\.\d+) minimum/gu,
             /nodejs\/node\/blob\/v(?<value>\d+\.\d+\.\d+)\//gu, /nodejs\.org\/en\/blog\/release\/v(?<value>\d+\.\d+\.\d+)/gu],
-        pdfcpu: [/pdfcpu (?<value>\d+\.\d+\.\d+)(?: or (?:later|newer)|\+)/gu],
         libvips: [/libvips (?<value>\d+\.\d+\.\d+)(?: or (?:later|newer)|\+)/gu],
         // Two-part macOS versions are floors; hosts are named in full, as macOS 27.2.1.
         macOS: [/macOS (?<value>\d+\.\d+)(?![.\d])/gu],
@@ -260,5 +259,5 @@ export async function checkConsistency(read = readFromDisk) {
     const floors = await checkStatedFloors(read);
     await checkDataLocations(read);
 
-    return `version ${version}, node ${node}, npm ${npm}, pdfcpu ${pdfcpu}, libvips ${vips}, macOS ${floors.macOS}+, ${url}`;
+    return `version ${version}, node ${node}, npm ${npm}, QA pdfcpu ${pdfcpu}, libvips ${vips}, macOS ${floors.macOS}+, ${url}`;
 }

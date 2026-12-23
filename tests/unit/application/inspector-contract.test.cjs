@@ -3,12 +3,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { inspectCandidates, inspectCaptures } = require("../../../src/application/source-inspection.js");
 const { issuesOf } = require("../../../src/core/outcomes.js");
+const { OperationError } = require("../../../src/core/errors.js");
 const { validatePdf } = require("../../../src/application/staging.js");
 const { createProgress } = require("../ports/fake-progress.cjs");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { makeJob, conversionOperations, inspectCaptured } = require("../ports/fake-job.cjs");
 const JPEG_PREFIX = [0xff, 0xd8, 0xff];
-const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\n";
+const base = "width: 400\nheight: 200\nbands: 3\nvips-loader: jpegload\ninterpretation: srgb\nformat: uchar\n";
 
 test("captured inspection preserves original identity and authoritative oriented facts", async () => {
     for (const [loader, format] of [["jpegload", "JPEG"], ["pngload", "PNG"], ["tiffload", "TIFF"], ["heifload", "HEIF"], ["webpload", "WebP"], ["pngload_buffer", "PNG"]]) {
@@ -40,12 +41,12 @@ test("PNG ImageIO frame count overrides vips and rejects animation", async () =>
     await assert.rejects(() => inspectCaptured(job, { path: "/owned", prefix: host.sources.prefix() }, "/user.png"), (error) => error.issues[0].code === "multiple-images");
 });
 
-test("captured PNG inspection carries its structural HDR signal to page preparation", async () => {
+test("captured PNG inspection carries its structural color signal to page preparation", async () => {
     const host = createConversionFixture(); const job = makeJob(host);
-    const hdrPng = 0x09100001;
-    job.sources.pngPictures = () => ({ kind: "still", count: 1, hdrPng });
+    const pngCicp = 0x0c0d0001;
+    job.sources.pngPictures = () => ({ kind: "still", count: 1, pngCicp });
     const result = await inspectCaptured(job, { path: "/owned", prefix: host.sources.prefix() }, "/user.png");
-    assert.equal(result.hdrPng, hdrPng);
+    assert.equal(result.pngCicp, pngCicp);
 });
 
 test("printable comments cannot forge orientation, frame count or ICC presence", async () => {
@@ -78,28 +79,22 @@ test("ordinary candidates are inspected in bounded batches before producing admi
     assert.ok(host.commands.some((command) => command.slice(1).join(" ") === "-a /a.png /b.png"));
 });
 
-test("exact final page count is independently required before strict validation", async () => {
-    for (const count of ["not found", "Page count: 2"]) {
-        const host = createConversionFixture({ files: ["/stage.pdf"], faults: { run: ([, operation]) => operation === "info" ? count : undefined } });
-        await assert.rejects(() => validatePdf(makeJob(host), "/stage.pdf", 1), /page count could not be verified|2 pages. Expected 1/u);
-        assert.ok(!host.commands.some((command) => command.includes("validate")));
-    }
+test("a verified final page count must match the document expectation", async () => {
+    const host = createConversionFixture({ files: ["/stage.pdf"], faults: { readPdf: () => 2 } });
+    await assert.rejects(() => validatePdf(makeJob(host), "/stage.pdf", 1), /2 pages. Expected 1/u);
+    assert.deepEqual(host.events, [["readPdf", "/stage.pdf"]]);
 });
 
-
-test("successful PDF tool responses cannot validate a replaced or modified candidate", async () => {
-    for (const [operation, patch] of [["info", { identity: "replacement" }], ["validate", { version: "2" }]]) {
+test("successful PDF read-back cannot validate a replaced or modified candidate", async () => {
+    for (const patch of [{ identity: "replacement" }, { version: "2" }]) {
         const staged = "/stage.pdf";
         const host = createConversionFixture({ files: [staged] });
         host.files.set(staged, { identity: "original", size: 33, version: "1", pages: 1 });
-        const { run } = host.operations;
-        host.operations.run = (argv, label) => {
-            const answer = run(argv, label);
-            if (argv[1] === operation) { host.files.set(staged, { ...host.files.get(staged), ...patch }); }
-            return answer;
+        host.operations.readPdf = () => {
+            host.files.set(staged, { ...host.files.get(staged), ...patch });
+            return 1;
         };
         await assert.rejects(() => validatePdf(makeJob(host), staged, 1), /private PDF changed/u);
-        assert.equal(host.commands.some((argv) => argv[1] === "validate"), operation === "validate");
     }
 });
 
@@ -115,4 +110,18 @@ test("capture inspection refuses an incomplete batch partition", async () => {
     };
     await assert.rejects(() => inspectCaptures({ conversion, sources }, captures), { message: "Image inspection did not account for every source." });
     assert.deepEqual(verified, [captures[0].path, captures[0].path]);
+});
+
+test("capture inspection cannot start fallback commands while native settlement is uncertain", async () => {
+    const capture = { path: "/owned/first.jpg" };
+    const overdue = new OperationError("Read did not acknowledge settlement.", {
+        evidence: "native-timeout", diagnostic: { settlement: "uncertain" }
+    });
+    const conversion = {
+        batches: (entries) => [entries],
+        inspectBatch: () => { throw overdue; },
+        inspectOne: () => assert.fail("An unsettled native read must not be retried.")
+    };
+    const sources = { verifyCaptured: () => undefined };
+    await assert.rejects(() => inspectCaptures({ conversion, sources }, [capture]), (error) => error === overdue);
 });

@@ -20,13 +20,10 @@ function fixture(error) {
     const job = {
         operations: {
             recoverStaging: () => [{ code: "cleanup" }], checkpoint: () => undefined,
-            removeFile(path) { files.delete(path); return { state: "removed" }; }
+            removeFile(path) { files.delete(path); return { state: "removed" }; },
+            readPdf() { if (error) { throw error; } return 2; }
         },
         progress: { phase: () => undefined },
-        conversion: {
-            pageCount: () => 2,
-            validate() { if (error) { throw error; } }
-        },
         publication: {
             comparePublishedCopies: () => true,
             facts: (path) => files.get(path) ?? {}, recoveryFacts: (path) => files.get(path) ?? null,

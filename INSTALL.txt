@@ -12,16 +12,16 @@ Install the tools
 -----------------
 
 Finder requires macOS 13.5 or later with Shortcuts. Conversion needs Node.js
-26.15.0 or later, ICC-capable libvips 8.19.0 or later with vips and
-vipsheader, and stable pdfcpu 0.16.4 or later. ICC color management converts
+26.15.1 or later, ICC-capable libvips 8.19.0 or later with vips and
+vipsheader. ICC color management converts
 image colors to sRGB for the PDF.
 
 On supported Apple Silicon Macs with Homebrew, open Terminal and run:
 
-    brew install node vips pdfcpu
+    brew install node vips
 
 Check the installed versions against the requirements above. For MacPorts,
-check the ports nodejs26, vips, and pdfcpu. The macOS setup guide lists these
+check the ports nodejs26 and vips. The macOS setup guide lists these
 routes and the upstream installers or source builds.
 
     https://github.com/resoltico/ImageFilesToPDF/blob/v8.0.0/README.md#macos
@@ -82,7 +82,7 @@ Command line
 ============
 
 Install Node.js and the conversion tools for your platform using the
-command-line guide below. Put vips, vipsheader, and pdfcpu on PATH. The
+command-line guide below. Put vips and vipsheader on PATH. The
 upstream Node.js installer includes npm. Install npm separately if using
 the MacPorts Node.js port.
 See the platform and codec directions in the command-line guide.

@@ -64,13 +64,40 @@ test("a static PNG and each valid APNG default-image arrangement count as images
         frame(2, Buffer.alloc(0)), frame(3), end), 2);
 });
 
-test("valid HDR color signaling survives the structurally verified PNG scan", () => {
-    for (const [transfer, range, hdrPng] of [[16, 1, 0x09100001], [18, 0, 0x09120000], [13, 1, undefined]]) {
+test("HDR, SDR and unknown color signaling survive the structurally verified PNG scan", () => {
+    for (const [transfer, range, pngCicp] of [[16, 1, 0x09100001], [18, 0, 0x09120000], [13, 1, 0x090d0001], [255, 1, 0x09ff0001]]) {
         const cicp = chunk("cICP", Buffer.from([9, transfer, 0, range]));
         const palette = chunk("PLTE", Buffer.from([0, 0, 0]));
         const bytes = Buffer.concat([signature, head, cicp, palette, still, end]);
         const proof = inspectPng(reader(bytes), bytes.length);
-        assert.deepEqual(proof, { kind: "still", count: 1, ...(hdrPng === undefined ? {} : { hdrPng }) });
+        assert.deepEqual(proof, { kind: "still", count: 1, pngCicp });
+    }
+});
+
+test("ICC presence and the sRGB rendering intent are independently observed from PNG chunks", () => {
+    // The chunk inventory records presence; the image loader validates profile bytes.
+    const icc = chunk("iCCP", Buffer.from("opaque profile payload"));
+    const srgb = chunk("sRGB", Buffer.from([3]));
+    const cicp = chunk("cICP", Buffer.from([12, 13, 0, 1]));
+    for (const [signals, colorFacts] of [
+        [[icc, cicp], { pngIcc: true, pngCicp: 0x0c0d0001 }],
+        [[srgb], { pngSrgb: true }]
+    ]) {
+        const bytes = Buffer.concat([signature, head, ...signals, still, end]);
+        assert.deepEqual(inspectPng(reader(bytes), bytes.length), { kind: "still", count: 1, ...colorFacts });
+    }
+});
+
+test("PNG profile chunks cannot be duplicated or follow the palette or first pixel data", () => {
+    const icc = chunk("iCCP", Buffer.from([1]));
+    const srgb = chunk("sRGB", Buffer.from([0]));
+    const palette = chunk("PLTE", Buffer.from([0, 0, 0]));
+    const invalidIntent = chunk("sRGB", Buffer.from([4]));
+    for (const chunks of [
+        [icc, icc, still], [palette, icc, still], [still, icc], [chunk("iCCP"), still],
+        [srgb, srgb, still], [palette, srgb, still], [still, srgb], [invalidIntent, still]
+    ]) {
+        assert.throws(() => images(head, ...chunks, end), /structure could not be verified/u);
     }
 });
 

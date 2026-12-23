@@ -2,6 +2,7 @@
 const { issueMessage, issueMessages } = require("../core/messages.js");
 const { IssueError, UserCanceled, isUserCanceled } = require("../core/errors.js");
 const { ISSUE, issuesOf, documentIssues, failureIssues, hasFatalIssue } = require("../core/outcomes.js");
+const { INVALID_PDF } = require("../core/pdf-validation.js");
 
 const MAX_CAPTURE_BYTES = 67108864;
 function closePreparations(slots) {
@@ -95,9 +96,8 @@ async function prepareDocument(ports, plan, context, writer) {
 async function validateDocument(ports, plan, context) {
     context.stage = "validation";
     const { artifact, record } = context;
-    ports.beforeValidation(artifact.path, plan.target.path, plan.sources.length);
     artifact.state = "validating";
-    const verified = await ports.validate(artifact.path, plan.sources.length);
+    const verified = await ports.validate(artifact.path, plan.sources.length, context.expectation);
     Object.assign(artifact, { verified });
     record.state = "validated";
     artifact.state = "validated";
@@ -118,10 +118,10 @@ async function finishDocument(ports, plan, context) {
     markFatal(context.record);
 }
 
-function resolveValidationFailure(context) {
+function resolveValidationFailure(context, error) {
     const { artifact, record } = context;
     if (artifact?.state === "validating") {
-        if (record.issues.every((issue) => [ISSUE.operation, ISSUE.validation, ISSUE.canceled].includes(issue.code))) {
+        if (error?.evidence === INVALID_PDF || isUserCanceled(error) && !hasFatalIssue(record.issues)) {
             artifact.state = "building";
         } else {
             record.issues.push(issueMessage(ISSUE.fault, "validation", "validationUnconfirmed", { path: artifact.path }));
@@ -148,7 +148,7 @@ function documentFailure(context, error) {
         }
     } else if (record.state !== "saved") {
         record.state = isUserCanceled(error) ? "canceled" : "failed";
-        resolveValidationFailure(context);
+        resolveValidationFailure(context, error);
     }
     markFatal(record);
 }
@@ -168,7 +168,11 @@ function discardDisposable(ports, context) {
     }
     if (context.artifact?.state === "building") {
         try { ports.remove(context.artifact.path); }
-        catch (error) { context.record.issues.push(...issuesOf(error, "cleanup")); context.record.fatal = true; }
+        catch (error) {
+            context.artifact.state = "retained";
+            context.record.issues.push(...issuesOf(error, "cleanup"));
+            context.record.fatal = true;
+        }
     }
 }
 
@@ -192,11 +196,13 @@ async function executeDocument(ports, plan, documentIndex) {
         record: { sources: plan.sources.map((source) => source.path), target: plan.target, pages: 0, embeddedSourceMetadata: 0, issues: [] } };
     try {
         context.artifact = ports.allocate(documentIndex);
+        ports.retain(context.artifact.path, plan.target.path, plan.sources.length);
         context.stage = "writing";
-        await ports.write(context.artifact.path, plan.sources.length, async (writer) => {
+        const expectation = await ports.write(context.artifact.path, plan.sources.length, async (writer) => {
             await prepareDocument(ports, plan, context, writer);
             Object.assign(context, { stage: "writing" });
         });
+        Object.assign(context, { expectation });
         await finishDocument(ports, plan, context);
     } catch (error) {
         handleDocumentFailure(context, error);

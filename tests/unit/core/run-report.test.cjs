@@ -129,10 +129,10 @@ test("completion formats saved and refused basenames without altering structured
 
 test("human setup reporting uses the catalog parameters while preserving machine data", () => {
     const { setupFailure, setupToolProblem } = require("../../../src/core/setup.js");
-    const error = setupFailure([setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" }), setupToolProblem("tool-missing", "pdfcpu", undefined, { cause: "missing" })], "darwin");
+    const error = setupFailure([setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" }), setupToolProblem("tool-missing", "vipsheader", undefined, { cause: "missing" })], "darwin");
     const text = loaded.reportText({ ...runOutcome([], [], error.issues), duplicates: [], skipped: [] }, true, undefined, "en-ZA");
-    assert.match(text, /Install libvips and pdfcpu\./u);
-    assert.deepEqual(error.issues.at(-1).params, { platform: "darwin", packages: ["libvips", "pdfcpu"] });
+    assert.match(text, /Install libvips\./u);
+    assert.deepEqual(error.issues.at(-1).params, { platform: "darwin", packages: ["libvips"] });
 });
 
 test("the result sections share the reviewed exclusion count and keep diagnostic text separate", () => {

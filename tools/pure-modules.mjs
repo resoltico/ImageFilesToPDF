@@ -13,6 +13,7 @@ const DECLARED_FILES = [
     "src/engine/file-handles.js",
     "src/engine/filesystem-failure.js",
     "src/engine/path-syntax.js",
+    "src/engine/pdf-profile.js",
     "src/engine/platform/linux-paths.js",
     "src/engine/platform/helper-codec.js",
     "src/engine/platform/windows-helper.js",

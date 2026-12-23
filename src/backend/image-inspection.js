@@ -4,13 +4,13 @@ const { isUserCanceled, diagnosticText, commandOf } = require("../core/errors.js
 const { failureIssues, hasFatalIssue } = require("../core/outcomes.js");
 const { rasterFormat } = require("../core/raster-signatures.js");
 const { REQUIRED_FIELDS, OPTIONAL_FIELDS, readMetadata, readMetadataBatch, rawMetadata, finishMetadata,
-    optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("./metadata.js");
+    optionalFields, optionalValue, scalarValues, fieldAbsent, headerFailureCode } = require("./metadata.js");
 const { buildHeaderArgv, buildFieldsArgv, headerGroups, SOURCE_HEADER_OPTIONS } = require("./headers.js");
 
 function expectedHeaderFailure(caught) {
     const error = caught;
     const issues = failureIssues(error);
-    if (isUserCanceled(error) || hasFatalIssue(issues)) { throw error; }
+    if (isUserCanceled(error) || error?.diagnostic?.settlement === "uncertain" || hasFatalIssue(issues)) { throw error; }
     return { error, issue: issues[0] };
 }
 
@@ -62,11 +62,13 @@ async function qualifiedFacts(sources, path, facts, structure) {
         if (refusal) { return { ...facts, ...refusal }; }
         if (facts.gainMap && proof.kind !== "auxiliary") { return { ...facts, problem: "unsupported-content" }; }
         if (facts.format !== "PNG" && facts.pages !== undefined && facts.pages !== proof.count) { return { ...facts, problem: "unsupported-content" }; }
-        const { frame } = proof;
-        const pdfJpeg = frame && frame.width === facts.width && frame.height === facts.height && frame.channels === facts.bands;
+        const { frame, primaryEnd, adobeTransform, pngCicp, pngIcc, pngSrgb, tiffAlpha } = proof;
+        // SOF and vipsheader both report stored axes; placement uses oriented axes.
+        const pdfJpeg = proof.jpegYcbcr && frame.width === facts.width && frame.height === facts.height && frame.channels === facts.bands;
         const jpeg = pdfJpeg ? { pdfJpeg: true } : {};
-        return { ...facts, pages: proof.count, ...jpeg, ...(proof.primaryEnd === undefined ? {} : { primaryEnd: proof.primaryEnd }),
-            ...(proof.hdrPng === undefined ? {} : { hdrPng: proof.hdrPng }) };
+        return { ...finishMetadata(facts), pages: proof.count, ...jpeg,
+            ...Object.fromEntries(Object.entries({ primaryEnd, adobeTransform, pngCicp, pngIcc, pngSrgb, tiffAlpha })
+                .filter(([, value]) => value !== undefined)) };
     } catch (error) { return { ...facts, ...failedInspection(error) }; }
 }
 
@@ -89,11 +91,12 @@ async function scalarFacts(app, tool, path) {
         for (const field of REQUIRED_FIELDS) { values.push(...await request(buildFieldsArgv(tool, [field], [path]), 1)); }
     }
     const fields = Object.fromEntries(REQUIRED_FIELDS.map((field, index) => [field, values[index]]));
-    for (const field of OPTIONAL_FIELDS) {
+    let facts = rawMetadata(fields);
+    for (const field of optionalFields(facts)) {
         const value = await optionalField(app, tool, path, field);
-        if (value !== undefined) { fields[field] = value; }
+        facts = optionalValue(facts, field, value);
     }
-    return finishMetadata(rawMetadata(fields));
+    return facts;
 }
 
 async function parsedHeader(app, tool, path) {
@@ -113,7 +116,7 @@ async function confirmedOne(app, tool, path, parsed) {
     for (const field of parsed.optional) {
         raw = optionalValue(raw, field, await optionalField(app, tool, path, field));
     }
-    return finishMetadata(raw);
+    return raw;
 }
 
 async function readOne(app, tools, sources, { path, prefix }) {
@@ -141,7 +144,7 @@ async function confirmBatch(app, tool, paths, parsed) {
             indices.forEach((index, position) => { raw[index] = optionalValue(raw[index], field, values[position]); });
         }
     }
-    return raw.map(finishMetadata);
+    return raw;
 }
 
 async function inspectBatch(app, tools, sources, entries) {
@@ -177,10 +180,13 @@ function batchesFor(app, tools, candidates) {
 }
 
 function imageInspection(app, tools) {
+    // A read of owned work holds the same settlement guard as a write: cleanup
+    // must not unlink a capture while an unacknowledged child may still use it.
+    const owned = { ...app, run: (argv, label, options) => app.run(argv, label, { ...options, readOnly: false }) };
     return {
         batches: (candidates) => batchesFor(app, tools, candidates),
-        inspectBatch: (sources, entries) => inspectBatch(app, tools, sources, entries),
-        inspectOne: (sources, entry) => readOne(app, tools, sources, entry)
+        inspectBatch: (sources, entries, captured) => inspectBatch(captured ? owned : app, tools, sources, entries),
+        inspectOne: (sources, entry, captured) => readOne(captured ? owned : app, tools, sources, entry)
     };
 }
 module.exports = { imageInspection };

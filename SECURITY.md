@@ -120,6 +120,10 @@ Decoder warnings that libvips reports count as damage. A damaged JPEG can
 still pass when libvips does not report its decoder warning.
 
 The Node engine passes native arguments directly to the installed executable.
+It builds separate environments for the internal command host, platform helpers
+and image tools. Image tools receive the configured temporary directories and
+the engine's libvips settings. On Windows they also receive the caller's `PATH`
+for DLL resolution. The engine does not pass its Node options to these commands.
 Commands run in POSIX process groups or Windows Job Objects that bound their
 lifetime to the engine. Stop and command deadlines end the group or job. On POSIX,
 Stop gives the command host time to reap its writer and acknowledge drained pipes
@@ -132,18 +136,17 @@ A request stopped before dispatch has no writer.
 Finder checks the chosen executable locations and uses the
 [macOS directory search](README.md#how-finder-finds-tools) for automatic discovery. It reads
 the system path files as data. The CLI searches `PATH` and accepts
-`IMAGE_FILES_TO_PDF_VIPS`, `IMAGE_FILES_TO_PDF_VIPSHEADER` and
-`IMAGE_FILES_TO_PDF_PDFCPU` for explicit executable paths. Both entry points
+`IMAGE_FILES_TO_PDF_VIPS` and `IMAGE_FILES_TO_PDF_VIPSHEADER` for explicit
+executable paths. Both entry points
 trust the installed or chosen tools. Plans check the version and sample
 read for `vipsheader`. Conversion checks sample reads in `vipsheader` and
-thumbnail creation with ICC color management in `vips`. Setup checks the
-pdfcpu executable and version. The engine validates each PDF before
-publication.
+thumbnail creation with ICC color management in `vips`. The engine reads
+back the closed, owned staging file and verifies its PDF structure and page
+evidence before publication. The read-back supports the engine's own PDF
+profile; it does not accept arbitrary PDFs for conversion or recovery.
 
-The action runs with your user permissions. PDF inspection and validation
-invoke pdfcpu with `--conf disable`, so those operations read no personal
-configuration, fonts or certificate stores. The
-conversion engine makes no network requests. Windows can ask a selected
+The action runs with your user permissions. PDF read-back needs no external
+validator. The conversion engine makes no network requests. Windows can ask a selected
 placeholder's registered Cloud Files provider to supply its bytes before
 admission. Installing tools and verifying attestations need network access.
 Diagnostics can contain source and output paths and the underlying commands.
@@ -157,6 +160,13 @@ Downloads. The recovery record holds the intended public name and records the
 identity of staging directories and completed staging files. If Downloads is
 unavailable, recovery keeps the verified PDF, reports its
 location, and retries when a later conversion runs after Downloads returns.
+Recovery journal version 9 records `validationPending` before the staged PDF
+writer opens its file. The engine clears that flag only after it has confirmed
+fresh read-back. If the flag is still set when a later run finds the staged
+PDF, it keeps the PDF private for manual review. Earlier and unknown journal
+versions stay intact in their original directories. An unrecognized PDF
+profile or a conflict with the recorded page count also leaves the candidate
+private.
 Recovery removes an occupied staging-file entry only when its recorded identity matches. It
 preserves the occupant and reports pending cleanup when ownership is unverified.
 Recovery can proceed when staging ownership or removal cannot be confirmed.
@@ -190,8 +200,9 @@ anything, including after a remount changes the device number. Recovery can
 continue independently when identity cannot be verified. After exclusively
 adopting a dead workspace, the engine creates a fresh current-format record
 for an unreadable recovery marker before validating each staged PDF. It
-recovers structurally valid PDFs to Downloads under `Recovered PDF.pdf` with
-numbering, discards invalid ones and reports the result once. If a public copy
+recovers structurally valid current-profile PDFs to Downloads under `Recovered
+PDF.pdf` with numbering, discards conclusively invalid ones and preserves
+unverified candidates. If a public copy
 can be identified only from the unreadable record, recovery preserves any
 possible public copy and can produce a duplicate.
 

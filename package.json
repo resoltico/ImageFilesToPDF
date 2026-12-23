@@ -11,7 +11,7 @@
   "homepage": "https://github.com/resoltico/ImageFilesToPDF",
   "author": "Ervins Strauhmanis",
   "engines": {
-    "node": ">=26.15.0",
+    "node": ">=26.15.1",
     "npm": ">=12.2.3"
   },
   "scripts": {

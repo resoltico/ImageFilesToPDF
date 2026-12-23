@@ -5,14 +5,14 @@ const { chosenExecutableIssue, executableChoices, setupToolProblem, setupFailure
 
 test("only eligible setup problems offer each known executable once", () => {
     const problems = [
-        setupToolProblem("tool-unusable", "pdfcpu", { path: "/old tool" }, { cause: "failed" }),
+        setupToolProblem("tool-unusable", "vipsheader", { path: "/old tool" }, { cause: "failed" }),
         setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" }),
         { code: "runtime-unavailable", params: {} },
         chosenExecutableIssue("node", "/gone"),
         { code: "fault", params: {} },
         { code: "tool-unusable", params: { name: "unknown" } }
     ];
-    assert.deepEqual(executableChoices({ state: "setup-failed", issues: problems }), ["node", "vips", "pdfcpu"]);
+    assert.deepEqual(executableChoices({ state: "setup-failed", issues: problems }), ["node", "vips", "vipsheader"]);
     assert.deepEqual(executableChoices({ state: "incomplete", issues: problems }), []);
     assert.deepEqual(executableChoices({ state: "setup-failed", issues: [problems[4]] }), []);
 });
@@ -31,7 +31,7 @@ test("each eligible problem offers its own executable, and nothing else does", (
     const offer = (issue) => executableChoices({ state: "setup-failed", issues: [issue] });
     assert.deepEqual(offer({ code: "runtime-unavailable", params: {} }), ["node"]);
     assert.deepEqual(offer(chosenExecutableIssue("vips", "/gone")), ["vips"]);
-    assert.deepEqual(offer(setupToolProblem("tool-missing", "pdfcpu", undefined, { cause: "missing" })), ["pdfcpu"]);
+    assert.deepEqual(offer(setupToolProblem("tool-missing", "pdfcpu", undefined, { cause: "missing" })), []);
     assert.deepEqual(offer(setupToolProblem("tool-unusable", "vipsheader", undefined, { cause: "failed" })), ["vipsheader"]);
     assert.deepEqual(offer(setupToolProblem("override-invalid", "vips", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: "x" }, { cause: "not-executable" })), []);
     assert.deepEqual(offer({ code: "install-hint", params: { name: "vips" } }), []);

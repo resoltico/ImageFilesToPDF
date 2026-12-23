@@ -72,12 +72,12 @@ function installedSchemas(discover) {
     assert.equal(result({ ...conversion, documents: [failed] }), false);
     assert.equal(result({ ...envelope, state: "invalid-request", operation: "plan", plan: null }), true);
     documentCardinality(result);
-    return result;
+    return { request, result };
 }
 
 function machineRunner(artifact, root, env) {
     const base = [artifact, "machine"];
-    const validate = installedSchemas((name) => execFileSync(process.execPath, [...base, "schema", name], { encoding: "utf8" }));
+    const { result: validate } = installedSchemas((name) => execFileSync(process.execPath, [...base, "schema", name], { encoding: "utf8" }));
     return async (operation, requestPath, attempt = "single") => {
         const result = await runChild(process.execPath, [...base, operation, "--request", requestPath], {
             cwd: root, env, timeout: 90000

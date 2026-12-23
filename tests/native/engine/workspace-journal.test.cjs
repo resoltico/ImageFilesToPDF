@@ -11,7 +11,7 @@ const { readJournal, rememberStaging, replaceUnreadableJournal, updateJournal, w
 
 function fixture(directory) {
     return {
-        version: 8, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+        version: 9, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
     };
 }
 
@@ -25,7 +25,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const published = { path: valid.intended, original, publicCopy: original, volumeUUID: null };
     assert.equal(readJournal(directory), null);
     for (const change of [
-        null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        null, { version: "9" }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
         { pages: 0 }, { pages: 1.5 }, { claim: undefined }, { claim: "relative.pdf" },
         { claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "bad", volume: null } },
@@ -59,7 +59,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const saved = { ...valid,
         claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:49:123", volume: null },
         recoveryClaim: { path: valid.intended, strategy: "hard-link", parentIdentity: "1:49" },
-        discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
+        discarded: original, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));

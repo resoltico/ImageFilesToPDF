@@ -4,7 +4,7 @@ const { ISSUE } = require("./outcomes.js");
 const { issueMessage } = require("./messages.js");
 const { basename } = require("./paths.js");
 const { SUPPORTED_FORMATS, supportedFormatList } = require("./formats.js");
-const { hdrPngValues } = require("./png-count.js");
+const { pngCicpKind } = require("./png-count.js");
 const { installGuide } = require("./installation-guide.js");
 const FIRST_TURNED = 5;
 const LAST_ORIENTATION = 8;
@@ -53,6 +53,41 @@ function sourceFileIssue(facts) {
     return Number(facts.size) === 0 ? sourceIssue("empty") : null;
 }
 
+// These are decoder layouts, not claims about the source's color encoding.
+const GRAY_BANDS = 1;
+const RGB_BANDS = 3;
+const CMYK_BANDS = 4;
+const PHOTO_FORMATS = ["JPEG", "PNG", "TIFF", "WebP", "HEIF"];
+const LOSSLESS_FORMATS = ["PNG", "TIFF", "HEIF"];
+const LAYOUTS = {
+    "b-w": { formats: PHOTO_FORMATS, sample: "uchar", channels: GRAY_BANDS, alpha: true },
+    grey16: { formats: LOSSLESS_FORMATS, sample: "ushort", channels: GRAY_BANDS, alpha: true },
+    srgb: { formats: PHOTO_FORMATS, sample: "uchar", channels: RGB_BANDS, alpha: true },
+    rgb16: { formats: LOSSLESS_FORMATS, sample: "ushort", channels: RGB_BANDS, alpha: true },
+    cmyk: { formats: ["JPEG", "TIFF"], sample: "uchar", channels: CMYK_BANDS, alpha: false },
+    scrgb: { formats: ["TIFF"], sample: "float", channels: RGB_BANDS, alpha: false },
+    lab: { formats: ["TIFF"], sample: "float", channels: RGB_BANDS, alpha: false }
+};
+
+function sourceLayout({ format, interpretation, sampleFormat, bands }) {
+    const layout = Object.hasOwn(LAYOUTS, interpretation) ? LAYOUTS[interpretation] : null;
+    if (!layout?.formats.includes(format) || sampleFormat !== layout.sample) { return null; }
+    const alpha = layout.alpha && format !== "JPEG" && bands === layout.channels + 1;
+    if (bands !== layout.channels && !alpha) { return null; }
+    return { alpha, gray: layout.channels === GRAY_BANDS, highPrecision: layout.sample === "ushort" };
+}
+
+/** Pick one color interpretation; observed source signals stay separate. */
+function sourceColor(source) {
+    if (source.format === "HEIF") { return "native"; }
+    const cicp = pngCicpKind(source.pngCicp);
+    if (cicp === "hdr" || cicp === "sdr") { return "cicp"; }
+    if (cicp !== "absent") { return cicp; }
+    if (source.icc) { return "icc"; }
+    if (source.pngSrgb) { return "srgb"; }
+    return "unspecified";
+}
+
 function sourceIssues(descriptor) {
     if (descriptor.problem) { return [sourceIssue(descriptor.problem, descriptor, descriptor.diagnostic)]; }
     if (!SUPPORTED_FORMATS.some(({ family }) => family === descriptor.format)) {
@@ -63,10 +98,20 @@ function sourceIssues(descriptor) {
         return [sourceIssue("damaged")];
     }
     if (descriptor.pages !== 1) { return [sourceIssue("multiple-images", descriptor)]; }
-    if (descriptor.hdrPng !== undefined && !hdrPngValues(descriptor.hdrPng)) {
+    const color = sourceColor(descriptor);
+    if (color === "unsupported-hdr") {
         return [issueMessage("unsupported-content", "inspection", "hdrPngEncodingUnsupported")];
     }
-    if (decodedSourceBytes(descriptor) > MAX_DECODED_SOURCE_BYTES) { return [sourceIssue("source-budget")]; }
+    if (!descriptor.sampleFormat || !descriptor.interpretation ||
+        descriptor.pngIcc && !descriptor.icc && color !== "cicp") { return [sourceIssue("unexaminable")]; }
+    const layout = sourceLayout(descriptor);
+    if (!layout || (descriptor.format === "TIFF" && layout.alpha && !descriptor.tiffAlpha)) {
+        return [issueMessage("unsupported-content", "inspection", "sourceUnsupportedLayout")];
+    }
+    if (color === "unknown") { return [issueMessage("unsupported-content", "inspection", "sourceUnsupportedPngColor")]; }
+    if (decodedSourceBytes(descriptor, color === "cicp") > MAX_DECODED_SOURCE_BYTES) {
+        return [sourceIssue("source-budget")];
+    }
     return [];
 }
 
@@ -81,10 +126,20 @@ function sourceRefusal(path, issue) {
         ...(issue.diagnostic ? { diagnostic: issue.diagnostic } : {}) };
 }
 
+function equalFacts(left, right) {
+    if (left === right) { return true; }
+    if (!left || !right || typeof left !== "object" || typeof right !== "object") { return false; }
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length &&
+        keys.every((field) => Object.hasOwn(right, field) && equalFacts(left[field], right[field]));
+}
+
 /** Both native identity/version and every inspected image fact must remain the same. */
 function matchesAdmission(admission, captured) {
-    return Boolean(admission?.image?.format) && admission.identity === captured.identity && admission.version === captured.version &&
-        Object.entries(admission.image).every(([field, value]) => captured[field] === value);
+    const { identity, version, ...image } = captured;
+    delete image.path;
+    return Boolean(admission?.image?.format) && admission.identity === identity && admission.version === version &&
+        equalFacts(admission.image, image);
 }
 
 function captureIssue(path, diagnostic) {
@@ -94,4 +149,5 @@ function captureIssue(path, diagnostic) {
 function changedSourceIssue(path, diagnostic = null) {
     return { ...sourceIssue("changed", {}, diagnostic), source: path, stage: "capture" };
 }
-module.exports = { SOURCE_REFUSAL_CODES, sourceIssue, sourceFileIssue, sourceIssues, orientedSize, sourceRefusal, matchesAdmission, captureIssue, changedSourceIssue };
+module.exports = { SOURCE_REFUSAL_CODES, sourceIssue, sourceFileIssue, sourceIssues, sourceLayout, sourceColor,
+    orientedSize, sourceRefusal, matchesAdmission, captureIssue, changedSourceIssue };

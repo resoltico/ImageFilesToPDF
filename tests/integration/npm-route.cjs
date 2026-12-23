@@ -13,10 +13,10 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
 const { installedSchemas } = require("./lib/exact-machine.cjs");
-const { assertReceipt, parseReceipt } = require("./lib/receipt.cjs");
+const { parseReceipt } = require("./lib/receipt.cjs");
 
 const quiet = { ...process.env, "npm_config_audit": "false", "npm_config_fund": "false", "npm_config_update_notifier": "false" };
-const SETTINGS = { mode: "separate", paperSize: "A4", orientation: "Portrait", resolutionLimit: 300, quality: 82, background: "#FFFFFF" };
+const runtimeEnvironment = Object.fromEntries(Object.entries(quiet).filter(([key]) => !key.startsWith("IMAGE_FILES_TO_PDF_")));
 
 function packageVersion(tarball) {
     assert.ok(fs.statSync(tarball).isFile(), "pass the packed npm tarball");
@@ -54,24 +54,89 @@ function verifyHumanPlan(run, folder, photo) {
     assert.ok(!fs.existsSync(path.join(folder, "human.pdf")));
 }
 
-function verifyConversion(run, folder) {
-    const photo = path.join(folder, "photo.png");
-    execFileSync("vips", ["black", photo, "64", "48", "--bands", "3"]);
-    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [photo], destination: { kind: "directory", path: folder }, settings: { imageMetadata: SETTINGS.imageMetadata } };
-    const validResult = installedSchemas((name) => {
+function verifyPdf(output, pages) {
+    execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", output], { stdio: "pipe" });
+    execFileSync("qpdf", ["--check", output], { stdio: "pipe" });
+    assert.equal(Number(execFileSync("qpdf", ["--show-npages", output], { encoding: "utf8" })), pages);
+}
+
+function toolsOnPath(folder) {
+    const tools = path.join(folder, "image-tools");
+    fs.mkdirSync(tools);
+    fs.symlinkSync(process.execPath, path.join(tools, "node"));
+    for (const name of ["vips", "vipsheader"]) {
+        const tool = process.env.PATH.split(path.delimiter).filter(path.isAbsolute)
+            .map((directory) => path.join(directory, name))
+            .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+        assert.ok(tool, `Find ${name} on the QA host PATH`);
+        fs.symlinkSync(tool, path.join(tools, name));
+    }
+    assert.deepEqual(fs.readdirSync(tools).sort(), ["node", "vips", "vipsheader"]);
+    return tools;
+}
+
+function verifyExample({ name, sources, targets, settings }, machine, validateRequest, examples) {
+    const file = path.join(examples, `${name}.request.json`);
+    const request = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.ok(validateRequest(request), JSON.stringify(validateRequest.errors));
+    const { plan } = machine("plan", file);
+    assert.deepEqual(plan.documents.map((document) => document.sources), sources);
+    assert.deepEqual(plan.documents.map(({ target }) => target.path), targets);
+    assert.ok(targets.every((target) => !fs.existsSync(target)), "Planning must not save a PDF");
+    const receipt = machine("convert", file);
+    assert.deepEqual(receipt.documents.map((document) => document.sources), sources);
+    assert.deepEqual(receipt.documents.map((document) => document.output), targets);
+    for (const [key, value] of Object.entries(settings ?? {})) {
+        assert.equal(plan.settings[key], value);
+        assert.equal(receipt.settings[key], value);
+    }
+    for (const [index, output] of targets.entries()) { verifyPdf(output, sources[index].length); }
+}
+
+function verifyExamples(run, folder, examples) {
+    const tools = toolsOnPath(folder);
+    const schemas = installedSchemas((name) => {
         const schema = run(["machine", "schema", name]);
         assert.equal(schema.status, 0, schema.stderr);
         return schema.stdout;
     });
-    const converted = run(["machine", "convert", "--request", "-"], { input: JSON.stringify(request) });
-    assert.equal(converted.status, 0, converted.stderr);
-    const receipt = parseReceipt(converted.stdout);
-    assertReceipt(receipt);
-    assert.ok(validResult(receipt), JSON.stringify(validResult.errors));
-    assert.equal(receipt.state, "complete");
-    execFileSync("pdfcpu", ["validate", "--mode=strict", receipt.documents[0].output], { stdio: "pipe" });
-    verifyHumanPlan(run, folder, photo);
-    return JSON.stringify(request);
+    const source = path.join(folder, "materials/source");
+    const converted = path.join(folder, "materials/converted");
+    fs.mkdirSync(path.join(source, "nested"), { recursive: true });
+    fs.mkdirSync(converted, { recursive: true });
+    const photos = ["front.jpg", "rear.jpg", "nested/detail.jpg"].map((file) => path.join(source, file));
+    for (const photo of photos) { execFileSync("vips", ["black", photo, "64", "48", "--bands", "3"]); }
+
+    const machine = (operation, file, environment = {}) => {
+        const attempt = run(["machine", operation, "--request", file], {
+            env: { ...runtimeEnvironment, HOME: folder, XDG_STATE_HOME: path.join(folder, "state"), PATH: tools, ...environment }
+        });
+        assert.equal(attempt.status, 0, attempt.stderr + attempt.stdout);
+        assert.equal(attempt.stderr, "");
+        const receipt = JSON.parse(attempt.stdout);
+        assert.ok(schemas.result(receipt), JSON.stringify(schemas.result.errors));
+        assert.equal(receipt.state, "complete");
+        assert.deepEqual(receipt.rejected, []);
+        return receipt;
+    };
+
+    for (const example of [
+        { name: "beside-sources", sources: [photos.slice(0, 2)], targets: [path.join(source, "Images 2026-11-30 at 12.00.00.pdf")] },
+        { name: "combined", sources: [photos.slice(0, 2)], targets: [path.join(converted, "annex-photos.pdf")], settings: { imageMetadata: "strip", marginPercent: "5" } },
+        { name: "separate", sources: [photos[0], photos[2], photos[1]].map((photo) => [photo]), targets: ["front.pdf", "detail.pdf", "rear.pdf"].map((name) => path.join(converted, name)), settings: { imageMetadata: "preserve" } }
+    ]) {
+        verifyExample(example, machine, schemas.request, examples);
+    }
+
+    const sentinel = path.join(tools, "pdfcpu");
+    fs.writeFileSync(sentinel, '#!/bin/sh\n: > "$0.invoked"\nexit 99\n', { mode: 0o700 });
+    const repeated = machine("convert", path.join(examples, "beside-sources.request.json"),
+        { IMAGE_FILES_TO_PDF_PDFCPU: sentinel });
+    assert.equal(fs.existsSync(`${sentinel}.invoked`), false);
+    verifyPdf(repeated.documents[0].output, 2);
+    verifyHumanPlan(run, folder, photos[0]);
+    return JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [photos[0]],
+        destination: { kind: "directory", path: converted } });
 }
 
 // PATH holds only a link to node, which the command's shebang needs, so every
@@ -80,11 +145,22 @@ function verifyMissingTools(run, folder, request) {
     const nodeOnly = path.join(folder, "node-only");
     fs.mkdirSync(nodeOnly);
     fs.symlinkSync(process.execPath, path.join(nodeOnly, "node"));
-    const bare = run(["machine", "convert", "--request", "-"], { input: request, env: { ...quiet, PATH: nodeOnly } });
+    const bare = run(["machine", "convert", "--request", "-"], { input: request, env: { ...runtimeEnvironment, PATH: nodeOnly } });
     assert.equal(bare.status, 3, bare.stderr);
     const refused = parseReceipt(bare.stdout);
-    assertReceipt(refused);
-    assert.deepEqual(refused.issues.map(({ code }) => code), ["tool-missing", "tool-missing", "tool-missing", "install-hint"]);
+    assert.deepEqual(refused.issues.map(({ code }) => code), ["tool-missing", "tool-missing", "install-hint"]);
+}
+
+function verifyRejectedNode(run, folder) {
+    for (const node of (process.env.IFTP_REJECTED_NODE ?? "").split(path.delimiter).filter(Boolean)) {
+        const nodeOnly = fs.mkdtempSync(path.join(folder, "older-node-"));
+        fs.symlinkSync(node, path.join(nodeOnly, "node"));
+        const refused = run(["machine", "plan", "--request", "-"], {
+            input: "not a request", env: { ...runtimeEnvironment, PATH: nodeOnly }
+        });
+        assert.equal(refused.status, 3, refused.stderr);
+        assert.deepEqual(parseReceipt(refused.stdout).issues.map(({ code }) => code), ["runtime-unsupported"]);
+    }
 }
 
 function main(tarball) {
@@ -97,9 +173,12 @@ function main(tarball) {
     assert.equal(path.basename(installed), "Image-Files-to-PDF.cjs", "npm links the command to the CLI artifact");
     const packed = execFileSync("tar", ["-xOf", tarball, "package/Image-Files-to-PDF.cjs"]);
     assert.deepEqual(fs.readFileSync(installed), packed, "the npm launcher runs the executable from the tested archive");
+    assert.doesNotMatch(packed.toString("utf8"), /pdfcpu/iu);
     const run = runner(command, work.path);
     verifyCommand(run, version);
-    verifyMissingTools(run, work.path, verifyConversion(run, work.path));
+    verifyRejectedNode(run, work.path);
+    const examples = path.join(path.dirname(installed), "docs", "examples");
+    verifyMissingTools(run, work.path, verifyExamples(run, work.path, examples));
     execFileSync("npm", ["uninstall", "--global", "--prefix", prefix, "image-files-to-pdf"], { env: quiet, stdio: "pipe" });
     assert.equal(fs.existsSync(command), false, "uninstall removes the command");
     process.stdout.write(`npm route passed on ${process.platform} ${process.arch}: install, --version, help, conversion, missing tools and uninstall for ${version}.\n`);

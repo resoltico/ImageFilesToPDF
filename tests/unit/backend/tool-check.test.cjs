@@ -8,8 +8,7 @@ const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 const { displayPath } = require("../../../src/core/display-path.js");
 
 
-function standardProbe([program, action]) {
-    if (program.endsWith("pdfcpu")) { return { status: 0, stdout: "version: v0.16.4" }; }
+function standardProbe([, action]) {
     return { status: 0, stdout: action === "--version" ? "vips-8.19.0" : "1" };
 }
 
@@ -31,12 +30,12 @@ function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) 
 
 test("setup probes every required tool with the real input and flags before passing it to conversion", async () => {
     const { argv, opened, checked, budgets, result } = fixture();
-    assert.deepEqual(await checkRequiredTools(result), { vips: "/tools/vips", vipsheader: "/tools/vipsheader", pdfcpu: "/tools/pdfcpu" });
-    assert.deepEqual(checked, ["vips", "vipsheader", "pdfcpu"]);
+    assert.deepEqual(await checkRequiredTools(result), { vips: "/tools/vips", vipsheader: "/tools/vipsheader" });
+    assert.deepEqual(checked, ["vips", "vipsheader"]);
     assert.equal(opened.length, 2);
-    assert.deepEqual(budgets, [15000, 15000, 15000, 15000, 15000]);
+    assert.deepEqual(budgets, [15000, 15000, 15000, 15000]);
     assert.deepEqual(argv, [
-        ["/tools/vips", "--version"], ["/tools/vipsheader", "--version"], ["/tools/pdfcpu", "version"],
+        ["/tools/vips", "--version"], ["/tools/vipsheader", "--version"],
         ["/tools/vips", "thumbnail", "/form/é.png", "/form/output.png", "10", "--size=down", "--output-profile", "srgb", "--fail-on=warning"],
         ["/tools/vipsheader", "-f", "width", "/form/é.png"]
     ]);
@@ -48,12 +47,11 @@ test("missing setup tools are reported together with the selected platform hint"
         await assert.rejects(() => checkRequiredTools(result), (error) => {
             const outcome = failedRun(error);
             assert.equal(outcome.state, "setup-failed");
-            assert.deepEqual(outcome.issues.map(({ code }) => code), ["tool-missing", "tool-missing", "tool-missing", "install-hint"]);
-            assert.deepEqual(outcome.issues.slice(0, 3).map(({ params }) => params.name), ["vips", "vipsheader", "pdfcpu"]);
-            assert.deepEqual(outcome.issues.slice(0, 3).map(({ params }) => params), [{ name: "vips", cause: "missing" }, { name: "vipsheader", cause: "missing" }, { name: "pdfcpu", cause: "missing" }]);
-            assert.deepEqual(outcome.issues[3].params, { platform, packages: ["libvips", "pdfcpu"] });
-            assert.equal(outcome.issues[3].message,
-                `Install libvips and pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#${section}).`);
+            assert.deepEqual(outcome.issues.map(({ code }) => code), ["tool-missing", "tool-missing", "install-hint"]);
+            assert.deepEqual(outcome.issues.slice(0, 2).map(({ params }) => params), [{ name: "vips", cause: "missing" }, { name: "vipsheader", cause: "missing" }]);
+            assert.deepEqual(outcome.issues[2].params, { platform, packages: ["libvips"] });
+            assert.equal(outcome.issues[2].message,
+                `Install libvips. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#${section}).`);
             return true;
         });
         assert.deepEqual([argv, opened], [[], []]);
@@ -66,12 +64,12 @@ test("explicit overrides do not fall back and native stderr stays diagnostic", a
         run: () => ({ status: 1, stderr: "native diagnostic" })
     });
     await assert.rejects(() => checkRequiredTools(result), (error) => {
-        assert.deepEqual(checked, ["vips", "vipsheader", "pdfcpu"]);
-        assert.deepEqual(error.issues.map(({ code }) => code), ["override-invalid", "tool-unusable", "tool-unusable"]);
+        assert.deepEqual(checked, ["vips", "vipsheader"]);
+        assert.deepEqual(error.issues.map(({ code }) => code), ["override-invalid", "tool-unusable"]);
         assert.match(error.issues[0].message, /IMAGE_FILES_TO_PDF_VIPS="\/overrides\/vips"/u);
         assert.equal(error.issues[0].params.value, "/overrides/vips");
         assert.equal(error.issues[1].diagnostic.message, "native diagnostic");
-        assert.equal(error.issues[2].params.cause, "failed");
+        assert.equal(error.issues[1].params.cause, "failed");
         assert.doesNotMatch(error.message, /native diagnostic|installation guide/u);
         return true;
     });
@@ -116,12 +114,12 @@ test("the loader explains a missing DLL and retains its numeric status", async (
 
 test("zero status without the required capability gives a setup problem for each backend", async () => {
     const { result } = fixture({
-        run: (args) => args[0].endsWith("pdfcpu") ? { status: 0, error: "Backend failed to settle." } : { status: 0, stdout: "unexpected" },
+        run: (args) => args[1] === "--version" ? standardProbe(args) : { status: 0, stdout: "unexpected" },
         sample: { input: "/form/test.png", output: "/form/output.png", thumbnailUsable: () => false }
     });
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
-        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "tool-unusable", "tool-unusable"]);
-        assert.deepEqual(issues.map(({ params }) => params.cause), ["unrecognized-output", "unrecognized-output", "failed"]);
+        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "tool-unusable"]);
+        assert.deepEqual(issues.map(({ params }) => params.cause), ["unrecognized-output", "unrecognized-output"]);
         return true;
     });
 });
@@ -133,7 +131,7 @@ test("Stop is observed after a native setup probe settles", async () => {
         checkpoint() { if (settled) { throw new UserCanceled(); } }
     });
     await assert.rejects(() => checkRequiredTools(result), UserCanceled);
-    assert.deepEqual(checked, ["vips", "vipsheader", "pdfcpu"]);
+    assert.deepEqual(checked, ["vips", "vipsheader"]);
 });
 
 
@@ -141,9 +139,9 @@ test("a platform without its own installation section points to the overview", a
     for (const [platform, guide] of [["freebsd", "#installing-the-tools"], ["linux", "#linux"]]) {
         const { result } = fixture({ platform, locate: () => ({ file: null }) });
         const issues = await checkRequiredTools(result).then(() => assert.fail("setup must fail"), (error) => error.issues);
-        assert.deepEqual(issues.map(({ code }) => code), ["tool-missing", "tool-missing", "tool-missing", "install-hint"]);
-        assert.deepEqual(issues[3].params, { platform, packages: ["libvips", "pdfcpu"] });
-        assert.ok(issues[3].message.endsWith(`ImageFilesToPDF${guide}).`), issues[3].message);
+        assert.deepEqual(issues.map(({ code }) => code), ["tool-missing", "tool-missing", "install-hint"]);
+        assert.deepEqual(issues[2].params, { platform, packages: ["libvips"] });
+        assert.ok(issues[2].message.endsWith(`ImageFilesToPDF${guide}).`), issues[2].message);
     }
 });
 
@@ -153,8 +151,8 @@ test("setup requires status, native error and feature evidence independently", a
         [{ status: 0, error: "spawn reported an error", stdout: "1" }, "vipsheader", "failed"],
         [{ status: 0, stdout: "16" }, "vipsheader", "unrecognized-output"],
         [{ status: 0, stdout: "1", settlement: "uncertain" }, "vipsheader", "failed"],
-        [{ status: 1, stdout: "version: v0.16.4" }, "pdfcpu", "failed"],
-        [{ status: null, cause: "timeout" }, "pdfcpu", "timed-out"]
+        [{ status: 0, error: "Backend failed to settle." }, "vips", "failed"],
+        [{ status: null, cause: "timeout" }, "vips", "timed-out"]
     ];
     for (const [failed, tool, cause] of cases) {
         const { result } = fixture({
@@ -172,13 +170,13 @@ test("setup checks Stop before executable discovery", async () => {
 });
 
 test("one missing automatic tool gives one hint for precisely that package", async () => {
-    const { result } = fixture({ locate: (name) => ({ file: name === "pdfcpu" ? null : `/tools/${name}` }) });
+    const { result } = fixture({ locate: (name) => ({ file: name === "vips" ? null : `/tools/${name}` }) });
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
         assert.deepEqual(issues, [
-            { code: "tool-missing", stage: "setup", params: { name: "pdfcpu", cause: "missing" }, message: "pdfcpu could not be found.", messageId: "toolMissing" },
-            { code: "install-hint", stage: "setup", params: { platform: "darwin", packages: ["pdfcpu"] },
-                message: "Install pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#macos).", messageId: "toolInstall",
-                messageParams: { packages: "pdfcpu", guide: "https://github.com/resoltico/ImageFilesToPDF#macos" } }
+            { code: "tool-missing", stage: "setup", params: { name: "vips", cause: "missing" }, message: "vips could not be found.", messageId: "toolMissing" },
+            { code: "install-hint", stage: "setup", params: { platform: "darwin", packages: ["libvips"] },
+                message: "Install libvips. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#macos).", messageId: "toolInstall",
+                messageParams: { packages: "libvips", guide: "https://github.com/resoltico/ImageFilesToPDF#macos" } }
         ]);
         return true;
     });
@@ -186,7 +184,7 @@ test("one missing automatic tool gives one hint for precisely that package", asy
 
 test("vips is judged by its output file and vipsheader by its answer", async () => {
     // vips prints nothing useful; only the file it writes shows it worked.
-    const answers = { pdfcpu: "version: v0.16.4", vipsheader: "1", vips: "" };
+    const answers = { vipsheader: "1", vips: "" };
     const quietVips = fixture({ run: (args) => (args[1] === "--version" ? standardProbe(args) : { status: 0, stdout: answers[args[0].split("/").pop()] }) });
     assert.equal((await checkRequiredTools(quietVips.result)).vips, "/tools/vips");
     const invalidThumbnail = fixture({
@@ -216,14 +214,13 @@ test("setup starts all probes before observing Stop or reporting diagnostics", a
     let done = false;
     const pending = checkRequiredTools(result).catch((error) => { done = true; return error; });
     await Promise.resolve();
-    assert.deepEqual(launched, ["vips", "vipsheader", "pdfcpu"]);
-    probes.get("pdfcpu").resolve({ status: 1 });
+    assert.deepEqual(launched, ["vips", "vipsheader"]);
     probes.get("vipsheader").resolve({ status: 1 });
     await Promise.resolve();
     assert.equal(done, false);
     probes.get("vips").resolve({ status: 1 });
     const error = await pending;
-    assert.deepEqual(error.issues.slice(0, 3).map((issue) => issue.params.name), ["vips", "vipsheader", "pdfcpu"]);
+    assert.deepEqual(error.issues.map((issue) => issue.params.name), ["vips", "vipsheader"]);
     assert.deepEqual(events, ["checkpoint", "checkpoint"]);
 });
 
@@ -234,7 +231,7 @@ test("advisory planning qualifies only its image header capability", async () =>
     assert.deepEqual(argv, [["/tools/vipsheader", "--version"], ["/tools/vipsheader", "-f", "width", "/form/é.png"]]);
     assert.equal(opened.length, 1);
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
-        issues[0].params.name === "vips" && issues[1].params.name === "pdfcpu");
+        issues[0].params.name === "vips" && issues[1].code === "install-hint");
 });
 
 
@@ -242,7 +239,7 @@ test("only an uncertain writer retains the private setup sample", async () => {
     for (const [supportRetention, settlement, expected] of [[true, "uncertain", [0]], [false, "uncertain", []], [true, "settled", []]]) {
         const retained = [];
         const { result } = fixture({
-            run: (args) => args[0].endsWith("/pdfcpu") || args[1] === "--version"
+            run: (args) => args[1] === "--version"
                 ? standardProbe(args)
                 : { status: 1, error: "Native probe failed.", settlement }
         });
@@ -262,16 +259,16 @@ test("only an uncertain writer retains the private setup sample", async () => {
 test("an unexpected probe fault escapes setup only after the remaining probes settle", async () => {
     const commandFault = new Error("The tool probe adapter failed.");
     const remaining = Promise.withResolvers();
-    const { result } = fixture({ run([tool]) {
+    const { result } = fixture({ run([tool, action]) {
         if (tool.endsWith("/vips")) { throw commandFault; }
-        if (tool.endsWith("/pdfcpu")) { return remaining.promise; }
+        if (action === "--version") { return remaining.promise; }
         return { status: 0, stdout: "1" };
     } });
     let completed = false;
     const pending = checkRequiredTools(result).catch((error) => { completed = true; return error; });
     await Promise.resolve();
     assert.equal(completed, false);
-    remaining.resolve({ status: 0, stdout: "version: v0.16.4" });
+    remaining.resolve({ status: 0, stdout: "vips-8.19.0" });
     assert.equal(await pending, commandFault);
 });
 
@@ -381,7 +378,7 @@ test("setup refuses below-floor libvips tools before opening samples", async () 
             if (action === "--version") {
                 return { status: 0, stdout: tool.endsWith(`/${oldTool}`) ? "vips-8.18.8" : "vips-8.19.0" };
             }
-            return { status: 0, stdout: tool.endsWith("/pdfcpu") ? "version: v0.16.4" : "1" };
+            return { status: 0, stdout: "1" };
         } });
         await assert.rejects(() => checkRequiredTools(result, capability), ({ issues }) =>
             issues[0].code === "tool-unusable" && issues[0].params.name === oldTool &&

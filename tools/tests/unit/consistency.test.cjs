@@ -77,7 +77,7 @@ test("checkConsistency summarizes every fact it agreed", async () => {
 
     assert.equal(
         await checkConsistency(fakeRepo()),
-        "version 1.2.3, node 26.8.1, npm 12.2.2, pdfcpu 0.16.4, libvips 8.16.1, macOS 13.5+, https://github.com/someone/Project"
+        "version 1.2.3, node 26.8.1, npm 12.2.2, QA pdfcpu 0.16.4, libvips 8.16.1, macOS 13.5+, https://github.com/someone/Project"
     );
 });
 
@@ -138,7 +138,7 @@ test("the npm pin and the npm engine must agree", async () => {
         /npm versions disagree/u);
 });
 
-test("CI installs exactly the oldest pdfcpu accepted, on Linux and Windows", async () => {
+test("Linux and Windows pin the qualified QA pdfcpu release", async () => {
     const { checkPdfcpuVersion } = await loadConsistency();
     assert.equal(await checkPdfcpuVersion(fakeRepo()), "0.16.4");
     await assert.rejects(() => checkPdfcpuVersion(fakeRepo({ "tests/integration/windows-tools.ps1": "https://github.com/pdfcpu/pdfcpu/releases/download/v0.17.0/x.zip\n" })),
@@ -163,9 +163,9 @@ test("Linux CI installs the accepted libvips floor and each install guide states
 
 test("a floor a document states must be its owner's, and a measurement is not a claim", async () => {
     const { checkStatedFloors } = await loadConsistency();
-    assert.deepEqual(await checkStatedFloors(fakeRepo()), { "Node.js": "26.8.1", pdfcpu: "0.16.4", libvips: "8.16.1", macOS: "13.5", Safari: "16.6" });
+    assert.deepEqual(await checkStatedFloors(fakeRepo()), { "Node.js": "26.8.1", libvips: "8.16.1", macOS: "13.5", Safari: "16.6" });
     const stale = (text) => fakeRepo({ "QA.md": text });
-    for (const [text, subject] of [["Node.js 24.0.0 or later", "Node.js"], ["Node.js 24.0.0+", "Node.js"], ["pdfcpu 0.15.0 or newer", "pdfcpu"], ["libvips 8.15.0 or newer", "libvips"],
+    for (const [text, subject] of [["Node.js 24.0.0 or later", "Node.js"], ["Node.js 24.0.0+", "Node.js"], ["libvips 8.15.0 or newer", "libvips"],
         ["macOS 12.0 or later", "macOS"], ["Safari 15.4", "Safari"], ["below the 24.0.0 minimum", "Node.js"]]) {
         await assert.rejects(() => checkStatedFloors(stale(text)), new RegExp(`${subject.replace(".", "\\.")} floors disagree[\\s\\S]*QA\\.md`, "u"), text);
     }

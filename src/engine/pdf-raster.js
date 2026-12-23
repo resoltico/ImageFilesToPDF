@@ -1,9 +1,14 @@
 "use strict";
 
 const fs = require("node:fs/promises");
+const { readSync } = require("node:fs");
 const { Buffer } = require("node:buffer");
+const { createHash } = require("node:crypto");
+const { OperationError } = require("../core/errors.js");
+const { message } = require("../core/messages.js");
+const { jpegStreamEnd } = require("../backend/jpeg-stream.js");
 const { JPEG_HEADER_RECORD_LIMIT } = require("../core/limits.js");
-const { PNG_SIGNATURE, pdfJpegFrameLength, pdfJpegFrame } = require("../core/raster-signatures.js");
+const { PNG_SIGNATURE, isJpegFrame, pdfJpegFrameLength, pdfJpegFrame } = require("../core/raster-signatures.js");
 
 const COPY_BLOCK = 262144;
 
@@ -101,4 +106,63 @@ async function withPdfRaster(page, checkpoint, consume) {
     finally { await input.close(); }
 }
 
-module.exports = { withPdfRaster };
+async function rasterEvidence(page, checkpoint) {
+    return await withPdfRaster(page, checkpoint, async ({ chunks, ...descriptor }) => {
+        const hash = createHash("sha256");
+        for await (const chunk of chunks) { hash.update(chunk); }
+        return { ...descriptor, srgb: page.colorSpace === "srgb", placement: page.placement, digest: hash.digest("hex") };
+    });
+}
+
+/* eslint-disable no-magic-numbers -- JPEG marker framing. */
+function jpegReader({ handle, read: readPdfBytes, path, checkpoint }, start) {
+    return {
+        read(position, length) {
+            checkpoint();
+            const bytes = Buffer.alloc(length);
+            const found = readSync(handle.fd, bytes, 0, length, start + position);
+            if (found !== length) { throw new OperationError(message("pdfReadbackUnverified", { path })); }
+            return bytes;
+        },
+        scan: (position, length) => readPdfBytes(start + position, length)
+    };
+}
+
+async function scanJpegFrame(local, offset, size, frame) {
+    const end = await jpegStreamEnd(local, offset, size);
+    if (end?.kind === "budget") { return end; }
+    return end === size ? frame : null;
+}
+
+function frameOfSegment(local, offset, marker, size) {
+    const length = marker.readUInt16BE(2);
+    const end = offset + 2 + length;
+    if (length < 2 || end >= size || [0x00, 0xd8, 0xd9].includes(marker[1])) { return null; }
+    const fields = pdfJpegFrameLength(marker[1], length);
+    if (!fields && isJpegFrame(marker[1])) { return null; }
+    return { end, ...(fields ? { frame: pdfJpegFrame(local.read(offset + 4, fields)) } : {}) };
+}
+
+async function jpegStreamFacts(io, start, size) {
+    const local = jpegReader(io, start);
+    if (size < 4 || local.read(0, 2).readUInt16BE() !== 0xffd8) { return null; }
+    let frame = null;
+    for (let index = 0, offset = 2; index < JPEG_HEADER_RECORD_LIMIT; index += 1) {
+        if (offset + 4 > size) { return null; }
+        const marker = local.read(offset, 4);
+        if (marker[0] !== 0xff) { return null; }
+        if (marker[1] === 0xff) { offset += 1; }
+        else {
+            const segment = frameOfSegment(local, offset, marker, size);
+            if (!segment) { return null; }
+            if (marker[1] === 0xda) { return await scanJpegFrame(local, offset, size, frame); }
+            if (segment.frame === null || frame && segment.frame) { return null; }
+            frame ??= segment.frame;
+            offset = segment.end;
+        }
+    }
+    return { kind: "budget" };
+}
+/* eslint-enable no-magic-numbers */
+
+module.exports = { withPdfRaster, rasterEvidence, jpegStreamFacts };

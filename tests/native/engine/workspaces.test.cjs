@@ -212,8 +212,8 @@ test("stale workspaces of ended processes are reclaimed, and anything doubtful i
         assert.equal(journal, null);
         assert.equal(marker, "retain");
         workspaces.replaceJournal(marker, {
-            version: 8, file: "staged-0.pdf", intended: `${directory}/Recovered PDF.pdf`,
-            pages: null, claim: null, staging: [], discarded: true
+            version: 9, file: "staged-0.pdf", intended: `${directory}/Recovered PDF.pdf`,
+            pages: null, claim: null, staging: [], discarded: { identity: "native", size: 0, version: "1", entryIdentity: null }
         });
         fs.unlinkSync(`${directory}/staged-0.pdf`);
         return { release: true, diagnostics: [{ kind: "unreadable-journal-cleared", path: `${directory}/staged-0.pdf` }] };

@@ -27,6 +27,24 @@ test("an absent optional field is not a present one", async () => {
     assert.deepEqual([facts.icc, facts.orientation, facts.pages], [false, 1, undefined]);
 });
 
+test("scalar HEIF fallback records only confirmed decoder color and primary-item observations", async () => {
+    const observed = {
+        "n-pages": "1", format: "uchar", "heif-primary": "0",
+        "cicp-colour-primaries": "12", "cicp-transfer-characteristics": "13",
+        "cicp-full-range-flag": "1"
+    };
+    const app = { fits: () => true, run([, , field]) {
+        if (field === "width") { return "30\n20\n3\nheifload\nsrgb\n"; }
+        if (Object.hasOwn(observed, field)) { return `${observed[field]}\n`; }
+        throw absentField(field);
+    } };
+    const facts = await scalarFacts(app, "/v/vipsheader", "/w/input-0");
+    assert.deepEqual([facts.format, facts.sampleFormat, facts.pages, facts.icc], ["HEIF", "uchar", 1, false]);
+    assert.deepEqual(facts.heifDecoder, {
+        "heif-primary": "0", "cicp-colour-primaries": "12", "cicp-transfer-characteristics": "13", "cicp-full-range-flag": "1"
+    });
+});
+
 test("an incomplete or ambiguous required field response stops before any optional lookup", async () => {
     const record = "30\n20\n3\npngload\nsrgb\n";
     for (const text of ["30\n20\n3\npngload\n", `\n${record}`, `${record}\n`, `${record}orientation: 6\n`, record.replace("20", " ")]) {
@@ -70,7 +88,7 @@ test("a header failure that is the run's, not the image's, is not swallowed", as
     assert.equal(await parsedHeader({ run: () => Promise.reject(imageFailure) }, "/v/vipsheader", "/w/input-0"), null);
 });
 
-test("private batch metadata and field confirmation run as read-only probes", async () => {
+test("private batch metadata and field confirmation hold the workspace settlement guard", async () => {
     const paths = ["/private/first.jpg", "/private/second.jpg"];
     const fields = ["width: 30", "height: 20", "bands: 3", "vips-loader: jpegload", "interpretation: srgb", "orientation: 6"];
     const header = (path) =>
@@ -84,11 +102,12 @@ test("private batch metadata and field confirmation run as read-only probes", as
         }
     };
     const decoder = imageInspection(app, { vipsheader: "/v/vipsheader" });
-    const facts = await decoder.inspectBatch({ pictures: () => ({ kind: "still", count: 1 }) }, paths.map((path) => ({ source: { path, prefix: [0xff, 0xd8, 0xff] } })));
+    const facts = await decoder.inspectBatch({ pictures: () => ({ kind: "still", count: 1 }) },
+        paths.map((path) => ({ source: { path, prefix: [0xff, 0xd8, 0xff] } })), true);
     assert.deepEqual(facts.map(({ orientation }) => orientation), [6, 3]);
     assert.deepEqual(runs, [
-        [["/v/vipsheader", "-a", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }],
-        [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: true, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }]
+        [["/v/vipsheader", "-a", ...paths], { readOnly: false, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }],
+        [["/v/vipsheader", "-f", "orientation", ...paths], { readOnly: false, env: { VIPS_BLOCK_UNTRUSTED: "1", VIPS_UNLIMITED: undefined }, timeoutMs: 60000 }]
     ]);
 });
 

@@ -22,7 +22,7 @@ test("pass-through requires every metadata and density condition", () => {
     const source = { format: "JPEG", pdfJpeg: true, gainMap: false, width: 400, height: 200, bands: 3, icc: false, orientation: 1, interpretation: "srgb" };
     const placement = { widthPixels: 400, heightPixels: 200 };
     assert.equal(canPassThrough(source, placement), true);
-    assert.equal(canPassThrough({ ...source, interpretation: "" }, placement), true);
+    assert.equal(canPassThrough({ ...source, interpretation: "" }, placement), false);
     for (const patch of [{ format: "PNG" }, { pdfJpeg: undefined }, { gainMap: true }, { gainMap: undefined }, { bands: 1 }, { icc: true }, { orientation: 6 }, { interpretation: "cmyk" }, { width: 401 }, { height: 201 }]) {
         assert.equal(canPassThrough({ ...source, ...patch }, placement), false);
     }

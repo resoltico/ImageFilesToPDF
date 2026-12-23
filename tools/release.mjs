@@ -86,10 +86,10 @@ export async function renderArtifacts(base = root) {
             throw new Error(`${file}: Finder source exceeds ES${ECMASCRIPT_TARGET}`, { cause: error });
         }
     }));
-    const finderRuntime = `Requires macOS ${meta.minimumMacos} or later, Node.js ${minimumNode} or later, libvips and pdfcpu. See README.md for installation.`;
+    const finderRuntime = `Requires macOS ${meta.minimumMacos} or later, Node.js ${minimumNode} or later, and libvips. See README.md for installation.`;
     return {
         [artifactName]: `${renderBanner(meta, finderRuntime)}\n\n${jxa.source}`,
-        [nodeArtifactName]: `#!/usr/bin/env node\n${renderBanner(meta, `Requires Node.js ${minimumNode} or later, libvips and pdfcpu. See HEADLESS.md for setup.`)}\n\n${guardedBundle(node.source, minimumNode, base)}`
+        [nodeArtifactName]: `#!/usr/bin/env node\n${renderBanner(meta, `Requires Node.js ${minimumNode} or later and libvips. See HEADLESS.md for setup.`)}\n\n${guardedBundle(node.source, minimumNode, base)}`
     };
 }
 

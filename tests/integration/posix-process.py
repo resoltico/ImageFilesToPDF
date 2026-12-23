@@ -78,39 +78,37 @@ def cli(settings, source, env, status=0, timeout=30):
     return json.loads(run.stdout)
 
 
-def wrapper(directory, tool, operation):
+def wrapper(directory, tool, operation, after_save=None):
     executable = directory / (tool + "-probe")
+    actual = shutil.which(tool)
+    assert actual, f"{tool} must be on PATH"
     executable.write_text(
         '#!/bin/sh\n'
+        f'tool={shlex.quote(actual)}\n'
+        f'started={shlex.quote(str(directory / "started"))}\n'
+        f'release={shlex.quote(str(directory / "release"))}\n'
+        f'finished={shlex.quote(str(directory / "finished"))}\n'
+        f'after_save={shlex.quote(str(after_save or ""))}\n'
         f'case "$*" in {operation})\n'
-        '    if [ -n "${IFTP_TEST_AFTER_SAVE:-}" ] && [ ! -f "$IFTP_TEST_AFTER_SAVE" ]; then\n'
-        '        exec "$IFTP_TEST_TOOL" "$@"\n'
+        '    if [ -n "$after_save" ] && [ ! -f "$after_save" ]; then\n'
+        '        exec "$tool" "$@"\n'
         '    fi\n'
-        '    printf "%s\n" "$$" > "$IFTP_TEST_STARTED.new" && mv "$IFTP_TEST_STARTED.new" "$IFTP_TEST_STARTED" || exit 1\n'
+        '    printf "%s\\n" "$$" > "$started.new" && mv "$started.new" "$started" || exit 1\n'
         '    remaining=1500\n'
-        '    while [ ! -f "$IFTP_TEST_RELEASE" ] && [ "$remaining" -gt 0 ]; do\n'
+        '    while [ ! -f "$release" ] && [ "$remaining" -gt 0 ]; do\n'
         '        sleep 0.04; remaining=$((remaining - 1))\n'
         '    done\n'
-        '    [ -f "$IFTP_TEST_RELEASE" ] || exit 124\n'
-        '    "$IFTP_TEST_TOOL" "$@"\n'
+        '    [ -f "$release" ] || exit 124\n'
+        '    "$tool" "$@"\n'
         '    status=$?\n'
-        '    printf "settled\n" > "$IFTP_TEST_FINISHED"\n'
+        '    printf "settled\\n" > "$finished"\n'
         '    exit "$status"\n'
         ';; esac\n'
-        'exec "$IFTP_TEST_TOOL" "$@"\n',
+        'exec "$tool" "$@"\n',
         encoding="utf-8",
     )
     executable.chmod(0o700)
     return executable
-
-
-def probe_env(folder, env, tool, executable):
-    return {
-        **env,
-        f"IMAGE_FILES_TO_PDF_{tool.upper()}": str(executable),
-        "IFTP_TEST_TOOL": shutil.which(tool),
-        **{f"IFTP_TEST_{key.upper()}": str(folder / key) for key in ("started", "release", "finished")},
-    }
 
 
 def stop_from_terminal(folder, settings, source, env, saved=None):
@@ -169,8 +167,8 @@ def stop_after_publication(folder, settings, original, env):
     for name in ("first.png", "second.png"):
         (inputs / name).write_bytes(original)
     saved = inputs / "first.pdf"
-    tool = wrapper(folder, "vips", "thumbnail*input-0*")
-    delayed = {**probe_env(folder, env, "vips", tool), "IFTP_TEST_AFTER_SAVE": str(saved)}
+    tool = wrapper(folder, "vips", "thumbnail*input-0*", saved)
+    delayed = {**env, "IMAGE_FILES_TO_PDF_VIPS": str(tool)}
     stop_from_terminal(folder, settings, inputs, delayed, saved)
     assert sorted(file.name for file in inputs.iterdir()) == ["first.pdf", "first.png", "second.png"]
     assert all(file.read_bytes() == original for file in inputs.glob("*.png"))
@@ -191,7 +189,7 @@ def crash_and_restart(folder, work, settings, source, env, delayed):
         wait_for(lambda: writer_exited(folder), "the writer survived abrupt engine exit")
         again = cli(settings, source, env)
         assert not owner.parent.exists(), "startup did not reclaim a dead owner's unfinished workspace"
-        assert all(not item.get("code", "").startswith("workspace-") for item in again["diagnostics"])
+        assert all(not item.get("kind", "").startswith("workspace-") for item in again["diagnostics"])
         assert not (folder / "finished").exists()
     finally:
         (folder / "release").touch()
@@ -221,13 +219,13 @@ const { spawnSync } = require('node:child_process');
     assert invalid.returncode == 2 and directory.is_dir()
     result = cli(settings, source, env)
     assert foreign.is_dir() and not directory.exists()
-    assert all(not item["code"].startswith("workspace-") for item in result["diagnostics"])
+    assert all(not item.get("kind", "").startswith("workspace-") for item in result["diagnostics"])
 
 
 def changed_source(folder, settings, source, original, env):
     source.write_bytes(original)
     program = wrapper(folder, "vipsheader", "*changed.png*")
-    delayed = probe_env(folder, env, "vipsheader", program)
+    delayed = {**env, "IMAGE_FILES_TO_PDF_VIPSHEADER": str(program)}
     child = subprocess.Popen(args(settings, source), env=delayed, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         wait_for((folder / "started").exists, "the admission inspection did not start")
@@ -272,11 +270,11 @@ def long_arguments(folder, settings, original, env):
     text = b'Plain text with a raster filename extension.'
     for index, file in enumerate(sources):
         file.write_bytes(original if index < images else text)
-    header = trace_tool(folder, "vipsheader", r'''if [ "$1" = -a ]; then
-    printf '%s\n' "$@" >> "$IFTP_HEADER_TRACE"
-fi''')
     header_log = folder / "header-trace"
-    recorded = {**env, "IMAGE_FILES_TO_PDF_VIPSHEADER": str(header), "IFTP_HEADER_TRACE": str(header_log)}
+    header = trace_tool(folder, "vipsheader", rf'''if [ "$1" = -a ]; then
+    printf '%s\n' "$@" >> {shlex.quote(str(header_log))}
+fi''')
+    recorded = {**env, "IMAGE_FILES_TO_PDF_VIPSHEADER": str(header)}
     started = time.monotonic()
     result = cli(settings, folder, recorded, status=1, timeout=180)
     assert result["state"] == "incomplete"
@@ -320,11 +318,11 @@ def main():
             (folder / check).mkdir()
         terminal = folder / "terminal"
         delayed = wrapper(terminal, "vips", "thumbnail*input-0*")
-        stop_from_terminal(terminal, settings, source, probe_env(terminal, env, "vips", delayed))
+        stop_from_terminal(terminal, settings, source, {**env, "IMAGE_FILES_TO_PDF_VIPS": str(delayed)})
         stop_after_publication(folder / "after-save", settings, original, env)
         crash = folder / "crash"
         delayed = wrapper(crash, "vips", "thumbnail*input-0*")
-        crash_and_restart(crash, workspace, settings, source, env, probe_env(crash, env, "vips", delayed))
+        crash_and_restart(crash, workspace, settings, source, env, {**env, "IMAGE_FILES_TO_PDF_VIPS": str(delayed)})
         stale_owner(workspace, settings, source, env)
         changed_source(folder / "change", settings, folder / "change" / "changed.png", original, env)
         long_arguments(folder / "long-argv", settings, original, env)

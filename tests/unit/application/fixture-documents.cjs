@@ -27,7 +27,7 @@ function fixture(count = 1, options = {}) {
             await produce({ append: (page) => ports.append(staged, page) });
             events.push(["closed", staged]);
         },
-        beforeValidation: () => { events.push(["retain"]); },
+        retain: () => { events.push(["retain"]); },
         validate: (staged, expected) => { events.push(["validate", staged, expected]); },
         publish: (staged, path) => { events.push(["publish", staged, path]); owned.delete(staged); artifacts.get(staged).state="released"; return { state: "saved", path: `${path}.actual`, issues: [] }; },
         remove: (path) => { events.push(["remove", path]); owned.delete(path); },

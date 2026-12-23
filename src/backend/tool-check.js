@@ -2,7 +2,7 @@
 const { setupToolProblem, setupFailure, ICC_COLOR_MANAGEMENT } = require("../core/setup.js");
 const { message } = require("../core/messages.js");
 const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable,
-    buildPdfcpuProbeArgv, versionProblem } = require("./preflight.js");
+    versionProblem } = require("./preflight.js");
 
 const { TOOL_NAMES } = require("../core/executable-search.js");
 const SETUP_BUDGET = { timeoutMs: 15000 };
@@ -34,11 +34,9 @@ async function checkedTool(ports, name, found) {
         return { ...issue, diagnostic: { tool: name, path: found.file, status: result.status, ...result.launchDiagnostic,
             message: result.error || result.stderr || result.stdout || loaderDetail } };
     }
-    const pdfcpu = name === "pdfcpu";
-    const version = await ports.run(pdfcpu ? buildPdfcpuProbeArgv(found.file) : [found.file, "--version"], SETUP_BUDGET);
-    const versionFailure = failedProbe(version) ?? versionProblem(name, version.stdout);
+    const version = await ports.run([found.file, "--version"], SETUP_BUDGET);
+    const versionFailure = failedProbe(version) ?? versionProblem(version.stdout);
     if (versionFailure) { return problem(version, versionFailure); }
-    if (pdfcpu) { return null; }
     return ports.withSample(async (sample) => {
         const header = name === "vipsheader";
         const argv = header ? buildVipsheaderProbeArgv(found.file, sample.input) : buildVipsProbeArgv(found.file, sample);

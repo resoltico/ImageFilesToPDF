@@ -37,7 +37,7 @@ test("every declared run outcome has an exchange value, CLI status and Finder he
 });
 
 test("the installation hint is a separate setup issue in the exchange and Finder completion", () => {
-    const missing = setupToolProblem("tool-missing", "pdfcpu", undefined, { cause: "missing" });
+    const missing = setupToolProblem("tool-missing", "vipsheader", undefined, { cause: "missing" });
     const { issues } = setupFailure([missing], "darwin");
     const receipt = runOutcome([], [], issues);
     assertReceipt(JSON.parse(resultText("convert", receipt, displayPath)));
@@ -45,8 +45,8 @@ test("the installation hint is a separate setup issue in the exchange and Finder
     assert.deepEqual(receipt.issues.map(({ code }) => code), ["tool-missing", "install-hint"]);
     const text = completionMessage(receipt);
     assert.match(text, /^Setup failed\./u);
-    assert.match(text, /pdfcpu could not be found\./u);
-    assert.match(text, /Install pdfcpu\. See the installation guide .*#macos/u);
+    assert.match(text, /vipsheader could not be found\./u);
+    assert.match(text, /Install libvips\. See the installation guide .*#macos/u);
 });
 
 test("the CLI runtime guard includes the platform guide and preserves data-only receipt parameters", async () => {

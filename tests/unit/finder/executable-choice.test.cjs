@@ -41,12 +41,14 @@ test("a chosen absolute file is returned, and anything else is not", () => {
 });
 
 test("chosen executables are remembered per name and only known names are recalled", () => {
-    const foundation = createFoundation({ defaults: { "test.domain": { "executable.node": "/opt/node", "executable.other": "/x", "executable.vips": "" } } });
+    const foundation = createFoundation({ defaults: { "test.domain": {
+        "executable.node": "/opt/node", "executable.pdfcpu": "/retired/pdfcpu", "executable.vips": ""
+    } } });
     withFoundation(foundation, () => {
         const memory = loaded.executableMemory("test.domain");
         assert.deepEqual(memory.recalled, { node: "/opt/node" });
-        memory.remember("pdfcpu", "/opt/pdfcpu");
-        assert.equal(foundation.state.defaults["test.domain"]["executable.pdfcpu"], "/opt/pdfcpu");
+        memory.remember("vipsheader", "/opt/vipsheader");
+        assert.equal(foundation.state.defaults["test.domain"]["executable.vipsheader"], "/opt/vipsheader");
         assert.deepEqual(memory.diagnostics, []);
     });
 });

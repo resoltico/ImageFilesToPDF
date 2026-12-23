@@ -86,10 +86,12 @@ function documentPorts(job) {
                 }
             });
         }),
-        beforeValidation: (staged, target, pages) => retainCandidate(job, staged, target, pages),
-        validate(staged, expected) {
+        retain: (staged, target, pages) => retainCandidate(job, staged, target, pages),
+        async validate(staged, expected, expectation) {
             requireReleasedResources(job);
-            return validatePdf(job, staged, expected);
+            const verified = await validatePdf(job, staged, expected, expectation);
+            job.storage.rememberValidated();
+            return verified;
         },
         publish: (staged, destination, policy) => publishPdf(job, staged, destination, policy),
         remove(path) {

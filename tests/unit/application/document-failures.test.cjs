@@ -235,7 +235,7 @@ test("an ordinary allocation failure is reported once, without a reporting fault
 test("observer and disposal faults are attributed to their own stages", async () => {
     const sample = fixture(1);
     sample.ports.completed = () => { throw new TypeError("observer bug"); };
-    sample.ports.validate = () => { throw new OperationError("invalid PDF"); };
+    sample.ports.validate = () => { throw new OperationError("invalid PDF", { evidence: "invalid-pdf" }); };
     const {remove} = sample.ports;
     sample.ports.remove = (path) => { if (path === "/work/0.pdf") { throw new OperationError("busy"); } return remove(path); };
     const [record] = (await executeDocuments(sample.ports, sample.plans));

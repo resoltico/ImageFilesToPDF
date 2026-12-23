@@ -1,8 +1,7 @@
 "use strict";
 const { message } = require("./messages.js");
 
-/* Paper dimensions are PostScript points. The conservative ppi ceiling keeps
- * a page-filling embedded image within pdfcpu's 100 megapixel default. */
+/* Paper dimensions are PostScript points. */
 const PAGE_DEFINITIONS = {
     A4: { label: "A4", widthPoints: 595.2756, heightPoints: 841.8898 },
     Letter: { label: message("settingLetter"), widthPoints: 612, heightPoints: 792 }
@@ -21,7 +20,9 @@ const INSPECTION_BATCH_SIZE = 16;
 const MINIMUM_RESOLUTION_LIMIT = 72;
 const MAX_FILENAME_UNITS = 255;
 
-const PDFCPU_PIXEL_LIMIT = 100000000;
+// Bound the page raster's work and expanded size: 100 MP needs up to
+// 600 MB of RGB16 samples before encoding, even if the encoded file is small.
+const MAX_EMBEDDED_PIXELS = 100_000_000;
 const POINTS_PER_INCH = 72;
 
 function squareInchesOf({ widthPoints, heightPoints }) {
@@ -33,20 +34,18 @@ function largestPageArea() {
 }
 
 const MAXIMUM_RESOLUTION_LIMIT = Math.floor(
-    Math.sqrt(PDFCPU_PIXEL_LIMIT / largestPageArea())
+    Math.sqrt(MAX_EMBEDDED_PIXELS / largestPageArea())
 );
 const MAX_DECODED_SOURCE_BYTES = 1073741824;
-const SAMPLE_BYTES = Object.freeze({ uchar: 1, char: 1, ushort: 2, short: 2,
-    uint: 4, int: 4, float: 4, double: 8, complex: 8, dpcomplex: 16 });
-const MAX_SAMPLE_BYTES = Math.max(...Object.values(SAMPLE_BYTES));
+const SAMPLE_BYTES = Object.freeze({ uchar: 1, ushort: 2, float: 4 });
 
 const RGB_BANDS = 3;
 const GREY_ALPHA_BANDS = 2;
 
-function decodedSourceBytes({ width, height, bands, sampleFormat, hdrPng }) {
-    const source = bands * (Object.hasOwn(SAMPLE_BYTES, sampleFormat) ? SAMPLE_BYTES[sampleFormat] : MAX_SAMPLE_BYTES);
-    // HDR color transforms promote grayscale to RGB and keep alpha at float precision.
-    const working = hdrPng === undefined ? source : Math.max(bands, RGB_BANDS + Number(bands === GREY_ALPHA_BANDS)) * SAMPLE_BYTES.float;
+function decodedSourceBytes({ width, height, bands, sampleFormat }, linearColor = false) {
+    const source = bands * SAMPLE_BYTES[sampleFormat];
+    // cICP transforms promote grayscale to RGB and keep alpha at float precision.
+    const working = linearColor ? Math.max(bands, RGB_BANDS + Number(bands === GREY_ALPHA_BANDS)) * SAMPLE_BYTES.float : source;
     return width * height * Math.max(source, working);
 }
 
@@ -62,7 +61,7 @@ module.exports = {
     MAX_DECODED_SOURCE_BYTES,
     decodedSourceBytes,
     POINTS_PER_INCH,
-    PDFCPU_PIXEL_LIMIT,
+    MAX_EMBEDDED_PIXELS,
     MINIMUM_RESOLUTION_LIMIT,
     MAXIMUM_RESOLUTION_LIMIT,
     MINIMUM_QUALITY,

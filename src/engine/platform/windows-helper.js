@@ -279,7 +279,7 @@ function Read-Downloads {
             try {
                 $value = $key.GetValue($keyName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 if ($value -is [string] -and $value) {
-                    return [Environment]::ExpandEnvironmentVariables($value)
+                    return $value
                 }
             } finally { $key.Dispose() }
         }

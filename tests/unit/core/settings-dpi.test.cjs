@@ -1,24 +1,19 @@
 "use strict";
 
 /*
- * The ppi ceiling, which is arithmetic rather than taste.
- *
- * A page rendered at N ppi is an image, and pdfcpu refuses images above 100
- * megapixels in its stateless configuration.
+ * The ppi ceiling fits the product's page raster pixel budget.
  */
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
     PAGE_DEFINITIONS,
-    PDFCPU_PIXEL_LIMIT,
+    MAX_EMBEDDED_PIXELS,
     MINIMUM_RESOLUTION_LIMIT,
     MAXIMUM_RESOLUTION_LIMIT
 } = require("../../../src/core/limits.js");
 
-test("the ppi ceiling is the one pdfcpu will actually accept", () => {
-    // A page rendered at N ppi is an image, and pdfcpu refuses images over
-    // 100,000,000 pixels in stateless mode.
+test("the ppi ceiling fits the pixel budget even after rounding dimensions", () => {
     const POINTS_PER_INCH = 72;
     const pixelsAt = (resolutionLimit, page) =>
         Math.round((page.widthPoints / POINTS_PER_INCH) * resolutionLimit)
@@ -26,13 +21,11 @@ test("the ppi ceiling is the one pdfcpu will actually accept", () => {
 
     for (const [name, page] of Object.entries(PAGE_DEFINITIONS)) {
         assert.ok(
-            pixelsAt(MAXIMUM_RESOLUTION_LIMIT, page) <= PDFCPU_PIXEL_LIMIT,
+            pixelsAt(MAXIMUM_RESOLUTION_LIMIT, page) <= MAX_EMBEDDED_PIXELS,
             `${name} at ${MAXIMUM_RESOLUTION_LIMIT} ppi is ${pixelsAt(MAXIMUM_RESOLUTION_LIMIT, page)} pixels`
         );
     }
 
-    // And it is the true maximum, not a cautious number: one more breaks the
-    // largest page. Measured against the real tool at 1017 and 1018.
     // By area in points: comparing pixel counts at 1 ppi rounds both pages to
     // single digits and picks the wrong one.
     const area = (page) => page.widthPoints * page.heightPoints;
@@ -40,7 +33,7 @@ test("the ppi ceiling is the one pdfcpu will actually accept", () => {
         .reduce((widest, page) => (area(page) > area(widest) ? page : widest));
 
     assert.ok(
-        pixelsAt(MAXIMUM_RESOLUTION_LIMIT + 1, largest) > PDFCPU_PIXEL_LIMIT,
+        pixelsAt(MAXIMUM_RESOLUTION_LIMIT + 1, largest) > MAX_EMBEDDED_PIXELS,
         "a higher ceiling is available and is not being offered"
     );
 });

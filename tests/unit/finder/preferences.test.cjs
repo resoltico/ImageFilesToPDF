@@ -162,7 +162,7 @@ test("preference recall distinguishes absent, unavailable, and unrelated diagnos
 
 test("remembering an executable does not clear settings records", () => {
     const { objc, ns, state } = bridge();
-    createMemory(objc, ns).remember("/bin/pdfcpu", "tool.pdfcpu");
-    assert.deepEqual(state.wrote, [{ value: "/bin/pdfcpu", key: "tool.pdfcpu" }]);
+    createMemory(objc, ns).remember("/bin/vips", "tool.vips");
+    assert.deepEqual(state.wrote, [{ value: "/bin/vips", key: "tool.vips" }]);
     assert.deepEqual(state.removed, []);
 });

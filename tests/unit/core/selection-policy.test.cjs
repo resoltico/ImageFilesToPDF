@@ -34,7 +34,7 @@ test("every selection refusal code reads as a full sentence",()=>{
 });
 
 for(const format of ["JPEG","PNG","TIFF","HEIF","WebP"]) {
-    test(`recognized raster family ${format} is accepted as one still`,()=>assert.deepEqual(sourceIssues({format,loader:"known",width:400,height:200,bands:3,orientation:1,pages:1}),[]));
+    test(`recognized raster family ${format} is accepted as one still`,()=>assert.deepEqual(sourceIssues({format,loader:"known",width:400,height:200,bands:3,orientation:1,pages:1,interpretation:"srgb",sampleFormat:"uchar"}),[]));
 }
 
 test("source inspection issues retain their domain code, stage and explanation",()=>{

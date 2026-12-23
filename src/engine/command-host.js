@@ -1,7 +1,8 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const { dirname } = require("node:path");
-const { env, execPath } = require("node:process");
+const { execPath } = require("node:process");
+const { systemEnvironment } = require("./command-environment.js");
 
 // Keep the process-group leader and control pipe alive until the engine has
 // drained the actual command's output. Loss of the pipe also covers an engine
@@ -30,10 +31,11 @@ process.on("message", (request) => {
         command?.kill("SIGKILL");
         return;
     }
-    const [file, ...args] = request;
+    const { argv: [file, ...args], environment } = request;
     const cannotStart = (error) => report({ outcome: { status: null, signal: null, error: error.message, started: false,
         launchDiagnostic: { code: error.code, errno: error.errno } } });
-    try { command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }); }
+    try { command = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+        env: { ...environment, NODE_V8_COVERAGE: undefined } }); }
     catch (error) { cannotStart(error); reportDrained(); return; }
     command.stdout.pipe(process.stdout, { end: false });
     command.stderr.pipe(process.stderr, { end: false });
@@ -43,8 +45,8 @@ process.on("message", (request) => {
 });
 `;
 
-function commandHost(file, overrides) {
-    return spawn(execPath, ["-e", HOST], { cwd: dirname(file), env: { ...env, LC_ALL: "C", TZ: "UTC", ...overrides },
+function commandHost(file) {
+    return spawn(execPath, ["-e", HOST], { cwd: dirname(file), env: systemEnvironment(),
         detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] });
 }
 

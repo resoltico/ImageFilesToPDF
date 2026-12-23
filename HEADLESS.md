@@ -2,9 +2,9 @@
 
 ## Install the command
 
-Install Node.js 26.15.0 or later. The upstream Node.js installer includes npm.
+Install Node.js 26.15.1 or later. The upstream Node.js installer includes npm.
 For conversion, install ICC-capable libvips 8.19.0 or later (`vips` and
-`vipsheader`) and stable pdfcpu 0.16.4 or later. For advisory planning, you need
+`vipsheader`). For advisory planning, you need
 only `vipsheader` at the libvips minimum and a writable system temporary
 directory in addition to Node.js. See [tool setup](#installing-the-tools).
 
@@ -39,38 +39,39 @@ Conversion on macOS, Linux and Windows requires libvips built with Little CMS 2
 If setup reports that ICC color management is unavailable, install an
 ICC-capable build or select one you already have. For example, set
 `IMAGE_FILES_TO_PDF_VIPS=/opt/vips/bin/vips` to use that executable in the CLI.
+Set `IMAGE_FILES_TO_PDF_VIPSHEADER` to select a `vipsheader` executable.
 In Finder, choose the executable when prompted.
 
 ### macOS
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. Run
-  `brew install node vips pdfcpu`.
-- **MacPorts** offers Node.js, libvips and pdfcpu. See [macOS setup](README.md#macos)
+  `brew install node vips`.
+- **MacPorts** offers Node.js and libvips. See [macOS setup](README.md#macos)
   for checking tool requirements and choosing an installation route. If you
   use the MacPorts Node.js port, install npm separately. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/details/)
-- **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.15.0),
-  [libvips source and build instructions](https://www.libvips.org/install.html),
-  and [pdfcpu binaries](https://github.com/pdfcpu/pdfcpu/releases).
+- **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.15.1),
+  and [libvips source and build instructions](https://www.libvips.org/install.html).
 
 Put the executable directories on `PATH`.
 
 ### Linux
 
-Use distribution packages or upstream releases for Node.js 26.15.0 or later,
-ICC-capable libvips 8.19.0 or later, and stable pdfcpu 0.16.4 or later for your
-architecture. Put the executable directories on `PATH`.
+Use distribution packages or upstream releases for Node.js 26.15.1 or later
+and ICC-capable libvips 8.19.0 or later. Put the executable directories on
+`PATH`.
 
-Debian 13's `libvips-tools` package is below the required version. On Debian 13,
-build libvips from upstream source. Install `liblcms2-dev` before configuring
-Meson and pass `-Dlcms=enabled` so configuration fails if LCMS2 is missing.
-[Debian libvips-tools](https://packages.debian.org/trixie/libvips-tools) · [Debian liblcms2-dev](https://packages.debian.org/trixie/liblcms2-dev)
+The base `libvips-tools` packages in [Debian 13](https://packages.debian.org/trixie/libvips-tools),
+[Ubuntu 26.04](https://packages.ubuntu.com/resolute/libvips-tools), and
+[Ubuntu 24.04](https://packages.ubuntu.com/noble/libvips-tools) are below the
+required version. Use a qualifying ICC-capable build or build libvips from
+upstream source. Install `liblcms2-dev` before configuring Meson and pass
+`-Dlcms=enabled` so configuration fails if LCMS2 is missing.
 
 ### Windows
 
 Use upstream installers and binary distributions or a package manager of your
-choice. Use Node.js 26.15.0 or later, the ICC-capable libvips **all** distribution,
-and stable pdfcpu 0.16.4 or later for your architecture
-or supported emulation. Put the executable directories on `PATH`. The
+choice. Use Node.js 26.15.1 or later and the ICC-capable libvips **all**
+distribution for your architecture. Put the executable directories on `PATH`. The
 engine uses the built-in Windows PowerShell 5.1 helper for platform queries.
 
 npm installs `.ps1` and `.cmd` launchers. Use `image-files-to-pdf.cmd` in
@@ -231,8 +232,8 @@ temporary path. At 230 units, the tool check could no longer create its
 test directory. The helper compiler itself reached its path limit at 241
 units.
 Plans leave destination names and conversion workspaces untouched. Windows may
-hydrate cloud placeholders during source inspection. Conversion qualifies all
-three tools, rechecks inputs and destinations, and verifies private source
+hydrate cloud placeholders during source inspection. Conversion qualifies both
+libvips tools, rechecks inputs and destinations, and verifies private source
 captures before rendering.
 
 An `exact-file` target uses the requested path. An `exact-directory` target
@@ -491,7 +492,7 @@ Downloads under the intended name. When adding a number, it shortens the stem
 at a grapheme boundary if needed to fit the 255-byte filename limit. This
 applies to explicit and beside-source destinations. If Downloads is unavailable,
 a verified PDF can remain in private storage after a failed save.
-Stop discards unsaved PDFs. A settled unsaved document has state `canceled`
+Stop discards unsaved PDFs when it can verify safe cleanup. A settled unsaved document has state `canceled`
 without a `recovery` field. A confirmed output remains `saved`.
 On POSIX, saved and recovered PDFs use `0666 & ~umask`.
 A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
@@ -501,15 +502,19 @@ destination file in the recorded parent with the verified PDF. A complete
 match counts as a save at the original destination. A shorter byte prefix is
 removed before recovery. Other files are left in place and reported.
 Staging cleanup can be reported separately
-while the verified PDF is recovered. A corrupt private PDF is discarded.
-Operational lookup and validation failures defer the private PDF while the new
-conversion continues. When a private PDF is absent, any unresolved staging
+while the verified PDF is recovered. A private PDF is discarded as corrupt
+only when the read-back establishes that the same owned bytes are invalid.
+Operational lookup and validation failures defer interrupted recovery while the
+new conversion continues. A PDF whose fresh read-back was never confirmed stays
+private for manual review, as does a PDF from an unrecognized writer profile or
+one whose page count disagrees with the recovery record. Earlier or otherwise
+unsupported journal versions stay intact in their original directories.
+When a private PDF is absent, any unresolved staging
 entries stay recorded until cleanup can finish, including when a destination
 is offline or a different volume occupies its path. Plans leave workspaces
-untouched. An adopted workspace with an unreadable recovery record recovers
-valid PDFs to Downloads as `Recovered PDF.pdf` with numbering. Invalid PDFs
-are discarded and the result is reported once. The unknown page count is
-validated structurally without assuming a count from the unreadable record.
+untouched. An adopted workspace with an unreadable recovery record can recover
+verified current-profile PDFs to Downloads as `Recovered PDF.pdf` with numbering.
+The reader checks structure without assuming a count from the unreadable record.
 
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the

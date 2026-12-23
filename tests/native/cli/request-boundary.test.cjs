@@ -1,8 +1,9 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
+const { shellLiteral } = require("../../integration/lib/shell-literal.cjs");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -31,10 +32,10 @@ function versionOnlyHeader(cwd) {
     const temp = process.platform === "win32" ? "TEMP" : "TMPDIR";
     const env = { [temp]: cwd, XDG_STATE_HOME: path.join(cwd, "state") };
     if (process.platform === "win32") {
-        const hook = path.resolve(__dirname, "../faults/preload.cjs").replaceAll("\\", "/");
+        const hook = path.resolve(__dirname, "../faults/version-only-header.cjs").replaceAll("\\", "/");
         return {
             env: { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require="${hook}"`,
-                IFTP_TEST_FAULT: "version-only-header", IFTP_TEST_WITNESS: witness },
+                IFTP_TEST_WITNESS: witness },
             witness, params: { name: "vipsheader", cause: "failed" }, files: ["header-calls", "source.png"]
         };
     }
@@ -73,10 +74,10 @@ test("a version-only header reader fails setup before the CLI inspects a selecte
     assert.deepEqual(fs.readdirSync(cwd).sort(), files);
 });
 
-test("a working header reader plans with neither conversion tool and reports an unavailable setup temp directory", (context) => {
+test("a working header reader plans without vips and reports an unavailable setup temp directory", (context) => {
     const { cwd, run } = fixture(context);
     const variable = process.platform === "win32" ? "TEMP" : "TMPDIR";
-    const env = { IMAGE_FILES_TO_PDF_VIPS: path.join(cwd, "absent-vips.exe"), IMAGE_FILES_TO_PDF_PDFCPU: path.join(cwd, "absent-pdfcpu.exe") };
+    const env = { IMAGE_FILES_TO_PDF_VIPS: path.join(cwd, "absent-vips.exe") };
     const args = ["plan", "--output", "planned.pdf", "source.png"];
     const valid = run(args, undefined, { ...env, [variable]: cwd });
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -102,14 +103,15 @@ for (const [label, bytes] of [
         const sample = path.join(cwd, "thumbnail.png");
         const temporary = path.join(cwd, "temporary");
         const state = path.join(cwd, "state");
+        const vips = execFileSync("/usr/bin/which", ["vips"], { encoding: "utf8" }).trim();
         fs.mkdirSync(temporary);
         fs.writeFileSync(wrapper, `#!/bin/sh
 case "$1:$2" in
-    thumbnail:*/iftp-check-*/*) exec cp "$IFTP_PROBE_OUTPUT" "$3" ;;
-    *) exec vips "$@" ;;
+    thumbnail:*/iftp-check-*/*) exec cp ${shellLiteral(sample)} "$3" ;;
+    *) exec ${shellLiteral(vips)} "$@" ;;
 esac
 `, { mode: 0o700 });
-        const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_PROBE_OUTPUT: sample, TMPDIR: temporary, XDG_STATE_HOME: state };
+        const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, TMPDIR: temporary, XDG_STATE_HOME: state };
         const request = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
             destination: { kind: "file", path: "result.pdf" } });
         fs.writeFileSync(sample, bytes);

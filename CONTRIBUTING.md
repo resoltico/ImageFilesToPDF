@@ -57,7 +57,7 @@ Commit both generated bundles and checksums alongside source changes that affect
   Its monotonic clock excludes the intervals spent awaiting review, settings
   and preview answers.
 - `src/backend/` implements conversion operations and owns tool arguments, batch
-  mechanics and vips and pdfcpu response parsing.
+  mechanics and libvips response parsing.
 - `src/engine/` provides Node filesystem, process, platform and workspace ports.
 - `src/cli/` owns terminal grammar, path rendering and the versioned machine schemas and results.
   `src/serve/` runs the engine's UTF-8 JSON-lines session.
@@ -193,7 +193,7 @@ quality setting. Eligible pass-through JPEGs retain their original image bytes.
 The Finder JXA bundle exports `run(input, parameters)` to Shortcuts. It embeds
 the JXA interface, which embeds the Node engine. Both JXA programs target
 Safari 16.6 JavaScriptCore on the macOS 13.5 floor
-(`tools/finder-floor.mjs`). The Finder and CLI require Node.js 26.15.0 or later. The CLI
+(`tools/finder-floor.mjs`). The Finder and CLI require Node.js 26.15.1 or later. The CLI
 preamble checks the runtime before parsing the Node bundle, whose external
 imports are limited to Node built-ins. The two artifacts
 have a shared checksum manifest.
@@ -216,10 +216,10 @@ owned by `src/core/data-locations.js`.
 
 CI tests the toolchain floors described in the [verification matrix](QA.md#native-platform-matrix).
 `.node-version`, `mise.toml` and the Linux test image run the Node floor
-itself. Linux and Windows CI install exactly
-the oldest pdfcpu accepted (`MINIMUM_PDFCPU_VERSION`); raising a floor raises
-them with it. Linux CI builds the libvips floor (`MINIMUM_VIPS_VERSION`) from
+itself. Linux CI builds the libvips floor (`MINIMUM_VIPS_VERSION`) from
 upstream source. Windows uses a pinned libvips build for its supported architectures.
+Linux and Windows CI also pin the independent PDF validator qualified by
+`tools/check-pdfcpu.mjs`; it is a QA tool.
 Run fixture-bearing unit tests through `npm test` or `npm run test:unit`, and
 mutation tests through `npm run test:mutation`. Their runners own and remove
 worker temporary files, including after interrupted workers. A direct test or

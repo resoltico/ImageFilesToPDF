@@ -9,7 +9,7 @@ const { basename } = require("../core/paths.js");
 function retainCandidate(job, staged, intended, pages) {
     const file = basename(staged);
     job.storage.write(`${job.workspace}/${retentionMarker(file)}`, JSON.stringify({
-        version: RECOVERY_JOURNAL_VERSION, file, intended, pages, claim: null, staging: []
+        version: RECOVERY_JOURNAL_VERSION, file, intended, pages, claim: null, staging: [], validationPending: true
     }));
 }
 

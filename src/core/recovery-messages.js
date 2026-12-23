@@ -8,6 +8,7 @@ const RECOVERY_MESSAGES = Object.freeze({
     publicationEntryLeft: "A file already at {path} was left unchanged. Check it before opening or removing it.",
     pdfStructureInvalid: "The private PDF has invalid structure.",
     interruptedValidationDeferred: "An interrupted PDF at {path} could not be checked. Run a conversion after the file is accessible to retry recovery.",
+    interruptedValidationPending: "An earlier run did not finish checking the PDF at {path}. Inspect it before opening or copying it. It will not be recovered automatically.",
     interruptedDownloadsUnavailable: "An interrupted PDF is waiting at {path}. Restore Downloads, then run a conversion to recover it.",
     stagingCleanupFailed: "A staging entry could not be safely removed.",
     interruptedPrivateCopyRetained: "An interrupted PDF remains at {path}. Run a conversion after the destination is accessible to retry cleanup.",

@@ -50,27 +50,15 @@ async function verifySetup(folder, photo) {
     const withPath = (value) => ({ ...environment, PATH: value });
     const all = parseReceipt(await cli(settingsFile, [photo], folder, { expected: 3, env: withPath(withoutTools) }));
     assert.equal(all.state, "setup-failed");
-    assert.deepEqual(all.issues.slice(0, 3).map(({ code, params }) => [code, params]), [
-        ["tool-missing", { name: "vips", cause: "missing" }], ["tool-missing", { name: "vipsheader", cause: "missing" }], ["tool-missing", { name: "pdfcpu", cause: "missing" }]
+    assert.deepEqual(all.issues.slice(0, 2).map(({ code, params }) => [code, params]), [
+        ["tool-missing", { name: "vips", cause: "missing" }], ["tool-missing", { name: "vipsheader", cause: "missing" }]
     ]);
-    const [hint] = all.issues.slice(3);
-    assert.equal(all.issues.length, 4);
+    const [hint] = all.issues.slice(2);
+    assert.equal(all.issues.length, 3);
     assert.equal(hint.code, "install-hint");
-    assert.deepEqual(hint.params, { platform: process.platform, packages: ["libvips", "pdfcpu"] });
+    assert.deepEqual(hint.params, { platform: process.platform, packages: ["libvips"] });
     const section = { darwin: "macos", linux: "linux", win32: "windows" }[process.platform];
-    assert.equal(hint.message, `Install libvips and pdfcpu. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#${section}).`);
-    if (process.platform === "darwin") {
-        const tools = fs.mkdtempSync(path.join(folder, "only-vips-"));
-        for (const name of ["vips", "vipsheader"]) {
-            const source = execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim();
-            fs.symlinkSync(source, path.join(tools, name));
-        }
-        const missing = parseReceipt(await cli(settingsFile, [photo], folder, { expected: 3, env: withPath(`${tools}:/usr/bin:/bin`) }));
-        assert.deepEqual(missing.issues.map(({ code, params }) => [code, params]), [
-            ["tool-missing", { name: "pdfcpu", cause: "missing" }], ["install-hint", { platform: "darwin", packages: ["pdfcpu"] }]
-        ]);
-        assert.match(missing.issues[1].message, /Install pdfcpu\. See the installation guide .*#macos/u);
-    }
+    assert.equal(hint.message, `Install libvips. See the installation guide (https://github.com/resoltico/ImageFilesToPDF#${section}).`);
     assert.equal(all.documents.length, 0);
     process.stdout.write(`Setup issue parameters and package guidance passed on ${process.platform}.\n`);
 }

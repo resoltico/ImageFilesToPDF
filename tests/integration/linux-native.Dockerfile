@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The Node image digest is a multi-architecture index; pdfcpu is chosen per
 # architecture by its own stage, each pinned by checksum.
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS base
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ meson pkg-config libexpat1-dev libglib2.0-dev libexif-dev libheif-dev \
     libjpeg-dev liblcms2-dev libpng-dev librsvg2-dev libtiff-dev libwebp-dev \

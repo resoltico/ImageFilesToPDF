@@ -6,19 +6,14 @@ const {createConversionFixture}=require("../ports/fake-conversion.cjs");
 const {makeJob}=require("../ports/fake-job.cjs");
 const { OperationError } = require("../../../src/core/errors.js");
 
-for(const [operation,label] of [["info","counting the pages"],["validate","validating PDF"]]){
-    test(`backend failures identify the document stage: ${operation}`,async ()=>{
-        const host=createConversionFixture({files:["/stage.pdf","/page.jpg"],faults: { run([, verb]) {
-            if (verb === operation) { return new Error("failed"); }
-            return verb === "info" ? "Page count: 1" : undefined;
-        } }});
-        const job=makeJob(host);
-        await assert.rejects(() => validatePdf(job,"/stage.pdf",1),(error)=>error.message.includes(`while ${label}`));
-    });
-}
+test("read-back failure keeps the original diagnostic when the owned PDF stays unchanged", async () => {
+    const failure = new OperationError("The read could not finish.");
+    const host = createConversionFixture({ files: ["/stage.pdf"], faults: { readPdf: failure } });
+    await assert.rejects(validatePdf(makeJob(host), "/stage.pdf", 1), (error) => error === failure);
+});
 
 test("strict validation announces its phase and refuses missing partial documents",async ()=>{
-    const host=createConversionFixture({files:["/stage.pdf"],faults: { run: ([, verb]) => verb === "info" ? "Page count: 1" : undefined }});const job=makeJob(host);const phases=[];
+    const host=createConversionFixture({files:["/stage.pdf"],faults: { readPdf: () => 1 }});const job=makeJob(host);const phases=[];
     job.progress.phase=(phase)=>phases.push(phase);(await validatePdf(job,"/stage.pdf",1));
     assert.deepEqual(phases,["progressValidatingPdf"]);
     await assert.rejects(()=>validatePdf(makeJob(createConversionFixture()),"/absent.pdf",1),/partial PDF is not a file with anything in it/u);
@@ -31,13 +26,13 @@ test("successful page count does not authorize strict validation when the candid
     const denied = new Error("Candidate observation failed.");
     const { facts } = host.publication;
     host.publication.facts = (file) => {
-        if (host.commands.some((argv) => argv[1] === "info")) { throw denied; }
+        if (host.events.some(([name]) => name === "readPdf")) { throw denied; }
         return facts(file);
     };
     host.files.set(staged, { identity: "original", size: 33, version: "1", pages: 1 });
     await assert.rejects(() => validatePdf(makeJob(host), staged, 1), (error) =>
         /private PDF changed/u.test(error.message) && error.cause === denied);
-    assert.deepEqual(host.commands.map((argv) => argv[1]), ["info"]);
+    assert.deepEqual(host.events, [["readPdf", staged]]);
 });
 
 test("nonempty candidate bytes cannot start validation without a native identity", async () => {
@@ -53,15 +48,15 @@ test("a failed PDF check retains both the inspection error and the changed candi
     const failure = new OperationError("PDF inspection could not finish.");
     let version = "1";
     const job = {
-        operations: { verifyFile: (file) => assert.equal(file, staged) },
-        publication: { facts: () => ({ identity: "native-file", size: 33, version }) },
-        conversion: {
-            pageCount() {
+        operations: {
+            verifyFile: (file) => assert.equal(file, staged),
+            readPdf() {
                 version = "2";
                 throw failure;
-            },
-            validate: () => assert.fail("Strict validation cannot start after a changed candidate")
-        }
+            }
+        },
+        publication: { facts: () => ({ identity: "native-file", size: 33, version }) },
+        progress: { phase: () => undefined }
     };
     await assert.rejects(() => validatePdf(job, staged, 1), (error) => {
         assert.equal(error.cause, failure);
@@ -81,5 +76,5 @@ test("the strict validation announcement cannot authorize a replacement candidat
     const job = makeJob(host);
     job.progress.phase = () => { host.files.set(staged, { ...host.files.get(staged), version: "2" }); };
     await assert.rejects(() => validatePdf(job, staged, 1), /private PDF changed/u);
-    assert.deepEqual(host.commands.map((argv) => argv[1]), ["info"]);
+    assert.deepEqual(host.events, []);
 });

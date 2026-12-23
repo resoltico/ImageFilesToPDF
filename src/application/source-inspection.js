@@ -24,8 +24,13 @@ async function inspectCaptures({ conversion, sources }, captures) {
     const entries = captures.map((capture) => ({ source: capture }));
     const facts = [];
     const ports = {
-        inspect: (batch) => conversion.inspectBatch(sources, batch),
-        inspectOne: ({ source: { path, prefix } }) => conversion.inspectOne(sources, { path, prefix: () => prefix })
+        inspect: (batch) => conversion.inspectBatch(sources, batch, true),
+        async inspectOne({ source }) {
+            sources.verifyCaptured(source);
+            const factsForSource = await conversion.inspectOne(sources, { path: source.path, prefix: () => source.prefix }, true);
+            sources.verifyCaptured(source);
+            return factsForSource;
+        }
     };
     for (const batch of conversion.batches(entries)) {
         for (const { source } of batch) { sources.verifyCaptured(source); }

@@ -2,14 +2,14 @@
 
 ## Scope and limits
 
-The Finder action requires macOS 13.5 or later and Node.js 26.15.0 or later.
+The Finder action requires macOS 13.5 or later and Node.js 26.15.1 or later.
 The JXA client has an ES2022 syntax ceiling and targets Safari 16.6, the
 JavaScriptCore that macOS 13.5 ships. The compiled Finder graph determines
 which sources receive syntax and built-in checks. The embedded engine runs in Node.
-The [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list)
+The [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md#platform-list)
 set the macOS floor. Finder execution on macOS 13.5–14 remains unverified. The
 MacPorts installation route remains unverified on a host with MacPorts. The CLI
-also requires Node.js 26.15.0 or later.
+also requires Node.js 26.15.1 or later.
 
 Unit tests establish portable rules, application sequencing and adapter calls.
 Native suites establish behavior for the actual generated artifact and host used.
@@ -232,10 +232,10 @@ See [release instructions](CONTRIBUTING.md#documentation-and-releases).
 
 | Target | Native tools and filesystem | Required checks |
 | --- | --- | --- |
-| macOS arm64 | macOS 26 CI and current macOS, local APFS, Homebrew libvips and pdfcpu | Committed Node bundle, APFS variants, a second volume, Apple-only HFS+/FAT/exFAT and JXA native probes |
-| Linux arm64 | Debian 13 Docker image at the libvips floor, with HEIF plugins and pdfcpu as [the image](tests/integration/linux-native.Dockerfile) pins them | Committed Node bundle on overlay and a distinct tmpfs device, terminal and crash lifecycle, npm route with the image's npm |
-| Linux x86-64 | The Debian 13 image and x86-64 pdfcpu, plus an LCMS-disabled build at the same libvips version | The Linux arm64 checks and the pinned no-LCMS setup and planning check |
-| Windows arm64 | Windows 11 ARM runner, NTFS, PowerShell 7, the ARM64 libvips "all" build and x64 pdfcpu under emulation as [the tools script](tests/integration/windows-tools.ps1) pins them | Node from `.node-version`, PowerShell argv and encoding, console Ctrl+C, NTFS ownership and publication, cross-volume NTFS, FAT32 and exFAT publication, npm route and launchers |
+| macOS arm64 | macOS 26 CI and current macOS, local APFS, Homebrew libvips and independent pdfcpu and qpdf validators | Committed Node bundle, APFS variants, a second volume, Apple-only HFS+/FAT/exFAT and JXA native probes |
+| Linux arm64 | Debian 13 Docker image at the libvips floor, with HEIF plugins and the PDF validators installed by [the image](tests/integration/linux-native.Dockerfile) | Committed Node bundle on overlay and a distinct tmpfs device, terminal and crash lifecycle, npm route with the image's npm |
+| Linux x86-64 | The Debian 13 image with native PDF validators, plus an LCMS-disabled build at the same libvips version | The Linux arm64 checks and the pinned no-LCMS setup and planning check |
+| Windows arm64 | Windows 11 ARM runner, NTFS, PowerShell 7, the ARM64 libvips "all" build, native qpdf and x64 pdfcpu under emulation as [the tools script](tests/integration/windows-tools.ps1) pins them | Node from `.node-version`, PowerShell argv and encoding, console Ctrl+C, NTFS ownership and publication, cross-volume NTFS, FAT32 and exFAT publication, npm route and launchers |
 | Windows x86-64 | Windows Server 2025 runner, NTFS, PowerShell 7, the x64 libvips "all" build, qpdf and pdfcpu as the tools script pins them | Native CLI suite and npm launchers, PowerShell Unicode arguments and UTF-8 redirection, oversized open-stdin refusal, private workspace ACL and identity, direct-console Ctrl+C |
 
 The pinned Windows variant lacks HEVC. Its negative HEIC case must keep the
@@ -443,9 +443,14 @@ returns after all staging is settled. Native tests
 verify recovery after a late exact-file collision with free and occupied
 at-limit Downloads names, including a multibyte boundary. The engine keeps
 verified private work when Downloads is absent.
-An unreadable record in an adopted dead workspace must recover each valid
-`staged-*.pdf` to numbered `Recovered PDF.pdf` names, discard invalid PDFs,
-clear the workspace and report once. Generated stems must replace
+Journal v9 must record `validationPending` before opening the staged PDF for
+writing. Interrupt a fresh read-back and check that neither the current run
+nor later recovery publishes its closed candidate. An unsupported journal
+version must leave its workspace and record intact. A structurally valid
+candidate whose page count disagrees with the journal, or whose writer profile
+is unknown, must remain private. An unreadable record in an adopted dead
+workspace can recover a verified current-profile `staged-*.pdf` to a numbered
+`Recovered PDF.pdf` name without assuming a page count. Generated stems must replace
 Windows-forbidden characters and C0/C1 controls on every platform; explicit
 PDF basenames stay exact.
 
@@ -478,23 +483,46 @@ phase shows no individual filename. During ordered page preparation it shows the
 image being encoded, and the PDF phases clear that detail. The engine admits
 encoded pages in plan order. The PDF 1.7 writer copies the compressed JPEG
 or normalized PNG image data with bounded reads and writes. The decoded
-source budget is 1 GiB. Normalization uses one libvips operation at a time
+source budget is 1 GiB. Full JPEG verification for passthrough runs one at a
+time, independently of overlapping byte capture. Normalization uses one libvips operation at a time
 with two libvips workers and a 32 MiB disk threshold. Those settings govern
 the raster estimate and working strategy. Process RSS also includes codec
 scratch space, pipes, runtime allocations and the operating system.
+Scratch, private workspaces, publication staging and Downloads may use
+different volumes. The encoded size and decoder scratch are not known upfront,
+and quotas or other writers can change available space. Exercise a real
+write-time refusal and confirm the verified PDF can still recover when the
+recovery volume has room.
 The PDF writer guard remains until close is known, including cancellation.
-An uncertain writer leaves its guard in place for inspection. pdfcpu
-independently counts and strictly validates the completed candidate before
-exclusive publication.
-The setup check for pdfcpu qualifies its executable and version. Native PDF
-tests extract 16-bit RGB image samples with qpdf and compare a non-HDR,
-ICC-tagged Display P3 input against independently calculated sRGB values.
+An uncertain writer leaves its guard in place for inspection. The engine reads
+back the closed staging file before publication, checking the writer's PDF
+profile and comparing fresh pages against the ordered placement and raster
+evidence recorded during preparation. Interrupted recovery checks structure and
+compares a recorded page count when available. An unrecognized writer profile
+or a count conflict remains pending for inspection. Only a conclusive
+invalidity finding on the same owned bytes allows discarding a candidate as
+invalid. The 1017 ppi limit bounds page raster processing to 100 megapixels
+(up to 600 MB of RGB16 samples before encoding).
+
+QA checks published PDFs with strict pdfcpu and with qpdf; a qpdf warning
+status fails the check. Native PDF tests extract 16-bit RGB image samples with
+qpdf and compare a non-HDR, ICC-tagged Display P3 input against independently
+calculated sRGB values. These sample checks provide color evidence separately
+from PDF structure and raster framing.
+The writer uses the CC0 [Compact ICC Profiles sRGB-v2-micro profile](src/engine/pdf-profile.js)
+for backgrounds and proven sRGB image samples. Check its declaration separately
+from raster pixels. Grayscale and rasters without established sRGB encoding
+use device color spaces; no OutputIntent is written.
+With four objects per page and five other xref entries including the ICC
+profile, 126 pages fit one 512-entry block and 127 require a second block.
 
 ## Setup and runtime refusals
 
 Native CLI tests restrict executable discovery and assert setup receipt shape
-and platform-specific installation guide references. On macOS, the CLI must also name only
-pdfcpu when the two libvips tools are present. Node.js 24.21.0, 25.9.0 and 26.1.0
+and platform-specific installation guide references. The installed POSIX CLI
+converts with only Node and both libvips tools on `PATH`; a second run makes a
+failing pdfcpu sentinel available and checks that it was never called.
+Node.js 24.21.0, 25.9.0 and 26.1.0
 are refusal probes. The CLI must give exit 3, the detected version and a
 schema-valid receipt. Finder checks both discovery adapters against registered
 and conventional directories, remembered paths, failed capability probes, and
@@ -503,7 +531,7 @@ through `IFTP_REJECTED_NODE`.
 
 Plans qualify `vipsheader` against a private PNG before reading user images.
 Native tests check a version-only header reader, unavailable temporary
-storage, and planning with no conversion tools. Conversion checks the
+storage, and planning without `vips`. Conversion checks the
 bounded thumbnail for the fixed probe's non-interlaced, 1×1 RGB8 PNG header
 and its critical chunk layout (IHDR, consecutive IDAT chunks, IEND). It
 permits ancillary metadata such as an ICC profile and checks chunk framing
@@ -534,12 +562,16 @@ the pack report. A failed pack leaves an earlier tarball intact. The
 between its Linux and Windows artifact jobs. Linux uses the npm shipped in
 the Node image. The macOS integration suite packs the same committed inputs
 locally and installs the resulting tarball into its own private prefix.
+The POSIX installed command checks the three [packaged machine requests](HEADLESS.md#machine-interface)
+against its request schema, plans and converts them in a synthetic tree, and
+checks the receipts against its result schema and the PDFs with independent validators.
 For a direct Windows pack, put the pinned npm's `npm.cmd` on `PATH` or set
 `npm_execpath` to the pinned installation's `npm-cli.js`. The helper also
 uses `npm_execpath` when called from an npm script.
 
-The Windows launcher suite tests PowerShell execution policies and Ctrl+C
-through `.cmd`. It ends its `cmd.exe` child if it continues to hold the
+The Windows launcher suite checks conversion through `.cmd` with only Node,
+libvips and the system directory on `PATH`. It tests PowerShell execution
+policies and Ctrl+C through `.cmd`. It ends its `cmd.exe` child if it continues to hold the
 redirected receipt open.
 
 `tools/prepare-candidate.mjs` uses the same reproduced CLI bytes for the

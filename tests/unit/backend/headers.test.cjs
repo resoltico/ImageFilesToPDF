@@ -6,6 +6,7 @@ const commandLengthOf = (argv) => argv.reduce((bytes, value) => bytes + Buffer.b
 const { buildHeaderArgv, buildFieldsArgv, headerGroups: groupHeaders } = require("../../../src/backend/headers.js");
 
 const headerGroups = (tool, paths, budget = 131072) => groupHeaders(tool, paths, (args) => commandLengthOf(args) <= budget);
+const longestField = "cicp-transfer-characteristics";
 
 test("header commands preserve complete paths and field requests", () => {
     assert.deepEqual(buildHeaderArgv("header", ["/a b.png", "/c.jpg"]), ["header", "-a", "/a b.png", "/c.jpg"]);
@@ -23,12 +24,14 @@ test("ordinary paths share a batch, while newline/CR names are isolated", () => 
 test("header budgeting covers optional-field prefixes and refuses an oversized argument", () => {
     assert.throws(() => headerGroups("header", ["/a.png"], 1), /exceeds the command budget/u);
     // Include the longest optional-field prefix and the argument terminators.
-    assert.deepEqual(headerGroups("header", ["/a.png", "/b.png"], 34), [["/a.png"], ["/b.png"]]);
+    const single = commandLengthOf(["header", "-f", longestField, "/a.png"]);
+    assert.deepEqual(headerGroups("header", ["/a.png", "/b.png"], single), [["/a.png"], ["/b.png"]]);
 });
 
 test("a command exactly at the byte budget stays grouped and one oversized path is refused", () => {
-    assert.deepEqual(headerGroups("header", ["/a.png", "/b.png"], 41), [["/a.png", "/b.png"]]);
-    assert.throws(() => headerGroups("header", ["/long.png"], 34), /exceeds/u);
+    const pair = commandLengthOf(["header", "-f", longestField, "/a.png", "/b.png"]);
+    assert.deepEqual(headerGroups("header", ["/a.png", "/b.png"], pair), [["/a.png", "/b.png"]]);
+    assert.throws(() => headerGroups("header", ["/long.png"], pair - commandLengthOf(["/b.png"])), /exceeds/u);
 });
 
 test("large groups are bounded so inspection can report progress", () => {

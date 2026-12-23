@@ -16,7 +16,7 @@ for (const scenario of ["valid", "invalid", "downloads-missing"]) {
         if (scenario === "downloads-missing") { job.storage.downloads = () => null; }
         const result = await recoverInterrupted(job, workspace, null, "retain");
         assert.deepEqual(replacements, [{ marker: "retain", record: {
-            version: 8, file: "staged-0.pdf", intended: `${workspace}/Recovered PDF.pdf`,
+            version: 9, file: "staged-0.pdf", intended: `${workspace}/Recovered PDF.pdf`,
             pages: null, claim: null, staging: []
         } }]);
         const summary = reportSections(runOutcome([], [], [], result.diagnostics)).at(-1).text;

@@ -67,7 +67,7 @@ async function stagePackage(directory, bundle) {
     const guide = `# Image Files to PDF
 
 Convert images to PDF on macOS, Linux, and Windows. Conversion requires Node.js
-${manifest.engines.node}, libvips with ICC color management, and pdfcpu. Put the
+${manifest.engines.node} and libvips with ICC color management. Put the
 native tools on PATH. The command-line guide lists the required versions and
 the tools needed for advisory planning.
 

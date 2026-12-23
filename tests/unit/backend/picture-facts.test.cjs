@@ -125,7 +125,7 @@ test("MPF counts primary images and recognizes only proven auxiliary content", a
     assert.equal((await qualify(indexed({ auxiliary: 0x010002 }))).kind, "auxiliary");
     const hdr = indexed({ auxiliary: 0 });
     hdr.writeUInt32BE(2000, 56);
-    assert.deepEqual(await qualify(hdr, true), { kind: "auxiliary", count: 1 });
+    assert.deepEqual(await qualify(hdr, true), { kind: "auxiliary", count: 1, primaryEnd: hdr.length - jpeg.length });
     const earlyEnd = Buffer.from(hdr);
     earlyEnd.writeUInt16BE(0xffd9, hdr.length - jpeg.length - 4);
     assert.equal((await qualify(earlyEnd, true)).kind, "ambiguous");

@@ -55,12 +55,12 @@ test("a conversation answers review and settings, reports progress, and returns 
 
 test("chosen tools are passed on by name, and an explicit temporary directory is used as given", () => {
     const engine = loaded.scriptedChild({ output: [loaded.engineLines(HELLO)], answer: () => [loaded.engineLines(OUTCOME)] });
-    const { run, materialized } = loaded.session(engine, loaded.hooks(), { session: { chosen: { node: loaded.NODE, pdfcpu: "/p/pdfcpu" }, temporaryDirectory: "/elsewhere" } });
+    const chosen = { node: loaded.NODE, vipsheader: "/p/vipsheader", pdfcpu: "/retired/pdfcpu" };
+    const { run, materialized } = loaded.session(engine, loaded.hooks(), { session: { chosen, temporaryDirectory: "/elsewhere" } });
     run();
-    assert.deepEqual(engine.sent[0].toolPaths, { pdfcpu: "/p/pdfcpu" });
+    assert.deepEqual(engine.sent[0].toolPaths, { vipsheader: "/p/vipsheader" });
     assert.deepEqual(materialized, [[{ identity: "paired" }, "/elsewhere"]]);
 });
-
 test("invalid settings are asked again, and a canceled settings form stops the engine", () => {
     const engine = loaded.scriptedChild({
         output: [loaded.engineLines(HELLO)],

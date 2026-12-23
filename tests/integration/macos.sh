@@ -20,7 +20,7 @@ source "$ROOT/tests/integration/lib/fixtures.sh"
 require_tools
 create_fixtures "$WORK"
 
-# A pre-schema configuration must block normal pdfcpu use, but never the action.
+# The independent pdfcpu QA checks must work without the personal configuration.
 # Keep this isolated from the user's actual configuration.
 export PDFCPU_CONFIG_ROOT="$WORK/config-root"
 mkdir -p "$PDFCPU_CONFIG_ROOT/pdfcpu"
@@ -44,21 +44,6 @@ run_headless() {
 write_config "$WORK/combined.json" A4 Portrait "combined" "#FFFFFF" 20260904_010203
 run_headless "$WORK/combined.json" \
     "$WORK/page 10 'quoted'.jpg" "$WORK/page 2.png"
-
-# Reject a previously supported release even when it reports a normal version.
-cat >"$WORK/pdfcpu-old" <<'SH'
-#!/bin/sh
-printf 'version: v0.16.3\n'
-SH
-chmod +x "$WORK/pdfcpu-old"
-if IMAGE_FILES_TO_PDF_PDFCPU="$WORK/pdfcpu-old" \
-    beside_conversion "$SCRIPT" "$WORK/combined.json" \
-    "$WORK/page 2.png" >"$WORK/old.out" 2>"$WORK/old.err"; then
-    fail "an unsupported pdfcpu release was accepted"
-fi
-grep -q "Version 0.16.4 or later is required" "$WORK/old.out" ||
-    fail "the release refusal did not explain the requirement"
-test ! -e "$WORK/Images 2026-09-04 at 01.02.03 2.pdf"
 
 COMBINED="$WORK/Images 2026-09-04 at 01.02.03.pdf"
 assert_valid_pdf "$COMBINED"

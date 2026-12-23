@@ -51,11 +51,12 @@ function nextHeaderMarker(read, start, limit) {
 }
 
 /** Start at the first scan. libvips separately validates the pixels. */
-async function jpegStreamEnd({ read, scan }, start, limit) {
+async function jpegStreamEnd({ read, scan }, start, limit, observeMarker) {
     let offset = start;
     let marker = START_OF_SCAN;
     for (let segments = 0; segments < MAX_SEGMENTS && offset + MARKER_SIZE <= limit; segments += 1) {
         if (marker === END_OF_IMAGE) { return offset + MARKER_SIZE; }
+        observeMarker?.(marker);
         const bytes = read(offset + MARKER_SIZE, MARKER_SIZE);
         if (bytes.length !== MARKER_SIZE) { return null; }
         const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(0);

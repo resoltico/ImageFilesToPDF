@@ -14,8 +14,8 @@ function Add-Tool([string]$Url, [string]$Sha256, [string]$Name) {
     if ($tools.Count -ne 1) { throw "Expected exactly one $Name.exe." }
     $tools[0].Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 }
-# Native builds per architecture; pdfcpu publishes x86-64 only and runs under
-# emulation on ARM64.
+# Native QA builds per architecture. The independent pdfcpu validator publishes
+# x86-64 only and runs under emulation on ARM64.
 switch ($env:PROCESSOR_ARCHITECTURE) {
     'ARM64' {
         Add-Tool 'https://github.com/libvips/build-win64-mxe/releases/download/v8.19.0/vips-dev-arm64-all-8.19.0.zip' '276f5ca89395cfd158a1463f2617230b67194b82ef2f800eb5eec97aec7ae791' 'vips'

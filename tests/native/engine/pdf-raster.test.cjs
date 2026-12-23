@@ -3,13 +3,16 @@
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { execFileSync } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
-const { withPdfRaster } = require("../../../src/engine/pdf-raster.js");
+const { pngFixtures, rgb16Png } = require("../../integration/lib/png-fixtures.cjs");
+const { withPdfRaster, rasterEvidence, jpegStreamFacts } = require("../../../src/engine/pdf-raster.js");
 const { pdfWriter } = require("../../../src/engine/pdf-writer.js");
+const { readStagedPdf } = require("../../../src/engine/pdf-reader.js");
+const { pdfFacts } = require("../../../src/engine/filesystem.js");
 
 const placement = { widthPoints: 48, heightPoints: 48, leftPoints: 12, bottomPoints: 12, widthPixels: 8, heightPixels: 8 };
 const geometry = { widthPoints: 72, heightPoints: 72, background: { red: 255, green: 255, blue: 255 } };
@@ -21,6 +24,110 @@ async function folder(context) {
     context.after(() => fs.rm(directory, { recursive: true, force: true }));
     return directory;
 }
+
+async function writePages(file, page, count) {
+    await using sink = await fs.open(file, "wx");
+    const writer = pdfWriter(sink, geometry, count, checkpoint);
+    await writer.start();
+    for (let index = 0; index < count; index += 1) { await writer.append(page); }
+    await writer.finish();
+}
+
+test("closed PDF read-back checks ordered page evidence and the xref block boundary", async (context) => {
+    const directory = await folder(context);
+    const imagePath = path.join(directory, "prepared.png");
+    await fs.writeFile(imagePath, still);
+    const page = { path: imagePath, encoding: "png", placement, colorSpace: "srgb" };
+    const evidence = await rasterEvidence(page, checkpoint);
+    const document = path.join(directory, "document.pdf");
+    // With the ICC profile object, 126 pages fit in one xref block; 127 cross it.
+    for (const pages of [126, 127, 128]) {
+        const file = path.join(directory, `${pages}.pdf`);
+        await writePages(file, page, pages);
+        assert.equal(await readStagedPdf(file, pdfFacts(file), null, checkpoint), pages);
+    }
+    await writePages(document, page, 1);
+    const expectation = { geometry, pages: [evidence] };
+    assert.equal(await readStagedPdf(document, pdfFacts(document), expectation, checkpoint), 1);
+    const bytes = await fs.readFile(document, "latin1");
+    assert.match(bytes, /\/PageRGB \[\/ICCBased 3 0 R\]/u);
+    assert.match(bytes, /\/ColorSpace \[\/ICCBased 3 0 R\]/u);
+    await fs.writeFile(document, bytes.replace("48 0 0 48 12 12 cm", "48 0 0 48 11 12 cm"), "latin1");
+    assert.equal(await readStagedPdf(document, pdfFacts(document), null, checkpoint), 1);
+    await assert.rejects(readStagedPdf(document, pdfFacts(document), expectation, checkpoint), { evidence: "invalid-pdf" });
+    const badXref = bytes.replace(/(?<label>\nstartxref\n)(?<value>\d+)/u, (unused, label, value) => label + (Number(value) + 1));
+    await fs.writeFile(document, badXref, "latin1");
+    await assert.rejects(readStagedPdf(document, pdfFacts(document), null, checkpoint), { evidence: "invalid-pdf" });
+    await fs.writeFile(document, bytes.replace("%ImageFilesToPDF:1", "%ImageFilesToPDF:2"), "latin1");
+    for (const intended of [null, expectation]) {
+        await assert.rejects(readStagedPdf(document, pdfFacts(document), intended, checkpoint), (error) =>
+            error.evidence === undefined && /could not be verified/u.test(error.message));
+    }
+});
+
+test("fresh read-back rejects swapped same-size rasters in an otherwise valid PDF", async (context) => {
+    const directory = await folder(context);
+    const document = path.join(directory, "document.pdf");
+    const pages = [];
+    for (const [name, sample] of [["red", [65535, 0, 0]], ["green", [0, 65535, 0]]]) {
+        const imagePath = path.join(directory, `${name}.png`);
+        await fs.writeFile(imagePath, rgb16Png([sample]));
+        pages.push({ path: imagePath, encoding: "png", placement, colorSpace: "srgb" });
+    }
+    const evidence = await Promise.all(pages.map((page) => rasterEvidence(page, checkpoint)));
+    {
+        await using sink = await fs.open(document, "wx");
+        const writer = pdfWriter(sink, geometry, 2, checkpoint);
+        await writer.start();
+        for (const page of pages.toReversed()) { await writer.append(page); }
+        await writer.finish();
+    }
+    execFileSync("qpdf", ["--check", document]);
+    execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", document]);
+    const facts = pdfFacts(document);
+    assert.equal(await readStagedPdf(document, facts, null, checkpoint), 2);
+    assert.equal(await readStagedPdf(document, facts, { geometry, pages: evidence.toReversed() }, checkpoint), 2);
+    await assert.rejects(readStagedPdf(document, facts, { geometry, pages: evidence }, checkpoint), { evidence: "invalid-pdf" });
+});
+
+test("read-back streams a large Flate image in bounded reads", async (context) => {
+    const directory = await folder(context);
+    const document = path.join(directory, "document.pdf");
+    const imagePath = path.join(directory, "prepared.png");
+    const height = 128, width = 256;
+    const rows = Array.from({ length: height }, () => {
+        const bytes = randomBytes(width * 3 * 2);
+        return Array.from({ length: width * 3 }, (unused, column) => bytes.readUInt16BE(column * 2));
+    });
+    await fs.writeFile(imagePath, rgb16Png(rows));
+    await writePages(document, { path: imagePath, encoding: "png", placement: { ...placement, widthPixels: width, heightPixels: height } }, 1);
+    await using probe = await fs.open(document, "r");
+    const prototype = Object.getPrototypeOf(probe);
+    const { read } = prototype;
+    let total = 0;
+    const blockLimit = 64 * 1024;
+    const measurement = {
+        read(buffer, offset, length, position) {
+            assert.ok(length <= blockLimit, `Read requested ${length} bytes.`);
+            total += length;
+            return read.call(this, buffer, offset, length, position);
+        }
+    };
+    context.mock.method(prototype, "read", measurement.read);
+    const facts = pdfFacts(document);
+    assert.ok(facts.size > 2 * blockLimit, "The fixture must require multiple reads.");
+    assert.equal(await readStagedPdf(document, facts, null, checkpoint), 1);
+    assert.ok(total <= facts.size + 4096, `Read ${total} bytes for a ${facts.size}-byte PDF.`);
+});
+
+test("read-back keeps a JPEG short read operational and unverified", async (context) => {
+    const file = path.join(await folder(context), "short.jpg");
+    await fs.writeFile(file, Buffer.from([255]));
+    await using handle = await fs.open(file, "r");
+    const read = () => assert.fail("An incomplete signature must stop before scanning.");
+    await assert.rejects(jpegStreamFacts({ handle, read, path: file, checkpoint }, 0, 20), (error) =>
+        error.evidence === undefined && /could not be verified/u.test(error.message));
+});
 
 function edited(source, offset, value) {
     const bytes = Buffer.from(source);

@@ -1,6 +1,7 @@
 "use strict";
 const { helperSession } = require("../line-helper.js");
 const { MAC_OSASCRIPT } = require("../../core/system-executables.js");
+const { systemEnvironment } = require("../command-environment.js");
 
 const HELPER = `
 ObjC.import("Foundation");
@@ -72,7 +73,8 @@ function validate(reply, request) {
 function darwinHelper() {
     let native = null;
     function ask(request) {
-        native ??= helperSession(MAC_OSASCRIPT, ["-l", "JavaScript", "-e", HELPER], { detached: true, ascii: true, validate });
+        native ??= helperSession(MAC_OSASCRIPT, ["-l", "JavaScript", "-e", HELPER],
+            { detached: true, ascii: true, validate, env: systemEnvironment() });
         return native.request(request);
     }
     return {

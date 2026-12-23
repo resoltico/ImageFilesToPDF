@@ -79,7 +79,7 @@ for (const operation of ["append", "validate"]) {
     test(`${operation} failure never publishes`, async () => {
         const sample = fixture(1, { ports: { [operation]: () => { throw new OperationError("backend"); } } });
         assert.equal((await executeDocuments(sample.ports, sample.plans))[0].state, "failed");
-        assert.equal(sample.owned.size, 0);
+        assert.equal(sample.owned.size, operation === "validate" ? 1 : 0);
     });
 }
 
@@ -192,7 +192,7 @@ test("retain is established before validation and a retention failure prevents v
     (await executeDocuments(sample.ports, sample.plans));
     const kinds = sample.events.map(([kind]) => kind);
     assert.ok(kinds.indexOf("retain") < kinds.indexOf("validate"));
-    const failed = fixture(1, { ports: { beforeValidation() { throw new OperationError("retain write failed"); } } });
+    const failed = fixture(1, { ports: { retain() { throw new OperationError("retain write failed"); } } });
     const [record] = (await executeDocuments(failed.ports, failed.plans));
     assert.equal(record.state, "failed");
     assert.equal(failed.artifacts.get("/work/0.pdf").state, "building");

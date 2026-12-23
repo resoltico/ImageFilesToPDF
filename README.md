@@ -26,17 +26,17 @@ commands and machine results.
 ## Requirements
 
 - Finder requires macOS 13.5 or later with Shortcuts. Finder and the CLI
-  require Node.js 26.15.0 or later.
+  require Node.js 26.15.1 or later.
 - For conversion, use libvips 8.19.0 or later with ICC color management
-  (`vips` and `vipsheader`) and stable pdfcpu 0.16.4 or later. ICC color
-  management translates image colors to sRGB for the PDF.
+  (`vips` and `vipsheader`). ICC color management translates image colors
+  to sRGB for the PDF.
 - CLI planning needs Node.js, a working `vipsheader`, and a writable system
   temporary directory. Conversion also uses that directory.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. See [codec requirements](HEADLESS.md#codec-requirements).
 
-The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.0/BUILDING.md#platform-list).
+The Finder floor comes from the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md#platform-list).
 See the [verification scope](QA.md#scope-and-limits) for platform evidence.
 
 ## Installing the tools
@@ -44,16 +44,15 @@ See the [verification scope](QA.md#scope-and-limits) for platform evidence.
 ### macOS
 
 - **Homebrew** supports macOS 15 and later on Apple Silicon. In Terminal, run
-  `brew install node vips pdfcpu`. Check the installed versions against the
+  `brew install node vips`. Check the installed versions against the
   requirements above. [Homebrew macOS requirements](https://docs.brew.sh/Installation.html#macos-requirements)
-- **MacPorts** offers `nodejs26`, `vips` and `pdfcpu`. Check the port version
+- **MacPorts** offers `nodejs26` and `vips`. Check the port version
   and supported macOS versions for each tool before installing. Check
-  `port info nodejs26` against the 26.15.0 minimum. Use the
+  `port info nodejs26` against the 26.15.1 minimum. Use the
   upstream distribution or build instructions below for any tool whose port
-  cannot meet the requirements. [MacPorts Node.js](https://ports.macports.org/port/nodejs26/details/) · [MacPorts libvips](https://ports.macports.org/port/vips/) · [MacPorts pdfcpu](https://ports.macports.org/port/pdfcpu/)
-- **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.15.0),
-  [libvips source and build instructions](https://www.libvips.org/install.html),
-  and [pdfcpu release binaries](https://github.com/pdfcpu/pdfcpu/releases).
+  cannot meet the requirements. [MacPorts Node.js](https://ports.macports.org/port/nodejs26/details/) · [MacPorts libvips](https://ports.macports.org/port/vips/)
+- **Upstream** provides a [Node.js macOS installer](https://nodejs.org/en/blog/release/v26.15.1),
+  and [libvips source and build instructions](https://www.libvips.org/install.html).
   Put the executables in a searched directory or select them with **Choose…**.
 
 If Finder asks for a tool, select **Choose…** and pick the named program file
@@ -63,7 +62,7 @@ search order.
 
 ### Linux
 
-For the CLI, install Node.js, libvips and pdfcpu from distribution packages or
+For the CLI, install Node.js and libvips from distribution packages or
 upstream releases that meet the requirements. Put their executable directories
 on `PATH`. See [Linux CLI setup](HEADLESS.md#linux).
 
@@ -224,6 +223,10 @@ Untagged grayscale stays grayscale. PNG and TIFF are stored losslessly at
 their normalized 8- or 16-bit depth. JPEG, HEIC/HEIF, WebP and AVIF are
 re-encoded as JPEG at the chosen quality. Transparent grayscale PNG and TIFF
 keep their sample depth and grayscale on white or another neutral gray.
+PDF page backgrounds and rasters with established sRGB encoding carry an sRGB
+profile. Grayscale and RGB images without established sRGB encoding, including
+JPEGs embedded unchanged, use device color spaces. The PDF has no document-wide
+output intent.
 
 A combined PDF is saved only if every admitted image converts. In separate
 mode, ordinary conversion failures affect only their image. Stop, software
@@ -251,8 +254,10 @@ visible during the save. Wait for the final report before using the file.
 If a save fails, the engine tries to recover the verified PDF to Downloads.
 If Downloads is unavailable, it can keep a private copy and report its
 location. Run another conversion when Downloads is available to retry
-interrupted recovery. The report lists confirmed locations and explains
-any uncertainty. See the [recovery rules](SECURITY.md#interrupted-work-and-recovery)
+interrupted recovery. Older recovery journals and writer profiles, and PDFs
+whose first read-back never completed, are retained for manual review. The
+report lists confirmed locations and explains any uncertainty.
+See the [recovery rules](SECURITY.md#interrupted-work-and-recovery)
 for how the engine verifies existing files and handles pending cleanup.
 
 ## Command line

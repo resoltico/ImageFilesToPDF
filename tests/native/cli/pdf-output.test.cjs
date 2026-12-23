@@ -171,7 +171,9 @@ test("a non-HDR Display P3 profile transforms unchanged RGB16 source samples to 
         const pdf = `${image}.pdf`;
         convert(pdf, [image]);
         const [id] = pdfObjects(pdf).images;
-        assert.match(qpdf(`--show-object=${id}`, pdf).toString(), /\/BitsPerComponent 16/u);
+        const details = qpdf(`--show-object=${id}`, pdf).toString();
+        assert.match(details, /\/BitsPerComponent 16/u);
+        assert.match(details, image === tagged ? /\/ColorSpace \[ \/ICCBased \d+ 0 R \]/u : /\/ColorSpace \/DeviceRGB/u);
         return ushortSamples(objectStream(pdf, id));
     });
     const agrees = (samples) => samples.length === expected.length &&
@@ -187,7 +189,7 @@ function assertHdrSamples(png, { channels, depth, expected }) {
     const [id] = pdfObjects(pdf).images;
     const details = qpdf(`--show-object=${id}`, pdf).toString();
     assert.match(details, new RegExp(`/BitsPerComponent ${depth}\\b`, "u"));
-    assert.match(details, channels === 3 ? /\/ColorSpace \/DeviceRGB/u : /\/ColorSpace \/DeviceGray/u);
+    assert.match(details, channels === 3 ? /\/ColorSpace \[ \/ICCBased \d+ 0 R \]/u : /\/ColorSpace \/DeviceGray/u);
     const data = objectStream(pdf, id);
     const actual = depth === 16 ? ushortSamples(data) : [...data];
     assert.equal(actual.length, expected.length);

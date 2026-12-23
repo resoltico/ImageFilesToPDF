@@ -26,26 +26,22 @@ function preparationFailure(error, imageFile) {
     throw new OperationError(message("fileIssue", { path: imageFile.path, reason: issue.message }), { cause: error, issues: [issue] });
 }
 
-async function verifyPage(job, imageFile, { captured, facts }) {
+function verifyPage(job, imageFile, { captured, facts }) {
     const source = verifiedCapture(captured, facts, imageFile.path);
     requireAdmission(imageFile, source);
     const placement = calculatePlacement(job.geometry, source);
     const pass = job.settings.imageMetadata !== "strip" && canPassThrough(source, placement);
-    if (pass) {
-        try { await job.conversion.checkDecode(captured.path, source); }
-        catch (error) { preparationFailure(error, imageFile); }
-        job.sources.verifyCaptured(captured);
-    }
     return { captured, source, placement, pass };
 }
 
 async function encodePage(job, imageFile, index, { captured, source, placement }) {
-    const extension = SUPPORTED_FORMATS.find((format) => format.family === source.format).pageEncoding === "jpeg" ? "jpg" : "png";
+    const { pageEncoding: encoding } = SUPPORTED_FORMATS.find((format) => format.family === source.format);
+    const extension = encoding === "jpeg" ? "jpg" : "png";
     const path = `${job.workspace}/${index}-page.${extension}`;
     try {
-        await job.conversion.prepareImage({ captured, source, page: { path, placement }, settings: job.settings,
+        const raster = await job.conversion.prepareImage({ captured, source, page: { path, placement, encoding }, settings: job.settings,
             remove: (file) => removeOwned(job, file) });
-        return { path, placement, encoding: extension === "jpg" ? "jpeg" : "png" };
+        return { path, placement, encoding, ...raster };
     } catch (error) {
         removeOwned(job, path);
         return preparationFailure(error, imageFile);
@@ -61,11 +57,15 @@ function beginPagePreparation(job, imageFile, index) {
     return {
         ready: Promise.resolve().then(() => job.sources.capture(imageFile.path, capturedPath, imageFile.admission)),
         verify: ({ capture, facts }) => verifyPage(job, imageFile, { captured: capture, facts }),
-        finish(verified) {
+        async finish(verified) {
             job.sources.verifyCaptured(verified.captured);
             if (verified.pass) {
+                try { await job.conversion.checkDecode(verified.captured.path, verified.source); }
+                catch (error) { preparationFailure(error, imageFile); }
+                job.sources.verifyCaptured(verified.captured);
+                job.operations.checkpoint();
                 ownsCapture = false;
-                return Promise.resolve({ path: capturedPath, placement: verified.placement, encoding: "jpeg", primaryEnd: verified.source.primaryEnd, hasSourceMetadata: true });
+                return { path: capturedPath, placement: verified.placement, encoding: "jpeg", primaryEnd: verified.source.primaryEnd, hasSourceMetadata: true };
             }
             return encodePage(job, imageFile, index, verified);
         },
