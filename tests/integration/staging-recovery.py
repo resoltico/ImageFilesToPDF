@@ -151,8 +151,7 @@ def run_public_remount(root):
     slot.mkdir()
     notice = "An interrupted PDF remains at "
 
-    for name in ("same-device", "changed-device", "crash-after-confirmation"):
-        changed_device = name != "same-device"
+    for name in ("same-mount", "changed-device", "crash-after-confirmation"):
         crash = name == "crash-after-confirmation"
         base = root / name
         home, temp = base / "home", base / "temp"
@@ -205,6 +204,16 @@ def run_public_remount(root):
                 assert Path(witness.read_text()) == marker
                 stage, = stage_records
                 assert stage["volume"]["uuid"] == previous_uuid
+            if name == "same-mount":
+                # macOS can assign a different device number even if no other
+                # image is deliberately attached between mounts.
+                assert notice not in convert("same-device")
+                assert public.stat().st_dev == before.st_dev
+                assert volume_uuid(mount) == previous_uuid
+                assert public.read_bytes() == expected
+                assert not list(workspace.iterdir()) and not list(downloads.iterdir())
+                print("Published PDF cleanup: same mount retired its journal without another publication.", flush=True)
+                continue
 
         assert notice in convert("offline")
         assert pending()[0].read_bytes() == expected
@@ -216,27 +225,19 @@ def run_public_remount(root):
             assert pending()[0].read_bytes() == expected
             assert public.read_bytes() == expected
 
-        if changed_device:
-            with mounted(different, slot), mounted(original, mount):
-                after = public.stat()
-                assert after.st_dev != before.st_dev
-                assert volume_uuid(mount) == previous_uuid
-                assert (after.st_ino, after.st_birthtime) == (before.st_ino, before.st_birthtime)
-                assert public.read_bytes() == expected
-                public.write_bytes(bytes(len(expected)))
-                assert notice in convert("damaged-return")
-                assert pending()[0].read_bytes() == expected
-                assert public.read_bytes() == bytes(len(expected))
-                public.write_bytes(expected)
-                assert notice not in convert("repaired")
-                assert public.read_bytes() == expected
-        else:
-            with mounted(original, mount):
-                after = public.stat()
-                assert after.st_dev == before.st_dev
-                assert volume_uuid(mount) == previous_uuid
-                assert notice not in convert("same-device")
-                assert public.read_bytes() == expected
+        with mounted(different, slot), mounted(original, mount):
+            after = public.stat()
+            assert after.st_dev != before.st_dev
+            assert volume_uuid(mount) == previous_uuid
+            assert (after.st_ino, after.st_birthtime) == (before.st_ino, before.st_birthtime)
+            assert public.read_bytes() == expected
+            public.write_bytes(bytes(len(expected)))
+            assert notice in convert("damaged-return")
+            assert pending()[0].read_bytes() == expected
+            assert public.read_bytes() == bytes(len(expected))
+            public.write_bytes(expected)
+            assert notice not in convert("repaired")
+            assert public.read_bytes() == expected
 
         assert not list(workspace.iterdir()) and not list(downloads.iterdir())
         print(f"Published PDF cleanup: {base.name}, device {before.st_dev} -> {after.st_dev}. "
