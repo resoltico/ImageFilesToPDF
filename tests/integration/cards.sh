@@ -85,7 +85,9 @@ assert_publication() {
     assert_nothing_left_behind "$volume"
     test "$source_before" = "$(shasum -a 256 < "$volume/photo.png")" || fail "$format source image changed"
     if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]; then
-        IFTP_TEST_CLAIM_VOLUME="$volume" IFTP_TEST_CLI="$SCRIPT" node --test "$ROOT/tests/native/cli/claim-settlement.test.cjs"
+        # The coverage collector reads the two suite summaries from stdout.
+        IFTP_TEST_CLAIM_VOLUME="$volume" IFTP_TEST_CLI="$SCRIPT" node --test \
+            --test-reporter=spec --test-reporter-destination=stderr "$ROOT/tests/native/cli/claim-settlement.test.cjs"
     fi
     detach_test_volume "$volume" "$WORK/$label.dmg"
 }
