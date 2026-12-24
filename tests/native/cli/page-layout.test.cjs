@@ -126,4 +126,3 @@ test("only known sRGB gray receives the one-channel ICC profile", (context) => {
         assert.ok(pixels[index].every((actual) => Math.abs(actual - expected) <= 3), JSON.stringify(pixels));
     }
 });
-
