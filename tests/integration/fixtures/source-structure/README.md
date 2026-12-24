@@ -26,6 +26,15 @@ decoder-dependent treatment, with black samples and no assigned sRGB tag.
 The PQ file should be refused in inspection. These declarations do not
 establish any general AVIF color conversion.
 
+`container-rotation.avif` uses the same 80 × 60 synthetic quadrants as the
+JPEG orientation oracle. Encode them with
+`heif-enc -A -q 100 --color-profile 709 --rotate-cw 90 -o container-rotation.avif quadrants.png`.
+Set a contrary EXIF mirror with
+`exiftool -overwrite_original '-Orientation#=2' container-rotation.avif`.
+`heif-info -d` independently lists the 90-degree clockwise container rotation
+and ExifTool reports a horizontal EXIF mirror. The output must be 60 × 80
+with the container rotation alone.
+
 ## JPEG separations and TIFF alpha
 
 `four-channels.c` generates the tiny CMYK and YCCK JPEGs and both 8- and

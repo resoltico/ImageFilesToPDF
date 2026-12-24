@@ -6,13 +6,17 @@ const FORM_ANSWERS = { mode: "separate", imageMetadata: "strip", paperSize: "Let
     resolutionLimit: "360", quality: "74", background: "8e79e0" };
 const CREATE_RESPONSE = 1000;
 const TIMER_DELAY = 0.05;
+const DIALOG_LABELS = ["Separate PDFs — one page per image", "Strip image metadata", "US Letter", "Landscape", "5%", "Custom color...", "Fit (allow enlargement)"];
 
 function scriptedDialogs(scenario, observation) {
     const answers = scenario === "corrected" ? ["1018", "360", "74", "8e79e0"] : ["360", "74", "8e79e0"];
     return {
         chooseFromList(choices) {
+            const label = DIALOG_LABELS[observation.lists];
             observation.lists += 1;
-            return scenario === "cancel" ? false : [choices.at(-1)];
+            if (scenario === "cancel") { return false; }
+            if (!choices.includes(label)) { throw new Error(`Expected option ${label} in ${choices.join(", ")}.`); }
+            return [label];
         },
         displayDialog(text, options) {
             if (options.buttons.includes("Correct Settings")) {

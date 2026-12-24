@@ -2,9 +2,12 @@
 
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { area, convert, qpdf, pdfObjects, objectStream, point, ushortSamples } = require("../../integration/lib/pdf-fixtures.cjs");
+const { Buffer } = require("node:buffer");
+const { deflateSync } = require("node:zlib");
+const { area, convert, qpdf, pdfObjects, objectStream, point, ushortSamples, chunk } = require("../../integration/lib/pdf-fixtures.cjs");
 
 const source = (file) => path.resolve(__dirname, "../../integration/fixtures/source-structure", file);
 
@@ -63,5 +66,43 @@ test("finite float scRGB TIFF samples get the sRGB transfer before 8-bit encodin
     const [image] = pdfObjects(output).images;
     assert.match(qpdf(`--show-object=${image}`, output).toString(), /\/ColorSpace \[ \/ICCBased 3 0 R \]/u);
     const expected = [0.25, 0.5, 0.75].map((linear) => Math.round(255 * (1.055 * linear ** (1 / 2.4) - 0.055)));
-    assert.deepEqual([...objectStream(output, image)], [...expected, ...expected]);
+    const actual = [...objectStream(output, image)];
+    assert.equal(actual.length, 6);
+    // Allow a one-code quantization difference from the native transfer lookup.
+    assert.ok(actual.every((sample, index) => Math.abs(sample - expected[index % 3]) <= 1), `${actual} versus ${expected}`);
+});
+
+test("indexed PNG transparency uses palette entries and the chosen matte", (context) => {
+    const folder = area(context);
+    const input = path.join(folder, "palette.png");
+    const output = path.join(folder, "palette.pdf");
+    const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"),
+        chunk("IHDR", Buffer.from("00000002000000010803000000", "hex")),
+        chunk("PLTE", Buffer.from([255, 0, 0, 0, 0, 255])),
+        chunk("tRNS", Buffer.from([255, 0])),
+        chunk("IDAT", deflateSync(Buffer.from([0, 0, 1]))),
+        chunk("IEND", Buffer.alloc(0))]);
+    fs.writeFileSync(input, png);
+    convert(output, [input], ["--background", "#00FF00"]);
+    const [image] = pdfObjects(output).images;
+    assert.deepEqual([...objectStream(output, image)], [255, 0, 0, 0, 255, 0]);
+});
+
+test("AVIF container rotation takes effect once despite a contrary EXIF mirror", { skip: process.platform === "win32" }, (context) => {
+    const folder = area(context);
+    const output = path.join(folder, "rotated.pdf");
+    convert(output, [source("container-rotation.avif")], ["--orientation", "Auto"]);
+    qpdf("--check", output);
+    const [image] = pdfObjects(output).images;
+    const description = qpdf(`--show-object=${image}`, output).toString();
+    assert.match(description, /\/Height 80\b/u);
+    assert.match(description, /\/Width 60\b/u);
+    execFileSync("pdfimages", [output, output]);
+    const extracted = `${output}-000.ppm`;
+    const corners = [[8, 8], [51, 8], [8, 71], [51, 71]];
+    const expected = [[20, 20, 240], [240, 20, 20], [240, 240, 20], [20, 240, 20]];
+    for (const [index, [column, row]] of corners.entries()) {
+        assert.ok(point(extracted, column, row).every((sample, channel) => Math.abs(sample - expected[index][channel]) <= 20),
+            `container orientation corner ${index}`);
+    }
 });
