@@ -29,7 +29,7 @@ function withExifOrientation(jpeg, orientation) {
     return Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]);
 }
 
-test("all eight JPEG orientations keep independently expected corner permutations", { skip: process.platform === "win32" }, (context) => {
+test("all eight JPEG orientations keep independently expected corner permutations", (context) => {
     const dir = area(context);
     const jpeg = fs.readFileSync(quadrantJpeg(dir));
     const expected = ["0123", "1032", "3210", "2301", "0213", "2031", "3120", "1302"];
@@ -42,9 +42,11 @@ test("all eight JPEG orientations keep independently expected corner permutation
     const pdf = path.join(dir, "orientation.pdf");
     convert(pdf, inputs, ["--order", "given", "--resolution-limit", "72", "--quality", "98"]);
     qpdf("--check", pdf);
-    execFileSync("pdfimages", ["-j", pdf, pdf]);
+    const { images } = pdfObjects(pdf);
+    assert.equal(images.length, expected.length);
     for (const [index, corners] of expected.entries()) {
         const extracted = `${pdf}-${String(index).padStart(3, "0")}.jpg`;
+        fs.writeFileSync(extracted, objectStream(pdf, images[index], false));
         const dimensions = ["width", "height"].map((field) => Number(execFileSync("vipsheader", ["-f", field, extracted])));
         assert.deepEqual(dimensions, index < 4 ? [80, 60] : [60, 80]);
         const [width, height] = dimensions;
@@ -88,6 +90,51 @@ test("auto paper geometry and actual scale match the closed PDF, and fill embeds
     assert.deepEqual([...objectStream(fill, id)], [...croppedInput[1], ...croppedInput[2], ...croppedInput[1], ...croppedInput[2]]);
 });
 
+test("fill rounds a half tie up, discards the excess on the right, and keeps a one-sample crop", (context) => {
+    const dir = area(context);
+    const input = path.join(dir, "stripes.png");
+    const columns = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 255, 255], [255, 255, 0], [255, 0, 255]];
+    rasterFixture(input, 3, [...columns, ...columns].flat(), { width: 6, height: 2 });
+    const rounded = path.join(dir, "rounded.pdf");
+    convert(rounded, [input], ["--fit-mode", "fill-crop", "--orientation", "Landscape", "--paper-size", "Custom",
+        "--custom-width-mm", "125", "--custom-height-mm", "100"]);
+    qpdf("--check", rounded);
+    const [roundedImage] = pdfObjects(rounded).images;
+    assert.deepEqual([...objectStream(rounded, roundedImage)], [...columns.slice(1, 4), ...columns.slice(1, 4)].flat());
+    if (process.platform === "win32") {
+        context.diagnostic("Page rendering requires Poppler; the Windows lane checks the extracted crop.");
+    } else {
+        const rendered = path.join(dir, "rounded-page");
+        execFileSync("pdftoppm", ["-r", "72", "-singlefile", rounded, rendered]);
+        for (const [index, column] of [59, 177, 295].entries()) {
+            assert.deepEqual(point(`${rendered}.ppm`, column, 140), columns[index + 1]);
+        }
+    }
+    const thin = path.join(dir, "thin.pdf");
+    convert(thin, [input], ["--fit-mode", "fill-crop", "--paper-size", "Custom", "--custom-width-mm", "25", "--custom-height-mm", "1000"]);
+    qpdf("--check", thin);
+    const [thinImage] = pdfObjects(thin).images;
+    assert.deepEqual([...objectStream(thin, thinImage)], [...columns[2], ...columns[2]]);
+});
+
+test("actual size refuses an oversized placement before writing and does not silently shrink it", (context) => {
+    const dir = area(context);
+    const input = path.join(dir, "over.png");
+    rasterFixture(input, 3, [], { width: 72, height: 10 });
+    const pdf = path.join(dir, "oversized.pdf");
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [input],
+        destination: { kind: "file", path: pdf },
+        settings: { paperSize: "Custom", customWidthMicrometres: 25000, customHeightMicrometres: 25000, fitMode: "actual-size", physicalPpi: 72 } };
+    for (const operation of ["plan", "convert"]) {
+        const run = spawnSync(process.execPath, [cli, "machine", operation, "--request", "-"],
+            { input: JSON.stringify(request), encoding: "utf8", timeout: 30000 });
+        assert.equal(run.status, 1, run.stdout + run.stderr);
+        const [issue] = JSON.parse(run.stdout).issues;
+        assert.deepEqual([issue.code, issue.stage], ["actual-size-oversized", "planning"]);
+        assert.ok(!fs.existsSync(pdf));
+    }
+});
+
 function checkGrayProfile(pdf) {
     assert.doesNotMatch(qpdf("--show-object=1", pdf).toString(), /\/OutputIntents/u);
     assert.match(qpdf("--show-object=4", pdf).toString(), /\/Alternate \/DeviceGray .*\/N 1/u);
@@ -99,6 +146,19 @@ function checkGrayProfile(pdf) {
     const parameters = Array.from({ length: 5 }, (unused, index) => profile.readInt32BE(curve + 12 + index * 4) / 65536);
     for (const [index, expected] of [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045].entries()) {
         assert.ok(Math.abs(parameters[index] - expected) < 1 / 65536, `ICC curve parameter ${index}`);
+    }
+}
+
+function checkGrayRender(dir, pdf, context) {
+    if (process.platform === "win32") {
+        context.diagnostic("Color-managed rendering requires Poppler; the Windows lane checks the profile and stream samples.");
+        return;
+    }
+    const rendered = path.join(dir, "gray-first");
+    execFileSync("pdftoppm", ["-f", "1", "-l", "1", "-r", "72", "-singlefile", pdf, rendered]);
+    const pixels = [100, 300, 500].map((column) => point(`${rendered}.ppm`, column, 420));
+    for (const [index, expected] of [0, 127, 255].entries()) {
+        assert.ok(pixels[index].every((actual) => Math.abs(actual - expected) <= 3), JSON.stringify(pixels));
     }
 }
 
@@ -126,10 +186,5 @@ test("only known sRGB gray receives the one-channel ICC profile", (context) => {
         const bytes = objectStream(pdf, id);
         assert.deepEqual(index < 2 ? [...bytes] : ushortSamples(bytes), index < 2 ? [0, 127, 255] : [0, 32767, 65535]);
     }
-    const rendered = path.join(dir, "gray-first");
-    execFileSync("pdftoppm", ["-f", "1", "-l", "1", "-r", "72", "-singlefile", pdf, rendered]);
-    const pixels = [100, 300, 500].map((column) => point(`${rendered}.ppm`, column, 420));
-    for (const [index, expected] of [0, 127, 255].entries()) {
-        assert.ok(pixels[index].every((actual) => Math.abs(actual - expected) <= 3), JSON.stringify(pixels));
-    }
+    checkGrayRender(dir, pdf, context);
 });

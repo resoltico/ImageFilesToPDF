@@ -42,11 +42,13 @@ test("real four-component Adobe CMYK and YCCK JPEGs treat K as ink", (context) =
     convert(output, ["cmyk.jpg", "ycck.jpg"].map(source), ["--order", "given", "--image-metadata", "preserve",
         "--background", "#FFFFFF", "--quality", "100"]);
     qpdf("--check", output);
-    execFileSync("pdfimages", ["-j", output, output]);
+    const { images } = pdfObjects(output);
+    assert.equal(images.length, 2);
     // Device CMYK rendering varies by profile. Red dominance and a dark
     // K-only patch distinguish actual separations from alpha or RGB channels.
-    for (const suffix of ["000", "001"]) {
-        const image = `${output}-${suffix}.jpg`;
+    for (const id of images) {
+        const image = path.join(folder, `${id}.jpg`);
+        fs.writeFileSync(image, objectStream(output, id, false));
         const [red, green, blue] = point(image, 4, 4);
         assert.ok(red > 185 && red - Math.max(green, blue) > 130, `${image}: ${red},${green},${blue}`);
         assert.ok(point(image, 28, 4).every((sample) => sample < 80), image);
