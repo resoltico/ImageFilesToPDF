@@ -312,6 +312,8 @@ The command creates no PDF and does not change settings or recover abandoned
 work. Use `--json` for the report and `machine schema doctor` for its schema.
 Exit status is 0 for passed checks, 1 for an unhealthy or unconfirmed check,
 and 2 for invalid options. `--show-paths` includes local paths.
+If the command starts on a Node version the startup check can refuse, `--json`
+reports the failed runtime check without running the native tools.
 
 `doctor` reports current runtime health. To verify installed CLI bytes, first
 [verify the matching release download](README.md#verify-a-download), then

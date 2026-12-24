@@ -47,7 +47,15 @@ if (!supportsNode(process.versions.node)) {
     issue.message = renderTemplate("Node.js {minimum} or later is required. Found Node.js {found}. See the installation guide ({guide}).", { ...issue.params, guide });
     process.exitCode = 3;
     try {
-        if (process.argv[2] === "machine") {
+        if (process.argv[2] === "doctor") {
+            process.exitCode = 1;
+            if (process.argv.slice(3).includes("--json")) {
+                const diagnostic = {"schemaVersion":1,"healthy":false,"checks":[{"id":"node","status":"failed"}]};
+                diagnostic.scope = process.argv.slice(3).includes("--plan") ? "inspection" : "conversion";
+                Object.assign(diagnostic.checks[0], { version: process.versions.node, remedy: issue.message });
+                writeSync(1, JSON.stringify(diagnostic) + "\n");
+            } else { writeSync(2, issue.message + "\n"); }
+        } else if (process.argv[2] === "machine") {
             writeSync(1, JSON.stringify(result) + "\n");
         } else { writeSync(2, issue.message + "\n"); }
     } catch { process.exitCode = 1; }

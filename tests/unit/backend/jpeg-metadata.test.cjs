@@ -35,3 +35,10 @@ test("JPEG qualification includes post-scan metadata but not metadata beyond the
     assert.deepEqual(await pictureFacts({ read, scan: read }, bytes.length, { format: "JPEG" }),
         { kind: "still", count: 1, primaryEnd: scan.length, jpegMetadata: ["comment"] });
 });
+
+test("JPEG qualification reports metadata markers before the first scan", async () => {
+    const bytes = Buffer.from("ffd8ffe10008457869660000fffe0003aaffda00060102030408ffd9", "hex");
+    const read = (offset, length) => bytes.subarray(offset, offset + length);
+    assert.deepEqual(await pictureFacts({ read, scan: read }, bytes.length, { format: "JPEG" }),
+        { kind: "still", count: 1, jpegMetadata: ["exif", "comment"] });
+});

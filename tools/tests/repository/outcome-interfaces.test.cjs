@@ -69,3 +69,26 @@ test("the CLI runtime guard includes the platform guide and preserves data-only 
         assert.equal(output[2], undefined);
     }
 });
+
+test("doctor reports an unsupported Node version without evaluating the CLI bundle", async () => {
+    const { guardedBundle } = await import("../../node-boot.mjs");
+    const candidate = guardedBundle("throw new Error('The unsupported runtime reached the bundle.');", "26.15.1");
+    for (const [flags, scope] of [[["--json", "--plan"], "inspection"], [["--json"], "conversion"], [[], null]]) {
+        const output = {};
+        const process = { argv: ["node", "program", "doctor", ...flags], platform: "linux", versions: { node: "26.15.0" } };
+        runInNewContext(candidate, { process, require(name) {
+            assert.equal(name, "node:fs");
+            return { writeSync(stream, record) { output[stream] = record; } };
+        } });
+        assert.equal(process.exitCode, 1);
+        if (scope === null) {
+            assert.equal(output[1], undefined);
+            assert.match(output[2], /Found Node\.js 26\.15\.0/u);
+        } else {
+            assert.equal(output[2], undefined);
+            const { healthy, scope: observed, checks } = JSON.parse(output[1]);
+            assert.deepEqual([healthy, observed, checks[0].id, checks[0].status, checks[0].version],
+                [false, scope, "node", "failed", "26.15.0"]);
+        }
+    }
+});

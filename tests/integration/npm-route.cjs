@@ -12,6 +12,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
+const Ajv = require("ajv/dist/2020");
 const { installedSchemas } = require("./lib/exact-machine.cjs");
 const { interruptBeforePublication } = require("./lib/interrupted-pdf.cjs");
 const { parseReceipt } = require("./lib/receipt.cjs");
@@ -203,6 +204,8 @@ function verifyMissingTools(run, folder, request) {
 }
 
 function verifyRejectedNode(run, folder) {
+    const diagnosticSchema = JSON.parse(run(["machine", "schema", "doctor"]).stdout);
+    const validate = new Ajv().compile(diagnosticSchema);
     for (const node of (process.env.IFTP_REJECTED_NODE ?? "").split(path.delimiter).filter(Boolean)) {
         const nodeOnly = fs.mkdtempSync(path.join(folder, "older-node-"));
         fs.symlinkSync(node, path.join(nodeOnly, "node"));
@@ -211,6 +214,16 @@ function verifyRejectedNode(run, folder) {
         });
         assert.equal(refused.status, 3, refused.stderr);
         assert.deepEqual(parseReceipt(refused.stdout).issues.map(({ code }) => code), ["runtime-unsupported"]);
+        const diagnostic = run(["doctor", "--json", "--plan"], { env: { ...runtimeEnvironment, PATH: nodeOnly } });
+        assert.equal(diagnostic.status, 1, diagnostic.stderr);
+        assert.equal(diagnostic.stderr, "");
+        const report = JSON.parse(diagnostic.stdout);
+        assert.ok(validate(report), JSON.stringify(validate.errors));
+        assert.equal(report.scope, "inspection");
+        assert.equal(report.healthy, false);
+        const [nodeCheck] = report.checks;
+        assert.deepEqual([nodeCheck.id, nodeCheck.status, nodeCheck.version],
+            ["node", "failed", execFileSync(node, ["-p", "process.versions.node"], { encoding: "utf8" }).trim()]);
     }
 }
 
