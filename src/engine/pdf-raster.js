@@ -128,8 +128,24 @@ function jpegReader({ handle, read: readPdfBytes, path, checkpoint }, start) {
     };
 }
 
-async function scanJpegFrame(local, offset, size, frame) {
-    const end = await jpegStreamEnd(local, offset, size);
+async function scanJpegFrame(local, offset, size, { frame, components }) {
+    const end = await jpegStreamEnd(local, offset, size, (marker, start, length) => {
+        // A prepared JPEG has a single frame with known height. Each scan
+        // declares a nonempty subset of the frame's components.
+        if (isJpegFrame(marker) || [0x00, 0xd8, 0xdc].includes(marker)) { return false; }
+        if (marker !== 0xda) { return true; }
+        if (length < 8 || length > 6 + 2 * components.size) { return false; }
+        const scan = local.read(start + 4, length - 2);
+        const [count] = scan;
+        if (length !== 6 + 2 * count) { return false; }
+        const selected = new Set();
+        for (let index = 0; index < count; index += 1) {
+            const component = scan[1 + index * 2];
+            if (!components.has(component) || selected.has(component)) { return false; }
+            selected.add(component);
+        }
+        return true;
+    });
     if (end?.kind === "budget") { return end; }
     return end === size ? frame : null;
 }
@@ -139,14 +155,20 @@ function frameOfSegment(local, offset, marker, size) {
     const end = offset + 2 + length;
     if (length < 2 || end >= size || [0x00, 0xd8, 0xd9].includes(marker[1])) { return null; }
     const fields = pdfJpegFrameLength(marker[1], length);
-    if (!fields && isJpegFrame(marker[1])) { return null; }
-    return { end, ...(fields ? { frame: pdfJpegFrame(local.read(offset + 4, fields)) } : {}) };
+    if (!isJpegFrame(marker[1])) { return { end }; }
+    if (!fields) { return null; }
+    const frame = pdfJpegFrame(local.read(offset + 4, fields));
+    if (!frame || length !== 2 + fields + 3 * frame.channels) { return null; }
+    const entries = local.read(offset + 4 + fields, 3 * frame.channels);
+    const components = new Set();
+    for (let index = 0; index < entries.length; index += 3) { components.add(entries[index]); }
+    return components.size === frame.channels ? { end, frame, components } : null;
 }
 
 async function jpegStreamFacts(io, start, size) {
     const local = jpegReader(io, start);
     if (size < 4 || local.read(0, 2).readUInt16BE() !== 0xffd8) { return null; }
-    let frame = null;
+    let picture = null;
     for (let index = 0, offset = 2; index < JPEG_HEADER_RECORD_LIMIT; index += 1) {
         if (offset + 4 > size) { return null; }
         const marker = local.read(offset, 4);
@@ -155,9 +177,11 @@ async function jpegStreamFacts(io, start, size) {
         else {
             const segment = frameOfSegment(local, offset, marker, size);
             if (!segment) { return null; }
-            if (marker[1] === 0xda) { return await scanJpegFrame(local, offset, size, frame); }
-            if (segment.frame === null || frame && segment.frame) { return null; }
-            frame ??= segment.frame;
+            if (marker[1] === 0xda) { return picture ? await scanJpegFrame(local, offset, size, picture) : null; }
+            if (segment.frame) {
+                if (picture) { return null; }
+                picture = segment;
+            }
             offset = segment.end;
         }
     }

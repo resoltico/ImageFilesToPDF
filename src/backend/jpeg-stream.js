@@ -56,11 +56,12 @@ async function jpegStreamEnd({ read, scan }, start, limit, observeMarker) {
     let marker = START_OF_SCAN;
     for (let segments = 0; segments < MAX_SEGMENTS && offset + MARKER_SIZE <= limit; segments += 1) {
         if (marker === END_OF_IMAGE) { return offset + MARKER_SIZE; }
-        observeMarker?.(marker);
+        if (offset + MARKER_SIZE > limit - MARKER_SIZE) { return null; }
         const bytes = read(offset + MARKER_SIZE, MARKER_SIZE);
         if (bytes.length !== MARKER_SIZE) { return null; }
         const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(0);
-        if (length < MARKER_SIZE) { return null; }
+        if (length < MARKER_SIZE || length > limit - offset - MARKER_SIZE ||
+            observeMarker?.(marker, offset, length) === false) { return null; }
         offset += MARKER_SIZE + length;
         if (marker === START_OF_SCAN || marker === DEFINE_LINES) {
             const next = await nextScanMarker(scan, offset, limit);

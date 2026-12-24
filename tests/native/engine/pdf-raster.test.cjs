@@ -8,6 +8,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { crc32, deflateSync } = require("node:zlib");
 const { pngFixtures, rgb16Png } = require("../../integration/lib/png-fixtures.cjs");
 const { withPdfRaster, rasterEvidence, jpegStreamFacts } = require("../../../src/engine/pdf-raster.js");
 const { pdfWriter } = require("../../../src/engine/pdf-writer.js");
@@ -120,6 +121,36 @@ test("read-back streams a large Flate image in bounded reads", async (context) =
     assert.ok(total <= facts.size + 4096, `Read ${total} bytes for a ${facts.size}-byte PDF.`);
 });
 
+test("read-back checks the exact Flate input and every PNG row selector", async (context) => {
+    const directory = await folder(context);
+    const image = path.join(directory, "prepared.png");
+    const idat = still.indexOf("IDAT");
+    const page = { path: image, encoding: "png", placement };
+    // Keep PDF objects and length fields valid by letting the writer wrap each
+    // candidate. Only the payload framing or expanded samples are different.
+    const valid = deflateSync(Buffer.from([0, 35, 89, 222]));
+    const payloads = {
+        valid,
+        "row selector": deflateSync(Buffer.from([5, 35, 89, 222])),
+        "short row": deflateSync(Buffer.from([0, 35, 89])),
+        "extra sample": deflateSync(Buffer.from([0, 35, 89, 222, 0])),
+        "unused compressed bytes": Buffer.concat([valid, Buffer.from("\nendstream\nendobj\n")])
+    };
+    for (const [name, data] of Object.entries(payloads)) {
+        const chunk = Buffer.alloc(data.length + 12);
+        chunk.writeUInt32BE(data.length);
+        chunk.write("IDAT", 4);
+        data.copy(chunk, 8);
+        chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+        await fs.writeFile(image, Buffer.concat([still.subarray(0, idat - 4), chunk, still.subarray(-12)]));
+        const pdf = path.join(directory, `${name}.pdf`);
+        await writePages(pdf, page, 1);
+        const inspect = readStagedPdf(pdf, pdfFacts(pdf), null, checkpoint);
+        if (name === "valid") { assert.equal(await inspect, 1); }
+        else { await assert.rejects(inspect, { evidence: "invalid-pdf" }, name); }
+    }
+});
+
 test("read-back keeps a JPEG short read operational and unverified", async (context) => {
     const file = path.join(await folder(context), "short.jpg");
     await fs.writeFile(file, Buffer.from([255]));
@@ -134,6 +165,30 @@ function edited(source, offset, value) {
     bytes[offset] = value;
     return bytes;
 }
+
+test("JPEG read-back requires complete frame and scan component lists", async (context) => {
+    const file = path.join(await folder(context), "prepared.jpg");
+    execFileSync("vips", ["black", file, "8", "8", "--bands=3"]);
+    const original = await fs.readFile(file);
+    const frame = original.indexOf(Buffer.from([255, 192]));
+    const scan = original.indexOf(Buffer.from([255, 218]));
+    assert.ok(frame > 0 && scan > frame);
+    const read = async (candidate) => {
+        await fs.writeFile(file, candidate);
+        await using handle = await fs.open(file, "r");
+        const io = { handle, read: (offset, length) => candidate.subarray(offset, offset + length), path: file, checkpoint };
+        return await jpegStreamFacts(io, 0, candidate.length);
+    };
+    assert.deepEqual(await read(original), { width: 8, height: 8, depth: 8, channels: 3 });
+    for (const [name, offset, value] of [
+        ["frame missing component declarations", frame + 3, 8],
+        ["duplicate frame component", frame + 13, original[frame + 10]],
+        ["scan count inconsistent with segment size", scan + 4, 1],
+        ["scan selector absent from frame", scan + 5, 255]
+    ]) {
+        assert.equal(await read(edited(original, offset, value)), null, name);
+    }
+});
 
 async function readPrepared(file, encoding, bytes) {
     await fs.writeFile(file, bytes);
