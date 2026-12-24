@@ -39,7 +39,6 @@ test("setup probes every required tool with the real input and flags before pass
         ["/tools/vipsheader", "-f", "width", "/form/é.png"]
     ]);
 });
-
 test("provenance reports only observed probes and separates selection from qualification", async () => {
     const selected = [];
     const { result } = fixture({
@@ -53,7 +52,6 @@ test("provenance reports only observed probes and separates selection from quali
     await assert.rejects(() => checkRequiredTools(result, "conversion"));
     assert.deepEqual(selected.find(({ name }) => name === "vips"), { name: "vips", origin: "finder", version: "8.19.0", status: "failed" });
 });
-
 test("missing setup tools are reported together with the selected platform hint", async () => {
     for (const [platform, section] of [["darwin", "macos"], ["linux", "linux"], ["win32", "windows"]]) {
         const { argv, opened, result } = fixture({ platform, locate: () => ({ file: null }) });
@@ -271,19 +269,21 @@ test("only an uncertain writer retains the private setup sample", async () => {
 test("an unexpected probe fault escapes setup only after the remaining probes settle", async () => {
     const commandFault = new Error("The tool probe adapter failed.");
     const remaining = Promise.withResolvers();
+    const observations = [];
     const { result } = fixture({ run([tool, action]) {
         if (tool.endsWith("/vips")) { throw commandFault; }
         if (action === "--version") { return remaining.promise; }
         return { status: 0, stdout: "1" };
     } });
+    result.observe = (tool) => observations.push(tool);
     let completed = false;
     const pending = checkRequiredTools(result).catch((error) => { completed = true; return error; });
     await Promise.resolve();
     assert.equal(completed, false);
     remaining.resolve({ status: 0, stdout: "vips-8.19.0" });
     assert.equal(await pending, commandFault);
+    assert.deepEqual(observations[0], { name: "vips", origin: "discovery", version: null, status: "unconfirmed" });
 });
-
 test("advisory header inspection requires a version banner and a successful command independently", async () => {
     const valid = "vips-12.18.25\n";
     for (const stdout of [valid, "vips-8.19.0-build\n"]) {

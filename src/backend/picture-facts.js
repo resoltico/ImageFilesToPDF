@@ -118,7 +118,7 @@ function jpegSegment(reader, offset, marker, size) {
     const end = offset + WORD + length;
     if (length < WORD || end >= size) { return null; }
     const mpf = marker === 0xe2 && length >= 6 && tag(read(reader, offset + 4, 4)) === "MPF\0";
-    return { end, mpf, frame: isJpegFrame(marker) ? jpegFrame(reader, offset, marker, length) : null,
+    return { end, length, mpf, frame: isJpegFrame(marker) ? jpegFrame(reader, offset, marker, length) : null,
         ...jpegColorSegment(reader, offset, marker, length) };
 }
 
@@ -153,7 +153,7 @@ async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame, jf
     metadata.delete(null);
     return { kind: index ? "auxiliary" : "still", count: 1, ...(frame ? { frame } : {}),
         ...(jpegYcbcr ? { jpegYcbcr } : {}), ...(adobeTransform === undefined ? {} : { adobeTransform }),
-        ...(metadata.size === 0 ? {} : { jpegMetadata: [...metadata].sort() }),
+        ...(metadata.size === 0 ? {} : { jpegMetadata: [...metadata] }),
         ...(end === size ? {} : { primaryEnd: end }) };
 }
 
@@ -177,7 +177,7 @@ function jpegPictures(reader, size, { gainMap, beforeHeader }) {
             if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, ...header }); }
             if (segment.frame?.kind) { return segment.frame; }
             if ((header.frame && segment.frame) || (header.index && segment.mpf)) { return { kind: "ambiguous" }; }
-            header.metadata.add(jpegMetadataKind(reader, pair[1], offset, segment.end - offset - WORD));
+            header.metadata.add(jpegMetadataKind(reader, pair[1], offset, segment.length));
             observeJpegColor(reader, offset, segment, header);
             header.frame ??= segment.frame;
             header.index ??= jpegIndex(reader, segment, { offset, size, gainMap, beforeHeader });

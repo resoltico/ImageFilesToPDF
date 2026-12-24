@@ -8,7 +8,8 @@ const { pictureFacts } = require("../../../src/backend/picture-facts.js");
 
 test("JPEG metadata observations use standard marker prefixes and never read beyond their segment", () => {
     for (const [marker, data, length, expected] of [
-        [0xe1, "Exif\0\0ignored", 8, "exif"],
+        [0xe1, "Exif\0\0ignored", 15, "exif"],
+        [0xe1, "ignoredExif\0\0", 15, null],
         [0xe1, "Exif\0\0ignored", 7, null],
         [0xe1, "http://ns.adobe.com/xap/1.0/\0padding to cross the longer prefix", 66, "xmp"],
         [0xe1, "http://ns.adobe.com/xmp/extension/\0", 37, "xmp"],
