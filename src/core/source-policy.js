@@ -77,6 +77,31 @@ function sourceLayout({ format, interpretation, sampleFormat, bands }) {
     return { alpha, gray: layout.channels === GRAY_BANDS, highPrecision: layout.sample === "ushort" };
 }
 
+function equalFacts(left, right) {
+    if (left === right) { return true; }
+    if (!left || !right || typeof left !== "object" || typeof right !== "object") { return false; }
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length &&
+        keys.every((field) => Object.hasOwn(right, field) && equalFacts(left[field], right[field]));
+}
+
+const PQ_TRANSFER = 16;
+const HLG_TRANSFER = 18;
+const HDR_TRANSFER_CODES = new Set([PQ_TRANSFER, HLG_TRANSFER]);
+
+function heifColorIssue(descriptor) {
+    const signals = descriptor.heifColor?.signals ?? [];
+    const decoder = descriptor.heifDecoder ?? {};
+    if (signals.some(({ kind, transfer }) => kind === "nclx" && HDR_TRANSFER_CODES.has(transfer)) ||
+        HDR_TRANSFER_CODES.has(Number(decoder["cicp-transfer-characteristics"]))) {
+        return issueMessage("unsupported-content", "inspection", "unsupportedHeifHdr");
+    }
+    if (signals.length > 1 && signals.some((signal) => !equalFacts(signal, signals[0]))) {
+        return issueMessage("unsupported-content", "inspection", "conflictingHeifColor");
+    }
+    return null;
+}
+
 /** Pick one color interpretation; observed source signals stay separate. */
 function sourceColor(source) {
     if (source.format === "HEIF") { return "native"; }
@@ -98,6 +123,10 @@ function sourceIssues(descriptor) {
         return [sourceIssue("damaged")];
     }
     if (descriptor.pages !== 1) { return [sourceIssue("multiple-images", descriptor)]; }
+    if (descriptor.format === "HEIF") {
+        const issue = heifColorIssue(descriptor);
+        if (issue) { return [issue]; }
+    }
     const color = sourceColor(descriptor);
     if (color === "unsupported-hdr") {
         return [issueMessage("unsupported-content", "inspection", "hdrPngEncodingUnsupported")];
@@ -124,14 +153,6 @@ function sourceRefusal(path, issue) {
     return { path, name: basename(path), reason: issue.message, code: issue.code, stage: issue.stage,
         ...(issue.messageId === undefined ? {} : { messageId: issue.messageId, messageParams: issue.params }),
         ...(issue.diagnostic ? { diagnostic: issue.diagnostic } : {}) };
-}
-
-function equalFacts(left, right) {
-    if (left === right) { return true; }
-    if (!left || !right || typeof left !== "object" || typeof right !== "object") { return false; }
-    const keys = Object.keys(left);
-    return keys.length === Object.keys(right).length &&
-        keys.every((field) => Object.hasOwn(right, field) && equalFacts(left[field], right[field]));
 }
 
 /** Both native identity/version and every inspected image fact must remain the same. */

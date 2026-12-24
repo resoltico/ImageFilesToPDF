@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { root } from "./repository.mjs";
 
-export function guardedBundle(source, minimumNode, base = root) {
+export function guardedBundle(source, minimumNode, base = root, identity = "source") {
     const require = createRequire(path.join(base, "tools/node-boot.mjs"));
     const { issueMessage, messageTemplate, renderTemplate } = require("../src/core/messages.js");
     const { runOutcome } = require("../src/core/outcomes.js");
@@ -21,6 +21,8 @@ if (!supportsNode(process.versions.node)) {
     ${renderTemplate.toString()}
     const operation = process.argv[3] === "plan" ? "plan" : "convert";
     const result = ${JSON.stringify(results)}[operation];
+    result.provenance.node = process.versions.node;
+    result.provenance.build = ${JSON.stringify(identity)};
     const issue = result.issues[0];
     issue.params.found = process.versions.node;
     const guide = ${JSON.stringify(INSTALL_GUIDES)}[process.platform] ?? ${JSON.stringify(INSTALL_OVERVIEW)};

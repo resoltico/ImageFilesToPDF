@@ -2,7 +2,7 @@
 const { setupToolProblem, setupFailure, ICC_COLOR_MANAGEMENT } = require("../core/setup.js");
 const { message } = require("../core/messages.js");
 const { buildVipsProbeArgv, buildVipsheaderProbeArgv, isVipsheaderUsable,
-    versionProblem } = require("./preflight.js");
+    versionProblem, reportedVipsVersion } = require("./preflight.js");
 
 const { TOOL_NAMES } = require("../core/executable-search.js");
 const SETUP_BUDGET = { timeoutMs: 15000 };
@@ -23,7 +23,7 @@ function missingIcc(result) {
         String(result.stderr).split(/\r?\n/u).includes('VipsOperation: class "icc_transform" not found');
 }
 
-async function checkedTool(ports, name, found) {
+async function checkedTool(ports, name, found, observation) {
     if (!found.file) {
         return setupToolProblem(found.override ? "override-invalid" : "tool-missing", name, found.override,
             { cause: found.cause ?? "missing" });
@@ -35,6 +35,7 @@ async function checkedTool(ports, name, found) {
             message: result.error || result.stderr || result.stdout || loaderDetail } };
     }
     const version = await ports.run([found.file, "--version"], SETUP_BUDGET);
+    observation.version = reportedVipsVersion(version.stdout);
     const versionFailure = failedProbe(version) ?? versionProblem(version.stdout);
     if (versionFailure) { return problem(version, versionFailure); }
     return ports.withSample(async (sample) => {
@@ -55,8 +56,14 @@ async function checkRequiredTools(ports, capability) {
     const names = capability === "inspection" ? ["vipsheader"] : TOOL_NAMES;
     const probes = await Promise.allSettled(names.map(async (name) => {
         const found = await ports.locate(name);
-        const issue = await checkedTool(ports, name, found);
-        return { name, file: found.file, issue };
+        const overrideOrigin = found.override?.variable ? "override" : "finder";
+        const observation = { name, origin: found.override ? overrideOrigin : "discovery",
+            version: null, status: "unconfirmed" };
+        try {
+            const issue = await checkedTool(ports, name, found, observation);
+            observation.status = issue ? "failed" : "passed";
+            return { name, file: found.file, issue };
+        } finally { ports.observe?.(observation, found.file); }
     }));
     ports.checkpoint();
     const tools = {};

@@ -186,7 +186,7 @@ test("unreadable old staging allows recovery and a new PDF with native detail in
     assert.doesNotMatch(result.stdout + result.stderr, /Injected old staging lookup I\/O error/u);
     assert.equal(fs.readFileSync(witness, "utf8"), stage);
     const request = path.join(root, "later.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [image],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [image],
         destination: { kind: "file", path: path.join(root, "later.pdf") } }));
     const replay = run(["convert", "--request", request], { ...fault, operation: "machine" });
     assert.equal(replay.status, 0, replay.stdout + replay.stderr);
@@ -253,7 +253,7 @@ test("missing private PDF leaves only the pending stage, then retires its journa
 function verifyMachineLookupFailure({ root, run, fault, raw, witness }) {
     const output = path.join(root, "second-new.pdf");
     const request = path.join(root, "second.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [image],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [image],
         destination: { kind: "file", path: output } }));
     const second = run(["convert", "--request", request], { ...fault, operation: "machine" });
     assert.equal(second.status, 0, second.stdout + second.stderr);

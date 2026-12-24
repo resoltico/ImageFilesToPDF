@@ -62,7 +62,7 @@ export async function renderArtifacts(base = root) {
     const definitions = { "globalThis.iftpWireIdentity": JSON.stringify(identity) };
     const [meta, node, engine] = await Promise.all([
         readMetadata((relative) => readFile(path.join(base, relative), "utf8"), MINIMUM_MACOS),
-        nodeBundle("src/cli/entry.js", base, minimumNode),
+        nodeBundle("src/cli/entry.js", base, minimumNode, definitions),
         nodeBundle("src/serve/entry.js", base, minimumNode, definitions)
     ]);
     const engineBundle = { filename: `engine-${meta.version}-${createHash("sha256").update(engine.source).digest("hex").slice(0, HASH_PREFIX_LENGTH)}.cjs`, source: engine.source, identity };
@@ -89,7 +89,7 @@ export async function renderArtifacts(base = root) {
     const finderRuntime = `Requires macOS ${meta.minimumMacos} or later, Node.js ${minimumNode} or later, and libvips. See README.md for installation.`;
     return {
         [artifactName]: `${renderBanner(meta, finderRuntime)}\n\n${jxa.source}`,
-        [nodeArtifactName]: `#!/usr/bin/env node\n${renderBanner(meta, `Requires Node.js ${minimumNode} or later and libvips. See HEADLESS.md for setup.`)}\n\n${guardedBundle(node.source, minimumNode, base)}`
+        [nodeArtifactName]: `#!/usr/bin/env node\n${renderBanner(meta, `Requires Node.js ${minimumNode} or later and libvips. See HEADLESS.md for setup.`)}\n\n${guardedBundle(node.source, minimumNode, base, identity)}`
     };
 }
 

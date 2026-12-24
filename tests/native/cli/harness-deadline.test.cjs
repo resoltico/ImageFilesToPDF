@@ -79,7 +79,7 @@ done
 exec ${shellLiteral(actual)} "$@"
 `, { mode: 0o700 });
     const target = path.join(folder, "exact.pdf");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: target } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [source], destination: { kind: "file", path: target } }));
     return { marker, request, target, env: { ...process.env, HOME: folder, IMAGE_FILES_TO_PDF_VIPSHEADER: header } };
 }
 

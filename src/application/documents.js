@@ -113,6 +113,9 @@ async function finishDocument(ports, plan, context) {
     const saved = await ports.publish(context.artifact.path, plan.target.path, { parent: plan.exactParent, exactFile: plan.exactFile });
     const output = saved.state === "saved" ? { output: saved.path, embeddedSourceMetadata: context.metadataPages } : {};
     Object.assign(context.record, { state: saved.state, ...output });
+    if (saved.state === "saved" && context.artifact.verified?.pageFacts) {
+        context.record.pageFacts = context.artifact.verified.pageFacts;
+    }
     context.record.issues.push(...saved.issues);
     if (saved.diagnostics) { context.record.diagnostics = saved.diagnostics; }
     markFatal(context.record);
@@ -137,6 +140,7 @@ function documentFailure(context, error) {
         const recovery = error && Object.hasOwn(error, "recovery") ? error.recovery : undefined;
         if (typeof recovery === "string" && recovery.length > 0) {
             Object.assign(record, { state: "recovered", recovery, embeddedSourceMetadata: context.metadataPages });
+            if (context.artifact.verified?.pageFacts) { record.pageFacts = context.artifact.verified.pageFacts; }
         } else if (recovery === undefined && error instanceof UserCanceled) {
             record.state = "canceled";
         } else {

@@ -10,6 +10,35 @@ const { issuesOf } = require("../../../src/core/outcomes.js");
 const { createConversionFixture } = require("../ports/fake-conversion.cjs");
 const { makeJob, imageOf, preparePage } = require("../ports/fake-job.cjs");
 
+test("preparation evidence belongs to the selected captured page and its actual treatment", async () => {
+    const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
+    const cases = [
+        [{ format: "PNG", pngCicp: 0x09100001 }, { colorOperation: "hdr-to-sdr-hard-clipping" }],
+        [{ format: "HEIF", icc: undefined, heifColor: { state: "absent", primary: 1, signals: [] } }, { heifDecoder: null, iccReportedByDecoder: null }],
+        [{ format: "HEIF", heifDecoder: { "heif-primary": "1" } }, { heifDecoder: { "heif-primary": "1" } }],
+        [{ format: "JPEG" }, { quality: 82, crop: { left: 100, top: 0, width: 400, height: 400 } }]
+    ];
+    for (const [facts, expected] of cases) {
+        const image = imageOf("/source.png");
+        Object.assign(image.admission.image, facts);
+        const job = makeJob(createConversionFixture({ files: [image.path] }));
+        job.settings = { ...DEFAULT_SETTINGS, orientation: "Auto" };
+        if (facts.format === "JPEG") {
+            Object.assign(job.settings, { paperSize: "Custom", customWidthMicrometres: 100000,
+                customHeightMicrometres: 100000, fitMode: "fill-crop" });
+        }
+        job.conversion.prepareImage = () => ({});
+        const work = beginPagePreparation(job, image, 0);
+        try {
+            const capture = await work.ready;
+            const verified = work.verify({ capture, facts: image.admission.image });
+            const page = await work.finish(verified);
+            for (const [key, value] of Object.entries(expected)) { assert.deepEqual(page.treatment[key], value); }
+            assert.ok(page.geometry.widthPoints >= page.geometry.heightPoints);
+        } finally { work.close(); }
+    }
+});
+
 test("normalization reads only the captured input and returns an image-sized page", async () => {
     const app = createConversionFixture({ files: ["/source.png"] });
     const job = makeJob(app);

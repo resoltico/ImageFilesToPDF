@@ -2,7 +2,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const table = ["| `imageMetadata` | Image metadata |", "| `paperSize` | Paper size |", "| `orientation` | Orientation |",
-    "| `marginPercent` | Minimum margin |", "| `resolutionLimit` | Maximum resolution |", "| `quality` | JPEG quality |", "| `background` | Page background |"];
+    "| `marginPercent` | Minimum margin |", "| `resolutionLimit` | Maximum resolution |", "| `quality` | JPEG quality |", "| `background` | Page background |",
+    "| `fitMode` | Image placement |", "| `customWidthMicrometres` | Custom paper width |",
+    "| `customHeightMicrometres` | Custom paper height |", "| `physicalPpi` | Actual size density |"];
 
 test("settings documentation rejects missing and reordered rows", async () => {
     const { checkSettingsTable } = await import("../../../tools/lint/settings-docs.mjs");

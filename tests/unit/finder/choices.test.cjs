@@ -61,7 +61,7 @@ test("the default answer is within the range it offers", () => {
 test("Letter is labeled the way macOS labels it", () => {
     // "Letter" alone is an English word rather than an obviously named paper
     // size; macOS itself says "US Letter".
-    assert.deepEqual(labelsOf(PAPER_SIZE), ["A4", "US Letter"]);
+    assert.deepEqual(labelsOf(PAPER_SIZE), ["A4", "US Letter", "A3", "A5", "Legal", "Custom"]);
     assert.equal(valueOfLabel(PAPER_SIZE, "US Letter"), "Letter");
 });
 
@@ -96,7 +96,7 @@ test("the common case is offered first", () => {
 });
 
 test("an unknown label is refused rather than passed through", () => {
-    assert.throws(() => valueOfLabel(PAPER_SIZE, "Legal"), /Unrecognized choice/u);
+    assert.throws(() => valueOfLabel(PAPER_SIZE, "Tabloid"), /Unrecognized choice/u);
     assert.throws(() => valueOfLabel(BACKGROUND, "#000000"), /Unrecognized choice/u);
 });
 
@@ -124,7 +124,7 @@ test("every offered value is one the validator accepts", () => {
     for (const [field, control] of controls) {
         for (const { label, value } of control.choices) {
             assert.doesNotThrow(
-                () => normalizeSettings({ ...BASELINE, [field]: value }),
+                () => normalizeSettings({ ...BASELINE, [field]: value, ...(value === "Custom" ? { customWidthMicrometres: 100000, customHeightMicrometres: 150000 } : {}) }),
                 `${label} selects ${field}=${JSON.stringify(value)}, which the `
                 + "validator refuses"
             );

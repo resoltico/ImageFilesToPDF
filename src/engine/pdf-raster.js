@@ -7,7 +7,7 @@ const { createHash } = require("node:crypto");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { jpegStreamEnd } = require("../backend/jpeg-stream.js");
-const { JPEG_HEADER_RECORD_LIMIT } = require("../core/limits.js");
+const { JPEG_HEADER_RECORD_LIMIT, MAX_EMBEDDED_PIXELS } = require("../core/limits.js");
 const { PNG_SIGNATURE, isJpegFrame, pdfJpegFrameLength, pdfJpegFrame } = require("../core/raster-signatures.js");
 
 const COPY_BLOCK = 262144;
@@ -93,7 +93,7 @@ async function jpeg(handle, size, checkpoint) {
 async function pdfRaster(handle, { encoding, placement, primaryEnd }, checkpoint) {
     const { size } = await handle.stat();
     const raster = await (encoding === "jpeg" ? jpeg : png)(handle, primaryEnd ?? size, checkpoint);
-    if (raster.width < 1 || raster.height < 1 ||
+    if (raster.width < 1 || raster.height < 1 || raster.width * raster.height > MAX_EMBEDDED_PIXELS ||
         raster.width > placement.widthPixels || raster.height > placement.heightPixels) {
         throw new Error("Prepared raster is outside the sampling bounds.");
     }
@@ -110,7 +110,9 @@ async function rasterEvidence(page, checkpoint) {
     return await withPdfRaster(page, checkpoint, async ({ chunks, ...descriptor }) => {
         const hash = createHash("sha256");
         for await (const chunk of chunks) { hash.update(chunk); }
-        return { ...descriptor, srgb: page.colorSpace === "srgb", placement: page.placement, digest: hash.digest("hex") };
+        return { ...descriptor, srgb: page.colorSpace === "srgb", graySrgb: page.colorSpace === "gray-srgb",
+            placement: page.placement, geometry: page.geometry,
+            treatment: page.treatment, digest: hash.digest("hex") };
     });
 }
 

@@ -3,9 +3,10 @@ const { message } = require("../core/messages.js");
 const { SUPPORTED_FORMATS } = require("../core/formats.js");
 const { failureIssues, hasFatalIssue, issuesOf } = require("../core/outcomes.js");
 const { OperationError, isUserCanceled, diagnosticText, commandOf } = require("../core/errors.js");
-const { calculatePlacement, canPassThrough } = require("../core/geometry.js");
+const { calculatePageGeometry, calculatePlacement, canPassThrough } = require("../core/geometry.js");
 const { verifiedCapture } = require("./source-inspection.js");
-const { sourceIssue, matchesAdmission, changedSourceIssue } = require("../core/source-policy.js");
+const { sourceIssue, sourceColor, matchesAdmission, changedSourceIssue } = require("../core/source-policy.js");
+const { pngCicpKind } = require("../core/png-count.js");
 const { removeOwned } = require("./owned-cleanup.js");
 
 function requireAdmission(imageFile, captured) {
@@ -29,19 +30,32 @@ function preparationFailure(error, imageFile) {
 function verifyPage(job, imageFile, { captured, facts }) {
     const source = verifiedCapture(captured, facts, imageFile.path);
     requireAdmission(imageFile, source);
-    const placement = calculatePlacement(job.geometry, source);
+    const geometry = job.settings.orientation === "Auto" ? calculatePageGeometry(job.settings, source) : job.geometry;
+    const placement = calculatePlacement(geometry, source, job.settings);
     const pass = job.settings.imageMetadata !== "strip" && canPassThrough(source, placement);
-    return { captured, source, placement, pass };
+    return { captured, source, geometry, placement, pass };
 }
 
-async function encodePage(job, imageFile, index, { captured, source, placement }) {
+async function encodePage(job, imageFile, index, { captured, source, geometry, placement }) {
     const { pageEncoding: encoding } = SUPPORTED_FORMATS.find((format) => format.family === source.format);
     const extension = encoding === "jpeg" ? "jpg" : "png";
     const path = `${job.workspace}/${index}-page.${extension}`;
     try {
         const raster = await job.conversion.prepareImage({ captured, source, page: { path, placement, encoding }, settings: job.settings,
             remove: (file) => removeOwned(job, file) });
-        return { path, placement, encoding, ...raster };
+        const interpretation = sourceColor(source);
+        const pngSignal = source.format === "PNG" ? pngCicpKind(source.pngCicp) : null;
+        const cicpOperation = pngSignal === "hdr" ? "hdr-to-sdr-hard-clipping" : "cicp-to-srgb";
+        const colorOperation = interpretation === "cicp" ? cicpOperation : raster.colorOperation ?? null;
+        return { path, geometry, placement, encoding, ...raster, treatment: {
+            embedding: "re-encoded", interpretation, colorOperation,
+            format: source.format, decoderLayout: source.interpretation, decoderSampleFormat: source.sampleFormat,
+            iccReportedByDecoder: source.icc ?? null, pngSignal,
+            ...(source.format === "HEIF" ? { heifContainer: source.heifColor, heifDecoder: source.heifDecoder ?? null,
+                heifCodecSignal: "unexamined" } : {}),
+            ...(encoding === "jpeg" ? { quality: job.settings.quality } : {}),
+            ...(placement.crop ? { crop: placement.crop } : {})
+        } };
     } catch (error) {
         removeOwned(job, path);
         return preparationFailure(error, imageFile);
@@ -65,7 +79,12 @@ function beginPagePreparation(job, imageFile, index) {
                 job.sources.verifyCaptured(verified.captured);
                 job.operations.checkpoint();
                 ownsCapture = false;
-                return { path: capturedPath, placement: verified.placement, encoding: "jpeg", primaryEnd: verified.source.primaryEnd, hasSourceMetadata: true };
+                return { path: capturedPath, geometry: verified.geometry, placement: verified.placement, encoding: "jpeg",
+                    primaryEnd: verified.source.primaryEnd, hasSourceMetadata: true, treatment: {
+                        embedding: "unchanged-primary-jpeg", interpretation: sourceColor(verified.source), colorOperation: null, format: "JPEG",
+                        decoderLayout: verified.source.interpretation, decoderSampleFormat: verified.source.sampleFormat,
+                        iccReportedByDecoder: verified.source.icc ?? null, pngSignal: null
+                    } };
             }
             return encodePage(job, imageFile, index, verified);
         },

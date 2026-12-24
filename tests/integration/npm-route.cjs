@@ -42,7 +42,7 @@ function verifyCommand(run, version) {
 
 function verifyHumanPlan(run, folder, photo) {
     const settings = path.join(folder, "plan-settings.json");
-    fs.writeFileSync(settings, '{"quality":45,"resolutionLimit":240,"background":"aBcDeF"}');
+    fs.writeFileSync(settings, '{"schemaVersion":1,"settings":{"quality":45,"resolutionLimit":240,"background":"aBcDeF"}}');
     const human = run(["plan", "--output", path.join(folder, "human.pdf"), "--settings", settings,
         "--paper-size", "Letter", "--orientation", "Landscape", "--quality", "17", "--", photo]);
     assert.equal(human.status, 0, human.stderr);
@@ -92,6 +92,14 @@ function verifyExample({ name, sources, targets, settings }, machine, validateRe
         assert.equal(receipt.settings[key], value);
     }
     for (const [index, output] of targets.entries()) { verifyPdf(output, sources[index].length); }
+    if (name === "combined") {
+        const { pages } = JSON.parse(execFileSync("qpdf", ["--json", targets[0]], { encoding: "utf8" }));
+        for (const [index, page] of pages.entries()) {
+            const mediaBox = index === 0 ? "595.2756 841.8898" : "841.8898 595.2756";
+            const dictionary = execFileSync("qpdf", [`--show-object=${page.object.split(" ")[0]}`, targets[0]], { encoding: "utf8" });
+            assert.ok(dictionary.includes(`/MediaBox [ 0 0 ${mediaBox} ]`), dictionary);
+        }
+    }
 }
 
 function verifyRecovery(run, folder, photo, environment) {
@@ -115,6 +123,21 @@ function verifyRecovery(run, folder, photo, environment) {
     verifyPdf(saved, 1);
 }
 
+function verifyInstalledSettings(run, { examples, converted, photo, launchEnvironment }) {
+    const settingsFile = path.join(examples, "custom-paper.settings.json");
+    const settingsPdf = path.join(converted, "custom.pdf");
+    const applied = run(["convert", "--settings", settingsFile, "--physical-ppi", "600", "--output", settingsPdf, photo], { env: launchEnvironment });
+    assert.equal(applied.status, 0, applied.stderr);
+    verifyPdf(settingsPdf, 1);
+    const { pages } = JSON.parse(execFileSync("qpdf", ["--json", settingsPdf], { encoding: "utf8" }));
+    const operators = execFileSync("qpdf", [`--show-object=${pages[0].contents[0].split(" ")[0]}`, "--filtered-stream-data", settingsPdf], { encoding: "utf8" });
+    assert.match(operators, /0 0 283\.4645669291 425\.1968503937 re f/u);
+    assert.match(operators, /5\.76 0 0 7\.68 .* cm/u);
+    const diagnostic = run(["doctor", "--json", "--plan", "--settings", settingsFile, "--destination", converted], { env: launchEnvironment });
+    assert.equal(diagnostic.status, 0, diagnostic.stdout + diagnostic.stderr);
+    assert.deepEqual(JSON.parse(diagnostic.stdout).checks.map(({ id }) => id), ["node", "settings", "destination", "probe-scratch", "vipsheader"]);
+}
+
 function verifyExamples(run, folder, examples) {
     const tools = toolsOnPath(folder);
     const launchEnvironment = { ...runtimeEnvironment, HOME: folder, XDG_STATE_HOME: path.join(folder, "state"), PATH: tools };
@@ -128,7 +151,10 @@ function verifyExamples(run, folder, examples) {
     fs.mkdirSync(path.join(source, "nested"), { recursive: true });
     fs.mkdirSync(converted, { recursive: true });
     const photos = ["front.jpg", "rear.jpg", "nested/detail.jpg"].map((file) => path.join(source, file));
-    for (const photo of photos) { execFileSync("vips", ["black", photo, "64", "48", "--bands", "3"]); }
+    for (const [index, photo] of photos.entries()) {
+        const portrait = index === 0;
+        execFileSync("vips", ["black", photo, portrait ? "48" : "64", portrait ? "64" : "48", "--bands", "3"]);
+    }
 
     const machine = (operation, file, environment = {}) => {
         const attempt = run(["machine", operation, "--request", file], {
@@ -159,7 +185,8 @@ function verifyExamples(run, folder, examples) {
     assert.equal(fs.existsSync(`${sentinel}.invoked`), false);
     verifyPdf(repeated.documents[0].output, 2);
     verifyHumanPlan(run, folder, photos[0]);
-    return JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [photos[0]],
+    verifyInstalledSettings(run, { examples, converted, photo: photos[0], launchEnvironment });
+    return JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [photos[0]],
         destination: { kind: "directory", path: converted } });
 }
 

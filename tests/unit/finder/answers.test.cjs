@@ -6,11 +6,20 @@ const { defaultAnswers, formSpec } = require("../../../src/finder/quick-action/s
 const { DEFAULT_SETTINGS, validateSettings } = require("../../../src/core/settings.js");
 const { CONTROLS } = require("../../../src/finder/quick-action/settings-model.js");
 
+test("Finder custom dimensions round-trip exact micrometres through millimetre answers", () => {
+    const saved = { ...DEFAULT_SETTINGS, paperSize: "Custom", customWidthMicrometres: 25001, customHeightMicrometres: 1000000 };
+    const answers = answersFromSettings(saved);
+    assert.equal(answers.customWidthMicrometres, "25.001");
+    assert.deepEqual(readAnswers(answers).settings, saved);
+    const invalid = readAnswers({ ...answers, customWidthMicrometres: "25.0001" });
+    assert.equal(invalid.problems[0].messageId, "settingsDecimal");
+});
+
 test("GUI and canonical JSON share values and issue codes", () => {
     assert.deepEqual(readAnswers(defaultAnswers()).settings, DEFAULT_SETTINGS);
     assert.deepEqual(answersFromSettings(DEFAULT_SETTINGS), defaultAnswers());
-    const gui = readAnswers({...defaultAnswers(),resolutionLimit:"1018",quality:"0",background:"purple",paperSize:"Legal"});
-    const json = validateSettings({...DEFAULT_SETTINGS,resolutionLimit:1018,quality:0,background:"purple",paperSize:"Legal"});
+    const gui = readAnswers({...defaultAnswers(),resolutionLimit:"1018",quality:"0",background:"purple",paperSize:"Tabloid"});
+    const json = validateSettings({...DEFAULT_SETTINGS,resolutionLimit:1018,quality:0,background:"purple",paperSize:"Tabloid"});
     assert.deepEqual(gui.problems.map(({field,code})=>({field,code})),json.issues.map(({field,code})=>({field,code})));
     assert.equal(gui.problems.length,4);
 });
@@ -32,7 +41,8 @@ test("numeric boundaries and color normalization pass unchanged", () => {
 test("canonical popup values round trip without label transport", () => {
     for (const row of formSpec().rows.filter((entry)=>entry.options)) {
         for (const option of row.options) {
-            const result=readAnswers({...defaultAnswers(),[row.key]:option.value??option.label});
+            const supplemental = { Custom: { customWidthMicrometres: "100", customHeightMicrometres: "150" }, "actual-size": { physicalPpi: "300" } };
+            const result=readAnswers({...defaultAnswers(),[row.key]:option.value??option.label,...supplemental[option.value]});
             assert.ok(result.settings,JSON.stringify(option));
         }
     }

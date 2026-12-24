@@ -6,6 +6,8 @@ const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
 const { RECOVERY_MESSAGES } = require("./recovery-messages.js");
 const { INSPECTION_MESSAGES } = require("./inspection-messages.js");
 const { FINDER_STARTUP_MESSAGES } = require("./finder-startup-messages.js");
+const { PAGE_LAYOUT_MESSAGES } = require("./page-layout-messages.js");
+const { DIAGNOSTIC_COMMAND_MESSAGES } = require("./diagnostic-command-messages.js");
 
 const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
 
@@ -20,6 +22,8 @@ const MESSAGES = Object.freeze({
     ...DESTINATION_MESSAGES,
     ...DIAGNOSTIC_MESSAGES,
     ...FILESYSTEM_MESSAGES,
+    ...PAGE_LAYOUT_MESSAGES,
+    ...DIAGNOSTIC_COMMAND_MESSAGES,
     pdfCloseUnconfirmed: "The working PDF could not be confirmed closed.",
     previewStripMetadata: "Image metadata will be stripped.",
     previewKeepMetadata: "Eligible JPEGs will keep their image metadata.",
@@ -287,14 +291,12 @@ const MESSAGES = Object.freeze({
     settingsObject: "Settings must be an object.",
     settingsUnknownKey: "{key} is not a recognized setting.",
     settingsUnknownField: "Unknown setting: {field}.",
-    cliMachineSyntax: "Use {machineLine} or {command} machine schema <request|result>.",
     cliRepeatedOption: "The option {option} can only be used once.",
     cliUnknownOption: "Unknown option {option}. Prefix a dash-prefixed name with ./, as in ./-photo.png.",
     cliInlineOption: "Write {option} and its value as separate arguments.",
     cliOptionNeedsValue: "The option {option} needs a value.",
     cliChooseDestination: "Choose one of --output, --output-dir or --beside-sources.",
     cliInputRequired: "Provide at least one input path.",
-    cliChooseCommand: "Choose convert, plan or machine.",
     cliUsageHint: "{problem} Run {command} --help for usage.",
     cliJsonPath: "The JSON file must use a local path or file URL with verifiable directory components.",
     cliNonemptyInputs: "Provide at least one nonempty input path.",
@@ -304,13 +306,13 @@ const MESSAGES = Object.freeze({
     requestContract: "Use request contract {contract}.",
     requestUnknownField: "Unknown request field {field}.",
     settingsFileIssue: "In settings file {path}: {detail}",
-    cliSettingHelp: "  {flag} {values} (default {defaultValue}){hint}",
     cliUsage: `{app} {version}
 
 Usage
   {runLine}
   {machineLine}
-  {command} machine schema <request|result>
+  {command} doctor [--json] [--plan|--cicp] [--settings FILE] [--destination DIRECTORY] [--show-paths]
+  {command} machine schema <request|result|settings|doctor>
   {command} machine --help
   {command} --help or --version
 

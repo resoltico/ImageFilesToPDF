@@ -28,7 +28,7 @@ test("human CLI errors use the presentation locale and machine diagnostics stay 
     assert.deepEqual(texts.map(({ status }) => status), [2, 2]);
     assert.match(texts[0].stderr, /72 to 1\u00a0017\./u);
     assert.match(texts[1].stderr, /72 to 1,017\./u);
-    const input = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["dummy.png"], destination: { kind: "beside-sources", mode: "combined" }, settings: { resolutionLimit: 1018 } });
+    const input = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["dummy.png"], destination: { kind: "beside-sources", mode: "combined" }, settings: { resolutionLimit: 1018 } });
     const flagsJson = ["machine", "plan", "--request", "-"];
     const first = cli("en_ZA.UTF-8", flagsJson, input);
     const second = cli("fr_FR.UTF-8", flagsJson, input);
@@ -58,7 +58,7 @@ test("effective numeric settings follow the presentation locale while machine se
         assert.ok(plan.stdout.includes("  JPEG quality — 82 (JPEG re-encoding only)\n"));
         assert.match(plan.stdout, /Minimum margin — 5%/u);
         const request = path.join(root, "request.json");
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [source],
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [source],
             destination: { kind: "beside-sources", mode: "combined" }, settings: { resolutionLimit: 1017 } }));
         const machine = cli(locale, ["machine", "plan", "--request", request]);
         assert.equal(machine.status, 0, machine.stderr);
@@ -76,11 +76,11 @@ test("a margin flag overrides a settings file after validating both layers", () 
     const source = path.join(scratch.path, "sample.png");
     fs.writeFileSync(source, pngFixtures().still);
     const args = ["plan", "--beside-sources", "--settings", settings, "--margin-percent", "5", source];
-    fs.writeFileSync(settings, JSON.stringify({ marginPercent: "0" }));
+    fs.writeFileSync(settings, '{"schemaVersion":1,"settings":{"marginPercent":"0"}}');
     const plan = cli("en_US.UTF-8", args);
     assert.equal(plan.status, 0, plan.stderr);
     assert.match(plan.stdout, /Minimum margin — 5%/u);
-    fs.writeFileSync(settings, JSON.stringify({ marginPercent: "5%" }));
+    fs.writeFileSync(settings, '{"schemaVersion":1,"settings":{"marginPercent":"5%"}}');
     const invalid = cli("en_US.UTF-8", args);
     assert.equal(invalid.status, 2);
     assert.match(invalid.stderr, /marginPercent/u);

@@ -32,6 +32,31 @@ const PAGE = { path: "/w/page-0.png", encoding: "png", placement: { widthPixels:
 const png = { format: "PNG", sampleFormat: "uchar" };
 const depthOf = (interpretation) => interpretation.endsWith("16") ? "ushort" : "uchar";
 
+test("unprofiled linear float TIFF explicitly converts to the sRGB transfer before tagging", async () => {
+    const job = pageJob();
+    const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+    const result = await prepare({ captured: { path: "/w/linear" }, page: PAGE, settings: job.settings, remove: job.operations.removeFile,
+        source: { format: "TIFF", width: 10, height: 10, interpretation: "scrgb", sampleFormat: "float", bands: 3 } });
+    assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "colourspace", "copy"]);
+    assert.equal(job.ran[1].at(-1), "srgb");
+    assert.deepEqual(result, { colorSpace: "srgb", colorOperation: "linear-rgb-to-srgb" });
+});
+
+test("fill selects upright pixels before either thumbnail or high-depth normalization and releases owned files", async () => {
+    for (const depth of ["uchar", "ushort"]) {
+        const job = pageJob();
+        const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+        const crop = { left: 5, top: 0, width: 10, height: 10 };
+        const page = { ...PAGE, placement: { ...PAGE.placement, crop } };
+        const source = { ...png, width: 20, height: 10, bands: 3, interpretation: depth === "uchar" ? "srgb" : "rgb16", sampleFormat: depth };
+        await prepare({ captured: { path: "/w/input" }, source, page, settings: job.settings, remove: job.operations.removeFile });
+        assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "extract_area", depth === "uchar" ? "thumbnail" : "copy"]);
+        assert.deepEqual(job.ran[1].slice(-4), ["5", "0", "10", "10"]);
+        assert.equal(job.removed.length, 2);
+        assert.ok(!job.removed.includes("/w/input"));
+    }
+});
+
 function hdrPageJob() {
     const job = pageJob();
     job.tools.vipsheader = "/v/vipsheader";
@@ -138,12 +163,13 @@ test("native preparation requires an admitted layout before launching a decoder"
     assert.deepEqual(job.ran, []);
 });
 
-test("thumbnail output reports sRGB only when an explicit PNG signal establishes RGB samples", async () => {
+test("thumbnail output reports qualified sRGB as RGB or gray according to the source samples", async () => {
     for (const [interpretation, bands, observed, expected] of [
         ["srgb", 3, {}, {}],
         ["srgb", 3, { pngSrgb: true }, { colorSpace: "srgb" }],
         ["srgb", 3, { icc: true }, { colorSpace: "srgb" }],
-        ["b-w", 1, { pngSrgb: true }, {}]
+        ["b-w", 1, { pngSrgb: true }, { colorSpace: "gray-srgb" }],
+        ["b-w", 1, {}, {}]
     ]) {
         const job = pageJob();
         const result = await conversionOperations(job.operations, job.tools).prepareImage({ captured: { path: "/w/input" },

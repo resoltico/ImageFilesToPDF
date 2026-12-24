@@ -278,8 +278,8 @@ test("the v3 key offers Cancel or Use Defaults and saves only fresh settings", (
     const old = encode(previous);
     const records = new Map([["lastSettings.v3", old]]);
     const memory = {
-        recall: (key = "lastSettings.v4") => records.get(key),
-        remember: (text) => records.set("lastSettings.v4", text)
+        recall: (key = "lastSettings.v5") => records.get(key),
+        remember: (text) => records.set("lastSettings.v5", text)
     };
     const options = { bridge: null, openMemory: () => memory };
     const cancelled = acceptingHost();
@@ -291,6 +291,6 @@ test("the v3 key offers Cancel or Use Defaults and saves only fresh settings", (
     assert.deepEqual([...records], [["lastSettings.v3", old]]);
     const accepted = chooseAndAccept(acceptingHost(), previewContext(1), options);
     assert.equal(accepted.marginPercent, "0");
-    assert.equal(JSON.parse(records.get("lastSettings.v4")).settings.marginPercent, "0");
+    assert.equal(JSON.parse(records.get("lastSettings.v5")).settings.marginPercent, "0");
     assert.equal(records.get("lastSettings.v3"), old);
 });

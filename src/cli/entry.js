@@ -10,6 +10,7 @@ const { schemaText } = require("./schemas.js");
 const { commandSession } = require("../engine/processes.js");
 const { convert } = require("../engine/convert.js");
 const { windowsOperands } = require("./windows-operands.js");
+const { doctor } = require("./doctor.js");
 
 const USER_ARGUMENTS = 2;
 
@@ -29,6 +30,7 @@ function openCommands() {
 
 async function main() {
     const command = parseArgs(argv.slice(USER_ARGUMENTS));
+    if (command.kind === "doctor") { return await doctor(command); }
     const { locale } = new Intl.NumberFormat().resolvedOptions();
     const text = { help: () => usage(locale), version: () => `${APP_NAME} ${VERSION}\n`, schema: () => schemaText(command.schema) };
     if (Object.hasOwn(text, command.kind)) { return await write(stdout, text[command.kind]()) ? 0 : 1; }

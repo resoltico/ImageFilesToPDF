@@ -37,7 +37,7 @@ async function validateObservedPdf(job, stagedPath, expected, { observed, observ
     job.progress.phase("progressValidatingPdf");
     confirm();
     await inspectWithoutChange(async () => {
-        const found = await job.operations.readPdf(stagedPath, verified, expectation);
+        const found = await job.operations.readPdf(stagedPath, verified, expectation, (pages) => { verified.pageFacts = pages; });
         if (expected !== null && found !== expected) {
             throw new OperationError(message("pdfPageCountMismatch", { found, expected }));
         }

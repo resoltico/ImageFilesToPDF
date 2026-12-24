@@ -92,7 +92,7 @@ test("the record goes in a suite of this action's own", () => {
     assert.equal(state.imported, "Foundation", "NSUserDefaults comes from Foundation");
     assert.deepEqual(state.suites, [DOMAIN]);
     assert.deepEqual(state.wrote, [{ value: "{}", key: KEY }]);
-    assert.deepEqual(state.removed, ["lastSettings.v3", "lastSettings.v2", "lastSettings.v1"]);
+    assert.deepEqual(state.removed, ["lastSettings.v4", "lastSettings.v3", "lastSettings.v2", "lastSettings.v1"]);
     assert.ok(
         !state.reachedForStandard,
         "the standard defaults belong to whatever is running the script"

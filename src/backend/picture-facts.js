@@ -6,6 +6,7 @@ const { JPEG_HEADER_RECORD_LIMIT, INSPECTION_BUDGETS } = require("../core/limits
 const { pdfJpegFrameLength, pdfJpegFrame, isJpegFrame, supportedJpegCoding } = require("../core/raster-signatures.js");
 const { jpegStreamEnd } = require("./jpeg-stream.js");
 const { sourceLayout } = require("../core/source-policy.js");
+const { heifPrimaryColor } = require("./heif-color.js");
 
 /* eslint-disable no-magic-numbers -- These widths, tags and marker values are defined by the respective file formats. */
 function read(reader, offset, length) {
@@ -207,6 +208,12 @@ function webpPictures(reader, size, pages) {
         ? { kind: "still", count: 1 } : { kind: "ambiguous" };
 }
 
+function heifStill(reader, metadata, pages) {
+    if (!pages) { return { kind: "ambiguous" }; }
+    if (pages !== 1) { return { kind: "multiple", count: pages }; }
+    return { kind: "still", count: 1, heifColor: heifPrimaryColor(reader, metadata.start, metadata.end) };
+}
+
 function heifPictures(reader, size, { pages, beforeHeader }) {
     let fileType = false, metadata = false, offset = 0;
     for (let index = 0; index < INSPECTION_BUDGETS["heif-box-budget"] && offset < size; index += 1) {
@@ -219,13 +226,15 @@ function heifPictures(reader, size, { pages, beforeHeader }) {
         // libheif can select a mini box ahead of the ordinary metadata layout.
         if (type === "mini") { return { kind: "ambiguous" }; }
         if (type === "ftyp") { fileType = true; }
-        if (type === "meta") { metadata = true; }
+        if (type === "meta") {
+            if (metadata) { return { kind: "ambiguous" }; }
+            metadata = { start: offset + (length === 1 ? 16 : 8), end: offset + span };
+        }
         offset += span;
     }
     if (offset < size) { return { kind: "budget", code: "heif-box-budget" }; }
     if (!metadata || !fileType) { return { kind: beforeHeader ? "malformed" : "ambiguous" }; }
-    if (beforeHeader) { return { kind: "header-required" }; }
-    return pages ? { kind: pages === 1 ? "still" : "multiple", count: pages } : { kind: "ambiguous" };
+    return beforeHeader ? { kind: "header-required" } : heifStill(reader, metadata, pages);
 }
 
 function tiffDirectory(reader, size) {

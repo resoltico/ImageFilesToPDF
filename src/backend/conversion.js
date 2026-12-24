@@ -38,6 +38,16 @@ async function decode(operations, argv, label, options) {
 const LOSSLESS_DEPTH = 16;
 const SDR_DEPTH = 8;
 
+function cropArguments({ left, top, width, height }) { return [left, top, width, height].map(String); }
+
+function pngOutput(vips, input, output, { source, placement }) {
+    const { widthPixels, heightPixels, crop } = placement;
+    const { width, height } = crop ?? source;
+    return widthPixels !== width || heightPixels !== height
+        ? [vips, "resize", input, output, String(widthPixels / width), `--vscale=${heightPixels / height}`]
+        : [vips, "copy", input, output];
+}
+
 function neutralMatte(background) {
     const { red, green, blue } = rgbOf(background);
     return red === green && green === blue;
@@ -67,6 +77,8 @@ async function normalizePngColor(source, { grayscale, alpha, color, depth, trans
     } else if (color === "icc") {
         await transform("icc_transform", ["srgb", "--embedded", `--depth=${depth}`]);
         if (grayscale) { await transform("colourspace", ["grey16"]); }
+    } else if (source.interpretation === "scrgb") {
+        await transform("colourspace", ["srgb"]);
     } else if (alpha && source.interpretation === "grey16" && !grayscale) {
         await transform("colourspace", ["rgb16"]);
     }
@@ -78,35 +90,48 @@ async function normalizePng(operations, tools, { captured, source, page, setting
     const timeoutMs = renderingBudget(source);
     const { highPrecision, alpha } = layout;
     const depth = highPrecision ? LOSSLESS_DEPTH : SDR_DEPTH;
-    const intermediates = [];
+    const intermediates = new Set();
     const raster = { input: `${toolPath(captured.path)}[fail-on=warning]` };
+    function advance(path) {
+        if (raster.owned) {
+            remove(raster.owned);
+            intermediates.delete(raster.owned);
+        }
+        Object.assign(raster, { input: toolPath(path), owned: path });
+    }
     async function transform(operation, args, { sourceInput, name = operation } = {}) {
         const path = `${page.path}-${name}.v`;
-        intermediates.push(path);
+        intermediates.add(path);
         await decode(operations, [vips, operation, raster.input, toolPath(path), ...args], message("operationNormalizingImage"), { sourceInput, timeoutMs });
-        Object.assign(raster, { input: toolPath(path) });
+        advance(path);
     }
     try {
         await transform("autorot", [], { sourceInput: true });
+        if (page.placement.crop) { await transform("extract_area", cropArguments(page.placement.crop)); }
         await normalizePngColor(source, { grayscale, alpha, color, depth, transform,
             confirmColor: () => confirmPngColor(operations, vipsheader, raster.input, { expected: pngCicpValues(source.pngCicp),
                 timeoutMs, unavailable: pngCicpKind(source.pngCicp) === "hdr" ? "hdrPngDecoderUnavailable" : "pngCicpDecoderUnavailable" }) });
         if (alpha) {
             const path = `${page.path}-flatten.v`;
-            intermediates.push(path);
+            intermediates.add(path);
             await runVips(operations, buildFlattenArgv(vips, raster.input, toolPath(path),
                 { background: settings.background, highPrecision, grayscale, intermediate: true }),
                 message("operationFlattening"), { timeoutMs });
-            Object.assign(raster, { input: toolPath(path) });
+            advance(path);
         }
-        const { widthPixels, heightPixels } = page.placement;
         const output = `${toolPath(page.path)}[keep=none,bitdepth=${depth}]`;
-        const command = widthPixels !== source.width || heightPixels !== source.height
-            ? [vips, "resize", raster.input, output, String(widthPixels / source.width), `--vscale=${heightPixels / source.height}`]
-            : [vips, "copy", raster.input, output];
-        await runVips(operations, command, message("operationNormalizingImage"), { timeoutMs });
+        await runVips(operations, pngOutput(vips, raster.input, output, { source, placement: page.placement }),
+            message("operationNormalizingImage"), { timeoutMs });
         operations.verifyFile(page.path, message("artifactPreparedImage"));
     } finally { for (const path of intermediates) { remove(path); } }
+}
+
+async function cropThumbnailSource(operations, vips, { path, upright, cropped, crop, timeoutMs }) {
+    const { toolPath } = operations;
+    const label = message("operationNormalizingImage");
+    await decode(operations, [vips, "autorot", `${toolPath(path)}[fail-on=warning]`, toolPath(upright)],
+        label, { sourceInput: true, timeoutMs });
+    await runVips(operations, [vips, "extract_area", toolPath(upright), toolPath(cropped), ...cropArguments(crop)], label, { timeoutMs });
 }
 
 async function normalizeThumbnail(operations, tools, { captured, source, page, settings, remove }, { alpha, grayscale }) {
@@ -116,11 +141,15 @@ async function normalizeThumbnail(operations, tools, { captured, source, page, s
     const timeoutMs = renderingBudget(source);
     const restoreGray = grayscale && source.icc;
     const matteInput = restoreGray ? `${path}-gray.v` : prepared;
+    const { crop } = placement;
+    const upright = `${path}-upright.v`;
+    const cropped = `${path}-crop.v`;
     try {
-        await decode(operations, buildThumbnailArgv(tools.vips, toolPath(captured.path), toolPath(alpha ? prepared : path),
+        if (crop) { await cropThumbnailSource(operations, tools.vips, { path: captured.path, upright, cropped, crop, timeoutMs }); }
+        await decode(operations, buildThumbnailArgv(tools.vips, toolPath(crop ? cropped : captured.path), toolPath(alpha ? prepared : path),
             { placement, encoding, intermediate: alpha, convertToSrgb: source.bands !== 1 && !grayscale || source.icc,
                 background: settings.background, quality: settings.quality }), message("operationNormalizingImage"),
-        { sourceInput: true, timeoutMs });
+        { sourceInput: !crop, timeoutMs });
         if (restoreGray) {
             await runVips(operations, [tools.vips, "colourspace", toolPath(prepared), toolPath(matteInput), "b-w"],
                 message("operationNormalizingImage"), { timeoutMs });
@@ -133,7 +162,20 @@ async function normalizeThumbnail(operations, tools, { captured, source, page, s
     } finally {
         if (alpha) { remove(prepared); }
         if (restoreGray) { remove(matteInput); }
+        if (crop) {
+            remove(cropped);
+            remove(upright);
+        }
     }
+}
+
+function declaredColorSpace({ source, color, layout, alpha, grayscale, losslessNormalization }) {
+    if (!losslessNormalization && source.format !== "PNG") { return {}; }
+    if (layout.gray && (!alpha || grayscale) && color === "srgb") { return { colorSpace: "gray-srgb" }; }
+    if (!grayscale && (color === "cicp" || color === "icc" || color === "srgb" && !layout.gray)) {
+        return { colorSpace: "srgb" };
+    }
+    return {};
 }
 
 async function normalizeImage(operations, tools, input) {
@@ -146,13 +188,13 @@ async function normalizeImage(operations, tools, input) {
     const cicp = color === "cicp";
     const grayscale = layout.gray && (alpha ? neutralMatte(settings.background) : cicp);
     if (color === "unsupported-hdr") { throw new OperationError(message("hdrPngEncodingUnsupported")); }
-    const explicitSrgb = color === "icc" || (color === "srgb" && !layout.gray);
-    if (png && (layout.highPrecision || cicp)) {
+    const linearRgb = png && source.interpretation === "scrgb" && color === "unspecified";
+    const losslessNormalization = png && (layout.highPrecision || cicp || linearRgb);
+    if (losslessNormalization) {
         await normalizePng(operations, tools, { ...input, layout, color, grayscale });
-        return !grayscale && (cicp || explicitSrgb) ? { colorSpace: "srgb" } : {};
-    }
-    await normalizeThumbnail(operations, tools, input, { alpha, grayscale });
-    return !grayscale && source.format === "PNG" && explicitSrgb ? { colorSpace: "srgb" } : {};
+    } else { await normalizeThumbnail(operations, tools, input, { alpha, grayscale }); }
+    if (linearRgb) { return { colorSpace: "srgb", colorOperation: "linear-rgb-to-srgb" }; }
+    return declaredColorSpace({ source, color, layout, alpha, grayscale, losslessNormalization });
 }
 
 function conversionOperations(operations, tools) {

@@ -10,7 +10,7 @@ const isolatedDownloads = process.platform === "win32" ? "exclusive-rename-unsup
 
 function damageHeader(file) {
     const original = fs.readFileSync(file, "latin1");
-    assert.ok(original.includes("%ImageFilesToPDF:1"));
+    assert.ok(original.includes("%ImageFilesToPDF:2"));
     fs.writeFileSync(file, original.replace("%PDF-1.7", "%NOT-PDF"), "latin1");
 }
 

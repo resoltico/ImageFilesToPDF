@@ -33,7 +33,7 @@ test("Windows reports the loader status and missing DLL for the selected tool", 
     assert.match(human.stderr, /required Windows DLL could not be found/u);
     assert.match(human.stderr, /ImageFilesToPDF#windows/u);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs: [image], destination: { kind: "file", path: refused } }));
     const machine = run(["convert", "--request", request], { operation: "machine", variables: env });
     assert.equal(machine.status, 3, machine.stdout + machine.stderr);
@@ -58,7 +58,7 @@ test("Windows explains a generic native start failure without guessing its cause
     assert.match(human.stderr, /ImageFilesToPDF#windows/u);
     assert.doesNotMatch(human.stderr, /Application Control/u);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs: [image], destination: { kind: "file", path: destination } }));
     const machine = run(["convert", "--request", request], { operation: "machine", variables });
     assert.equal(machine.status, 3, machine.stdout + machine.stderr);

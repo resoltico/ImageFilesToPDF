@@ -22,7 +22,8 @@ const USER_ARGUMENT_START = 2;
 
 // Files the package carries besides its manifest; npm adds README and LICENSE itself.
 const GUIDES = ["HEADLESS.md", "SECURITY.md", "README.md", "QA.md", "INSTALL.txt"];
-const EXAMPLES = ["combined", "separate", "beside-sources"].map((name) => `examples/${name}.request.json`);
+const EXAMPLES = ["combined.request.json", "separate.request.json", "beside-sources.request.json", "custom-paper.settings.json"]
+    .map((name) => `examples/${name}`);
 const DOC_FILES = [...GUIDES, ...EXAMPLES];
 
 export const PACKAGE_FILES = Object.freeze([nodeArtifactName, "LICENSE", "README.md", ...DOC_FILES.map((file) => `docs/${file}`)]);

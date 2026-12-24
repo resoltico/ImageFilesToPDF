@@ -106,13 +106,14 @@ function conversionReport(summary, result, view) {
 function describePlan(plan, { tell, renderPath, locale }) {
     if (!plan?.documents.length) { return ""; }
     const number = new Intl.NumberFormat(renderingLocale(locale));
-    const settings = Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
+    const settings = Object.entries(SETTINGS_SCHEMA).filter(([field]) => Object.hasOwn(plan.settings, field)).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];
         const value = [displayed, unit].filter(Boolean).join(unit === "%" ? "" : " ");
         const hint = description ? ` (${description})` : "";
         return `  ${name} — ${visibleText(value)}${hint}`;
     });
     return [tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,
+        ...(plan.rasterBudgetLimitedPages ? [tell("rasterBudgetNotice", { count: plan.rasterBudgetLimitedPages })] : []),
         tell("planDestination"), `  ${EFFECTIVE_SETTINGS.mode.name} — ${modeFor(plan.destination)}`,
         ...plan.documents.flatMap(({ target, sources }) => [targetLine(target, renderPath, locale), ...sources.map((source) => `  ${renderPath(source)}`)]),
         ...destinationNotes(plan.documents, renderPath, locale)

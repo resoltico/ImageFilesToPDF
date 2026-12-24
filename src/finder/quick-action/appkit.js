@@ -161,7 +161,6 @@ function makeColorCombo(ns, row, rect) {
 }
 
 const { markInvalid } = require("./invalid-fill.js");
-const { DETAIL_HEIGHT } = require("./details-dialog.js");
 
 function addChoice(context, row, rect) {
     const { ns, widgets, view } = context;
@@ -228,13 +227,16 @@ const ADD_ROW = {
 };
 
 const DETAIL_GAP = 10;
+// Keep settings and destination controls visible on the smallest supported
+// window. Full selection and help remain selectable in the scrolling note.
+const SETTINGS_DETAIL_HEIGHT = 88;
 
 function buildForm(bridge, spec, widgets) {
     const rowCount = spec.rows.length;
     const { width, height } = formSize(rowCount);
-    const view = widgets.makeView(bridge.ns, width, height + DETAIL_HEIGHT + DETAIL_GAP);
+    const view = widgets.makeView(bridge.ns, width, height + SETTINGS_DETAIL_HEIGHT + DETAIL_GAP);
     const details = widgets.makeDetails(bridge.ns, spec.fullDetail, {
-        left: 0, bottom: height + DETAIL_GAP, width, height: DETAIL_HEIGHT
+        left: 0, bottom: height + DETAIL_GAP, width, height: SETTINGS_DETAIL_HEIGHT
     });
     view.addSubview(details);
     const context = { ns: bridge.ns, objc: bridge.objc, widgets, view };

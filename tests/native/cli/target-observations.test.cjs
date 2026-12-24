@@ -46,7 +46,7 @@ function image(directory, name) {
 
 function machinePlan(root, env, inputs, destination) {
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs, destination, allowPartial: true }));
     const run = cli(env, "machine", "plan", "--request", request);
     return { ...run, receipt: JSON.parse(run.stdout) };
@@ -139,7 +139,7 @@ test("Windows recovers the denied automatic target and saves its writable siblin
     const writable = image(root, "writable.png");
     denyDirectoryRight(blocked, "WD", cleanup);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs: [denied, writable], destination: { kind: "beside-sources", mode: "separate" } }));
     const run = cli({ ...env, IFTP_TEST_FAULT: "windows-fixture-downloads" }, "machine", "convert", "--request", request);
     assert.equal(run.status, 1, run.stdout + run.stderr);
@@ -176,7 +176,7 @@ test("Windows folder selection refuses each odd name and still plans the good im
         ["CON .png", "reserved-device-name"], ["x.png.", "trailing-dot-or-space"], ["x.png ", "trailing-dot-or-space"]];
     const request = path.join(root, "request.json");
     const destination = path.join(root, "output.pdf");
-    const specification = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [album],
+    const specification = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [album],
         destination: { kind: "file", path: destination } };
     const oddPaths = names.map(([name]) => path.toNamespacedPath(path.join(album, name)));
     try {
@@ -274,7 +274,7 @@ test("Windows machine requests treat wildcards as literal path characters", {
     image(root, "photo.png");
     const target = path.join(root, "out.pdf");
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs: [path.join(root, "*.png")], destination: { kind: "file", path: target } }));
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1, machine.stdout + machine.stderr);
@@ -288,7 +288,7 @@ test("the built CLI reports an automatic collision before it publishes under the
     const numbered = path.join(root, "page 2.pdf");
     fs.writeFileSync(held, "occupied");
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "beside-sources", mode: "combined" } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [source], destination: { kind: "beside-sources", mode: "combined" } }));
     const preview = cli(env, "machine", "plan", "--request", request);
     assert.equal(preview.status, 0, preview.stderr);
     assert.deepEqual(JSON.parse(preview.stdout).plan.documents[0].target, { kind: "automatic", path: held, occupancy: "occupied", claimHint: "unknown" });
@@ -312,7 +312,7 @@ test("source and destination ancestor links resolve while a selected source link
     fs.symlinkSync(output, outputAlias, type);
     const source = image(physical, "photo.png");
     const request = path.join(root, "request.json");
-    const specification = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    const specification = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         destination: { kind: "directory", path: outputAlias }, inputs: [path.join(inputAlias, "photo.png")] };
     fs.writeFileSync(request, JSON.stringify(specification));
     const plan = cli(env, "machine", "plan", "--request", request);
@@ -336,7 +336,7 @@ test("valid replacement-character names round-trip through directory, file URL a
     const destination = path.join(root, "output-\uFFFD.pdf");
     const request = path.join(root, "request.json");
     for (const input of [album, pathToFileURL(source).href, source]) {
-        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [input], destination: { kind: "file", path: destination } }));
+        fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [input], destination: { kind: "file", path: destination } }));
         const run = cli(env, "machine", "plan", "--request", request);
         assert.equal(run.status, 0, run.stdout + run.stderr);
         assert.deepEqual(JSON.parse(run.stdout).plan.documents[0], {
@@ -362,7 +362,7 @@ test("Linux refuses undecodable siblings visibly and partial conversion selects 
     try {
         const destination = path.join(album, "output.pdf");
         const request = path.join(root, "request.json");
-        const value = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [album], destination: { kind: "file", path: destination } };
+        const value = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [album], destination: { kind: "file", path: destination } };
         fs.writeFileSync(request, JSON.stringify(value));
         const strict = cli(env, "machine", "convert", "--request", request);
         assert.equal(strict.status, 1, strict.stdout + strict.stderr);

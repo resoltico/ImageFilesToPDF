@@ -10,7 +10,7 @@ const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
 
 function machinePlan(root, run, inputs, output) {
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination",
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs, destination: { kind: "file", path: output }, allowPartial: true }));
     const result = run(["plan", "--request", request], { cwd: root, operation: "machine" });
     return { ...result, receipt: JSON.parse(result.stdout) };

@@ -2,8 +2,15 @@
 
 const { Buffer } = require("node:buffer");
 const { withPdfRaster } = require("./pdf-raster.js");
-const { HEADER, CATALOG, PAGE_TREE, PROFILE, FIRST_PAGE, OBJECTS_PER_PAGE, XREF_ENTRY_BYTES, XREF_GENERATION_OFFSET,
-    XREF_FREE_GENERATION, XREF_ENTRIES_PER_BLOCK, SRGB, ICC_DICTIONARY, ref, paperOf, pageContent, imageDictionary } = require("./pdf-profile.js");
+const { HEADER, CATALOG, PAGE_TREE, PROFILE, GRAY_PROFILE, FIRST_PAGE, OBJECTS_PER_PAGE, XREF_ENTRY_BYTES, XREF_GENERATION_OFFSET,
+    XREF_FREE_GENERATION, XREF_ENTRIES_PER_BLOCK, SRGB, ICC_DICTIONARY, GRAY_SRGB, GRAY_DICTIONARY,
+    ref, paperOf, pageContent, imageDictionary } = require("./pdf-profile.js");
+
+async function writeProfile(id, dictionary, bytes, { object, write }) {
+    await object(id, `${dictionary}\nstream\n`, false);
+    await write(bytes);
+    await write("\nendstream\nendobj\n");
+}
 
 // Only the cross-reference offsets grow with page count. Stream bodies are
 // copied with one bounded read/write in flight, including on slow disks.
@@ -33,9 +40,8 @@ function pdfWriter(sink, geometry, expected, checkpoint) {
     async function start() {
         await write(HEADER);
         await object(CATALOG, `<< /Type /Catalog /Pages ${ref(PAGE_TREE)} >>`);
-        await object(PROFILE, `${ICC_DICTIONARY}\nstream\n`, false);
-        await write(SRGB);
-        await write("\nendstream\nendobj\n");
+        await writeProfile(PROFILE, ICC_DICTIONARY, SRGB, { object, write });
+        await writeProfile(GRAY_PROFILE, GRAY_DICTIONARY, GRAY_SRGB, { object, write });
     }
 
     async function image(id, raster, length) {
@@ -54,10 +60,12 @@ function pdfWriter(sink, geometry, expected, checkpoint) {
         const drawing = pageId + 1;
         const rasterId = drawing + 1;
         const length = rasterId + 1;
-        await object(pageId, `<< /Type /Page /Parent ${ref(PAGE_TREE)} /MediaBox [0 0 ${paperOf(geometry)}] /Resources << /XObject << /Image ${ref(rasterId)} >> /ColorSpace << /PageRGB [/ICCBased ${ref(PROFILE)}] >> >> /Contents ${ref(drawing)} >>`);
-        const operators = pageContent(geometry, page.placement);
+        const paper = page.geometry ?? geometry;
+        await object(pageId, `<< /Type /Page /Parent ${ref(PAGE_TREE)} /MediaBox [0 0 ${paperOf(paper)}] /Resources << /XObject << /Image ${ref(rasterId)} >> /ColorSpace << /PageRGB [/ICCBased ${ref(PROFILE)}] >> >> /Contents ${ref(drawing)} >>`);
+        const operators = pageContent(paper, page.placement);
         await object(drawing, `<< /Length ${operators.length} >>\nstream\n${operators}endstream`);
-        await withPdfRaster(page, checkpoint, (raster) => image(rasterId, { ...raster, srgb: page.colorSpace === "srgb" }, length));
+        await withPdfRaster(page, checkpoint, (raster) => image(rasterId,
+            { ...raster, srgb: page.colorSpace === "srgb", graySrgb: page.colorSpace === "gray-srgb" }, length));
         pages += 1;
     }
 

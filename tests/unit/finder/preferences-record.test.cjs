@@ -123,9 +123,9 @@ test("the version is in the name of the key, so an older run cannot reach it", (
     // the run is already pointed at the key it is about to write. People keep
     // more than one copy of this action pasted about, at more than one
     // version, so this is the ordinary case rather than a remote one.
-    assert.match(KEY, /\.v4$/u);
+    assert.match(KEY, /\.v5$/u);
     assert.equal(DOMAIN, "com.resoltico.ImageFilesToPDF");
-    assert.equal(KEY, "lastSettings.v4");
+    assert.equal(KEY, "lastSettings.v5");
 });
 
 test("the stored preference rejects duplicate grouping fields and all per-run paths", () => {

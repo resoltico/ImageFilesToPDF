@@ -11,16 +11,32 @@ const MACHINE_LINE = `${COMMAND} machine <convert|plan> --request FILE|-`;
 const OPERATIONS = new Set(["plan", "convert"]);
 const HELP = new Set(["--help", "-h", "help"]);
 const SETTING_FLAGS = Object.fromEntries(Object.keys(SETTINGS_SCHEMA)
-    .map((key) => [`--${key.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`, key]));
+    .map((key) => [`--${key.replace(/Micrometres$/u, "Mm").replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`, key]));
 const DESTINATION_FLAGS = Object.fromEntries(Object.entries(DESTINATIONS).map(([kind, { flag }]) => [flag, kind]));
 const SWITCHES = new Set(["--beside-sources", "--recursive", "--allow-partial"]);
 const VALUES = new Set(["--output", "--output-dir", "--order", "--settings", "--timestamp", "--mode", ...Object.keys(SETTING_FLAGS)]);
+const DOCTOR_SWITCHES = new Set(["--json", "--plan", "--show-paths", "--cicp"]);
+const DOCTOR_VALUES = new Set(["--settings", "--destination"]);
+
+function doctorArgs(args) {
+    const doctor = { kind: "doctor", flags: new Map(), machine: args.includes("--json") };
+    for (let index = 0; index < args.length; index += 1) {
+        const flag = args[index];
+        if (doctor.flags.has(flag)) { return { ...doctor, problem: "duplicate-option" }; }
+        if (DOCTOR_SWITCHES.has(flag)) { doctor.flags.set(flag, true); }
+        else if (DOCTOR_VALUES.has(flag) && args[index + 1] && !args[index + 1].startsWith("--")) {
+            doctor.flags.set(flag, args[index + 1]);
+            index += 1;
+        } else { return { ...doctor, problem: "invalid-option" }; }
+    }
+    return doctor.flags.has("--plan") && doctor.flags.has("--cicp") ? { ...doctor, problem: "cicp-requires-conversion" } : doctor;
+}
 
 function machineArgs(args) {
     if (args.length === 1 && HELP.has(args[0])) { return { kind: "help" }; }
     const [verb, flag, file, ...extra] = args;
     const operation = OPERATIONS.has(verb) ? verb : null;
-    if (verb === "schema" && file === undefined && ["request", "result"].includes(flag)) {
+    if (verb === "schema" && file === undefined && ["request", "result", "settings", "doctor"].includes(flag)) {
         return { kind: "schema", schema: flag, machine: true };
     }
     if (!OPERATIONS.has(verb) || flag !== "--request" || !file || extra.length > 0) {
@@ -69,6 +85,7 @@ function parseArgs(args) {
         return rest.length === 0 ? { kind: "version" } : { problem: message("cliStandaloneOption", { option: verb }) };
     }
     if (verb === "machine") { return machineArgs(rest); }
+    if (verb === "doctor") { return doctorArgs(rest); }
     if (OPERATIONS.has(verb)) {
         if (rest.length === 1 && ["--help", "-h"].includes(rest[0])) { return { kind: "help" }; }
         return { operation: verb, ...humanArgs(rest) };

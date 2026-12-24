@@ -27,7 +27,7 @@ function fixture(context, temporary = os.tmpdir()) {
     const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: config, XDG_STATE_HOME: state };
     const exact = (name) => ({ kind: "file", path: path.join(root, name) });
     function machine(operation, request, status, extra = {}) {
-        const input = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", destination: { kind: "beside-sources", mode: "combined" }, ...request });
+        const input = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", destination: { kind: "beside-sources", mode: "combined" }, ...request });
         const child = spawnSync(process.execPath, [cli, "machine", operation, "--request", "-"],
             { cwd: root, env: { ...env, ...extra }, input, encoding: "utf8", timeout: 60000 });
         assert.ifError(child.error);

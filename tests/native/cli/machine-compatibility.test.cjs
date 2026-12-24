@@ -15,8 +15,8 @@ const oldResultSchema = fixture("result.schema.json");
 const beforeFieldFixes = fixture("destination-result.json");
 
 const cli = path.resolve(process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
-const REQUEST_ID = "image-files-to-pdf/request/destination";
-const RESULT_ID = "image-files-to-pdf/result/page-settings";
+const REQUEST_ID = "image-files-to-pdf/request/page-layout";
+const RESULT_ID = "image-files-to-pdf/result/verified-pages";
 const CURRENT_REQUEST = { ...oldRequest, schemaVersion: 3, contract: REQUEST_ID };
 
 function workArea(testContext) {
@@ -47,6 +47,7 @@ test("correct numeric request versions with missing or wrong identity fail befor
     assert.equal(acceptInterim(CURRENT_REQUEST), false);
     assert.equal(accept(CURRENT_REQUEST), true);
     for (const [request, code] of [[{ ...oldRequest, contract: REQUEST_ID }, "request-version"],
+        [{ ...CURRENT_REQUEST, contract: "image-files-to-pdf/request/destination" }, "request-contract"],
         [{ ...CURRENT_REQUEST, contract: null }, "request-contract"],
         [{ ...CURRENT_REQUEST, contract: RESULT_ID }, "request-contract"]]) {
         assert.equal(accept(request), false);
@@ -78,6 +79,7 @@ test("the system emits result v4 and rejects v3 and interim result records", (co
     assert.equal(accept({ ...receipt, schemaVersion: 3 }), false);
     assert.equal(accept({ ...receipt, destination: null }), false);
     assert.equal(accept({ ...receipt, contract: oldResult.contract }), false);
+    assert.equal(accept({ ...receipt, contract: "image-files-to-pdf/result/page-settings" }), false);
     assert.equal(accept({ ...receipt, contract: undefined }), false);
     assert.deepEqual(receipt.documents[0].target, { kind: "exact-file", path: receipt.destination.path });
     assert.equal(receipt.documents[0].embeddedSourceMetadata, 0);

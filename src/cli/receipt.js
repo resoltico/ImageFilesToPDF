@@ -1,6 +1,6 @@
 "use strict";
 
-const { platform } = require("node:process");
+const { platform, versions } = require("node:process");
 const { nativeWindowsPath } = require("./paths.js");
 const { pageSettings } = require("../core/conversion-request.js");
 const { VERSION } = require("../core/product.js");
@@ -20,7 +20,9 @@ function resultEnvelope(operation, outcome) {
         payload = { settings: settings ? pageSettings(settings) : null, destination: destination ?? null,
             documents, ...(elapsedMs === undefined ? {} : { elapsedMs }) };
     }
-    return { schemaVersion: RESULT_VERSION, contract: RESULT_CONTRACT, toolVersion: VERSION, operation, state, duplicates, skipped, rejected, ...payload, issues, diagnostics };
+    const provenance = { build: globalThis.iftpWireIdentity ?? "source", node: versions.node, tools: outcome.toolObservations ?? [] };
+    return { schemaVersion: RESULT_VERSION, contract: RESULT_CONTRACT, toolVersion: VERSION, operation, state, provenance,
+        duplicates, skipped, rejected, ...payload, issues, diagnostics };
 }
 
 function resultText(operation, outcome, renderPath) {

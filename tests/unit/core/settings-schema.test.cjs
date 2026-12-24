@@ -4,8 +4,8 @@ const assert = require("node:assert/strict");
 const { SETTINGS_FIELDS, SETTINGS_SCHEMA, PDF_MODE } = require("../../../src/core/settings.js");
 
 test("the documented settings order and kinds are canonical", () => {
-    assert.deepEqual(SETTINGS_FIELDS, ["mode", "imageMetadata", "paperSize", "orientation", "marginPercent", "resolutionLimit", "quality", "background"]);
-    assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "choice", "integer", "integer", "color"]);
+    assert.deepEqual(SETTINGS_FIELDS, ["mode", "imageMetadata", "paperSize", "orientation", "marginPercent", "resolutionLimit", "quality", "background", "fitMode", "customWidthMicrometres", "customHeightMicrometres", "physicalPpi"]);
+    assert.deepEqual(Object.values(SETTINGS_SCHEMA).map((rule) => rule.kind), ["choice", "choice", "choice", "choice", "integer", "integer", "color", "choice", "integer", "integer", "integer"]);
     assert.equal(Object.hasOwn(SETTINGS_SCHEMA, "mode"), false);
     assert.deepEqual(PDF_MODE, { combined: "combined", separate: "separate" });
     assert.equal(SETTINGS_SCHEMA.quality.description, "JPEG re-encoding only");
@@ -20,6 +20,19 @@ test("the margin accepts only the two exact preset tokens", () => {
     for (const marginPercent of ["5%", "05", " 5", "2.5", "-1", "50", 5, null, undefined]) {
         assert.equal(validatePageSettings({ marginPercent }, true).issues[0].field, "marginPercent");
     }
+});
+
+test("dimensions are supplied as an indivisible layer and mode-specific fields are validated after precedence", () => {
+    const { DEFAULT_SETTINGS, validatePageSettings, validateSettings } = require("../../../src/core/settings.js");
+    assert.equal(validatePageSettings({ customWidthMicrometres: 100000 }, true).issues[0].code, "combination");
+    const dimensions = { customWidthMicrometres: 25000, customHeightMicrometres: 1000000 };
+    assert.ok(validatePageSettings(dimensions, true).settings);
+    assert.equal(validateSettings({ ...DEFAULT_SETTINGS, ...dimensions }).issues[0].messageId, "settingsOnlyForChoice");
+    assert.equal(validateSettings({ ...DEFAULT_SETTINGS, paperSize: "Custom" }).issues[0].messageId, "settingsRequiredForChoice");
+    assert.ok(validateSettings({ ...DEFAULT_SETTINGS, paperSize: "Custom", ...dimensions }).settings);
+    assert.equal(validateSettings({ ...DEFAULT_SETTINGS, fitMode: "actual-size" }).issues[0].field, "physicalPpi");
+    assert.equal(validateSettings({ ...DEFAULT_SETTINGS, fitMode: "fit", physicalPpi: 300 }).issues[0].field, "physicalPpi");
+    assert.ok(validateSettings({ ...DEFAULT_SETTINGS, fitMode: "actual-size", physicalPpi: 300 }).settings);
 });
 
 test("setting issues preserve GUI wording and carry authoritative missing/type facts", () => {

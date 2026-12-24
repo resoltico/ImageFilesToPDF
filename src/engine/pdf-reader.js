@@ -10,12 +10,13 @@ const { matchesArtifact } = require("../core/artifacts.js");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { invalidPdf } = require("../core/pdf-validation.js");
-const { MAX_EMBEDDED_PIXELS } = require("../core/limits.js");
+const { MAX_EMBEDDED_PIXELS, POINTS_PER_INCH } = require("../core/limits.js");
 const { pdfEntryFacts, BIGINT } = require("./filesystem.js");
 const { useFileHandle, isFileIOError } = require("./file-handles.js");
 const { jpegStreamFacts } = require("./pdf-raster.js");
-const { HEADER, CATALOG, PAGE_TREE, PROFILE, FIRST_PAGE, OBJECTS_PER_PAGE, XREF_ENTRY_BYTES, XREF_GENERATION_OFFSET,
-    XREF_FREE_GENERATION, XREF_ENTRIES_PER_BLOCK, SRGB, ICC_DICTIONARY, ref, paperOf, pageContent, imageDictionary } = require("./pdf-profile.js");
+const { HEADER, CATALOG, PAGE_TREE, PROFILE, GRAY_PROFILE, FIRST_PAGE, OBJECTS_PER_PAGE, XREF_ENTRY_BYTES, XREF_GENERATION_OFFSET,
+    XREF_FREE_GENERATION, XREF_ENTRIES_PER_BLOCK, SRGB, ICC_DICTIONARY, GRAY_SRGB, GRAY_DICTIONARY,
+    ref, paperOf, pageContent, imageDictionary } = require("./pdf-profile.js");
 
 const TEXT_LIMIT = 512;
 const STREAM_BLOCK = 65536;
@@ -29,7 +30,7 @@ const IMAGE_INDEX = 2;
 const LENGTH_INDEX = 3;
 const PAGE_DICTIONARY = /^<< \/Type \/Page \/Parent 2 0 R \/MediaBox \[0 0 (?<width>\d+(?:\.\d+)?) (?<height>\d+(?:\.\d+)?)\] \/Resources << \/XObject << \/Image (?<image>\d+) 0 R >> \/ColorSpace << \/PageRGB \[\/ICCBased 3 0 R\] >> >> \/Contents (?<drawing>\d+) 0 R >>$/u;
 const PAGE_CONTENT = /^q\n\/PageRGB cs\n(?<r>\d+(?:\.\d+)?) (?<g>\d+(?:\.\d+)?) (?<b>\d+(?:\.\d+)?) scn\n0 0 (?<pw>\d+(?:\.\d+)?) (?<ph>\d+(?:\.\d+)?) re f\nQ\nq\n(?<w>\d+(?:\.\d+)?) 0 0 (?<h>\d+(?:\.\d+)?) (?<x>\d+(?:\.\d+)?) (?<y>\d+(?:\.\d+)?) cm\n\/Image Do\nQ\n$/u;
-const IMAGE_FIELDS = /^<< \/Type \/XObject \/Subtype \/Image \/Width (?<width>\d+) \/Height (?<height>\d+) \/ColorSpace (?<color>\/DeviceGray|\/DeviceRGB|\[\/ICCBased 3 0 R\]) \/BitsPerComponent (?<depth>8|16) \/Filter \/(?<filter>DCTDecode|FlateDecode) /u;
+const IMAGE_FIELDS = /^<< \/Type \/XObject \/Subtype \/Image \/Width (?<width>\d+) \/Height (?<height>\d+) \/ColorSpace (?<color>\/DeviceGray|\/DeviceRGB|\[\/ICCBased [34] 0 R\]) \/BitsPerComponent (?<depth>8|16) \/Filter \/(?<filter>DCTDecode|FlateDecode) /u;
 const DCT = "DCTDecode";
 
 function check(condition, path) {
@@ -169,7 +170,7 @@ async function imageStream(io, bounds, raster, expected) {
     } else { await pngStream(io, bounds, raster, hash); }
     if (expected) {
         check(["width", "height", "depth", "channels", "filter"].every((key) => expected[key] === raster[key]) &&
-            (expected.channels === 1 || expected.srgb === raster.srgb) && hash.digest("hex") === expected.digest, path);
+            expected.srgb === raster.srgb && expected.graySrgb === raster.graySrgb && hash.digest("hex") === expected.digest, path);
     }
 }
 
@@ -177,8 +178,9 @@ function imageFields(line, lengthId, path) {
     const fields = IMAGE_FIELDS.exec(line)?.groups;
     check(fields, path);
     const { filter, color } = fields;
+    const graySrgb = color === `[/ICCBased ${ref(GRAY_PROFILE)}]`;
     const raster = { filter, width: Number(fields.width), height: Number(fields.height), depth: Number(fields.depth),
-        channels: color === "/DeviceGray" ? 1 : RGB_CHANNELS, srgb: color.startsWith("[") };
+        channels: color === "/DeviceGray" || graySrgb ? 1 : RGB_CHANNELS, srgb: color === `[/ICCBased ${ref(PROFILE)}]`, graySrgb };
     check(raster.width > 0 && raster.height > 0 && raster.width * raster.height <= MAX_EMBEDDED_PIXELS &&
         (filter === DCT ? raster.depth === WORD_BITS : [WORD_BITS, USHORT_BITS].includes(raster.depth)) &&
         line === imageDictionary(raster, lengthId), path);
@@ -196,6 +198,7 @@ function validateDrawing(operators, paper, path) {
         [pageWidth, pageHeight, width, height, left, bottom].every(Number.isFinite) &&
         pageWidth > 0 && pageHeight > 0 && width > 0 && height > 0 &&
         left + width <= pageWidth + coordinateTolerance && bottom + height <= pageHeight + coordinateTolerance, path);
+    return { pageWidth, pageHeight, width, height, left, bottom };
 }
 
 async function readPageDrawing({ cursor, object, io, expectation }, id, expected) {
@@ -210,12 +213,26 @@ async function readPageDrawing({ cursor, object, io, expectation }, id, expected
     check(operatorsLength > 0 && operatorsLength <= TEXT_LIMIT, path);
     await cursor.text("stream\n");
     const operators = (await cursor.bytes(operatorsLength)).toString("latin1");
-    validateDrawing(operators, paper, path);
+    const placement = validateDrawing(operators, paper, path);
     if (expected) {
-        check(`${paper.width} ${paper.height}` === paperOf(expectation.geometry) &&
-            operators === pageContent(expectation.geometry, expected.placement), path);
+        const geometry = expected.geometry ?? expectation.geometry;
+        check(`${paper.width} ${paper.height}` === paperOf(geometry) &&
+            operators === pageContent(geometry, expected.placement), path);
     }
     await cursor.text("endstream\nendobj\n");
+    return placement;
+}
+
+function measuredPage(index, placement, raster, { ceiling, expected }) {
+    const horizontal = raster.width * POINTS_PER_INCH / placement.width;
+    const vertical = raster.height * POINTS_PER_INCH / placement.height;
+    const rgbSpace = raster.srgb ? "ICCBased-sRGB" : "DeviceRGB";
+    const graySpace = raster.graySrgb ? "ICCBased-gray-sRGB" : "DeviceGray";
+    return { sourceIndex: index, placement, width: raster.width, height: raster.height, depth: raster.depth,
+        colorSpace: raster.channels === 1 ? graySpace : rgbSpace,
+        effectivePpi: { horizontal, vertical }, rasterBudgetLimited: expected.placement.rasterBudgetLimited === true,
+        oneSampleFloor: { horizontal: raster.width === 1 && horizontal > ceiling, vertical: raster.height === 1 && vertical > ceiling },
+        treatment: expected.treatment ?? null };
 }
 
 async function readPage(state, id, index) {
@@ -223,7 +240,7 @@ async function readPage(state, id, index) {
     const { path } = io;
     const image = id + IMAGE_INDEX, lengthId = id + LENGTH_INDEX;
     const expected = expectation?.pages[index];
-    await readPageDrawing(state, id, expected);
+    const placement = await readPageDrawing(state, id, expected);
     await object(image);
     const raster = imageFields(await cursor.line(), lengthId, path);
     await cursor.text("stream\n");
@@ -237,6 +254,10 @@ async function readPage(state, id, index) {
     await object(lengthId);
     await cursor.text(`${length}\nendobj\n`);
     await imageStream(io, { start, length }, raster, expected);
+    if (state.facts) {
+        const ceiling = (expected.geometry ?? expectation.geometry).resolutionLimit;
+        state.facts.push(measuredPage(index, placement, raster, { ceiling, expected }));
+    }
 }
 
 async function requireProfile(read, size, path) {
@@ -248,7 +269,7 @@ async function requireProfile(read, size, path) {
     }
 }
 
-async function inspect({ handle, size, path, checkpoint }, expectation) {
+async function inspect({ handle, size, path, checkpoint }, expectation, facts) {
     const read = byteReader(handle, size, path, checkpoint);
     await requireProfile(read, size, path);
     const xref = await readXref(read, size, path);
@@ -260,11 +281,13 @@ async function inspect({ handle, size, path, checkpoint }, expectation) {
     if (expectation) { check(xref.pages === expectation.pages.length, path); }
     await object(CATALOG);
     await cursor.text(`<< /Type /Catalog /Pages ${ref(PAGE_TREE)} >>\nendobj\n`);
-    await object(PROFILE);
-    await cursor.text(`${ICC_DICTIONARY}\nstream\n`);
-    check((await cursor.bytes(SRGB.length)).equals(SRGB), path);
-    await cursor.text("\nendstream\nendobj\n");
-    const state = { cursor, object, xref, io: { handle, read, checkpoint, path }, expectation };
+    for (const [id, dictionary, bytes] of [[PROFILE, ICC_DICTIONARY, SRGB], [GRAY_PROFILE, GRAY_DICTIONARY, GRAY_SRGB]]) {
+        await object(id);
+        await cursor.text(`${dictionary}\nstream\n`);
+        check((await cursor.bytes(bytes.length)).equals(bytes), path);
+        await cursor.text("\nendstream\nendobj\n");
+    }
+    const state = { cursor, object, xref, io: { handle, read, checkpoint, path }, expectation, facts };
     for (let index = 0; index < xref.pages; index += 1) {
         await readPage(state, FIRST_PAGE + index * OBJECTS_PER_PAGE, index);
     }
@@ -278,15 +301,17 @@ async function inspect({ handle, size, path, checkpoint }, expectation) {
     return xref.pages;
 }
 
-async function readOwnedPdf(handle, { path, observed, expectation, checkpoint }) {
+async function readOwnedPdf(handle, { path, observed, expectation, checkpoint, verifiedPages }) {
     return await useFileHandle(handle, path, "validation", async () => {
         function verify(stats) {
             if (!matchesArtifact(pdfEntryFacts(stats), observed)) { throw defer(path); }
         }
         verify(await handle.stat(BIGINT));
         try {
-            const pages = await inspect({ handle, size: observed.size, path, checkpoint }, expectation);
+            const facts = verifiedPages && expectation ? [] : null;
+            const pages = await inspect({ handle, size: observed.size, path, checkpoint }, expectation, facts);
             verify(await handle.stat(BIGINT));
+            if (facts) { verifiedPages(facts); }
             return pages;
         } catch (error) {
             verify(await handle.stat(BIGINT));
@@ -295,10 +320,10 @@ async function readOwnedPdf(handle, { path, observed, expectation, checkpoint })
     });
 }
 
-async function readStagedPdf(path, observed, expectation, checkpoint) {
+async function readStagedPdf(path, observed, expectation, { checkpoint, verifiedPages }) {
     try {
         const handle = await open(path, "r");
-        return await readOwnedPdf(handle, { path, observed, expectation, checkpoint });
+        return await readOwnedPdf(handle, { path, observed, expectation, checkpoint, verifiedPages });
     } catch (cause) {
         if (!isFileIOError(cause)) { throw cause; }
         throw new OperationError(message("pdfReadbackUnverified", { path }), { cause,

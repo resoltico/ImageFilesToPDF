@@ -41,6 +41,22 @@ test("confirmed documents carry their publication diagnostics", async () => {
     assert.deepEqual(record.diagnostics, diagnostics);
 });
 
+test("verified page facts follow publication or same-run recovery, never a failed save", async () => {
+    const pageFacts = [{ sourceIndex: 0, width: 64, height: 48 }];
+    for (const result of ["saved", "recovered", "failed"]) {
+        const sample = fixture(1);
+        sample.ports.validate = () => ({ pageFacts });
+        if (result !== "saved") {
+            sample.ports.publish = () => {
+                throw new IssueError("Save failed.", { recovery: result === "recovered" ? "/Downloads/verified.pdf" : null });
+            };
+        }
+        const [record] = await executeDocuments(sample.ports, sample.plans);
+        assert.equal(record.state, result);
+        assert.deepEqual(record.pageFacts, result === "failed" ? undefined : pageFacts);
+    }
+});
+
 test("a combined source failure cannot publish a surviving subset", async () => {
     const sample = fixture(3, { fail: 1 });
     const [result] = (await executeDocuments(sample.ports, sample.plans));

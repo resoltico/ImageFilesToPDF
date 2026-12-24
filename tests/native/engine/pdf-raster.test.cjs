@@ -41,27 +41,27 @@ test("closed PDF read-back checks ordered page evidence and the xref block bound
     const page = { path: imagePath, encoding: "png", placement, colorSpace: "srgb" };
     const evidence = await rasterEvidence(page, checkpoint);
     const document = path.join(directory, "document.pdf");
-    // With the ICC profile object, 126 pages fit in one xref block; 127 cross it.
+    // With both ICC profiles, 126 pages fit in one xref block; 127 cross it.
     for (const pages of [126, 127, 128]) {
         const file = path.join(directory, `${pages}.pdf`);
         await writePages(file, page, pages);
-        assert.equal(await readStagedPdf(file, pdfFacts(file), null, checkpoint), pages);
+        assert.equal(await readStagedPdf(file, pdfFacts(file), null, { checkpoint }), pages);
     }
     await writePages(document, page, 1);
     const expectation = { geometry, pages: [evidence] };
-    assert.equal(await readStagedPdf(document, pdfFacts(document), expectation, checkpoint), 1);
+    assert.equal(await readStagedPdf(document, pdfFacts(document), expectation, { checkpoint }), 1);
     const bytes = await fs.readFile(document, "latin1");
     assert.match(bytes, /\/PageRGB \[\/ICCBased 3 0 R\]/u);
     assert.match(bytes, /\/ColorSpace \[\/ICCBased 3 0 R\]/u);
     await fs.writeFile(document, bytes.replace("48 0 0 48 12 12 cm", "48 0 0 48 11 12 cm"), "latin1");
-    assert.equal(await readStagedPdf(document, pdfFacts(document), null, checkpoint), 1);
-    await assert.rejects(readStagedPdf(document, pdfFacts(document), expectation, checkpoint), { evidence: "invalid-pdf" });
+    assert.equal(await readStagedPdf(document, pdfFacts(document), null, { checkpoint }), 1);
+    await assert.rejects(readStagedPdf(document, pdfFacts(document), expectation, { checkpoint }), { evidence: "invalid-pdf" });
     const badXref = bytes.replace(/(?<label>\nstartxref\n)(?<value>\d+)/u, (unused, label, value) => label + (Number(value) + 1));
     await fs.writeFile(document, badXref, "latin1");
-    await assert.rejects(readStagedPdf(document, pdfFacts(document), null, checkpoint), { evidence: "invalid-pdf" });
-    await fs.writeFile(document, bytes.replace("%ImageFilesToPDF:1", "%ImageFilesToPDF:2"), "latin1");
+    await assert.rejects(readStagedPdf(document, pdfFacts(document), null, { checkpoint }), { evidence: "invalid-pdf" });
+    await fs.writeFile(document, bytes.replace("%ImageFilesToPDF:2", "%ImageFilesToPDF:1"), "latin1");
     for (const intended of [null, expectation]) {
-        await assert.rejects(readStagedPdf(document, pdfFacts(document), intended, checkpoint), (error) =>
+        await assert.rejects(readStagedPdf(document, pdfFacts(document), intended, { checkpoint }), (error) =>
             error.evidence === undefined && /could not be verified/u.test(error.message));
     }
 });
@@ -86,9 +86,9 @@ test("fresh read-back rejects swapped same-size rasters in an otherwise valid PD
     execFileSync("qpdf", ["--check", document]);
     execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", document]);
     const facts = pdfFacts(document);
-    assert.equal(await readStagedPdf(document, facts, null, checkpoint), 2);
-    assert.equal(await readStagedPdf(document, facts, { geometry, pages: evidence.toReversed() }, checkpoint), 2);
-    await assert.rejects(readStagedPdf(document, facts, { geometry, pages: evidence }, checkpoint), { evidence: "invalid-pdf" });
+    assert.equal(await readStagedPdf(document, facts, null, { checkpoint }), 2);
+    assert.equal(await readStagedPdf(document, facts, { geometry, pages: evidence.toReversed() }, { checkpoint }), 2);
+    await assert.rejects(readStagedPdf(document, facts, { geometry, pages: evidence }, { checkpoint }), { evidence: "invalid-pdf" });
 });
 
 test("read-back streams a large Flate image in bounded reads", async (context) => {
@@ -117,7 +117,7 @@ test("read-back streams a large Flate image in bounded reads", async (context) =
     context.mock.method(prototype, "read", measurement.read);
     const facts = pdfFacts(document);
     assert.ok(facts.size > 2 * blockLimit, "The fixture must require multiple reads.");
-    assert.equal(await readStagedPdf(document, facts, null, checkpoint), 1);
+    assert.equal(await readStagedPdf(document, facts, null, { checkpoint }), 1);
     assert.ok(total <= facts.size + 4096, `Read ${total} bytes for a ${facts.size}-byte PDF.`);
 });
 
@@ -145,7 +145,7 @@ test("read-back checks the exact Flate input and every PNG row selector", async 
         await fs.writeFile(image, Buffer.concat([still.subarray(0, idat - 4), chunk, still.subarray(-12)]));
         const pdf = path.join(directory, `${name}.pdf`);
         await writePages(pdf, page, 1);
-        const inspect = readStagedPdf(pdf, pdfFacts(pdf), null, checkpoint);
+        const inspect = readStagedPdf(pdf, pdfFacts(pdf), null, { checkpoint });
         if (name === "valid") { assert.equal(await inspect, 1); }
         else { await assert.rejects(inspect, { evidence: "invalid-pdf" }, name); }
     }

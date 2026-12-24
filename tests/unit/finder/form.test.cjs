@@ -24,7 +24,7 @@ test("every setting the pipeline needs has exactly one row", () => {
 
     assert.deepEqual(
         [...keys].sort(),
-        ["background", "imageMetadata", "marginPercent", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]
+        ["background", "customHeightMicrometres", "customWidthMicrometres", "fitMode", "imageMetadata", "marginPercent", "mode", "orientation", "paperSize", "physicalPpi", "quality", "resolutionLimit"]
     );
     assert.equal(new Set(keys).size, keys.length, "no key may appear twice");
 });
@@ -61,7 +61,7 @@ test("named background presets preserve canonical values and custom-entry guidan
 test("grouping comes first, followed by page appearance and encoding", () => {
     assert.deepEqual(
         formSpec().rows.map((row) => row.key),
-        ["mode", "imageMetadata", "paperSize", "orientation", "marginPercent", "background", "resolutionLimit", "quality"]
+        ["mode", "imageMetadata", "paperSize", "orientation", "marginPercent", "fitMode", "background", "resolutionLimit", "quality", "customWidthMicrometres", "customHeightMicrometres", "physicalPpi"]
     );
 });
 

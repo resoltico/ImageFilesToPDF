@@ -23,7 +23,7 @@ function settingsAt(context) {
 
 test("human settings layer defaults, a file URL and individual flags", async (context) => {
     const file = settingsAt(context);
-    fs.writeFileSync(file, JSON.stringify({ quality: 64, imageMetadata: "preserve" }));
+    fs.writeFileSync(file, '\uFEFF{"schemaVersion":1,"settings":{"quality":64,"imageMetadata":"preserve"}}');
     const args = ["plan", "--settings", pathToFileURL(file).href, "--quality", "92", "--paper-size", "Letter",
         "--beside-sources", "--timestamp", "20261130_010203", "--", "-front.jpg"];
     const request = await read(args);
@@ -35,14 +35,14 @@ test("human settings layer defaults, a file URL and individual flags", async (co
     assert.equal(request.recursive, false);
     assert.deepEqual(request.destination, { ...destination, timestamp: "20261130_010203" });
     for (const contents of ['{"quality":"high"}', '{"timestamp":"20261130_010203"}', '{"background":64}', '{"unknown":true}']) {
-        fs.writeFileSync(file, contents);
+        fs.writeFileSync(file, `{"schemaVersion":1,"settings":${contents}}`);
         await assert.rejects(() => read(args), (error) => error.issues[0].stage === "settings");
     }
 });
 
 test("machine and human transports normalize equivalent requests", async (context) => {
     const file = settingsAt(context);
-    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg", "two.jpg"],
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["one.jpg", "two.jpg"],
         destination: { kind: "file", path: "case/out.pdf" }, order: "given", allowPartial: true }));
     const human = await read(["convert", "--output", "case/out.pdf", "--order", "given", "--allow-partial", "one.jpg", "two.jpg"]);
     assert.deepEqual(await read(["machine", "convert", "--request", file]), { ...human, verifiedPathText: true });
@@ -50,7 +50,7 @@ test("machine and human transports normalize equivalent requests", async (contex
 
 test("machine request reports field errors collectively where validated together", async (context) => {
     const file = settingsAt(context);
-    const original = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["one.jpg"], destination };
+    const original = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["one.jpg"], destination };
     for (const [override, code] of [[{ inputs: [] }, "request-inputs"], [{ order: "unknown" }, "request-order"],
         [{ recursive: "false" }, "request-type"], [{ settings: null }, "object"], [{ destination: { ...destination, timestamp: "20260230_010203" } }, "timestamp"],
         [{ destination: { ...destination, path: "out.pdf" } }, "request-field"]]) {
@@ -107,14 +107,14 @@ test("timestamp requires combined automatic placement and a valid civil date", (
 test("exact destinations infer mode and reject any explicit mode or invalid overridden layer", async (context) => {
     const file = settingsAt(context);
     const args = ["plan", "--output-dir", "folder", "--settings", file, "--quality", "25", "pic.png"];
-    fs.writeFileSync(file, '{"quality":34}');
+    fs.writeFileSync(file, '{"schemaVersion":1,"settings":{"quality":34}}');
     assert.deepEqual((await read(args)).destination, { kind: "directory", path: "folder" });
-    fs.writeFileSync(file, '{"quality":"34"}');
+    fs.writeFileSync(file, '{"schemaVersion":1,"settings":{"quality":"34"}}');
     await assert.rejects(() => read(args), /JSON number/u);
-    fs.writeFileSync(file, '{"mode":"separate"}');
+    fs.writeFileSync(file, '{"schemaVersion":1,"settings":{"mode":"separate"}}');
     await assert.rejects(() => read(args), ({ issues: [issue] }) =>
         issue.code === "unknown" && issue.field === "mode" && issue.message === `In settings file ${file}: "mode" is not a recognized setting.`);
-    fs.writeFileSync(file, '{}');
+    fs.writeFileSync(file, '{"schemaVersion":1,"settings":{}}');
     await assert.rejects(() => read([...args, "--mode", "separate"]), /explicit destination determines the mode/u);
 });
 
@@ -181,10 +181,29 @@ test("help and an attached flag value use the CLI grammar's own instructions", (
     assert.match(usage(), /--background RRGGBB or #RRGGBB \(default #FFFFFF\)/u);
 });
 
-test("settings parse errors identify their file in the catalog", async (context) => {
+test("settings envelope and parse errors identify their file", async (context) => {
     const file = settingsAt(context);
-    fs.writeFileSync(file, '{"quality":1,"quality":2}');
-    await assert.rejects(() => read(["plan", "--output", "result.pdf", "--settings", file, "photo.png"]),
-        ({ issues: [issue] }) => issue.code === "duplicate-key" &&
-            issue.message === `In settings file ${file}: Duplicate JSON key "quality".`);
+    for (const [text, code, detail] of [
+        ['{"quality":34}', "settings-envelope", /Wrap the page settings/u],
+        ['{"schemaVersion":1}', "settings-envelope", /Wrap the page settings/u],
+        ['{"schemaVersion":2,"settings":{}}', "settings-version", /Use settings file schema version 1/u],
+        ['{"schemaVersion":1,"settings":{},"paperSize":"A4"}', "settings-field", /Unknown settings file field "paperSize"/u],
+        ['{"schemaVersion":1,"settings":{"quality":1,"qualit\\u0079":2}}', "duplicate-key", /Duplicate JSON key "quality"/u]
+    ]) {
+        fs.writeFileSync(file, text);
+        await assert.rejects(() => read(["plan", "--output", "result.pdf", "--settings", file, "photo.png"]),
+            ({ issues: [issue] }) => issue.code === code && issue.message.startsWith(`In settings file ${file}: `) && detail.test(issue.message));
+        assert.equal(fs.readFileSync(file, "utf8"), text);
+    }
+});
+
+test("decimal millimetre flags replace both file dimensions without rounding", async (context) => {
+    const file = settingsAt(context);
+    fs.writeFileSync(file, '{"schemaVersion":1,"settings":{"paperSize":"Custom","customWidthMicrometres":100000,"customHeightMicrometres":150000}}');
+    const args = ["plan", "--output", "target.pdf", "--settings", file, "photo.png"];
+    const request = await read([...args, "--custom-width-mm", "25.001", "--custom-height-mm", "1000"]);
+    assert.equal(request.settings.customWidthMicrometres, 25001);
+    assert.equal(request.settings.customHeightMicrometres, 1000000);
+    await assert.rejects(() => read([...args, "--custom-width-mm", "25.001"]), /Supply both custom paper dimensions/u);
+    await assert.rejects(() => read([...args, "--custom-width-mm", "25.0001", "--custom-height-mm", "1000"]), /at most three decimal places/u);
 });

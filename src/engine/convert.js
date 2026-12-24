@@ -61,14 +61,15 @@ async function writePdf(storage, { path, geometry, expected }, checkpoint, produ
     return { geometry, pages };
 }
 
-function pdfOperations(workspace, checkpoint) {
+function pdfOperations(workspace, checkpoint, collectPageFacts) {
     return {
         writePdf: (path, geometry, expected, produce) => writePdf(workspace(), { path, geometry, expected }, checkpoint, produce),
-        readPdf: (path, observed, expectation) => readStagedPdf(path, observed, expectation, checkpoint)
+        readPdf: (path, observed, expectation, verifiedPages) => readStagedPdf(path, observed, expectation,
+            { checkpoint, verifiedPages: collectPageFacts ? verifiedPages : undefined })
     };
 }
 
-function configure(commands, verifiedPathText) {
+function configure(commands, verifiedPathText, collectPageFacts) {
     const windows = WINDOWS ? commands.windows : null;
     const mac = platform === "darwin" ? darwinHelper() : null;
     const files = localFilesystem(windows, mac, commands.checkpoint);
@@ -114,7 +115,7 @@ function configure(commands, verifiedPathText) {
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,
-            ...pdfOperations(() => storage, commands.checkpoint),
+            ...pdfOperations(() => storage, commands.checkpoint, collectPageFacts),
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
             async run(argv, label, { readOnly = false, env, timeoutMs }) {
                 commands.checkpoint();
@@ -149,19 +150,23 @@ function configure(commands, verifiedPathText) {
     };
 }
 
-function convert(invocation, commands, { session, toolPaths, sink, expandInputItems } = {}) {
-    const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true);
+async function convert(invocation, commands, { session, toolPaths, sink, expandInputItems } = {}) {
+    const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true, !session);
     const progress = createProgress([session?.sink ?? sink].filter(Boolean), commands.stopped);
     const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings, preview: session.preview } : { kind: "unattended" };
-    return execute(invocation, {
+    const observations = new Map();
+    const outcome = await execute(invocation, {
         ...ports, progress, interaction, planningTime: new Date(),
         prepareInputItems(inputItems) {
             commands.windows?.checkSetup();
             return expandInputItems ? expandInputItems(inputItems) : inputItems;
         },
-        conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
+        conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability,
+            (observation) => observations.set(observation.name, observation))),
         reclaim: (storage, recover) => storage.reclaim(recover),
         duration: () => performance.now()
     });
+    return session ? outcome : { ...outcome,
+        toolObservations: ["vips", "vipsheader"].flatMap((name) => observations.has(name) ? [observations.get(name)] : []) };
 }
 module.exports = { convert };

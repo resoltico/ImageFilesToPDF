@@ -29,7 +29,7 @@ function recoverWithCleanupFailure({ root, downloads, witness, run }) {
     const output = path.join(root, "fresh.pdf");
     const request = path.join(root, "request.json");
     fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [image],
+        schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [image],
         destination: { kind: "file", path: output }
     }));
     const result = run(["convert", "--request", request], { operation: "machine", fault: "staging-cleanup-fails", final: recovered });
@@ -232,7 +232,7 @@ test("machine recovery keeps the native private removal failure in diagnostics",
     recoverWithPrivateNameBlocked(area);
     const request = path.join(root, "repeat.json");
     fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: [image],
+        schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [image],
         destination: { kind: "file", path: path.join(root, "machine.pdf") }
     }));
     const retry = run(["convert", "--request", request], { operation: "machine", fault: "refuse-first-private-removal" });

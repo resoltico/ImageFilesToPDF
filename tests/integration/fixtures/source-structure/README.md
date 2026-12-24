@@ -8,3 +8,30 @@ so their encoder is only needed to regenerate the corpus.
 `animated.avif` has three synthetic 64 × 64 frames encoded with FFmpeg's
 `testsrc` and libaom-av1. `still.heic` is a synthetic gradient encoded with
 `heif-enc -q 50`.
+
+## Primary AVIF color declarations
+
+`primary-nclx-sdr.avif` and `primary-nclx-pq.avif` are synthetic 32 × 24 black
+stills. Generate an RGB PNG with `vips black neutral.png 32 24 --bands=3`
+and encode it with `heif-enc` from libheif 1.23.7:
+
+```sh
+heif-enc -A --colour_primaries 1 --transfer_characteristic 13 --matrix_coefficients 1 -o primary-nclx-sdr.avif neutral.png
+heif-enc -A --colour_primaries 9 --transfer_characteristic 16 --matrix_coefficients 9 -o primary-nclx-pq.avif neutral.png
+```
+
+`heif-info -d` lists primary item 1 and its association to property 2, the
+NCLX `colr` property. Both declare full range. The SDR file should retain
+decoder-dependent treatment, with black samples and no assigned sRGB tag.
+The PQ file should be refused in inspection. These declarations do not
+establish any general AVIF color conversion.
+
+## JPEG separations and TIFF alpha
+
+`four-channels.c` generates the tiny CMYK and YCCK JPEGs and both 8- and
+16-bit pairs of associated and straight-alpha TIFFs. Build it with
+`cc four-channels.c $(pkg-config --cflags --libs libjpeg libtiff-4) -o four-channels`
+and run it in a scratch directory. The JPEGs are inverted Adobe separations
+with a red patch and a K-only patch; the TIFFs have transparent, half-red
+and opaque-red samples. The alpha tests compute expected samples against an
+independently chosen RGB matte.

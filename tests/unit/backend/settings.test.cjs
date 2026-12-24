@@ -40,7 +40,7 @@ test("historical mode labels are rejected without conversion", () => {
 
 test("normalizeSettings rejects unsupported choices", () => {
     assert.throws(
-        () => normalizeSettings(settings({ paperSize: "Legal" })),
+        () => normalizeSettings(settings({ paperSize: "Tabloid" })),
         /Paper size must be/u
     );
     assert.throws(

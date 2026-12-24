@@ -260,27 +260,58 @@ advisory. An occupied explicit file is refused. Generated names are candidates a
 ## Page settings
 
 Page settings use defaults, then values from `--settings FILE`, then explicit
-flags. The optional settings file is one UTF-8 JSON object with an optional
-leading BOM and no duplicate keys. It accepts a subset of the fields below and rejects unknown
-fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `--mode` with `--beside-sources` to choose `combined` (the default) or `separate`. In a machine request, set `destination.mode`. Supply `--timestamp` as a calendar label in `YYYYMMDD_HHMMSS` form, starting with year `0001`.
+flags. The optional settings file is a UTF-8 JSON envelope, for example
+`{"schemaVersion":1,"settings":{"quality":90}}`, with an optional leading BOM
+and no duplicate or unknown keys. Wrap an older flat file's object in `settings`
+and add `schemaVersion: 1` at the top level. The command leaves the file unchanged.
+Print the schema with `image-files-to-pdf machine schema settings`.
+Each supplied layer must be valid before precedence applies. Machine requests
+still use their own inline `settings` object without an extra envelope.
+Options are single-use. Use `--mode` with `--beside-sources` to choose `combined`
+(the default) or `separate`. In a machine request, set `destination.mode`.
+Supply `--timestamp` in `YYYYMMDD_HHMMSS` form, starting with year `0001`.
 
 | Field | Setting | Flag | Values | CLI default |
 | --- | --- | --- | --- | --- |
 | `imageMetadata` | Image metadata | `--image-metadata` | `strip`, `preserve` | `strip` |
-| `paperSize` | Paper size | `--paper-size` | `A4`, `Letter` | `A4` |
-| `orientation` | Orientation | `--orientation` | `Portrait`, `Landscape` | `Portrait` |
+| `paperSize` | Paper size | `--paper-size` | `A3`, `A4`, `A5`, `Letter`, `Legal`, `Custom` | `A4` |
+| `orientation` | Orientation | `--orientation` | `Portrait`, `Landscape`, `Auto` | `Portrait` |
 | `marginPercent` | Minimum margin | `--margin-percent` | `"0"`, `"5"` | `"0"` |
 | `resolutionLimit` | Maximum resolution | `--resolution-limit` | 72–1017 ppi | 300 |
 | `quality` | JPEG quality | `--quality` | 1–100, for JPEG re-encoding | 82 |
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
+| `fitMode` | Image placement | `--fit-mode` | `fit`, `fit-no-enlargement`, `actual-size`, `fill-crop` | `fit` |
+| `customWidthMicrometres` | Custom paper width | `--custom-width-mm` | 25–1000 mm as a flag; 25,000–1,000,000 µm in JSON | — |
+| `customHeightMicrometres` | Custom paper height | `--custom-height-mm` | 25–1000 mm as a flag; 25,000–1,000,000 µm in JSON | — |
+| `physicalPpi` | Actual size density | `--physical-ppi` | 72–1017 ppi on both axes | — |
 
 The margin is a percentage of the shorter page side, applied equally to each
-edge. Use JSON strings for the two presets. Images fit inside that area
-without cropping, with extra space where the aspect ratio requires it.
+edge. Use JSON strings for the two presets. Custom paper needs both dimensions
+in the same layer. Use integer micrometres in JSON (100 mm is 100000 µm) and
+up to three decimal places in millimetre flags. Portrait puts the shorter
+edge horizontally; `Auto` chooses orientation per upright image, with squares in portrait. Actual size
+requires `physicalPpi` and refuses an image that does not fit. Fill crop
+re-encodes the centered crop. The 100 megapixel raster budget may reduce
+sampling while preserving the physical placement.
 
 ```sh
 image-files-to-pdf convert --output photos.pdf --margin-percent 5 photo.jpg
 ```
+
+Use [the custom-paper settings file](examples/custom-paper.settings.json) as a
+starting point for a 100 × 150 mm page with explicit print density. A flag can
+replace that density: `--settings custom-paper.settings.json --physical-ppi 600`.
+
+## Diagnose an installation
+
+Run `image-files-to-pdf doctor` to exercise the conversion setup probes in
+private scratch. `--plan` tests only the header tool; `--cicp` also checks the
+PNG cICP header and native color operation. `--settings FILE` validates a
+settings file; `--destination DIRECTORY` observes a readable directory.
+The command creates no PDF and does not change settings or recover abandoned
+work. Use `--json` for the report and `machine schema doctor` for its schema.
+Exit status is 0 for passed checks, 1 for an unhealthy or unconfirmed check,
+and 2 for invalid options. `--show-paths` includes local paths.
 
 The [source and color rules](README.md#images-and-pdfs) apply to both
 interfaces. The engine verifies raster signatures and source structure before
@@ -314,8 +345,8 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 
 Use the dedicated JSON interface from scripts. The running command exposes its
 request and result schemas. It accepts request schema v3 with
-`contract: "image-files-to-pdf/request/destination"` and emits result schema v4
-with `contract: "image-files-to-pdf/result/page-settings"`. Validate both
+`contract: "image-files-to-pdf/request/page-layout"` and emits result schema v4
+with `contract: "image-files-to-pdf/result/verified-pages"`. Validate both
 `schemaVersion` and `contract` at each boundary.
 
 Save the example below as `request.json` and set its inputs and destination
@@ -347,7 +378,7 @@ unknown fields, unsupported versions, missing or unsupported contract identifier
 ```json
 {
   "schemaVersion": 3,
-  "contract": "image-files-to-pdf/request/destination",
+  "contract": "image-files-to-pdf/request/page-layout",
   "inputs": [
     "materials/source/front.jpg",
     "materials/source/rear.jpg"
@@ -392,7 +423,10 @@ discovery or in `params.value` with `params.variable` for a CLI override.
 Raw native messages and tool output appear in diagnostics.
 
 Each handled machine operation writes one newline-terminated JSON result.
-Its `toolVersion` is the product version printed by `--version`. Both plan
+Its `toolVersion` is the product version printed by `--version`.
+`provenance` records the build identifier, running Node version, and results
+of tool probes that ran. A version string identifies what the tool reported;
+the probes test specific capabilities on this invocation. Both plan
 and convert have top-level selection arrays. A plan includes destination
 intent and effective page settings. A conversion receipt reports destination
 and effective page settings together once execution starts. Before execution,
@@ -435,6 +469,14 @@ have zero. In a saved or recovered PDF, `embeddedSourceMetadata` counts pages
 that embed eligible source JPEGs, whether or not a particular image contains
 metadata tags. Documents without a confirmed PDF report zero. The human CLI
 and Finder show a notice when a PDF embeds eligible source JPEGs.
+
+`pageFacts` on fresh confirmed outputs contains ordered, zero-based source
+indices, PDF point geometry, embedded sample dimensions and depth, and measured
+horizontal and vertical ppi. `treatment` describes the captured source and
+preparation, including JPEG retention or re-encoding. It does not inventory
+EXIF, GPS, IPTC or XMP. A thin axis may need one sample above its resolution
+ceiling. Recovered PDFs from interrupted earlier invocations do not recreate
+the earlier preparation history.
 
 For example, one document from a completed conversion can read:
 

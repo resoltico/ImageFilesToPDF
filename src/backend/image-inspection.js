@@ -62,12 +62,12 @@ async function qualifiedFacts(sources, path, facts, structure) {
         if (refusal) { return { ...facts, ...refusal }; }
         if (facts.gainMap && proof.kind !== "auxiliary") { return { ...facts, problem: "unsupported-content" }; }
         if (facts.format !== "PNG" && facts.pages !== undefined && facts.pages !== proof.count) { return { ...facts, problem: "unsupported-content" }; }
-        const { frame, primaryEnd, adobeTransform, pngCicp, pngIcc, pngSrgb, tiffAlpha } = proof;
+        const { frame, primaryEnd, adobeTransform, pngCicp, pngIcc, pngSrgb, tiffAlpha, heifColor } = proof;
         // SOF and vipsheader both report stored axes; placement uses oriented axes.
         const pdfJpeg = proof.jpegYcbcr && frame.width === facts.width && frame.height === facts.height && frame.channels === facts.bands;
         const jpeg = pdfJpeg ? { pdfJpeg: true } : {};
         return { ...finishMetadata(facts), pages: proof.count, ...jpeg,
-            ...Object.fromEntries(Object.entries({ primaryEnd, adobeTransform, pngCicp, pngIcc, pngSrgb, tiffAlpha })
+            ...Object.fromEntries(Object.entries({ primaryEnd, adobeTransform, pngCicp, pngIcc, pngSrgb, tiffAlpha, heifColor })
                 .filter(([, value]) => value !== undefined)) };
     } catch (error) { return { ...facts, ...failedInspection(error) }; }
 }

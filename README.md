@@ -152,12 +152,16 @@ An explicit file creates a combined PDF, and an explicit folder creates separate
 | Field | Setting | Values | Default |
 | --- | --- | --- | --- |
 | `imageMetadata` | Image metadata | **Keep when the original JPEG can be used** (`preserve`) or **Strip image metadata** (`strip`) | `strip` |
-| `paperSize` | Paper size | `A4` (595.28 × 841.89 pt) or `Letter` (US Letter, 612 × 792 pt) | `A4` |
-| `orientation` | Orientation | `Portrait` or `Landscape` | `Portrait` |
+| `paperSize` | Paper size | `A3`, `A4`, `A5`, US `Letter`, US `Legal`, or `Custom` | `A4` |
+| `orientation` | Orientation | `Portrait`, `Landscape`, or `Auto` (each upright image, portrait for squares) | `Portrait` |
 | `marginPercent` | Minimum margin | **0% (None)** (`"0"`) or **5%** (`"5"`) | `"0"` |
 | `resolutionLimit` | Maximum resolution | 72–1017 ppi | 300 |
 | `quality` | JPEG quality | 1–100; used only when an image is re-encoded as JPEG | 82 |
 | `background` | Page background | `#RRGGBB`; presets White, Black, Purple `#8E79E0`, Dark blue `#204486` | `#FFFFFF` |
+| `fitMode` | Image placement | Fit, Fit without enlargement, Actual size, or Fill crop | Fit with enlargement |
+| `customWidthMicrometres` | Custom paper width | 25–1000 mm in Finder, only for Custom | — |
+| `customHeightMicrometres` | Custom paper height | 25–1000 mm in Finder, only for Custom | — |
+| `physicalPpi` | Actual size density | 72–1017 ppi, required for Actual size | — |
 
 Each image is centered and scaled to the largest size that fits inside the
 page’s margins without cropping or changing its aspect ratio. The minimum
@@ -166,7 +170,10 @@ to all four edges. Image proportions can leave extra space. Maximum resolution
 caps the embedded pixel density. Small images can occupy a larger area on the page
 with their original pixel count. The page background fills any space around
 the image and shows through transparent pixels. A typed background color may
-use either case and an optional `#`.
+use either case and an optional `#`. Fit without enlargement uses at most one
+point per source sample. Actual size uses the specified physical density and
+refuses images that do not fit. Fill crop crops from the center before
+encoding. Sampling is capped at 100 megapixels per page.
 
 ## Images and PDFs
 
@@ -191,10 +198,11 @@ profiles. These paths require a libvips build that reads PNG `cICP` metadata.
 Re-export unsupported PNG color encodings as sRGB PNG.
 
 PDF backgrounds and qualified sRGB raster paths carry an embedded sRGB
-profile. Grayscale, byte-preserved JPEGs and rasters whose sRGB encoding has
-not been established use device color spaces. HEIF and AVIF use the native
-decoder's interpretation; the engine does not verify ICC/cICP precedence or
-assign an sRGB profile to their output. The PDF has no OutputIntent.
+profile. Qualified sRGB grayscale PNGs use a one-channel profile; other gray,
+byte-preserved JPEGs and rasters with unknown encoding use device color spaces.
+HEIF and AVIF use the native decoder's interpretation where color is unresolved.
+The engine refuses identified HDR and unresolved conflicting primary color
+properties. It does not assign an sRGB profile to these outputs. The PDF has no OutputIntent.
 
 Finder searches selected folders recursively. The search skips dot-hidden and
 macOS-hidden entries, packages, links and regular files with unsupported

@@ -7,7 +7,6 @@ const { failedRun } = require("../../../src/core/outcomes.js");
 const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 const { displayPath } = require("../../../src/core/display-path.js");
 
-
 function standardProbe([, action]) {
     return { status: 0, stdout: action === "--version" ? "vips-8.19.0" : "1" };
 }
@@ -39,6 +38,20 @@ test("setup probes every required tool with the real input and flags before pass
         ["/tools/vips", "thumbnail", "/form/é.png", "/form/output.png", "10", "--size=down", "--output-profile", "srgb", "--fail-on=warning"],
         ["/tools/vipsheader", "-f", "width", "/form/é.png"]
     ]);
+});
+
+test("provenance reports only observed probes and separates selection from qualification", async () => {
+    const selected = [];
+    const { result } = fixture({
+        locate: (name) => ({ file: `/chosen/${name}`, override: name === "vips" ? { path: "/chosen/vips" }
+            : { variable: "IMAGE_FILES_TO_PDF_VIPSHEADER", value: "/chosen/vipsheader" } }),
+        run: (args) => args[0].endsWith("vips") && args[1] !== "--version" ? { status: 8 } : standardProbe(args)
+    });
+    result.observe = (observation) => selected.push(observation);
+    await checkRequiredTools(result, "inspection");
+    assert.deepEqual(selected, [{ name: "vipsheader", origin: "override", version: "8.19.0", status: "passed" }]);
+    await assert.rejects(() => checkRequiredTools(result, "conversion"));
+    assert.deepEqual(selected.find(({ name }) => name === "vips"), { name: "vips", origin: "finder", version: "8.19.0", status: "failed" });
 });
 
 test("missing setup tools are reported together with the selected platform hint", async () => {
@@ -133,7 +146,6 @@ test("Stop is observed after a native setup probe settles", async () => {
     await assert.rejects(() => checkRequiredTools(result), UserCanceled);
     assert.deepEqual(checked, ["vips", "vipsheader"]);
 });
-
 
 test("a platform without its own installation section points to the overview", async () => {
     for (const [platform, guide] of [["freebsd", "#installing-the-tools"], ["linux", "#linux"]]) {
@@ -233,7 +245,6 @@ test("advisory planning qualifies only its image header capability", async () =>
     await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
         issues[0].params.name === "vips" && issues[1].code === "install-hint");
 });
-
 
 test("only an uncertain writer retains the private setup sample", async () => {
     for (const [supportRetention, settlement, expected] of [[true, "uncertain", [0]], [false, "uncertain", []], [true, "settled", []]]) {

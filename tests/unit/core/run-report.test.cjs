@@ -163,6 +163,8 @@ test("plans publish settings and copyable paths separately from their refusals",
     ]);
     assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }, { message: "A setting needs correction." }], rejected: [] }, view),
         [{ channel: "diagnostic", text: "Invalid request.\nA setting needs correction." }]);
+    const limited = loaded.reportSections({ plan: { ...plan, rasterBudgetLimitedPages: 2 }, issues: [], rejected: [] }, view);
+    assert.match(limited[0].text, /100 megapixel raster budget for 2 pages/u);
 });
 
 test("the shared result names saved and recovered PDFs with source metadata", () => {

@@ -1,7 +1,7 @@
 function Write-BesideRequest([string]$File, [string[]]$Inputs, [string]$Mode = 'combined') {
     $request = @{
         schemaVersion = 3
-        contract = "image-files-to-pdf/request/destination"
+        contract = "image-files-to-pdf/request/page-layout"
         inputs = $Inputs
         destination = @{ kind = 'beside-sources'; mode = $Mode }
         recursive = $true

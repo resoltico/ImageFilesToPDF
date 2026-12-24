@@ -1,6 +1,9 @@
 "use strict";
 const { rgbOf } = require("./color.js");
-const { POINTS_PER_INCH, PAGE_DEFINITIONS } = require("./limits.js");
+const { POINTS_PER_INCH, MICROMETRES_PER_INCH, PAGE_DEFINITIONS, MAX_EMBEDDED_PIXELS } = require("./limits.js");
+const { FIT_MODE, CUSTOM_PAPER } = require("./settings.js");
+const { OperationError } = require("./errors.js");
+const { issueMessage } = require("./messages.js");
 
 const SIDES_PER_AXIS = 2;
 const PERCENT_BASE = 100;
@@ -8,12 +11,17 @@ const PERCENT_BASE = 100;
 const UNITS_PER_POINT = 1000000;
 const UNITS_PER_INCH = BigInt(UNITS_PER_POINT) * BigInt(POINTS_PER_INCH);
 
-function calculatePageGeometry(settings) {
-    const definition = PAGE_DEFINITIONS[settings.paperSize];
-    const portrait = settings.orientation !== "Landscape";
-    const insetPoints = Math.min(definition.widthPoints, definition.heightPoints) * Number(settings.marginPercent) / PERCENT_BASE;
-    return { widthPoints: portrait ? definition.widthPoints : definition.heightPoints,
-        heightPoints: portrait ? definition.heightPoints : definition.widthPoints, resolutionLimit: settings.resolutionLimit,
+function calculatePageGeometry(settings, source) {
+    const definition = settings.paperSize === CUSTOM_PAPER ? {
+        widthPoints: settings.customWidthMicrometres * POINTS_PER_INCH / MICROMETRES_PER_INCH,
+        heightPoints: settings.customHeightMicrometres * POINTS_PER_INCH / MICROMETRES_PER_INCH
+    } : PAGE_DEFINITIONS[settings.paperSize];
+    const shorter = Math.min(definition.widthPoints, definition.heightPoints);
+    const longer = Math.max(definition.widthPoints, definition.heightPoints);
+    const landscape = settings.orientation === "Landscape" || settings.orientation === "Auto" && source?.width > source?.height;
+    const insetPoints = shorter * Number(settings.marginPercent) / PERCENT_BASE;
+    return { widthPoints: landscape ? longer : shorter,
+        heightPoints: landscape ? shorter : longer, resolutionLimit: settings.resolutionLimit,
         insetPoints, background: rgbOf(settings.background) };
 }
 
@@ -25,30 +33,66 @@ function sampleLimit(pixels, otherPixels, ownBudget, otherBudget) {
     return Math.max(1, Math.min(Number(pixels), ownLimit, otherLimit));
 }
 
-/** Fit the entire image inside the margin and cap embedded samples independently. */
-function calculatePlacement(geometry, source) {
+function rasterBudget(width, height) {
+    if (width * height <= MAX_EMBEDDED_PIXELS) { return { widthPixels: width, heightPixels: height }; }
+    const scale = Math.sqrt(MAX_EMBEDDED_PIXELS / (width * height));
+    const reducedWidth = Math.max(1, Math.floor(width * scale));
+    const reducedHeight = Math.max(1, Math.floor(height * scale));
+    return { widthPixels: Math.min(reducedWidth, Math.floor(MAX_EMBEDDED_PIXELS / reducedHeight)),
+        heightPixels: reducedHeight, rasterBudgetLimited: true };
+}
+
+function centeredCrop(source, width, height) {
+    const retainedWidth = Math.max(1, Math.min(source.width, Math.round(source.height * width / height)));
+    const retainedHeight = Math.max(1, Math.min(source.height, Math.round(source.width * height / width)));
+    return { left: Math.floor((source.width - retainedWidth) / SIDES_PER_AXIS),
+        top: Math.floor((source.height - retainedHeight) / SIDES_PER_AXIS), width: retainedWidth, height: retainedHeight };
+}
+
+function actualPointScale(density, fitScale) {
+    const scale = POINTS_PER_INCH / density;
+    if (scale > fitScale) {
+        const issue = issueMessage("actual-size-oversized", "planning", "actualSizeDoesNotFit");
+        throw new OperationError(issue.message, { issues: [issue] });
+    }
+    return scale;
+}
+
+/** Choose a physical rectangle first; the native raster has its own limits. */
+function calculatePlacement(geometry, source, settings = {}) {
     const totalInset = geometry.insetPoints * SIDES_PER_AXIS;
     const innerWidth = geometry.widthPoints - totalInset;
     const innerHeight = geometry.heightPoints - totalInset;
-    const sourceWidth = BigInt(source.width);
-    const sourceHeight = BigInt(source.height);
+    const fit = Math.min(innerWidth / source.width, innerHeight / source.height);
+    const fill = settings.fitMode === FIT_MODE.fill;
+    const actual = settings.fitMode === FIT_MODE.actual;
+    const crop = fill ? centeredCrop(source, innerWidth, innerHeight) : undefined;
+    const uncroppedFit = settings.fitMode === FIT_MODE.noEnlargement ? Math.min(1, fit) : fit;
+    const scale = actual ? actualPointScale(settings.physicalPpi, fit) : uncroppedFit;
+    const widthPoints = fill ? innerWidth : source.width * scale;
+    const heightPoints = fill ? innerHeight : source.height * scale;
+    const sourceWidth = BigInt(crop?.width ?? source.width);
+    const sourceHeight = BigInt(crop?.height ?? source.height);
     const resolution = BigInt(geometry.resolutionLimit);
     const widthBudget = BigInt(Math.round(innerWidth * UNITS_PER_POINT)) * resolution;
     const heightBudget = BigInt(Math.round(innerHeight * UNITS_PER_POINT)) * resolution;
-    const scale = Math.min(innerWidth / source.width, innerHeight / source.height);
-    const widthPoints = source.width * scale;
-    const heightPoints = source.height * scale;
+    function samples(pixels, otherPixels, ownBudget, otherBudget) {
+        if (fill) { return Math.max(1, Math.min(Number(pixels), Number(ownBudget / UNITS_PER_INCH))); }
+        if (actual) { return Math.max(1, Number(pixels * BigInt(Math.min(settings.physicalPpi, geometry.resolutionLimit)) / BigInt(settings.physicalPpi))); }
+        return sampleLimit(pixels, otherPixels, ownBudget, otherBudget);
+    }
     return { widthPoints, heightPoints,
         leftPoints: (geometry.widthPoints - widthPoints) / SIDES_PER_AXIS,
         bottomPoints: (geometry.heightPoints - heightPoints) / SIDES_PER_AXIS,
-        widthPixels: sampleLimit(sourceWidth, sourceHeight, widthBudget, heightBudget),
-        heightPixels: sampleLimit(sourceHeight, sourceWidth, heightBudget, widthBudget) };
+        ...rasterBudget(samples(sourceWidth, sourceHeight, widthBudget, heightBudget),
+            samples(sourceHeight, sourceWidth, heightBudget, widthBudget)),
+        ...(crop ? { crop } : {}) };
 }
 
 const RGB_BANDS = 3;
 
 function canPassThrough(source, placement) {
-    return source.format === "JPEG" && source.pdfJpeg === true && source.gainMap === false && source.bands === RGB_BANDS && !source.icc && source.orientation === 1 &&
+    return !placement.crop && source.format === "JPEG" && source.pdfJpeg === true && source.gainMap === false && source.bands === RGB_BANDS && !source.icc && source.orientation === 1 &&
         source.interpretation === "srgb" && source.width <= placement.widthPixels && source.height <= placement.heightPixels;
 }
 module.exports = { calculatePlacement, calculatePageGeometry, canPassThrough };

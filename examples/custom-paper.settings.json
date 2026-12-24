@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "settings": {
+    "paperSize": "Custom",
+    "customWidthMicrometres": 100000,
+    "customHeightMicrometres": 150000,
+    "fitMode": "actual-size",
+    "physicalPpi": 300
+  }
+}

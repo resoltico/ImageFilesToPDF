@@ -6,6 +6,19 @@ const {createConversionFixture}=require("../ports/fake-conversion.cjs");
 const {makeJob}=require("../ports/fake-job.cjs");
 const { OperationError } = require("../../../src/core/errors.js");
 
+test("page observations accompany the confirmed file version", async () => {
+    const host = createConversionFixture({ files: ["/stage.pdf"] });
+    const job = makeJob(host);
+    const pageFacts = [{ sourceIndex: 0, width: 64, height: 48 }];
+    job.operations.readPdf = (file, original, expected, observe) => {
+        observe(pageFacts);
+        return pageFacts.length;
+    };
+    const result = await validatePdf(job, "/stage.pdf", 1);
+    assert.deepEqual(result.pageFacts, pageFacts);
+    assert.equal(result.identity, host.publication.facts("/stage.pdf").identity);
+});
+
 test("read-back failure keeps the original diagnostic when the owned PDF stays unchanged", async () => {
     const failure = new OperationError("The read could not finish.");
     const host = createConversionFixture({ files: ["/stage.pdf"], faults: { readPdf: failure } });

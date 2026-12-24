@@ -1,0 +1,39 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawnSync, execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const Ajv = require("ajv/dist/2020");
+const { area, cli } = require("../../integration/lib/pdf-fixtures.cjs");
+const { interruptBeforePublication } = require("../../integration/lib/interrupted-pdf.cjs");
+
+test("doctor shares setup evidence, redacts paths and leaves abandoned work untouched", { skip: process.platform === "win32" }, (context) => {
+    const root = fs.realpathSync(area(context));
+    const env = { ...process.env, HOME: root, XDG_STATE_HOME: path.join(root, "state") };
+    const run = (args, options = {}) => spawnSync(process.execPath, [cli, ...args], {
+        encoding: "utf8", cwd: root, timeout: 30000, ...options, env: { ...env, ...options.env }
+    });
+    const source = path.join(root, "source.png");
+    execFileSync("vips", ["black", source, "32", "24", "--bands", "3"]);
+    const intended = path.join(root, "abandoned.pdf");
+    const staged = interruptBeforePublication(run, source, intended, env);
+    const bytes = fs.readFileSync(staged);
+    const script = path.join(root, "version-only");
+    fs.writeFileSync(script, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo vips-8.19.0; exit 0; fi\nexit 7\n', { mode: 0o700 });
+    const validate = new Ajv().compile(JSON.parse(run(["machine", "schema", "doctor"]).stdout));
+    for (const [flags, overrides, status] of [[["--plan"], { IMAGE_FILES_TO_PDF_VIPS: script }, 0], [[], { IMAGE_FILES_TO_PDF_VIPS: script }, 1]]) {
+        const result = run(["doctor", "--json", ...flags], { env: overrides });
+        assert.equal(result.status, status, result.stdout + result.stderr);
+        const report = JSON.parse(result.stdout);
+        assert.ok(validate(report), JSON.stringify(validate.errors));
+        assert.ok(!result.stdout.includes(root));
+        const vips = report.checks.find(({ id }) => id === "vips");
+        assert.equal(vips?.status, status === 0 ? undefined : "failed");
+        assert.deepEqual(fs.readFileSync(staged), bytes);
+        assert.ok(!fs.existsSync(intended));
+    }
+    const detailed = run(["doctor", "--json", "--plan", "--show-paths", "--destination", root]);
+    assert.equal(JSON.parse(detailed.stdout).checks.find(({ id }) => id === "destination").path, root);
+});

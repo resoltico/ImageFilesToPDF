@@ -62,6 +62,7 @@ function previewText(plan, selection, diagnostics, locale) {
     return [
         metadata,
         pageMarginSummary(plan.settings, locale),
+        plan.rasterBudgetLimitedPages ? message("rasterBudgetNotice", { count: plan.rasterBudgetLimitedPages }, displayPath, locale) : "",
         diagnostics?.map((issue) => renderDiagnostic(issue, displayPath, locale)).filter(Boolean).join("\n\n"),
         ...plan.documents.map(({ target, sources }) => [target.kind === "exact-file" && target.occupancy === "occupied" ? "" : targetLine(target, displayPath, locale),
             ...sources.map(displayPath)].filter(Boolean).join("\n")),

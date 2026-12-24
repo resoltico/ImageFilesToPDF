@@ -4,7 +4,10 @@ const { message } = require("./messages.js");
 /* Paper dimensions are PostScript points. */
 const PAGE_DEFINITIONS = {
     A4: { label: "A4", widthPoints: 595.2756, heightPoints: 841.8898 },
-    Letter: { label: message("settingLetter"), widthPoints: 612, heightPoints: 792 }
+    Letter: { label: message("settingLetter"), widthPoints: 612, heightPoints: 792 },
+    A3: { label: "A3", widthPoints: 841.8898, heightPoints: 1190.5512 },
+    A5: { label: "A5", widthPoints: 419.5276, heightPoints: 595.2756 },
+    Legal: { label: message("settingLegal"), widthPoints: 612, heightPoints: 1008 }
 };
 
 const JPEG_HEADER_RECORD_LIMIT = 4096;
@@ -24,18 +27,10 @@ const MAX_FILENAME_UNITS = 255;
 // 600 MB of RGB16 samples before encoding, even if the encoded file is small.
 const MAX_EMBEDDED_PIXELS = 100_000_000;
 const POINTS_PER_INCH = 72;
-
-function squareInchesOf({ widthPoints, heightPoints }) {
-    return (widthPoints / POINTS_PER_INCH) * (heightPoints / POINTS_PER_INCH);
-}
-
-function largestPageArea() {
-    return Math.max(...Object.values(PAGE_DEFINITIONS).map(squareInchesOf));
-}
-
-const MAXIMUM_RESOLUTION_LIMIT = Math.floor(
-    Math.sqrt(MAX_EMBEDDED_PIXELS / largestPageArea())
-);
+const MICROMETRES_PER_INCH = 25_400;
+const MINIMUM_CUSTOM_EDGE = 25_000;
+const MAXIMUM_CUSTOM_EDGE = 1_000_000;
+const MAXIMUM_RESOLUTION_LIMIT = 1017;
 const MAX_DECODED_SOURCE_BYTES = 1073741824;
 const SAMPLE_BYTES = Object.freeze({ uchar: 1, ushort: 2, float: 4 });
 
@@ -61,6 +56,9 @@ module.exports = {
     MAX_DECODED_SOURCE_BYTES,
     decodedSourceBytes,
     POINTS_PER_INCH,
+    MICROMETRES_PER_INCH,
+    MINIMUM_CUSTOM_EDGE,
+    MAXIMUM_CUSTOM_EDGE,
     MAX_EMBEDDED_PIXELS,
     MINIMUM_RESOLUTION_LIMIT,
     MAXIMUM_RESOLUTION_LIMIT,

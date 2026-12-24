@@ -13,6 +13,8 @@ const { setupEnvironmentError } = require("./directory-components.js");
 const { privateFacts, withVerifiedFile } = require("./file-access.js");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { isUserCanceled } = require("../core/errors.js");
+const { CICP_FIELDS, scalarValues } = require("../backend/metadata.js");
+const { buildFieldsArgv } = require("../backend/headers.js");
 const { SYSTEM_PATHS, SYSTEM_FRAGMENTS, searchDirectories } = require("../core/executable-search.js");
 
 // A 1×1 thumbnail is tiny, but the PNG may carry an embedded ICC profile.
@@ -103,14 +105,14 @@ function sampleDirectory(folder) {
     catch (error) { throw tempFailure(error, folder); }
 }
 
-async function withSample(inspect) {
+async function withSample(inspect, bytes = Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64")) {
     const folder = os.tmpdir();
     const directory = sampleDirectory(folder);
     let retained = false;
     try {
         const input = standardize(path.join(directory.path, "test é.png"));
         const output = standardize(path.join(directory.path, "output.png"));
-        try { fs.writeFileSync(input, Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64"), { flag: "wx", mode: 0o600 }); }
+        try { fs.writeFileSync(input, bytes, { flag: "wx", mode: 0o600 }); }
         catch (error) { throw tempFailure(error, folder); }
         return await inspect({ input: toolPath(input), output: toolPath(output),
             thumbnailUsable: () => thumbnailUsable(output),
@@ -118,8 +120,37 @@ async function withSample(inspect) {
     } finally { if (!retained) { directory.remove(); } }
 }
 
-function checkTools(commands, toolPaths, capability) {
-    const directories = toolPaths ? finderSearch() : inheritedSearch();
-    return checkRequiredTools({ platform, checkpoint: commands.checkpoint, locate: (name) => locate(name, directories, toolPaths), run: commands.request, withSample }, capability);
+/* Insert the PNG 3 cICP chunk after IHDR in the existing RGB8 setup fixture. */
+function cicpSample() {
+    const sample = Buffer.from(VIPSHEADER_PROBE_IMAGE, "base64");
+    const chunk = Buffer.from("0000000463494350010d000100000000", "hex");
+    const ihdrEnd = 33;
+    const crcOffset = chunk.length - Uint32Array.BYTES_PER_ELEMENT;
+    chunk.writeUInt32BE(crc32(chunk.subarray(Uint32Array.BYTES_PER_ELEMENT, crcOffset)), crcOffset);
+    return Buffer.concat([sample.subarray(0, ihdrEnd), chunk, sample.subarray(ihdrEnd)]);
 }
-module.exports = { checkTools };
+
+function probeCicp(commands, { vipsheader, vips }) {
+    const options = { timeoutMs: 15000 };
+    return withSample(async (sample) => {
+        const header = await commands.request(buildFieldsArgv(vipsheader, CICP_FIELDS, [sample.input]), options);
+        if (header.status !== 0 || scalarValues(header.stdout, CICP_FIELDS.length).join(",") !== "1,13,0,1") {
+            return { status: "failed", scratchRetained: false };
+        }
+        const converted = await commands.request([vips, "CICP2scRGB", sample.input, `${sample.output}.v`], options);
+        if (converted.settlement === "uncertain") {
+            sample.retain();
+            return { status: "unconfirmed", scratchRetained: true };
+        }
+        const checked = await commands.request([vipsheader, "-f", "format", `${sample.output}.v`], options);
+        return { status: converted.status === 0 && checked.status === 0 && String(checked.stdout).trim() === "((VipsBandFormat) VIPS_FORMAT_FLOAT)"
+            ? "passed" : "failed", scratchRetained: false };
+    }, cicpSample());
+}
+
+function checkTools(commands, toolPaths, capability, observe) {
+    const directories = toolPaths ? finderSearch() : inheritedSearch();
+    return checkRequiredTools({ platform, checkpoint: commands.checkpoint, locate: (name) => locate(name, directories, toolPaths),
+        run: commands.request, withSample, observe }, capability);
+}
+module.exports = { checkTools, probeCicp };

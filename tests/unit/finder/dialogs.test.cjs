@@ -14,15 +14,15 @@ test("chooseRequired returns the value behind the chosen label", () => {
 
     app.nextChoice = ["US Letter"];
     assert.equal(chooseRequired(app, PAPER_SIZE, "A4"), "Letter");
-    assert.deepEqual(app.listPrompts[0].options, ["A4", "US Letter"]);
+    assert.deepEqual(app.listPrompts[0].options, ["A4", "US Letter", "A3", "A5", "Legal", "Custom"]);
     assert.deepEqual(app.listPrompts[0].settings.defaultItems, ["A4"]);
 });
 
 test("chooseRequired rejects a label it did not offer", () => {
     const app = createFakeApp();
 
-    app.nextChoice = ["Legal"];
-    assert.throws(() => chooseRequired(app, PAPER_SIZE, "A4"), /Unrecognized choice: Legal/u);
+    app.nextChoice = ["Tabloid"];
+    assert.throws(() => chooseRequired(app, PAPER_SIZE, "A4"), /Unrecognized choice: Tabloid/u);
 });
 
 test("chooseRequired treats a dismissed list as cancellation", () => {

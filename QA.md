@@ -504,8 +504,9 @@ invalidity finding on the same owned bytes allows discarding a candidate as
 invalid. JPEG checks include frame and scan component declarations and a
 terminal EOI; the reader does not decode JPEG samples. Flate checks include
 exact compressed input consumption, expanded row sizes and PNG row selectors.
-The 1017 ppi limit bounds page raster processing to 100 megapixels
-(up to 600 MB of RGB16 samples before encoding).
+The chosen 1017 ppi ceiling is separate from the 100 megapixel cap on each
+placed raster (up to 600 MB of RGB16 samples before encoding). Native PNG
+normalization removes a completed intermediate after its successor settles.
 
 QA checks published PDFs with strict pdfcpu and with qpdf; a qpdf warning
 status fails the check. Native PDF tests extract 16-bit RGB image samples with
@@ -514,10 +515,10 @@ calculated sRGB values. These sample checks provide color evidence separately
 from PDF structure and raster framing.
 The writer uses the CC0 [Compact ICC Profiles sRGB-v2-micro profile](src/engine/pdf-profile.js)
 for backgrounds and proven sRGB image samples. Check its declaration separately
-from raster pixels. Grayscale and rasters without established sRGB encoding
-use device color spaces; no OutputIntent is written.
-With four objects per page and five other xref entries including the ICC
-profile, 126 pages fit one 512-entry block and 127 require a second block.
+from raster pixels. Qualifying sRGB grayscale PNG samples use a D50 gray
+profile with the sRGB transfer; other grayscale uses DeviceGray. No OutputIntent
+is written. With four objects per page and six other xref entries including
+both ICC profiles, 126 pages fit one 512-entry block and 127 require a second block.
 
 ## Setup and runtime refusals
 

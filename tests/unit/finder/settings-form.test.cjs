@@ -49,8 +49,9 @@ test("the form's answers become the settings", () => {
     assert.deepEqual(
         present.seen[0].rows.map((row) => [row.key, row.value, row.invalid]),
         [["mode", "combined", false], ["imageMetadata", "strip", false], ["paperSize", "A4", false], ["orientation", "Portrait", false],
-        ["marginPercent", "0", false],
-            ["background", "#FFFFFF", false], ["resolutionLimit", "300", false], ["quality", "82", false]]
+        ["marginPercent", "0", false], ["fitMode", "fit", false],
+            ["background", "#FFFFFF", false], ["resolutionLimit", "300", false], ["quality", "82", false],
+            ["customWidthMicrometres", "", false], ["customHeightMicrometres", "", false], ["physicalPpi", "", false]]
     );
 });
 

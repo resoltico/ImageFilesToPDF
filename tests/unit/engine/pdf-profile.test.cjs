@@ -5,7 +5,7 @@ const test = require("node:test");
 const { HEADER, ICC_DICTIONARY, SRGB, imageDictionary, pageContent } = require("../../../src/engine/pdf-profile.js");
 
 test("only the declared PDF 1.7 writer profile has the current producer signature", () => {
-    assert.equal(HEADER, "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n%ImageFilesToPDF:1\n");
+    assert.equal(HEADER, "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n%ImageFilesToPDF:2\n");
 });
 
 test("page fill uses the published RGB profile and rounds near-zero coordinates canonically", () => {
@@ -27,6 +27,7 @@ test("image dictionaries declare only the qualified RGB profile and repeat Flate
     assert.equal(tagged, "<< /Type /XObject /Subtype /Image /Width 5 /Height 6 /ColorSpace [/ICCBased 3 0 R] /BitsPerComponent 16 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 16 /Columns 5 >> /Length 14 0 R >>");
     assert.equal(imageDictionary({ ...image, channels: 1, srgb: true }, 14),
         "<< /Type /XObject /Subtype /Image /Width 5 /Height 6 /ColorSpace /DeviceGray /BitsPerComponent 16 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 16 /Columns 5 >> /Length 14 0 R >>");
+    assert.match(imageDictionary({ ...image, channels: 1, graySrgb: true }, 14), /\/ColorSpace \[\/ICCBased 4 0 R\]/u);
     assert.equal(imageDictionary({ ...image, filter: "DCTDecode", depth: 8 }, 14),
         "<< /Type /XObject /Subtype /Image /Width 5 /Height 6 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length 14 0 R >>");
 });

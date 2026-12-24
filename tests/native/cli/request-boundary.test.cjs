@@ -54,7 +54,7 @@ exit 1
 test("a version-only header reader fails setup before the CLI inspects a selected source", (context) => {
     const { cwd, run } = fixture(context);
     const { env, witness, params, files } = versionOnlyHeader(cwd);
-    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["missing.png"],
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["missing.png"],
         destination: { kind: "file", path: "planned.pdf" } };
     const result = run(["machine", "plan", "--request", "-"], JSON.stringify(request), env);
     assert.equal(result.status, 3, result.stderr + result.stdout);
@@ -112,7 +112,7 @@ case "$1:$2" in
 esac
 `, { mode: 0o700 });
         const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, TMPDIR: temporary, XDG_STATE_HOME: state };
-        const request = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
+        const request = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["source.png"],
             destination: { kind: "file", path: "result.pdf" } });
         fs.writeFileSync(sample, bytes);
         const result = run(["machine", "convert", "--request", "-"], request, env);
@@ -141,7 +141,7 @@ function machineRefusal(result, code, field) {
 
 test("machine plan refuses mistyped fields before opening a plan", (context) => {
     const { run } = fixture(context);
-    const base = { schemaVersion: 3, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
+    const base = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
     const args = ["machine", "plan", "--request", "-"];
     const valid = run(args, JSON.stringify(base));
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -223,7 +223,7 @@ test("an unexpected request path observation error survives as a setup fault", {
 test("human plans preserve settings from a local file URL and apply typed flags", (context) => {
     const { cwd, run } = fixture(context);
     const settings = path.join(cwd, "page settings.json");
-    fs.writeFileSync(settings, JSON.stringify({ quality: 64, imageMetadata: "preserve" }));
+    fs.writeFileSync(settings, '{"schemaVersion":1,"settings":{"quality":64,"imageMetadata":"preserve"}}');
     const args = ["plan", "--output", "planned.pdf", "--settings", pathToFileURL(settings).href, "source.png"];
     const valid = run([...args, "--quality", "17", "--paper-size", "Letter"]);
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -251,7 +251,7 @@ test("a malformed human invocation directs the user to usage", (context) => {
 
 test("the human CLI limits mode and timestamp to the corresponding destination", (context) => {
     const { cwd, run } = fixture(context);
-    fs.writeFileSync(path.join(cwd, "mode.json"), '{"mode":"combined"}');
+    fs.writeFileSync(path.join(cwd, "mode.json"), '{"schemaVersion":1,"settings":{"mode":"combined"}}');
     fs.copyFileSync(path.join(cwd, "source.png"), path.join(cwd, "other.png"));
     const timestamp = "20261205_123456";
     const cases = [

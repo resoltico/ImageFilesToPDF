@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "contract": "image-files-to-pdf/request/destination",
+  "contract": "image-files-to-pdf/request/page-layout",
   "inputs": [
     "materials/source/front.jpg",
     "materials/source/rear.jpg"
@@ -8,7 +8,8 @@
   "order": "given",
   "settings": {
     "imageMetadata": "strip",
-    "marginPercent": "5"
+    "marginPercent": "5",
+    "orientation": "Auto"
   },
   "destination": {
     "kind": "file",

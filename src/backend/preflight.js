@@ -41,10 +41,13 @@ function meetsMinimum(version, floor) {
     return true;
 }
 
+function reportedVipsVersion(output) {
+    return /^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(String(output).trim())?.groups.version ?? null;
+}
+
 function versionProblem(output) {
-    const match = /^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(String(output).trim());
-    if (!match) { return { cause: "unrecognized-output" }; }
-    const { version: found } = match.groups;
+    const found = reportedVipsVersion(output);
+    if (!found) { return { cause: "unrecognized-output" }; }
     const minimum = MINIMUM_VIPS_VERSION;
     return meetsMinimum(found, minimum) ? null : { cause: "too-old", found, minimum };
 }
@@ -55,5 +58,5 @@ module.exports = {
     VIPSHEADER_PROBE_IMAGE,
     isVipsheaderUsable,
     isVipsThumbnailUsable,
-    versionProblem
+    versionProblem, reportedVipsVersion
 };
