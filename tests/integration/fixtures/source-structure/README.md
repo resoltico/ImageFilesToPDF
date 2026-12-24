@@ -26,6 +26,15 @@ decoder-dependent treatment, with black samples and no assigned sRGB tag.
 The PQ file should be refused in inspection. These declarations do not
 establish any general AVIF color conversion.
 
+For `primary-nclx-unspecified.avif`, use the same black input with primaries,
+transfer and matrix all set to `2`. For `primary-icc-only.avif`, attach the
+repository's CC0 sRGB profile to the synthetic quadrant PNG before encoding.
+For `primary-color-conflict.avif`, encode that ICC input with
+`--enable-two-colr-boxes --colour_primaries 9 --transfer_characteristic 13 --matrix_coefficients 1`.
+`heif-info -d` independently shows which `colr` properties belong to the
+primary item. The ICC-only and unspecified cases remain decoder-dependent;
+the conflicting Rec. 2020 primaries and sRGB ICC must produce a refusal.
+
 `container-rotation.avif` uses the same 80 × 60 synthetic quadrants as the
 JPEG orientation oracle. Encode them with
 `heif-enc -A -q 100 --color-profile 709 --rotate-cw 90 -o container-rotation.avif quadrants.png`.

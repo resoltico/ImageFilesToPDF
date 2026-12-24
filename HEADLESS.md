@@ -313,6 +313,15 @@ work. Use `--json` for the report and `machine schema doctor` for its schema.
 Exit status is 0 for passed checks, 1 for an unhealthy or unconfirmed check,
 and 2 for invalid options. `--show-paths` includes local paths.
 
+`doctor` reports current runtime health. To verify installed CLI bytes, first
+[verify the matching release download](README.md#verify-a-download), then
+compare the installed `Image-Files-to-PDF.cjs` with `package/Image-Files-to-PDF.cjs`
+inside the verified npm tarball. Use the global package directory reported
+by `npm root -g` with the installation's prefix. The downloaded Finder JXA
+can also be verified; the installed Shortcuts paste has no equivalent
+in-place verification. Finder's engine pairing checks that its two parts
+belong together.
+
 The [source and color rules](README.md#images-and-pdfs) apply to both
 interfaces. The engine verifies raster signatures and source structure before
 using header-tool results. It refuses animated PNG and WebP files and

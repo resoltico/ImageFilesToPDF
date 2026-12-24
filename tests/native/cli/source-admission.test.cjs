@@ -8,6 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
+const { pdfObjects, objectStream } = require("../../integration/lib/pdf-fixtures.cjs");
 
 const fixtures = path.resolve(__dirname, "../../integration/fixtures/source-structure");
 const cli = process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
@@ -108,6 +109,25 @@ function withRequest(root, operation, inputs, { allowPartial = false, settings }
     assert.ifError(result.error);
     return { output, status: result.status, receipt: parseReceipt(result.stdout) };
 }
+
+test("primary ICC-only and unspecified signaling stay distinct from conflicting declarations", { skip: process.platform === "win32" }, () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-primary-conflict-"));
+    const names = ["primary-icc-only.avif", "primary-color-conflict.avif", "primary-nclx-unspecified.avif"];
+    const { output, status, receipt } = withRequest(scratch.path, "convert", names.map((file) => path.join(fixtures, file)), { allowPartial: true });
+    assert.equal(status, 1);
+    assert.deepEqual(receipt.rejected.map(({ name, code }) => [name, code]), [[names[1], "unsupported-content"]]);
+    assert.match(receipt.rejected[0].reason, /unresolved color declarations/u);
+    const [{ pageFacts }] = receipt.documents;
+    assert.deepEqual(pageFacts.map(({ colorSpace }) => colorSpace), ["DeviceRGB", "DeviceRGB"]);
+    assert.deepEqual(pageFacts.map(({ treatment }) => treatment.heifContainer.signals), [
+        [{ kind: "icc" }],
+        [{ kind: "nclx", primaries: 2, transfer: 2, matrix: 2, fullRange: true }]
+    ]);
+    execFileSync("qpdf", ["--check", output]);
+    const black = objectStream(output, pdfObjects(output).images[1]);
+    assert.equal(black.length, 32 * 24 * 3);
+    assert.ok(black.every((sample) => sample <= 2));
+});
 
 test("a five-channel TIFF is refused at plan and convert while qualified layouts render", () => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-source-layout-"));
