@@ -84,7 +84,7 @@ try {
     & qpdf --check $receipt.documents[0].output
     if ($LASTEXITCODE -ne 0) { throw 'The PDF failed the qpdf structure check.' }
 
-    $packedSettings = Join-Path $prefix 'node_modules/image-files-to-pdf/examples/custom-paper.settings.json'
+    $packedSettings = Join-Path $prefix 'node_modules/image-files-to-pdf/docs/examples/custom-paper.settings.json'
     $customPdf = Join-Path $work 'custom.pdf'
     & $cmd convert --settings $packedSettings --physical-ppi 600 --output $customPdf $photo
     if ($LASTEXITCODE -ne 0) { throw 'Conversion with the packaged standalone settings failed.' }
