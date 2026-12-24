@@ -10,8 +10,9 @@
 - Choose Use Defaults when Finder reports older saved settings, then review your choices before creating PDFs.
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
 - Remove `IMAGE_FILES_TO_PDF_PDFCPU` from conversion scripts and pdfcpu setup issues from receipt-handling rules. Conversion and recovery verify PDFs without pdfcpu.
-- Review interrupted PDFs manually if they use an older writer profile or recovery journal, or if fresh read-back was never confirmed. The private files are kept.
+- Review retained PDFs manually if they use an older writer profile or recovery journal, or if they pass structural checks but fresh read-back was never confirmed.
 - Re-export images with unsupported channel layouts, such as five-band TIFFs, to a supported layout before converting. Planning and conversion now give the same refusal.
+- Re-export PNGs with unsupported `cICP` color signaling as sRGB PNG. Planning and conversion refuse encodings the engine cannot interpret.
 - Replace Windows `TEMP` or `TMP` values that use namespaces, streams, or directory names ending in dots or spaces with ordinary folder paths. [Setup](HEADLESS.md#run-syntax)
 
 ### Changes

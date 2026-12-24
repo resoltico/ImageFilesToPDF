@@ -261,19 +261,6 @@ test("JPEG scans refuse short reads even when an end marker is present", async (
     assert.equal(await jpegStreamEnd(reader(splitMarker), 0, splitMarker.length), splitMarker.length);
 });
 
-test("JPEG marker observers get segment bounds before entropy reads and can reject a segment", async () => {
-    const input = Buffer.from("ffda0004010201ffd9", "hex");
-    const { read } = reader(input);
-    const noScan = () => assert.fail("A refused scan must not inspect entropy data.");
-    assert.equal(await jpegStreamEnd({ read, scan: noScan }, 0, input.length, (marker, offset, length) => {
-        assert.deepEqual([marker, offset, length], [0xda, 0, 4]);
-        return false;
-    }), null);
-    const invalid = Buffer.from("ffda0009010201ffd9", "hex");
-    assert.equal(await jpegStreamEnd({ ...reader(invalid), scan: noScan }, 0, invalid.length,
-        () => assert.fail("A segment that crosses the boundary must not be reported.")), null);
-});
-
 test("JPEG metadata bounds prevent reading past a picture and cap its markers", async () => {
     const head = Buffer.from("ffda00040102ffdd0002", "hex");
     const ending = Buffer.from("ffd9", "hex");

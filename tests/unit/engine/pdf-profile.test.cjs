@@ -2,7 +2,11 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { ICC_DICTIONARY, SRGB, imageDictionary, pageContent } = require("../../../src/engine/pdf-profile.js");
+const { HEADER, ICC_DICTIONARY, SRGB, imageDictionary, pageContent } = require("../../../src/engine/pdf-profile.js");
+
+test("only the declared PDF 1.7 writer profile has the current producer signature", () => {
+    assert.equal(HEADER, "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n%ImageFilesToPDF:1\n");
+});
 
 test("page fill uses the published RGB profile and rounds near-zero coordinates canonically", () => {
     const geometry = { widthPoints: 595.2756, heightPoints: 841.8898, background: { red: 255, green: 128, blue: 0 } };
