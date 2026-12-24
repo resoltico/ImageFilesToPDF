@@ -84,6 +84,23 @@ try {
     & qpdf --check $receipt.documents[0].output
     if ($LASTEXITCODE -ne 0) { throw 'The PDF failed the qpdf structure check.' }
 
+    $packedSettings = Join-Path $prefix 'node_modules/image-files-to-pdf/examples/custom-paper.settings.json'
+    $customPdf = Join-Path $work 'custom.pdf'
+    & $cmd convert --settings $packedSettings --physical-ppi 600 --output $customPdf $photo
+    if ($LASTEXITCODE -ne 0) { throw 'Conversion with the packaged standalone settings failed.' }
+    & qpdf --check $customPdf
+    if ($LASTEXITCODE -ne 0) { throw 'The custom PDF failed the qpdf structure check.' }
+    $custom = (& qpdf --json $customPdf) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $custom.pages.Count -ne 1) { throw 'Expected one custom PDF page.' }
+    $drawing = $custom.pages[0].contents[0].Split(' ')[0]
+    $operators = (& qpdf "--show-object=$drawing" --filtered-stream-data $customPdf) | Out-String
+    if ($LASTEXITCODE -ne 0 -or $operators -notmatch '0 0 283\.4645669291 425\.1968503937 re f' -or
+        $operators -notmatch '7\.68 0 0 5\.76 .* cm') { throw 'The custom paper or explicit density did not reach the PDF.' }
+    $diagnostic = (& $cmd doctor --json --plan --settings $packedSettings --destination $work) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $diagnostic.healthy -or ($diagnostic.checks.id -join ',') -ne 'node,settings,destination,probe-scratch,vipsheader') {
+        throw 'Expected the installed doctor to qualify planning with the packaged settings.'
+    }
+
     # Only Node's directory and the system directory stay on PATH.
     try {
         $env:PATH = "$nodeDirectory;$env:SystemRoot\System32"

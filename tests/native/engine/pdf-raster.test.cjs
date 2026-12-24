@@ -168,7 +168,7 @@ function edited(source, offset, value) {
 
 test("JPEG read-back requires complete frame and scan component lists", async (context) => {
     const file = path.join(await folder(context), "prepared.jpg");
-    execFileSync("vips", ["black", file, "8", "8", "--bands=3"]);
+    execFileSync("vips", ["black", `${file}[keep=none]`, "8", "8", "--bands=3"]);
     const original = await fs.readFile(file);
     const frame = original.indexOf(Buffer.from([255, 192]));
     const scan = original.indexOf(Buffer.from([255, 218]));
@@ -179,7 +179,7 @@ test("JPEG read-back requires complete frame and scan component lists", async (c
         const io = { handle, read: (offset, length) => candidate.subarray(offset, offset + length), path: file, checkpoint };
         return await jpegStreamFacts(io, 0, candidate.length);
     };
-    assert.deepEqual(await read(original), { width: 8, height: 8, depth: 8, channels: 3 });
+    assert.deepEqual(await read(original), { width: 8, height: 8, depth: 8, channels: 3, metadata: new Set() });
     for (const [name, offset, value] of [
         ["frame missing component declarations", frame + 3, 8],
         ["duplicate frame component", frame + 13, original[frame + 10]],

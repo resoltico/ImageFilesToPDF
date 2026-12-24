@@ -296,3 +296,40 @@ test("JPEG plan and conversion distinguish the header budget from unsupported co
     }
     assert.equal(fs.existsSync(path.join(dir, "refused.pdf")), false);
 });
+
+function jpegWithComment(input, comment, trailer) {
+    execFileSync("vips", ["black", `${input}[keep=none]`, "32", "24", "--bands=3"]);
+    const jpeg = fs.readFileSync(input);
+    const marker = Buffer.from("fffe0000", "hex");
+    marker.writeUInt16BE(comment.length + 2, 2);
+    const primary = Buffer.concat([jpeg.subarray(0, 2), marker, comment, jpeg.subarray(2)]);
+    fs.writeFileSync(input, Buffer.concat([primary, trailer]));
+    return primary;
+}
+
+test("confirmed JPEG metadata dispositions agree with the independently extracted primary streams", (context) => {
+    const dir = area(context);
+    const input = path.join(dir, "tagged.jpg");
+    const comment = Buffer.from("synthetic marker text");
+    const trailer = Buffer.from("ffe10008457869660000", "hex");
+    const primary = jpegWithComment(input, comment, trailer);
+    for (const imageMetadata of ["preserve", "strip"]) {
+        const pdf = path.join(dir, `${imageMetadata}.pdf`);
+        const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [input],
+            destination: { kind: "file", path: pdf }, settings: { imageMetadata } };
+        const run = spawnSync(process.execPath, [cli, "machine", "convert", "--request", "-"],
+            { input: JSON.stringify(request), encoding: "utf8", timeout: 30000 });
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        assert.ok(!run.stdout.includes(comment.toString()));
+        qpdf("--check", pdf);
+        const bytes = objectStream(pdf, pdfObjects(pdf).images[0], false);
+        const preserve = imageMetadata === "preserve";
+        assert.equal(bytes.includes(comment), preserve);
+        assert.equal(bytes.includes(trailer), false);
+        if (preserve) { assert.deepEqual(bytes, primary); }
+        const [document] = JSON.parse(run.stdout).documents;
+        assert.equal(document.embeddedSourceMetadata, Number(preserve));
+        assert.deepEqual(document.pageFacts[0].treatment.metadata, { comment: preserve ? "byte-equal" : "removed",
+            exif: "absent", xmp: "absent", iptc: "unknown", gps: "unknown" });
+    }
+});

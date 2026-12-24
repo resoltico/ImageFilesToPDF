@@ -22,14 +22,20 @@ function quadrantJpeg(dir) {
     return jpeg;
 }
 
+function withExifOrientation(jpeg, orientation) {
+    // APP1 carries a big-endian TIFF with one inline SHORT Orientation tag.
+    const app1 = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010000000000000000", "hex");
+    app1.writeUInt16BE(orientation, 28);
+    return Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]);
+}
+
 test("all eight JPEG orientations keep independently expected corner permutations", { skip: process.platform === "win32" }, (context) => {
     const dir = area(context);
-    const jpeg = quadrantJpeg(dir);
+    const jpeg = fs.readFileSync(quadrantJpeg(dir));
     const expected = ["0123", "1032", "3210", "2301", "0213", "2031", "3120", "1302"];
     const inputs = expected.map((unused, index) => {
         const file = path.join(dir, `orientation-${index + 1}.jpg`);
-        fs.copyFileSync(jpeg, file);
-        execFileSync("exiftool", ["-overwrite_original", `-Orientation#=${index + 1}`, file]);
+        fs.writeFileSync(file, withExifOrientation(jpeg, index + 1));
         return file;
     });
     const originals = inputs.map((file) => fs.readFileSync(file));
@@ -72,6 +78,7 @@ test("auto paper geometry and actual scale match the closed PDF, and fill embeds
     const [firstPage, secondPage] = receipt.documents[0].pageFacts;
     assert.deepEqual(firstPage.placement, { pageWidth: 612, pageHeight: 1008, width: 1, height: 1, left: 305.5, bottom: 503.5 });
     assert.deepEqual(secondPage.effectivePpi, { horizontal: 144, vertical: 144 });
+    assert.deepEqual(secondPage.samplingBounds, { width: 4, height: 2 });
     assert.deepEqual([secondPage.sourceIndex, secondPage.width, secondPage.height], [1, 4, 2]);
     assert.equal(receipt.provenance.tools.length, 2);
     const fill = path.join(dir, "fill.pdf");

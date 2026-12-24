@@ -22,6 +22,7 @@
 - Choose a 0% or 5% minimum margin in Finder or the CLI. The percentage is measured against the shorter page side and applied equally to every edge. [Settings](README.md#settings)
 - Choose A3, A5, Legal or custom paper, per-image auto orientation, fit without enlargement, actual size or centered fill crop.
 - Run `doctor` to check an installed CLI's native tools and scratch directory without creating a PDF. [Diagnostics](HEADLESS.md#diagnose-an-installation)
+- Machine receipts include sample bounds and confirmed primary JPEG metadata dispositions without disclosing metadata values.
 - The Windows CLI expands final-component `*` and `?` patterns. Dash-prefixed paths can use a relative prefix across shells and launchers.
 - UTF-8 settings and machine requests may start with one byte-order mark.
 - PDF backgrounds and qualified RGB and gray rasters carry color profiles. Unqualified gray and unchanged JPEGs keep device color spaces.

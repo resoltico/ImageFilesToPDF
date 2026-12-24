@@ -42,7 +42,10 @@ async function checkedTool(ports, name, found, observation) {
         const header = name === "vipsheader";
         const argv = header ? buildVipsheaderProbeArgv(found.file, sample.input) : buildVipsProbeArgv(found.file, sample);
         const result = await ports.run(argv, SETUP_BUDGET);
-        if (name === "vips" && result.settlement === "uncertain") { sample.retain?.(); }
+        if (!header && result.settlement === "uncertain" && sample.retain) {
+            sample.retain();
+            observation.scratchRetained = true;
+        }
         const failure = !header && missingIcc(result)
             ? { cause: "failed", capability: ICC_COLOR_MANAGEMENT, selectedPath: found.file } : failedProbe(result);
         if (failure) { return problem(result, failure); }
@@ -63,7 +66,10 @@ async function checkRequiredTools(ports, capability) {
             const issue = await checkedTool(ports, name, found, observation);
             observation.status = issue ? "failed" : "passed";
             return { name, file: found.file, issue };
-        } finally { ports.observe?.(observation, found.file); }
+        } finally {
+            const { scratchRetained, ...tool } = observation;
+            ports.observe?.(tool, found.file, scratchRetained);
+        }
     }));
     ports.checkpoint();
     const tools = {};

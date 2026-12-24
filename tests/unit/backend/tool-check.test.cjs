@@ -248,7 +248,7 @@ test("advisory planning qualifies only its image header capability", async () =>
 
 test("only an uncertain writer retains the private setup sample", async () => {
     for (const [supportRetention, settlement, expected] of [[true, "uncertain", [0]], [false, "uncertain", []], [true, "settled", []]]) {
-        const retained = [];
+        const reported = [], retained = [];
         const { result } = fixture({
             run: (args) => args[1] === "--version"
                 ? standardProbe(args)
@@ -261,12 +261,13 @@ test("only an uncertain writer retains the private setup sample", async () => {
             return inspect({ input: "/sample/input.png", output: "/sample/output.png", thumbnailUsable: () => assert.fail("A failed writer has no qualified output."),
                 ...(supportRetention ? { retain: () => retained.push(index) } : {}) });
         };
+        result.observe = ({ name }, unused, scratchRetained) => reported.push([name, scratchRetained]);
         await assert.rejects(() => checkRequiredTools(result), ({ issues }) =>
             issues[0].params.name === "vips" && issues[1].params.name === "vipsheader");
         assert.deepEqual(retained, expected);
+        assert.deepEqual(reported, [["vips", expected.length > 0 ? true : undefined], ["vipsheader", undefined]]);
     }
 });
-
 test("an unexpected probe fault escapes setup only after the remaining probes settle", async () => {
     const commandFault = new Error("The tool probe adapter failed.");
     const remaining = Promise.withResolvers();

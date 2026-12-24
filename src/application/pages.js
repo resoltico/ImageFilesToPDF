@@ -48,7 +48,7 @@ async function encodePage(job, imageFile, index, { captured, source, geometry, p
         const cicpOperation = pngSignal === "hdr" ? "hdr-to-sdr-hard-clipping" : "cicp-to-srgb";
         const colorOperation = interpretation === "cicp" ? cicpOperation : raster.colorOperation ?? null;
         return { path, geometry, placement, encoding, ...raster, treatment: {
-            embedding: "re-encoded", interpretation, colorOperation,
+            embedding: "re-encoded", interpretation, colorOperation, jpegMetadata: source.jpegMetadata,
             format: source.format, decoderLayout: source.interpretation, decoderSampleFormat: source.sampleFormat,
             iccReportedByDecoder: source.icc ?? null, pngSignal,
             ...(source.format === "HEIF" ? { heifContainer: source.heifColor, heifDecoder: source.heifDecoder ?? null,
@@ -83,7 +83,7 @@ function beginPagePreparation(job, imageFile, index) {
                     primaryEnd: verified.source.primaryEnd, hasSourceMetadata: true, treatment: {
                         embedding: "unchanged-primary-jpeg", interpretation: sourceColor(verified.source), colorOperation: null, format: "JPEG",
                         decoderLayout: verified.source.interpretation, decoderSampleFormat: verified.source.sampleFormat,
-                        iccReportedByDecoder: verified.source.icc ?? null, pngSignal: null
+                        iccReportedByDecoder: verified.source.icc ?? null, pngSignal: null, jpegMetadata: verified.source.jpegMetadata
                     } };
             }
             return encodePage(job, imageFile, index, verified);

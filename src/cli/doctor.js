@@ -31,6 +31,7 @@ async function inspectInstall(command, scope, checks) {
     const commands = commandSession();
     let tools = null;
     const observations = new Map();
+    let scratchRetained = false;
     try {
         await observeInput(checks, { id: "settings", operand: flags.get("--settings"), remedy: "doctorSettingsRemedy", showPaths },
             (file) => validateSettingsFile(file, commands.signal));
@@ -40,21 +41,24 @@ async function inspectInstall(command, scope, checks) {
             await fs.access(observed, fs.constants.R_OK);
         });
         try {
-            tools = await checkTools(commands, undefined, scope, ({ name, status, origin, version }, path) => {
+            tools = await checkTools(commands, undefined, scope, ({ name, status, origin, version }, path, retained) => {
+                scratchRetained ||= retained === true;
                 observations.set(name, check(name, status, "doctorToolRemedy",
                     { origin, version, ...(showPaths && path ? { path } : {}) }));
             });
             checks.push(check("probe-scratch", "passed", "doctorScratchRemedy"));
         } catch (error) {
             const scratch = error.issues?.some(({ code }) => code === "setup-directory");
-            checks.push(check("probe-scratch", scratch ? "failed" : "unconfirmed", "doctorScratchRemedy"));
+            checks.push(check("probe-scratch", scratch ? "failed" : "unconfirmed",
+                scratchRetained ? "doctorScratchRetainedRemedy" : "doctorScratchRemedy", { scratchRetained }));
         }
         for (const name of scope === "inspection" ? ["vipsheader"] : ["vips", "vipsheader"]) {
             checks.push(observations.get(name) ?? check(name, "unconfirmed", "doctorToolRemedy"));
         }
         if (flags.has("--cicp")) {
             const result = tools ? await probeCicp(commands, tools) : { status: "unconfirmed", scratchRetained: false };
-            checks.push(check("cicp", result.status, "doctorCicpRemedy", { scratchRetained: result.scratchRetained }));
+            checks.push(check("cicp", result.status, result.scratchRetained ? "doctorScratchRetainedRemedy" : "doctorCicpRemedy",
+                { scratchRetained: result.scratchRetained }));
         }
     } finally { await commands.close(); }
 }

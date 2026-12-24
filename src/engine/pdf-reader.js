@@ -159,11 +159,13 @@ async function imageStream(io, bounds, raster, expected) {
     const { read, path } = io;
     const { start, length } = bounds;
     const hash = expected ? createHash("sha256") : null;
+    let metadata = null;
     if (raster.filter === DCT) {
         const facts = await jpegStreamFacts(io, start, length);
         if (facts?.kind === "budget") { throw defer(path); }
         check(facts && facts.width === raster.width && facts.height === raster.height &&
             facts.depth === raster.depth && facts.channels === raster.channels, path);
+        ({ metadata } = facts);
         if (hash) {
             for await (const chunk of bodyChunks(read, start, length)) { hash.update(chunk); }
         }
@@ -172,6 +174,7 @@ async function imageStream(io, bounds, raster, expected) {
         check(["width", "height", "depth", "channels", "filter"].every((key) => expected[key] === raster[key]) &&
             expected.srgb === raster.srgb && expected.graySrgb === raster.graySrgb && hash.digest("hex") === expected.digest, path);
     }
+    return metadata;
 }
 
 function imageFields(line, lengthId, path) {
@@ -223,7 +226,22 @@ async function readPageDrawing({ cursor, object, io, expectation }, id, expected
     return placement;
 }
 
-function measuredPage(index, placement, raster, { ceiling, expected }) {
+function metadataDisposition(treatment, outputMetadata) {
+    const { jpegMetadata = [], ...source } = treatment;
+    const metadata = { iptc: "unknown", gps: "unknown" };
+    for (const kind of ["exif", "xmp", "comment"]) {
+        let disposition = "unknown";
+        if (source.format === "JPEG" && outputMetadata) {
+            const present = jpegMetadata.includes(kind);
+            if (!outputMetadata.has(kind)) { disposition = present ? "removed" : "absent"; }
+            else if (present && source.embedding === "unchanged-primary-jpeg") { disposition = "byte-equal"; }
+        }
+        metadata[kind] = disposition;
+    }
+    return { ...source, metadata };
+}
+
+function measuredPage(index, placement, raster, { ceiling, expected, metadata }) {
     const horizontal = raster.width * POINTS_PER_INCH / placement.width;
     const vertical = raster.height * POINTS_PER_INCH / placement.height;
     const rgbSpace = raster.srgb ? "ICCBased-sRGB" : "DeviceRGB";
@@ -231,8 +249,9 @@ function measuredPage(index, placement, raster, { ceiling, expected }) {
     return { sourceIndex: index, placement, width: raster.width, height: raster.height, depth: raster.depth,
         colorSpace: raster.channels === 1 ? graySpace : rgbSpace,
         effectivePpi: { horizontal, vertical }, rasterBudgetLimited: expected.placement.rasterBudgetLimited === true,
+        samplingBounds: { width: expected.placement.widthPixels, height: expected.placement.heightPixels },
         oneSampleFloor: { horizontal: raster.width === 1 && horizontal > ceiling, vertical: raster.height === 1 && vertical > ceiling },
-        treatment: expected.treatment ?? null };
+        treatment: expected.treatment ? metadataDisposition(expected.treatment, metadata) : null };
 }
 
 async function readPage(state, id, index) {
@@ -253,10 +272,10 @@ async function readPage(state, id, index) {
     await cursor.text(end);
     await object(lengthId);
     await cursor.text(`${length}\nendobj\n`);
-    await imageStream(io, { start, length }, raster, expected);
+    const metadata = await imageStream(io, { start, length }, raster, expected);
     if (state.facts) {
         const ceiling = (expected.geometry ?? expectation.geometry).resolutionLimit;
-        state.facts.push(measuredPage(index, placement, raster, { ceiling, expected }));
+        state.facts.push(measuredPage(index, placement, raster, { ceiling, expected, metadata }));
     }
 }
 

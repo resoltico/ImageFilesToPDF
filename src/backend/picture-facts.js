@@ -5,6 +5,7 @@ const { message } = require("../core/messages.js");
 const { JPEG_HEADER_RECORD_LIMIT, INSPECTION_BUDGETS } = require("../core/limits.js");
 const { pdfJpegFrameLength, pdfJpegFrame, isJpegFrame, supportedJpegCoding } = require("../core/raster-signatures.js");
 const { jpegStreamEnd } = require("./jpeg-stream.js");
+const { jpegMetadataKind } = require("./jpeg-metadata.js");
 const { sourceLayout } = require("../core/source-policy.js");
 const { heifPrimaryColor } = require("./heif-color.js");
 
@@ -134,11 +135,14 @@ function observeJpegColor(reader, offset, segment, signals) {
     }
 }
 
-async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame, jfif, adobeTransform, ycbcrComponents }) {
+async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame, jfif, adobeTransform, ycbcrComponents, metadata }) {
     if (index && index.kind !== "auxiliary") { return index; }
     const limit = index?.primaryEnd ?? size;
     let lateColor = false;
-    const end = await jpegStreamEnd(reader, offset, limit, (marker) => { lateColor ||= marker === 0xe0 || marker === 0xee || isJpegFrame(marker); });
+    const end = await jpegStreamEnd(reader, offset, limit, (marker, start, length) => {
+        lateColor ||= marker === 0xe0 || marker === 0xee || isJpegFrame(marker);
+        metadata.add(jpegMetadataKind(reader, marker, start, length));
+    });
     if (end === null) { return { kind: "malformed" }; }
     if (typeof end !== "number") { return end; }
     if (index ? end !== limit : gainMap) { return { kind: "ambiguous" }; }
@@ -146,8 +150,10 @@ async function qualifyJpegScan(reader, { offset, size, gainMap, index, frame, jf
     // IDs 1/2/3 as YCbCr. The PDF DCT decoder also expects YCbCr for three
     // components without Adobe signaling. An explicit conflict disqualifies it.
     const jpegYcbcr = !lateColor && ycbcrComponents && jfif !== false && (adobeTransform === undefined || adobeTransform === 1);
+    metadata.delete(null);
     return { kind: index ? "auxiliary" : "still", count: 1, ...(frame ? { frame } : {}),
         ...(jpegYcbcr ? { jpegYcbcr } : {}), ...(adobeTransform === undefined ? {} : { adobeTransform }),
+        ...(metadata.size === 0 ? {} : { jpegMetadata: [...metadata].sort() }),
         ...(end === size ? {} : { primaryEnd: end }) };
 }
 
@@ -159,7 +165,7 @@ function jpegIndex(reader, segment, { offset, size, gainMap, beforeHeader }) {
 
 function jpegPictures(reader, size, { gainMap, beforeHeader }) {
     if (!startsJpeg(reader, 0, Math.min(size, WORD))) { return { kind: "malformed" }; }
-    const header = { frame: null, index: null };
+    const header = { frame: null, index: null, metadata: new Set() };
     let offset = WORD;
     for (let marker = 0; marker < JPEG_HEADER_RECORD_LIMIT; marker += 1) {
         const pair = read(reader, offset, Math.min(size - offset, WORD));
@@ -171,6 +177,7 @@ function jpegPictures(reader, size, { gainMap, beforeHeader }) {
             if (pair[1] === 0xda) { return qualifyJpegScan(reader, { offset, size, gainMap, ...header }); }
             if (segment.frame?.kind) { return segment.frame; }
             if ((header.frame && segment.frame) || (header.index && segment.mpf)) { return { kind: "ambiguous" }; }
+            header.metadata.add(jpegMetadataKind(reader, pair[1], offset, segment.end - offset - WORD));
             observeJpegColor(reader, offset, segment, header);
             header.frame ??= segment.frame;
             header.index ??= jpegIndex(reader, segment, { offset, size, gainMap, beforeHeader });

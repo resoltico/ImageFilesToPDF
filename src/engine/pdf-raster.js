@@ -7,6 +7,7 @@ const { createHash } = require("node:crypto");
 const { OperationError } = require("../core/errors.js");
 const { message } = require("../core/messages.js");
 const { jpegStreamEnd } = require("../backend/jpeg-stream.js");
+const { jpegMetadataKind } = require("../backend/jpeg-metadata.js");
 const { JPEG_HEADER_RECORD_LIMIT, MAX_EMBEDDED_PIXELS } = require("../core/limits.js");
 const { PNG_SIGNATURE, isJpegFrame, pdfJpegFrameLength, pdfJpegFrame } = require("../core/raster-signatures.js");
 
@@ -130,12 +131,15 @@ function jpegReader({ handle, read: readPdfBytes, path, checkpoint }, start) {
     };
 }
 
-async function scanJpegFrame(local, offset, size, { frame, components }) {
+async function scanJpegFrame(local, { offset, size, metadata }, { frame, components }) {
     const end = await jpegStreamEnd(local, offset, size, (marker, start, length) => {
         // A prepared JPEG has a single frame with known height. Each scan
         // declares a nonempty subset of the frame's components.
         if (isJpegFrame(marker) || [0x00, 0xd8, 0xdc].includes(marker)) { return false; }
-        if (marker !== 0xda) { return true; }
+        if (marker !== 0xda) {
+            metadata.add(jpegMetadataKind(local, marker, start, length));
+            return true;
+        }
         if (length < 8 || length > 6 + 2 * components.size) { return false; }
         const scan = local.read(start + 4, length - 2);
         const [count] = scan;
@@ -149,7 +153,8 @@ async function scanJpegFrame(local, offset, size, { frame, components }) {
         return true;
     });
     if (end?.kind === "budget") { return end; }
-    return end === size ? frame : null;
+    metadata.delete(null);
+    return end === size ? { ...frame, metadata } : null;
 }
 
 function frameOfSegment(local, offset, marker, size) {
@@ -171,6 +176,7 @@ async function jpegStreamFacts(io, start, size) {
     const local = jpegReader(io, start);
     if (size < 4 || local.read(0, 2).readUInt16BE() !== 0xffd8) { return null; }
     let picture = null;
+    const metadata = new Set();
     for (let index = 0, offset = 2; index < JPEG_HEADER_RECORD_LIMIT; index += 1) {
         if (offset + 4 > size) { return null; }
         const marker = local.read(offset, 4);
@@ -179,7 +185,8 @@ async function jpegStreamFacts(io, start, size) {
         else {
             const segment = frameOfSegment(local, offset, marker, size);
             if (!segment) { return null; }
-            if (marker[1] === 0xda) { return picture ? await scanJpegFrame(local, offset, size, picture) : null; }
+            if (marker[1] === 0xda) { return picture ? await scanJpegFrame(local, { offset, size, metadata }, picture) : null; }
+            metadata.add(jpegMetadataKind(local, marker[1], offset, segment.end - offset - 2));
             if (segment.frame) {
                 if (picture) { return null; }
                 picture = segment;

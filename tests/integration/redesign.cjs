@@ -76,7 +76,7 @@ function transport() {
         const value = JSON.parse(raw.stdout);
         assert.ok(acceptResult(value), JSON.stringify(acceptResult.errors));
         assert.equal(value.schemaVersion, 4);
-        assert.equal(value.contract, "image-files-to-pdf/result/verified-pages");
+        assert.equal(value.contract, "image-files-to-pdf/result/page-evidence");
         assert.equal(value.toolVersion, VERSION);
         return value;
     }

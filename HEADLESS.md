@@ -355,7 +355,7 @@ name regardless of the timestamp. Keep `timestamp` outside the page settings.
 Use the dedicated JSON interface from scripts. The running command exposes its
 request and result schemas. It accepts request schema v3 with
 `contract: "image-files-to-pdf/request/page-layout"` and emits result schema v4
-with `contract: "image-files-to-pdf/result/verified-pages"`. Validate both
+with `contract: "image-files-to-pdf/result/page-evidence"`. Validate both
 `schemaVersion` and `contract` at each boundary.
 
 Save the example below as `request.json` and set its inputs and destination
@@ -481,11 +481,19 @@ and Finder show a notice when a PDF embeds eligible source JPEGs.
 
 `pageFacts` on fresh confirmed outputs contains ordered, zero-based source
 indices, PDF point geometry, embedded sample dimensions and depth, and measured
-horizontal and vertical ppi. `treatment` describes the captured source and
-preparation, including JPEG retention or re-encoding. It does not inventory
-EXIF, GPS, IPTC or XMP. A thin axis may need one sample above its resolution
-ceiling. Recovered PDFs from interrupted earlier invocations do not recreate
-the earlier preparation history.
+horizontal and vertical ppi. `samplingBounds` gives the maximum sample counts
+used during preparation; the embedded raster can be smaller. A thin axis may
+need one sample above its resolution ceiling.
+
+`treatment` describes the captured source and preparation, including JPEG
+retention or re-encoding. For JPEG, `metadata` compares recognized EXIF and XMP
+application markers and comment markers within the primary JPEG stream.
+It reports `absent` if neither stream contained a matching marker, `removed`
+if the marker is absent from the re-encoded JPEG, and `byte-equal` if the
+primary JPEG bytes were kept. Unverified classes are `unknown`, including
+individual GPS and IPTC contents and metadata of non-JPEG sources. No metadata
+values or trailer contents are included. Recovery after an interrupted earlier
+invocation cannot report the earlier preparation history.
 
 For example, one document from a completed conversion can read:
 

@@ -12,7 +12,7 @@ const { TARGET_OCCUPANCY, CLAIM_HINTS, targetKindFor } = require("../core/plan-d
 const REQUEST_VERSION = 3;
 const REQUEST_CONTRACT = "image-files-to-pdf/request/page-layout";
 const RESULT_VERSION = 4;
-const RESULT_CONTRACT = "image-files-to-pdf/result/verified-pages";
+const RESULT_CONTRACT = "image-files-to-pdf/result/page-evidence";
 const SETTINGS_VERSION = 1;
 const DOCTOR_VERSION = 1;
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
@@ -100,20 +100,24 @@ const heifSignal = {
     ]
 };
 const heifContainer = record({ state: { enum: ["unexamined", "declared", "absent"] }, primary: count, signals: array(heifSignal) }, ["state"]);
+const metadataDisposition = { enum: ["absent", "removed", "byte-equal", "unknown"] };
 const pageFacts = record({
     sourceIndex: count, placement: record({ pageWidth: number, pageHeight: number, width: number, height: number, left: number, bottom: number }),
     width: count, height: count, depth: count, colorSpace: { enum: ["DeviceGray", "DeviceRGB", "ICCBased-sRGB", "ICCBased-gray-sRGB"] },
     effectivePpi: record({ horizontal: number, vertical: number }), rasterBudgetLimited: boolean,
+    samplingBounds: record({ width: count, height: count }),
     oneSampleFloor: record({ horizontal: boolean, vertical: boolean }),
     treatment: nullable(record({ embedding: { enum: ["re-encoded", "unchanged-primary-jpeg"] },
         interpretation: text, colorOperation: nullable(text), format: text, decoderLayout: text, decoderSampleFormat: text,
         iccReportedByDecoder: nullable(boolean), pngSignal: nullable(text), quality: count,
+        metadata: record({ exif: metadataDisposition, xmp: metadataDisposition, comment: metadataDisposition,
+            iptc: value("unknown"), gps: value("unknown") }),
         crop: record({ left: count, top: count, width: count, height: count }),
         heifContainer, heifCodecSignal: value("unexamined"), heifDecoder: nullable(record({
             "cicp-colour-primaries": text, "cicp-transfer-characteristics": text, "cicp-matrix-coefficients": text,
             "cicp-full-range-flag": text, "heif-primary": text
         }, []))
-    }, ["embedding", "interpretation", "colorOperation", "format", "decoderLayout", "decoderSampleFormat", "iccReportedByDecoder", "pngSignal"]))
+    }, ["embedding", "interpretation", "colorOperation", "format", "decoderLayout", "decoderSampleFormat", "iccReportedByDecoder", "pngSignal", "metadata"]))
 });
 
 const document = {
