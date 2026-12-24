@@ -6,7 +6,7 @@ const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const { execFile, execFileSync } = require("node:child_process");
-const { verifySessionFaults, verifyExactPreview, verifyExplicitConsent, verifyMissingApproval } = require("./lib/finder-outcomes.cjs");
+const { verifySessionFaults, verifyExactPreview, verifyExplicitConsent, verifyMissingApproval, recoverInterrupted } = require("./lib/finder-outcomes.cjs");
 const { shellLiteral } = require("./lib/shell-literal.cjs");
 const { build } = require("esbuild");
 const root = path.resolve(__dirname, "../..");
@@ -142,8 +142,7 @@ function verifyConversion({ receipt, events, progressEvents }) {
     execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", output]);
     execFileSync("qpdf", ["--check", output]);
 }
-
-function verifyInvocationFiles(probe, fixture, bundle) {
+function verifyInvocationFiles(probe, fixture, bundle, recoveryTools) {
     const cache = path.join(fixture.home, "Library/Application Support/Image Files to PDF/Engine/Builds");
     const engine = path.join(cache, bundle.filename);
     const old = 'throw new Error("Unowned cached engine was launched.");';
@@ -153,10 +152,10 @@ function verifyInvocationFiles(probe, fixture, bundle) {
     const linked = path.join(cache, "engine-link.cjs");
     fs.writeFileSync(stale, "Owned stale file.");
     fs.symlinkSync(fixture.refused, linked);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-        verifyConversion(invoke(probe, fixture));
-        assert.deepEqual(fs.readdirSync(fixture.temporaryDirectory), []);
-    }
+    verifyConversion(invoke(probe, fixture));
+    assert.deepEqual(fs.readdirSync(fixture.temporaryDirectory), []);
+    verifyConversion(recoverInterrupted(fixture, recoveryTools, () => invoke(probe, fixture, { directories: [recoveryTools] })));
+    assert.deepEqual(fs.readdirSync(fixture.temporaryDirectory), []);
     assert.equal(fs.readFileSync(engine, "utf8"), old);
     assert.equal(fs.readFileSync(stale, "utf8"), "Owned stale file.");
     assert.equal(fs.lstatSync(linked).isSymbolicLink(), true);
@@ -382,7 +381,9 @@ async function main() {
     using work = fs.mkdtempDisposableSync(path.join(fs.realpathSync(os.tmpdir()), "iftp-finder-probe-"));
     const fixture = makeFixtures(work.path);
     const probe = await buildHarness(work.path, { filename: bundle.filename, source: bundle.source, identity: bundle.identity });
-    verifyInvocationFiles(probe, fixture, bundle);
+    const recoveryTools = path.join(work.path, "recovery-tools");
+    installFixtures(recoveryTools);
+    verifyInvocationFiles(probe, fixture, bundle, recoveryTools);
     verifyExactPreview(invoke, probe, fixture);
     verifyExplicitConsent(invoke, probe, fixture);
     verifyMissingApproval(invoke, probe, fixture);
@@ -396,5 +397,4 @@ async function main() {
     assert.equal(fs.existsSync(fixture.marker), false);
     process.stdout.write("Finder osascript engine, package parity, invocation ownership, runtime, system path files, conventional discovery and remembered executable checks passed.\n");
 }
-
 main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

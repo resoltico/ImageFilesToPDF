@@ -19,8 +19,21 @@ To install a specific [GitHub release](https://github.com/resoltico/ImageFilesTo
 [verify](README.md#verify-a-download) its tarball and run
 `npm install -g ./image-files-to-pdf-8.0.0.tgz` from the download directory,
 using the actual tarball name. Remove either npm installation with
-`npm uninstall -g image-files-to-pdf`. For an npm permission error, see
-[resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
+`npm uninstall -g image-files-to-pdf`.
+
+On macOS and Linux, if npm's global directory is not writable, use a prefix
+you own. In `sh`, Bash or Zsh:
+
+```sh
+npm install -g --prefix "$HOME/.local" image-files-to-pdf
+export PATH="$HOME/.local/bin:$PATH"
+image-files-to-pdf --version
+```
+
+To keep the command available, add the `PATH` entry in your shell's startup
+configuration. In fish, use `fish_add_path "$HOME/.local/bin"`. Use
+`npm uninstall -g --prefix "$HOME/.local" image-files-to-pdf` to remove it from
+that prefix. See npm's [permissions guide](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
 
 You can run the verified `Image-Files-to-PDF.cjs` directly with
 `node Image-Files-to-PDF.cjs`. Installing with npm puts the command on
@@ -60,12 +73,13 @@ Use distribution packages or upstream releases for Node.js 26.15.1 or later
 and ICC-capable libvips 8.19.0 or later. Put the executable directories on
 `PATH`.
 
-The base `libvips-tools` packages in [Debian 13](https://packages.debian.org/trixie/libvips-tools),
-[Ubuntu 26.04](https://packages.ubuntu.com/resolute/libvips-tools), and
-[Ubuntu 24.04](https://packages.ubuntu.com/noble/libvips-tools) are below the
-required version. Use a qualifying ICC-capable build or build libvips from
-upstream source. Install `liblcms2-dev` before configuring Meson and pass
-`-Dlcms=enabled` so configuration fails if LCMS2 is missing.
+The base `libvips-tools` packages in [Debian 13](https://packages.debian.org/trixie/libvips-tools)
+and [Ubuntu 24.04](https://packages.ubuntu.com/noble/libvips-tools), and the
+8.18.0 base package in [Ubuntu 26.04](https://packages.ubuntu.com/resolute/libvips-tools),
+are below the required version. Security backports alone do not establish
+8.19.0 or PNG `cICP` support. Use a qualifying ICC-capable build or build
+libvips from upstream source. Install `liblcms2-dev` before configuring Meson
+and pass `-Dlcms=enabled` so configuration fails if LCMS2 is missing.
 
 ### Windows
 
@@ -80,8 +94,8 @@ console, Ctrl+C stops conversion through the `.cmd` launcher and returns exit 1.
 
 ### Codec requirements
 
-Install the codecs for the formats you convert. HDR PNG inputs require a
-libvips build that reads PNG `cICP` metadata.
+Install the codecs for the formats you convert. PNG inputs with supported
+HDR or SDR `cICP` signals require a libvips build that reads those signals.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. libvips marks the loader untrusted when built

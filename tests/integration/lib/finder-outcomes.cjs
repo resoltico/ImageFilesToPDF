@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
+const { interruptBeforePublication } = require("./interrupted-pdf.cjs");
 const { outcomePackets } = require("../../../src/finder-wire/outcome.js");
 const { previewContext } = require("../../unit/ports/preview-context.cjs");
 
@@ -109,4 +110,21 @@ function verifyMissingApproval(invoke, probe, fixture) {
     assert.ok(!fs.existsSync(target));
 }
 
-module.exports = { verifySessionFaults, verifyExactPreview, verifyExplicitConsent, verifyMissingApproval };
+function recoverInterrupted(fixture, tools, invoke) {
+    const downloads = path.join(fixture.home, "Downloads");
+    fs.mkdirSync(downloads);
+    const cli = process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+    const run = (args, options) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", timeout: 45000, ...options });
+    const staged = interruptBeforePublication(run, path.join(fixture.photos, "visible.png"),
+        path.join(fixture.home, "interrupted.pdf"), { ...process.env, HOME: fixture.home, PATH: tools });
+    const result = invoke();
+    assert.ok(result.receipt.diagnostics.some(({ kind }) => kind === "interrupted-recovery"), JSON.stringify(result.receipt));
+    assert.deepEqual(fs.readdirSync(downloads), ["interrupted.pdf"]);
+    assert.equal(fs.existsSync(staged), false);
+    const recovered = path.join(downloads, "interrupted.pdf");
+    execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", recovered]);
+    execFileSync("qpdf", ["--check", recovered]);
+    return result;
+}
+
+module.exports = { verifySessionFaults, verifyExactPreview, verifyExplicitConsent, verifyMissingApproval, recoverInterrupted };

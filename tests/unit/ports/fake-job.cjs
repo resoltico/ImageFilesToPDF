@@ -25,7 +25,7 @@ const geometry = () => calculatePageGeometry({
     background: "#FFFFFF"
 });
 
-const tools = { vips: "/v/vips", vipsheader: "/v/vipsheader", pdfcpu: "/v/pdfcpu" };
+const tools = { vips: "/v/vips", vipsheader: "/v/vipsheader" };
 
 function makeJob(app) {
     return {

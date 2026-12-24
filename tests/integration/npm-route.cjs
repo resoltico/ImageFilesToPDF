@@ -13,6 +13,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
 const { installedSchemas } = require("./lib/exact-machine.cjs");
+const { interruptBeforePublication } = require("./lib/interrupted-pdf.cjs");
 const { parseReceipt } = require("./lib/receipt.cjs");
 
 const quiet = { ...process.env, "npm_config_audit": "false", "npm_config_fund": "false", "npm_config_update_notifier": "false" };
@@ -93,8 +94,30 @@ function verifyExample({ name, sources, targets, settings }, machine, validateRe
     for (const [index, output] of targets.entries()) { verifyPdf(output, sources[index].length); }
 }
 
+function verifyRecovery(run, folder, photo, environment) {
+    const downloads = path.join(folder, "Downloads");
+    fs.mkdirSync(downloads);
+    const env = { ...environment };
+    if (process.platform === "linux") {
+        const configuration = path.join(folder, "xdg");
+        fs.mkdirSync(configuration);
+        fs.writeFileSync(path.join(configuration, "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
+        env.XDG_CONFIG_HOME = configuration;
+    }
+    const staged = interruptBeforePublication(run, photo, path.join(folder, "interrupted.pdf"), env);
+    const saved = path.join(folder, "next.pdf");
+    const result = run(["convert", "--output", saved, photo], { env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Recovered from an interrupted earlier run/u);
+    assert.equal(fs.existsSync(staged), false);
+    assert.deepEqual(fs.readdirSync(downloads), ["interrupted.pdf"]);
+    verifyPdf(path.join(downloads, "interrupted.pdf"), 1);
+    verifyPdf(saved, 1);
+}
+
 function verifyExamples(run, folder, examples) {
     const tools = toolsOnPath(folder);
+    const launchEnvironment = { ...runtimeEnvironment, HOME: folder, XDG_STATE_HOME: path.join(folder, "state"), PATH: tools };
     const schemas = installedSchemas((name) => {
         const schema = run(["machine", "schema", name]);
         assert.equal(schema.status, 0, schema.stderr);
@@ -109,7 +132,7 @@ function verifyExamples(run, folder, examples) {
 
     const machine = (operation, file, environment = {}) => {
         const attempt = run(["machine", operation, "--request", file], {
-            env: { ...runtimeEnvironment, HOME: folder, XDG_STATE_HOME: path.join(folder, "state"), PATH: tools, ...environment }
+            env: { ...launchEnvironment, ...environment }
         });
         assert.equal(attempt.status, 0, attempt.stderr + attempt.stdout);
         assert.equal(attempt.stderr, "");
@@ -127,6 +150,7 @@ function verifyExamples(run, folder, examples) {
     ]) {
         verifyExample(example, machine, schemas.request, examples);
     }
+    verifyRecovery(run, folder, photos[0], launchEnvironment);
 
     const sentinel = path.join(tools, "pdfcpu");
     fs.writeFileSync(sentinel, '#!/bin/sh\n: > "$0.invoked"\nexit 99\n', { mode: 0o700 });
@@ -181,7 +205,7 @@ function main(tarball) {
     verifyMissingTools(run, work.path, verifyExamples(run, work.path, examples));
     execFileSync("npm", ["uninstall", "--global", "--prefix", prefix, "image-files-to-pdf"], { env: quiet, stdio: "pipe" });
     assert.equal(fs.existsSync(command), false, "uninstall removes the command");
-    process.stdout.write(`npm route passed on ${process.platform} ${process.arch}: install, --version, help, conversion, missing tools and uninstall for ${version}.\n`);
+    process.stdout.write(`npm route passed on ${process.platform} ${process.arch}: install, runtime guard, help, examples, recovery, missing tools and uninstall for ${version}.\n`);
 }
 
 main(path.resolve(process.argv[2] ?? ""));

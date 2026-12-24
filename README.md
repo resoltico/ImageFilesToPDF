@@ -186,8 +186,15 @@ is ignored unless it belongs to a verified MPF index. HDR JPEGs are converted
 to standard range without their gain maps. Full-range HDR PNGs with supported
 PQ or HLG color signals are converted to standard-range sRGB at their sample
 depth. The conversion clips colors and highlights outside the sRGB range.
-This requires a libvips build that reads PNG `cICP` metadata. Re-export
-unsupported HDR PNG encodings as sRGB PNG.
+Supported SDR PNG `cICP` signals also take precedence over embedded ICC
+profiles. These paths require a libvips build that reads PNG `cICP` metadata.
+Re-export unsupported PNG color encodings as sRGB PNG.
+
+PDF backgrounds and qualified sRGB raster paths carry an embedded sRGB
+profile. Grayscale, byte-preserved JPEGs and rasters whose sRGB encoding has
+not been established use device color spaces. HEIF and AVIF use the native
+decoder's interpretation; the engine does not verify ICC/cICP precedence or
+assign an sRGB profile to their output. The PDF has no OutputIntent.
 
 Finder searches selected folders recursively. The search skips dot-hidden and
 macOS-hidden entries, packages, links and regular files with unsupported

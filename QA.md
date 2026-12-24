@@ -501,7 +501,10 @@ evidence recorded during preparation. Interrupted recovery checks structure and
 compares a recorded page count when available. An unrecognized writer profile
 or a count conflict remains pending for inspection. Only a conclusive
 invalidity finding on the same owned bytes allows discarding a candidate as
-invalid. The 1017 ppi limit bounds page raster processing to 100 megapixels
+invalid. JPEG checks include frame and scan component declarations and a
+terminal EOI; the reader does not decode JPEG samples. Flate checks include
+exact compressed input consumption, expanded row sizes and PNG row selectors.
+The 1017 ppi limit bounds page raster processing to 100 megapixels
 (up to 600 MB of RGB16 samples before encoding).
 
 QA checks published PDFs with strict pdfcpu and with qpdf; a qpdf warning
@@ -522,8 +525,11 @@ Native CLI tests restrict executable discovery and assert setup receipt shape
 and platform-specific installation guide references. The installed POSIX CLI
 converts with only Node and both libvips tools on `PATH`; a second run makes a
 failing pdfcpu sentinel available and checks that it was never called.
-Node.js 24.21.0, 25.9.0 and 26.1.0
-are refusal probes. The CLI must give exit 3, the detected version and a
+The installed POSIX CLI and the Finder engine harness also recover a real
+interrupted publication using only the runtime tools, then validate the
+recovered file independently.
+Node.js 26.15.0 is the adjacent refusal probe; Node.js 24.21.0, 25.9.0 and
+26.1.0 cover older runtime lines. The CLI must give exit 3, the detected version and a
 schema-valid receipt. Finder checks both discovery adapters against registered
 and conventional directories, remembered paths, failed capability probes, and
 reselection. The Finder probe checks below-minimum runtimes when their paths are supplied
