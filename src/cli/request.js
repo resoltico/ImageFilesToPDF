@@ -77,7 +77,7 @@ const FLAGS_BY_FIELD = Object.fromEntries(Object.entries(SETTING_FLAGS).map(([fl
 
 function flagIssue(issue) {
     const rule = SETTINGS_SCHEMA[issue.field];
-    if (issue.code !== "integer" || !rule?.inputScale) { return presentSettingIssue(issue, FLAGS_BY_FIELD[issue.field]); }
+    if (issue.code !== "integer" || !rule.inputScale) { return presentSettingIssue(issue, FLAGS_BY_FIELD[issue.field]); }
     const messageParams = { subject: FLAGS_BY_FIELD[issue.field], minimum: rule.minimum / rule.inputScale,
         maximum: rule.maximum / rule.inputScale, unit: rule.inputUnit };
     return { ...issue, messageId: "settingsDecimal", messageParams, message: wording("settingsDecimal", messageParams) };

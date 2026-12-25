@@ -106,6 +106,18 @@ test("an active adopter retains an unconfirmed candidate", async (context) => {
     assert.ok(fs.existsSync(`${root}/${fs.readdirSync(root)[0]}/retain`));
 });
 
+test("recovery confirmation clears the pending flag once without rewriting an already confirmed record", async (context) => {
+    const { store, directory, retain } = await fixture(context);
+    const record = retain();
+    const marker = `${directory}/retain`;
+    fs.writeFileSync(marker, JSON.stringify({ ...record, validationPending: true }));
+    store.rememberValidated();
+    const confirmed = fs.readFileSync(marker, "utf8");
+    assert.deepEqual(JSON.parse(confirmed), record);
+    assert.throws(() => store.rememberValidated(), /Only an unvalidated document can be confirmed/u);
+    assert.equal(fs.readFileSync(marker, "utf8"), confirmed);
+});
+
 test("an unexpected journal read fault is visible and prevents adoption", async (context) => {
     const { store, directory, retain } = await fixture(context);
     retain();

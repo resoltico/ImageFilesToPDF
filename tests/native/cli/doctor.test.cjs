@@ -70,3 +70,103 @@ test("doctor shares setup evidence, redacts paths and leaves abandoned work unto
     const detailed = run(["doctor", "--json", "--plan", "--show-paths", "--destination", root]);
     assert.equal(JSON.parse(detailed.stdout).checks.find(({ id }) => id === "destination").path, root);
 });
+
+test("doctor validates settings and destination independently and shows requested paths", (context) => {
+    const { root, run } = fixture(context);
+    const settings = path.join(root, "settings.json");
+    const invoke = (destination, ...flags) => run(["--plan", "--settings", settings, "--destination", destination, ...flags],
+        { operation: "doctor" });
+    fs.writeFileSync(settings, JSON.stringify({ schemaVersion: 1, settings: { quality: 85 } }));
+    const passed = invoke(root, "--json");
+    assert.equal(passed.status, 0, passed.stderr + passed.stdout);
+    const { healthy, checks } = JSON.parse(passed.stdout);
+    assert.equal(healthy, true);
+    assert.deepEqual(checks.filter(({ id }) => id === "settings" || id === "destination"),
+        [{ id: "settings", status: "passed", remedy: "" }, { id: "destination", status: "passed", remedy: "" }]);
+    assert.ok(!passed.stdout.includes(root));
+
+    fs.writeFileSync(settings, JSON.stringify({ schemaVersion: 1, settings: { quality: 101 } }));
+    const mixed = invoke(root, "--json");
+    assert.equal(mixed.status, 1, mixed.stderr + mixed.stdout);
+    assert.deepEqual(JSON.parse(mixed.stdout).checks.slice(1, 3).map(({ id, status }) => [id, status]),
+        [["settings", "failed"], ["destination", "passed"]]);
+
+    const failed = invoke(settings, "--show-paths");
+    assert.equal(failed.status, 1, failed.stderr + failed.stdout);
+    assert.equal(failed.stderr, "");
+    for (const line of [`settings: failed. Check the settings file against the settings schema. ${settings}`,
+        `destination: failed. Check that the destination directory exists and is readable. ${settings}`]) {
+        assert.ok(failed.stdout.split("\n").includes(line), failed.stdout);
+    }
+});
+
+test("doctor distinguishes invalid arguments, failed output and unavailable runtime", (context) => {
+    const { run } = fixture(context);
+    const operation = "doctor";
+    const args = ["--json", "--plan", "--cicp"];
+    const invalid = run(args, { operation });
+    assert.equal(invalid.status, 2, invalid.stderr + invalid.stdout);
+    assert.deepEqual(JSON.parse(invalid.stdout).checks.map(({ id, status, cause }) => [id, status, cause]), [
+        ["node", "passed", undefined], ["arguments", "failed", "cicp-requires-conversion"]
+    ]);
+    const blocked = run(args, { operation, fault: "stdout-write-throws" });
+    assert.equal(blocked.status, 1);
+    assert.equal(blocked.stdout, "");
+    assert.equal(blocked.stderr, "");
+    const runtime = run(["--json"], { operation, fault: "signal-handlers" });
+    assert.equal(runtime.status, 1, runtime.stderr + runtime.stdout);
+    assert.deepEqual(JSON.parse(runtime.stdout).checks.map(({ id, status }) => [id, status]),
+        [["node", "passed"], ["runtime", "unconfirmed"]]);
+});
+
+test("doctor reports unconfirmed probes after an unexpected tool lookup failure", {
+    skip: process.platform === "win32"
+}, (context) => {
+    const { run } = fixture(context);
+    const variables = { IMAGE_FILES_TO_PDF_VIPSHEADER: fs.realpathSync.native(process.execPath) };
+    const args = ["--json", "--plan"];
+    const control = run(args, { operation: "doctor", variables });
+    assert.equal(control.status, 1, control.stderr + control.stdout);
+    assert.equal(JSON.parse(control.stdout).checks.find(({ id }) => id === "vipsheader").status, "failed");
+    const fault = run(args, { operation: "doctor", variables, fault: "executable-stat-fails" });
+    assert.equal(fault.status, 1, fault.stderr + fault.stdout);
+    assert.deepEqual(JSON.parse(fault.stdout).checks.map(({ id, status }) => [id, status]),
+        [["node", "passed"], ["probe-scratch", "unconfirmed"], ["vipsheader", "unconfirmed"]]);
+});
+
+for (const [command, affected] of [["thumbnail", "probe-scratch"], ["CICP2scRGB", "cicp"]]) {
+    test(`doctor reports retained scratch when ${command} exceeds the native output limit`, {
+        skip: command === "thumbnail" ? process.platform === "win32" : process.platform !== "darwin"
+    }, (context) => {
+        const { root, run } = fixture(context);
+        const vips = execFileSync("/bin/sh", ["-c", "command -v vips"], { encoding: "utf8" }).trim();
+        const script = path.join(root, "noisy-vips");
+        const scratch = path.join(root, "scratch");
+        fs.mkdirSync(scratch);
+        // Run the real tool, except for the selected writer which breaches its output limit.
+        fs.writeFileSync(script, `#!/bin/sh\nif [ "$1" = "${command}" ]; then\n  exec /bin/dd if=/dev/zero bs=1048576 count=9\nfi\nexec '${vips.replaceAll("'", "'\\''")}' "$@"\n`,
+            { mode: 0o700 });
+        const args = ["--json", "--cicp"];
+        const control = run(args, { operation: "doctor", variables: { TMPDIR: scratch } });
+        if (command === "CICP2scRGB") { assert.equal(control.status, 0, control.stderr + control.stdout); }
+        const controlChecks = JSON.parse(control.stdout).checks;
+        assert.equal(controlChecks.find(({ id }) => id === "probe-scratch").status, "passed");
+        assert.deepEqual(controlChecks.find(({ id }) => id === "cicp").scratchRetained, false);
+        assert.deepEqual(fs.readdirSync(scratch), []);
+
+        const limited = run(args, { operation: "doctor", variables: { IMAGE_FILES_TO_PDF_VIPS: script, TMPDIR: scratch } });
+        assert.deepEqual([limited.status, limited.stderr], [1, ""], limited.stderr + limited.stdout);
+        const { checks } = JSON.parse(limited.stdout);
+        assert.deepEqual(checks.find(({ id }) => id === affected), {
+            id: affected, status: "unconfirmed", scratchRetained: true,
+            remedy: "A probe may still be writing. Leave its private temporary directory in place until the process settles."
+        });
+        const statusOf = (id) => checks.find((entry) => entry.id === id).status;
+        assert.deepEqual([statusOf("vips"), statusOf("cicp")],
+            command === "thumbnail" ? ["failed", "unconfirmed"] : ["passed", "unconfirmed"]);
+        const retained = fs.readdirSync(scratch);
+        assert.equal(retained.length, 1);
+        assert.match(retained[0], /^iftp-check-/u);
+        assert.ok(fs.existsSync(path.join(scratch, retained[0], "test é.png")));
+    });
+}

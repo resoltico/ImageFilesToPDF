@@ -5,7 +5,6 @@ const { Buffer } = require("node:buffer");
 const { execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs/promises");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { crc32, deflateSync } = require("node:zlib");
@@ -14,25 +13,9 @@ const { withPdfRaster, rasterEvidence, jpegStreamFacts } = require("../../../src
 const { pdfWriter } = require("../../../src/engine/pdf-writer.js");
 const { readStagedPdf } = require("../../../src/engine/pdf-reader.js");
 const { pdfFacts } = require("../../../src/engine/filesystem.js");
+const { placement, geometry, checkpoint, folder, writePages, edited, insertAt, jpegSegment } = require("../../integration/lib/pdf-reader-fixture.cjs");
 
-const placement = { widthPoints: 48, heightPoints: 48, leftPoints: 12, bottomPoints: 12, widthPixels: 8, heightPixels: 8 };
-const geometry = { widthPoints: 72, heightPoints: 72, background: { red: 255, green: 255, blue: 255 } };
-const checkpoint = () => undefined;
 const { still } = pngFixtures();
-
-async function folder(context) {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "iftp-prepared-raster-"));
-    context.after(() => fs.rm(directory, { recursive: true, force: true }));
-    return directory;
-}
-
-async function writePages(file, page, count) {
-    await using sink = await fs.open(file, "wx");
-    const writer = pdfWriter(sink, geometry, count, checkpoint);
-    await writer.start();
-    for (let index = 0; index < count; index += 1) { await writer.append(page); }
-    await writer.finish();
-}
 
 test("closed PDF read-back checks ordered page evidence and the xref block boundary", async (context) => {
     const directory = await folder(context);
@@ -133,6 +116,8 @@ test("read-back checks the exact Flate input and every PNG row selector", async 
         valid,
         "row selector": deflateSync(Buffer.from([5, 35, 89, 222])),
         "short row": deflateSync(Buffer.from([0, 35, 89])),
+        "empty decoded image": deflateSync(Buffer.alloc(0)),
+        "corrupt zlib stream": Buffer.from("not zlib"),
         "extra sample": deflateSync(Buffer.from([0, 35, 89, 222, 0])),
         "unused compressed bytes": Buffer.concat([valid, Buffer.from("\nendstream\nendobj\n")])
     };
@@ -160,12 +145,6 @@ test("read-back keeps a JPEG short read operational and unverified", async (cont
         error.evidence === undefined && /could not be verified/u.test(error.message));
 });
 
-function edited(source, offset, value) {
-    const bytes = Buffer.from(source);
-    bytes[offset] = value;
-    return bytes;
-}
-
 test("JPEG read-back requires complete frame and scan component lists", async (context) => {
     const file = path.join(await folder(context), "prepared.jpg");
     execFileSync("vips", ["black", `${file}[keep=none]`, "8", "8", "--bands=3"]);
@@ -176,10 +155,42 @@ test("JPEG read-back requires complete frame and scan component lists", async (c
     const read = async (candidate) => {
         await fs.writeFile(file, candidate);
         await using handle = await fs.open(file, "r");
-        const io = { handle, read: (offset, length) => candidate.subarray(offset, offset + length), path: file, checkpoint };
+        const io = { handle, read: async (offset, length) => {
+            const data = Buffer.alloc(length);
+            const { bytesRead } = await handle.read(data, 0, length, offset);
+            return data.subarray(0, bytesRead);
+        }, path: file, checkpoint };
         return await jpegStreamFacts(io, 0, candidate.length);
     };
     assert.deepEqual(await read(original), { width: 8, height: 8, depth: 8, channels: 3, metadata: new Set() });
+    const end = original.length - 2;
+    assert.deepEqual(original.subarray(end), Buffer.from("ffd9", "hex"));
+    const comment = jpegSegment(254, Buffer.from("between JPEG scans"));
+    const withComment = insertAt(original, end, comment);
+    assert.deepEqual((await read(insertAt(withComment, 2, Buffer.from([255])))).metadata, new Set(["comment"]));
+    assert.equal((await read(insertAt(original, 2, Buffer.alloc(8192, 255)))).kind, "budget");
+    assert.equal((await read(insertAt(withComment, end + comment.length, Buffer.alloc(8192, 255)))).kind, "budget");
+    const frameLength = original.readUInt16BE(frame + 2);
+    for (const [name, candidate] of [
+        ["short signature", original.subarray(0, 3)],
+        ["wrong signature", edited(original, 0, 0)],
+        ["truncated marker", original.subarray(0, 4)],
+        ["invalid prefix", edited(original, 2, 0)],
+        ["nested start marker", edited(original, 3, 216)],
+        ["short segment length", edited(original, 5, 1)],
+        ["segment longer than the JPEG", edited(original, 4, 255)],
+        ["unsupported frame", edited(original, frame + 1, 195)],
+        ["unsupported sample precision", edited(original, frame + 4, 12)],
+        ["scan before frame", Buffer.concat([original.subarray(0, frame), original.subarray(scan)])],
+        ["second frame before first scan", insertAt(original, scan, original.subarray(frame, frame + 2 + frameLength))],
+        ["second frame after first scan", insertAt(original, end, original.subarray(frame, frame + 2 + frameLength))],
+        ["marker defining new height after scan", insertAt(original, end, jpegSegment(220, Buffer.alloc(2)))],
+        ["extra scan after entropy with too few components", insertAt(original, end, jpegSegment(218, Buffer.alloc(5)))],
+        ["extra scan after entropy with too many components", insertAt(original, end, jpegSegment(218, Buffer.alloc(12)))],
+        ["duplicate scan selector", edited(original, scan + 7, original[scan + 5])]
+    ]) {
+        assert.equal(await read(candidate), null, name);
+    }
     for (const [name, offset, value] of [
         ["frame missing component declarations", frame + 3, 8],
         ["duplicate frame component", frame + 13, original[frame + 10]],
@@ -240,11 +251,13 @@ test("the PDF writer refuses empty raster streams and incorrect page counts", as
     const idat = still.indexOf("IDAT");
     const empty = Buffer.concat([still.subarray(0, idat - 4), Buffer.from("000000004944415435af061e", "hex"), still.subarray(-12)]);
     const page = { path: file, encoding: "png", placement };
+    await fs.writeFile(file, empty);
+    assert.equal((await rasterEvidence(page, checkpoint)).digest,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     await using sink = await fs.open(path.join(directory, "private.pdf"), "wx");
     const writer = pdfWriter(sink, geometry, 1, checkpoint);
     await writer.start();
     await assert.rejects(writer.finish(), /page count does not match/u);
-    await fs.writeFile(file, empty);
     await assert.rejects(writer.append(page), /Prepared raster stream is empty/u);
     await fs.writeFile(file, still);
     await using cleanSink = await fs.open(path.join(directory, "complete.pdf"), "wx");

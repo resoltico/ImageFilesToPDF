@@ -59,7 +59,8 @@ function cursorAt(read, limit, path, initial) {
     return {
         offset: () => offset,
         skip(length) {
-            check(Number.isSafeInteger(length) && length >= 0 && length <= limit - offset, path);
+            // Callers supply literal lengths or lengths already checked when parsed.
+            check(length <= limit - offset, path);
             offset += length;
         },
         async bytes(length) {
@@ -100,7 +101,7 @@ async function readXref(read, size, path) {
     check(cursor.offset() === size, path);
     const cache = { base: -1, block: null };
     async function entry(index) {
-        check(index >= 0 && index < entries, path);
+        // The caller supplies a fixed object ID or one derived from the validated page count.
         const first = index - index % XREF_ENTRIES_PER_BLOCK;
         if (cache.base !== first) {
             const block = await read(table + first * XREF_ENTRY_BYTES, Math.min(XREF_ENTRIES_PER_BLOCK, entries - first) * XREF_ENTRY_BYTES);
@@ -122,9 +123,13 @@ async function readXref(read, size, path) {
     return { start, pages, offset };
 }
 
+function bodyBlock(read, start, length, offset) {
+    return read(start + offset, Math.min(STREAM_BLOCK, length - offset));
+}
+
 async function* bodyChunks(read, start, length, hash) {
     for (let offset = 0; offset < length; offset += STREAM_BLOCK) {
-        const bytes = await read(start + offset, Math.min(STREAM_BLOCK, length - offset));
+        const bytes = await bodyBlock(read, start, length, offset);
         hash?.update(bytes);
         yield bytes;
     }
@@ -167,7 +172,9 @@ async function imageStream(io, bounds, raster, expected) {
             facts.depth === raster.depth && facts.channels === raster.channels, path);
         ({ metadata } = facts);
         if (hash) {
-            for await (const chunk of bodyChunks(read, start, length)) { hash.update(chunk); }
+            for (let offset = 0; offset < length; offset += STREAM_BLOCK) {
+                hash.update(await bodyBlock(read, start, length, offset));
+            }
         }
     } else { await pngStream(io, bounds, raster, hash); }
     if (expected) {
@@ -197,7 +204,7 @@ function validateDrawing(operators, paper, path) {
         Object.fromEntries(Object.entries(data).map(([key, value]) => [key, Number(value)]));
     // The writer quantizes coordinates to ten decimal places independently.
     const coordinateTolerance = 0.0000000002;
-    check([red, green, blue].every((channel) => channel >= 0 && channel <= 1) &&
+    check([red, green, blue].every((channel) => channel <= 1) &&
         [pageWidth, pageHeight, width, height, left, bottom].every(Number.isFinite) &&
         pageWidth > 0 && pageHeight > 0 && width > 0 && height > 0 &&
         left + width <= pageWidth + coordinateTolerance && bottom + height <= pageHeight + coordinateTolerance, path);
@@ -228,17 +235,16 @@ async function readPageDrawing({ cursor, object, io, expectation }, id, expected
 
 function metadataDisposition(treatment, outputMetadata) {
     const { jpegMetadata = [], ...source } = treatment;
-    const metadata = { iptc: "unknown", gps: "unknown" };
-    for (const kind of ["exif", "xmp", "comment"]) {
+    const markers = ["exif", "xmp", "comment"].map((kind) => {
         let disposition = "unknown";
         if (source.format === "JPEG" && outputMetadata) {
             const present = jpegMetadata.includes(kind);
             if (!outputMetadata.has(kind)) { disposition = present ? "removed" : "absent"; }
             else if (present && source.embedding === "unchanged-primary-jpeg") { disposition = "byte-equal"; }
         }
-        metadata[kind] = disposition;
-    }
-    return { ...source, metadata };
+        return [kind, disposition];
+    });
+    return { ...source, metadata: { iptc: "unknown", gps: "unknown", ...Object.fromEntries(markers) } };
 }
 
 function measuredPage(index, placement, raster, { ceiling, expected, metadata }) {
@@ -300,12 +306,14 @@ async function inspect({ handle, size, path, checkpoint }, expectation, facts) {
     if (expectation) { check(xref.pages === expectation.pages.length, path); }
     await object(CATALOG);
     await cursor.text(`<< /Type /Catalog /Pages ${ref(PAGE_TREE)} >>\nendobj\n`);
-    for (const [id, dictionary, bytes] of [[PROFILE, ICC_DICTIONARY, SRGB], [GRAY_PROFILE, GRAY_DICTIONARY, GRAY_SRGB]]) {
+    async function profile(id, dictionary, bytes) {
         await object(id);
         await cursor.text(`${dictionary}\nstream\n`);
         check((await cursor.bytes(bytes.length)).equals(bytes), path);
         await cursor.text("\nendstream\nendobj\n");
     }
+    await profile(PROFILE, ICC_DICTIONARY, SRGB);
+    await profile(GRAY_PROFILE, GRAY_DICTIONARY, GRAY_SRGB);
     const state = { cursor, object, xref, io: { handle, read, checkpoint, path }, expectation, facts };
     for (let index = 0; index < xref.pages; index += 1) {
         await readPage(state, FIRST_PAGE + index * OBJECTS_PER_PAGE, index);

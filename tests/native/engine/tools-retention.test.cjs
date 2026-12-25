@@ -4,12 +4,13 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { checkTools } = require("../../../src/engine/tools.js");
+const { checkTools, probeCicp } = require("../../../src/engine/tools.js");
 const { firstDirectoryProblem, setupEnvironmentError } = require("../../../src/engine/directory-components.js");
 const { commandSession } = require("../../../src/engine/processes.js");
 const { crc32 } = require("node:zlib");
 const { Buffer } = require("node:buffer");
-const { pngWithHeaderFields, pngWithExtraChunk } = require("../../integration/lib/png-fixtures.cjs");
+const { pngFixtures, pngWithHeaderFields, pngWithExtraChunk } = require("../../integration/lib/png-fixtures.cjs");
+const { fixture } = require("../../integration/lib/workspace-fixture.cjs");
 
 test("a successful native setup command must produce a bounded, complete one-pixel PNG", async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
@@ -82,6 +83,100 @@ test("an uncertain native setup writer retains only its own sample directory", a
         assert.deepEqual(fs.readdirSync(directory).sort(), ["output.png", "test é.png"]);
         assert.equal(fs.readFileSync(path.join(directory, "output.png"), "utf8"), "partial output");
     } finally { commands.close(); }
+});
+
+test("doctor checks decoded PNG cICP on request after qualifying the tools", (context) => {
+    const { root, run } = fixture(context);
+    const scratch = path.join(root, "scratch");
+    fs.mkdirSync(scratch);
+    const variables = { TEMP: scratch, TMP: scratch, TMPDIR: scratch };
+    function doctor(flags, expected, overrides = {}) {
+        const result = run(["--json", ...flags], { operation: "doctor", variables: { ...variables, ...overrides } });
+        assert.equal(result.status, expected, result.stderr + result.stdout);
+        assert.equal(result.stderr, "");
+        assert.deepEqual(fs.readdirSync(scratch), []);
+        return JSON.parse(result.stdout).checks.find(({ id }) => id === "cicp");
+    }
+    assert.equal(doctor([], 0), undefined);
+    assert.deepEqual(doctor(["--cicp"], 0), { id: "cicp", status: "passed", remedy: "", scratchRetained: false });
+    const { status, scratchRetained } = doctor(["--cicp"], 1, {
+        IMAGE_FILES_TO_PDF_VIPS: path.join(root, "missing.exe")
+    });
+    assert.deepEqual({ status, scratchRetained }, { status: "unconfirmed", scratchRetained: false });
+});
+
+test("the native cICP probe refuses missing metadata, a different decoded declaration and invalid conversion output", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-cicp-"));
+    const probes = path.join(scratch.path, "probes");
+    fs.mkdirSync(probes);
+    context.mock.method(os, "tmpdir", () => probes);
+    const untagged = path.join(scratch.path, "untagged.png");
+    const displayP3 = path.join(scratch.path, "display-p3.png");
+    fs.writeFileSync(untagged, pngFixtures().still);
+    fs.writeFileSync(displayP3, pngWithExtraChunk("cICP", Buffer.from([12, 13, 0, 1])));
+    const commands = commandSession();
+    try {
+        const tools = await checkTools(commands, undefined, "conversion");
+        const expected = { status: "failed", scratchRetained: false };
+        for (const [input, headerStatus] of [[untagged, 1], [displayP3, 0]]) {
+            const result = await probeCicp({ async request(argv, options) {
+                assert.equal(argv[1], "-f", "The conversion must not start after an unacceptable header.");
+                assert.equal(argv[2], "cicp-colour-primaries");
+                const header = await commands.request([...argv.slice(0, -1), input], options);
+                assert.equal(header.status, headerStatus, header.stderr);
+                if (headerStatus === 0) { assert.deepEqual(header.stdout.trim().split(/\r?\n/u), ["12", "13", "0", "1"]); }
+                return header;
+            } }, tools);
+            assert.deepEqual(result, expected);
+            assert.deepEqual(fs.readdirSync(probes), []);
+        }
+
+        for (const failure of ["blocked-output", "missing-output", "integer-output"]) {
+            let settled = null;
+            const result = await probeCicp({ async request(argv, options) {
+                if (argv[1] !== "CICP2scRGB") { return commands.request(argv, options); }
+                const [vips, , input, output] = argv;
+                if (failure === "blocked-output") { fs.mkdirSync(output); }
+                settled = await commands.request(failure === "integer-output" ? [vips, "copy", input, output] : argv, options);
+                if (failure === "missing-output") { fs.unlinkSync(output); }
+                return settled;
+            } }, tools);
+            assert.equal(settled?.status, failure === "blocked-output" ? 1 : 0, settled?.stderr);
+            assert.equal(settled.settlement, "settled");
+            assert.deepEqual(result, expected, failure);
+            assert.deepEqual(fs.readdirSync(probes), []);
+        }
+    } finally { await commands.close(); }
+});
+
+test("an uncertain cICP conversion retains the probe without checking the partial output", async (context) => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-cicp-"));
+    context.mock.method(os, "tmpdir", () => scratch.path);
+    const commands = commandSession();
+    const writer = `
+        require("node:fs").writeFileSync(process.argv[1], "partial native image");
+        process.stdout.write(Buffer.alloc(10 * 1024 * 1024));
+        setInterval(() => {}, 1000);
+    `;
+    try {
+        const tools = await checkTools(commands, undefined, "conversion");
+        const result = await probeCicp({ async request(argv, options) {
+            if (argv[1] !== "CICP2scRGB") {
+                assert.equal(argv[2], "cicp-colour-primaries", "The partial output must not be inspected.");
+                return commands.request(argv, options);
+            }
+            const converted = await commands.request([process.execPath, "-e", writer, argv[3]], options);
+            assert.equal(converted.settlement, "uncertain");
+            assert.match(converted.error, /output limit/u);
+            return converted;
+        } }, tools);
+        assert.deepEqual(result, { status: "unconfirmed", scratchRetained: true });
+        const retained = fs.readdirSync(scratch.path);
+        assert.equal(retained.length, 1);
+        const directory = path.join(scratch.path, retained[0]);
+        assert.deepEqual(fs.readdirSync(directory).sort(), ["output.png.v", "test é.png"]);
+        assert.equal(fs.readFileSync(path.join(directory, "output.png.v"), "utf8"), "partial native image");
+    } finally { await commands.close(); }
 });
 
 test("a missing directory for the capability sample identifies its environment variable", async (context) => {

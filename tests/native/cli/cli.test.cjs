@@ -114,6 +114,57 @@ test("request validation refuses syntax, a repeated BOM, missing paths, and dire
     assert.equal((await refusal(single.file, 2)).code, "request-version");
 });
 
+test("settings files distinguish missing envelope fields, unsupported versions and extra fields", async (context) => {
+    const { file, folder } = requestFile(context);
+    const cases = [
+        [{ settings: {} }, /Wrap the page settings in a settings object alongside a schemaVersion of 1\./u],
+        [{ schemaVersion: 1 }, /Wrap the page settings in a settings object alongside a schemaVersion of 1\./u],
+        [{ schemaVersion: 2, settings: {} }, /Use settings file schema version 1\./u],
+        [{ schemaVersion: 1, settings: {}, extra: true }, /Unknown settings file field "extra"\./u]
+    ];
+    for (const [envelope, diagnostic] of cases) {
+        fs.writeFileSync(file, JSON.stringify(envelope));
+        const result = await run(["plan", "--beside-sources", "--settings", file, "absent.png"], { cwd: folder });
+        assert.equal(result.status, 2, result.stderr + result.stdout);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, diagnostic);
+    }
+});
+
+test("command-line settings distinguish an invalid decimal from an incomplete paper choice", async (context) => {
+    const { folder } = requestFile(context);
+    const args = ["plan", "--beside-sources", "--paper-size", "Custom", "absent.png"];
+    const cases = [
+        [["--custom-width-mm", "127.1255", "--custom-height-mm", "200"],
+            /^--custom-width-mm must be from .* mm with at most three decimal places\. Use a dot \(\.\), as in 127\.125\.\n$/u],
+        [["--quality", "82.5"], /^--quality must be a whole number from 1 to 100\.\n$/u],
+        [["--orientation", "Sideways"], /^--orientation must be one of: Portrait, Landscape, Auto\.\n$/u],
+        [[], /^Custom paper width is required for Custom\.\nCustom paper height is required for Custom\.\n$/u]
+    ];
+    for (const [flags, diagnostic] of cases) {
+        const result = await run([...args, ...flags], { cwd: folder });
+        assert.equal(result.status, 2, result.stderr + result.stdout);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, diagnostic);
+    }
+});
+
+test("machine receipts report the supplied build identity and default to source without it", async (context) => {
+    const { folder, file } = requestFile(context, "{}");
+    const entry = path.join(folder, "identified.cjs");
+    const build = "fixture/identified-build";
+    // The released bundle replaces this global at compile time; use the source entry to exercise the fallback as well.
+    fs.writeFileSync(entry, `globalThis.iftpWireIdentity = ${JSON.stringify(build)};\nrequire(${JSON.stringify(CLI)});\n`);
+    for (const [runner, expected] of [[CLI, "source"], [entry, build]]) {
+        const result = await run(["machine", "plan", "--request", file], { entry: runner });
+        assert.equal(result.status, 2, result.stderr + result.stdout);
+        assert.equal(result.stderr, "");
+        const receipt = parseReceipt(result.stdout);
+        assert.equal(receipt.issues[0].code, "request-version");
+        assert.equal(receipt.provenance.build, expected);
+    }
+});
+
 test("machine help aliases print usage as text", async () => {
     for (const option of ["--help", "-h", "help"]) {
         const result = await run(["machine", option]);

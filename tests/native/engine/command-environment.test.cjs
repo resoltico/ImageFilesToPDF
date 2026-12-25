@@ -31,13 +31,21 @@ function setEnvironment(context, values) {
         const originalName = WINDOWS ? caseInsensitive.get(name.toUpperCase()) ?? name : name;
         const originalValue = process.env[originalName];
         delete process.env[originalName];
-        process.env[name] = value;
+        if (value !== undefined) { process.env[name] = value; }
         context.after(() => {
             delete process.env[name];
             if (originalValue !== undefined) { process.env[originalName] = originalValue; }
         });
     }
 }
+
+test("a missing Windows system root does not pass the caller's search path to the command host", { skip: !WINDOWS }, (context) => {
+    setEnvironment(context, { SystemRoot: undefined, PATH: "C:\\caller-bin" });
+    const { systemEnvironment } = require("../../../src/engine/command-environment.js");
+    const environment = systemEnvironment();
+    assert.equal(environment.PATH, "");
+    assert.equal(Object.hasOwn(environment, "SystemRoot"), false);
+});
 
 test("the real command host and tool receive only their own selected environment", async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-command-env-"));

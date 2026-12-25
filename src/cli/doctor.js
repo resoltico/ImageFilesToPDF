@@ -42,7 +42,7 @@ async function inspectInstall(command, scope, checks) {
         });
         try {
             tools = await checkTools(commands, undefined, scope, ({ name, status, origin, version }, path, retained) => {
-                scratchRetained ||= retained === true;
+                if (retained === true) { scratchRetained = true; }
                 observations.set(name, check(name, status, "doctorToolRemedy",
                     { origin, version, ...(showPaths && path ? { path } : {}) }));
             });
@@ -55,9 +55,11 @@ async function inspectInstall(command, scope, checks) {
             checks.push(check("probe-scratch", scratch ? "failed" : "unconfirmed",
                 scratchRetained ? "doctorScratchRetainedRemedy" : "doctorScratchRemedy", { scratchRetained }));
         }
-        for (const name of scope === "inspection" ? ["vipsheader"] : ["vips", "vipsheader"]) {
+        function reportTool(name) {
             checks.push(observations.get(name) ?? check(name, "unconfirmed", "doctorToolRemedy"));
         }
+        if (scope !== "inspection") { reportTool("vips"); }
+        reportTool("vipsheader");
         if (flags.has("--cicp")) {
             const result = tools ? await probeCicp(commands, tools) : { status: "unconfirmed", scratchRetained: false };
             checks.push(check("cicp", result.status, result.scratchRetained ? "doctorScratchRetainedRemedy" : "doctorCicpRemedy",

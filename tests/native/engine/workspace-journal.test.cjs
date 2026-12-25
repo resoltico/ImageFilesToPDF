@@ -69,6 +69,27 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
 });
 
+test("an unvalidated recovery record cannot include staging or any publication outcome", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const file = path.join(scratch.path, "retain");
+    const record = { ...fixture(scratch.path), validationPending: true };
+    const claim = { path: record.intended, strategy: "hard-link", parentIdentity: "1:49" };
+    const facts = { identity: "1:2", size: 12, version: "123", entryIdentity: "1:2:456" };
+    const published = { path: record.intended, original: facts, publicCopy: facts, volumeUUID: null };
+    const staging = { directory: path.join(scratch.path, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"),
+        parentIdentity: "1:49:123", volume: null, owned: "1:50:124" };
+    for (const details of [{ published }, { claim }, { discarded: facts }, { recoveryClaim: claim }, { staging: [staging] }]) {
+        const settled = { ...record, ...details };
+        delete settled.validationPending;
+        fs.writeFileSync(file, JSON.stringify(settled));
+        assert.deepEqual(readJournal(scratch.path), settled, "The record must be valid apart from pending validation.");
+        fs.writeFileSync(file, JSON.stringify({ ...settled, validationPending: true }));
+        assert.throws(() => readJournal(scratch.path), /Files from an earlier run at .* could not be checked/u);
+    }
+    fs.writeFileSync(file, JSON.stringify({ ...record, validationPending: false }));
+    assert.throws(() => readJournal(scratch.path), /Files from an earlier run at .* could not be checked/u);
+});
+
 test("recovery records never accept a linked marker and a failed replacement leaves their bytes intact", (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
     const directory = scratch.path;
