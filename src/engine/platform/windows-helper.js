@@ -6,6 +6,8 @@ const { WINDOWS_HELPER_COMPILATION } = require("./windows-helper-compiler.js");
 
 const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
+# Load the built-in JSON commands directly to avoid a slow first-call module search.
+Import-Module ([IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Utility.psd1'))
 $encoding = [Text.UTF8Encoding]::new($false, $true)
 $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
 $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
