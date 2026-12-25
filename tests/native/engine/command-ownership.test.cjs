@@ -236,10 +236,10 @@ function stopFixture(pid) {
 test("a broken POSIX output pipe kills the command group while IPC remains open", { skip: WIN, timeout: 10000 }, async () => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-closed-command-output-"));
     const pulse = path.join(scratch.path, "pulse"), ready = path.join(scratch.path, "ready");
-    const launcher = host.commandHost(process.execPath, {});
+    const launcher = host.commandHost(process.execPath);
     const ended = once(launcher, "close");
     launcher.stderr.resume();
-    launcher.send([process.execPath, "-e", `
+    launcher.send({ environment: {}, argv: [process.execPath, "-e", `
         const fs = require("node:fs");
         const ready = process.argv[1];
         fs.writeFileSync(ready + ".new", String(process.pid));
@@ -247,7 +247,7 @@ test("a broken POSIX output pipe kills the command group while IPC remains open"
         setInterval(() => {
             if (fs.existsSync(process.argv[2])) { process.stdout.write("fixture output"); }
         }, 20);
-    `, ready, pulse]);
+    `, ready, pulse] });
     let childPid = null;
     let groupStopped = false;
     try {

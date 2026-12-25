@@ -23,7 +23,7 @@ const STOP_GRACE_MS = 12000;
 const STOP_POLL_MS = 50;
 
 const suites = {
-    macos: [integration("macos-suite.sh", "bash", [], { reports: 2, cli: cli("full") })],
+    macos: [integration("macos-suite.sh", "bash", ["--source-coverage"], { reports: 2, cli: cli("full") })],
     linux: [
         node("native-cli", [...nativeCli, "--case-set", "full", "--second-volume", "/dev/shm"],
             { cli: cli("full", { secondVolume: "/dev/shm" }) }),

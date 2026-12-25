@@ -16,6 +16,7 @@ const ENTRY_IDENTITY = /^-?\d+:[1-9]\d*:-?\d+$/u;
 const DIRECTORY_IDENTITY = /^-?\d+:[1-9]\d*$/u;
 const PDF_NAME = /^staged-\d+\.pdf$/u;
 const PRIVATE_FILE_MODE = 0o600;
+const UNSUPPORTED_JOURNAL = "unsupported-workspace-journal";
 
 function absolute(value) { return typeof value === "string" && path.isAbsolute(value) && !value.includes("\0"); }
 function validIdentity(value) { return typeof value === "string" && ENTRY_IDENTITY.test(value); }
@@ -35,9 +36,9 @@ function validStaging(value) {
         (value.owned === "" || validIdentity(value.owned)) && (value.fileIdentity === undefined || validIdentity(value.fileIdentity));
 }
 
-function validPdfFacts(value) {
+function validPdfFacts(value, minimum = 1) {
     return typeof value?.identity === "string" && value.identity.length > 0 &&
-        Number.isSafeInteger(value.size) && value.size > 0 && typeof value.version === "string" &&
+        Number.isSafeInteger(value.size) && value.size >= minimum && typeof value.version === "string" &&
         (value.entryIdentity === null || validIdentity(value.entryIdentity));
 }
 
@@ -55,14 +56,19 @@ function parseJournal(text, directory) {
     catch (error) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory }), { cause: error }); }
 }
 
+function validPending(value) {
+    return value.validationPending === undefined || value.validationPending === true && value.published === undefined &&
+        value.claim === null && value.discarded === undefined && !value.recoveryClaim && value.staging.length === 0;
+}
+
 function validJournal(value, marker) {
     return !(value?.version !== RECOVERY_JOURNAL_VERSION || typeof value.file !== "string" || !PDF_NAME.test(value.file) || retentionMarker(value.file) !== marker ||
         !absolute(value.intended) || !validPages(value.pages) ||
         !(value.claim === null || validClaim(value.claim)) ||
         (value.published !== undefined && !validPublished(value.published)) ||
-        (value.discarded !== undefined && (value.discarded !== true || value.published !== undefined)) ||
+        (value.discarded !== undefined && (!validPdfFacts(value.discarded, 0) || value.published !== undefined)) ||
         (value.recoveryClaim !== undefined && value.recoveryClaim !== null && !validClaim(value.recoveryClaim)) ||
-        !Array.isArray(value.staging) || !value.staging.every(validStaging));
+        !Array.isArray(value.staging) || !value.staging.every(validStaging) || !validPending(value));
 }
 
 function readJournal(directory, marker = WORKSPACE_RETENTION) {
@@ -73,6 +79,9 @@ function readJournal(directory, marker = WORKSPACE_RETENTION) {
         throw new OperationError(message("workspaceJournalUnreadable", { path: directory }));
     }
     const value = parseJournal(fs.readFileSync(file, "utf8"), directory);
+    if (Number.isSafeInteger(value?.version) && value.version !== RECOVERY_JOURNAL_VERSION) {
+        throw new OperationError(message("workspaceJournalUnsupported", { path: directory, version: value.version }), { evidence: UNSUPPORTED_JOURNAL });
+    }
     if (!validJournal(value, marker)) { throw new OperationError(message("workspaceJournalUnreadable", { path: directory })); }
     return value;
 }
@@ -116,4 +125,4 @@ function forgetStaging(record, area) {
     return { ...record, staging: record.staging.filter(({ directory }) => directory !== area.directory) };
 }
 
-module.exports = { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging };
+module.exports = { UNSUPPORTED_JOURNAL, readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging };

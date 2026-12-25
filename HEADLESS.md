@@ -1,12 +1,19 @@
 # Command line
 
+[Install](#install-the-command) · [First conversion](#first-conversion) ·
+[Page settings](#page-settings) · [JSON requests and results](#machine-interface) ·
+[Troubleshooting](#diagnose-an-installation)
+
 ## Install the command
 
-Install Node.js 26.15.0 or later. The upstream Node.js installer includes npm.
-For conversion, install ICC-capable libvips 8.19.0 or later (`vips` and
-`vipsheader`) and stable pdfcpu 0.16.4 or later. For advisory planning, you need
-only `vipsheader` at the libvips minimum and a writable system temporary
-directory in addition to Node.js. See [tool setup](#installing-the-tools).
+The CLI runs on macOS, Linux, and Windows. Install Node.js 26.15.1 or later.
+The upstream Node.js installer includes npm, which you need for the npm
+installation options below.
+
+Both `plan` and `convert` need a writable system temporary directory and
+`vipsheader` from libvips 8.19.0 or later. `convert` also needs `vips` with
+ICC color management. See [tool setup for your platform](#installing-the-tools)
+and [codec requirements](#codec-requirements) for the images you convert.
 
 Install the published CLI from [npm](https://www.npmjs.com/package/image-files-to-pdf).
 
@@ -16,15 +23,29 @@ image-files-to-pdf --version
 ```
 
 To install a specific [GitHub release](https://github.com/resoltico/ImageFilesToPDF/releases),
-[verify](README.md#verify-a-download) its tarball and run
-`npm install -g ./image-files-to-pdf-8.0.0.tgz` from the download directory,
-using the actual tarball name. Remove either npm installation with
-`npm uninstall -g image-files-to-pdf`. For an npm permission error, see
-[resolving EACCES permissions errors](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
+[verify the downloaded tarball](README.md#verify-a-download). From the
+download directory, run `npm install -g ./TARBALL.tgz`, replacing
+`TARBALL.tgz` with the downloaded filename. Remove either installation with
+`npm uninstall -g image-files-to-pdf`, using the same prefix you installed to.
 
-You can run the verified `Image-Files-to-PDF.cjs` directly with
-`node Image-Files-to-PDF.cjs`. Installing with npm puts the command on
-`PATH`, adds the Windows launchers, and handles removal.
+On macOS and Linux, if npm's global directory is not writable, use a prefix
+you own. In `sh`, Bash or Zsh:
+
+```sh
+npm install -g --prefix "$HOME/.local" image-files-to-pdf
+export PATH="$HOME/.local/bin:$PATH"
+image-files-to-pdf --version
+```
+
+To keep the command available, add the `PATH` entry in your shell's startup
+configuration. In fish, use `fish_add_path "$HOME/.local/bin"`. Use
+`npm uninstall -g --prefix "$HOME/.local" image-files-to-pdf` to remove it from
+that prefix. See npm's [permissions guide](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
+
+To run without npm, [verify the standalone download](README.md#verify-a-download)
+and run `node Image-Files-to-PDF.cjs --version` from the download directory.
+For the other examples, replace `image-files-to-pdf` with
+`node "/path/to/Image-Files-to-PDF.cjs"`, using the path to your verified file.
 
 This guide describes the artifact in this checkout. For an installed release,
 consult the guide shipped with the npm package or the source tag for that
@@ -32,60 +53,74 @@ release. `image-files-to-pdf --help` and the machine schema commands report
 the installed executable's interface. See the [verification matrix](QA.md#native-platform-matrix)
 for the required platforms and filesystems.
 
+## First conversion
+
+These commands work in a macOS or Linux shell, Command Prompt, or PowerShell.
+In your terminal, go to a directory containing two JPEGs named `front.jpg`
+and `rear.jpg`. Use a directory where you can save a PDF and where
+`annex photos.pdf` does not already exist.
+
+```sh
+image-files-to-pdf doctor
+image-files-to-pdf plan --output "annex photos.pdf" --order given -- front.jpg rear.jpg
+image-files-to-pdf convert --output "annex photos.pdf" --order given -- front.jpg rear.jpg
+```
+
+`doctor` checks conversion setup. The plan lists the proposed PDF and source
+order. If both checks pass, run `convert` to save the PDF. The final report
+gives its actual location. In PowerShell, if execution policy blocks the npm
+`.ps1` launcher, substitute `image-files-to-pdf.cmd`.
+
 ## Installing the tools
 
 Conversion on macOS, Linux and Windows requires libvips built with Little CMS 2
 (LCMS2) for ICC color management, even for images without an embedded profile.
-If setup reports that ICC color management is unavailable, install an
-ICC-capable build or select one you already have. For example, set
-`IMAGE_FILES_TO_PDF_VIPS=/opt/vips/bin/vips` to use that executable in the CLI.
-In Finder, choose the executable when prompted.
+Put the tool directories on `PATH`. To select specific executables for the
+CLI, set `IMAGE_FILES_TO_PDF_VIPS` and `IMAGE_FILES_TO_PDF_VIPSHEADER` to their
+full paths. If `doctor` reports that ICC color management is unavailable, use
+an ICC-capable build.
 
 ### macOS
 
-- **Homebrew** supports macOS 15 and later on Apple Silicon. Run
-  `brew install node vips pdfcpu`.
-- **MacPorts** offers Node.js, libvips and pdfcpu. See [macOS setup](README.md#macos)
-  for checking tool requirements and choosing an installation route. If you
-  use the MacPorts Node.js port, install npm separately. [MacPorts nodejs26](https://ports.macports.org/port/nodejs26/details/)
-- **Upstream** provides a [Node.js installer](https://nodejs.org/en/blog/release/v26.15.0),
-  [libvips source and build instructions](https://www.libvips.org/install.html),
-  and [pdfcpu binaries](https://github.com/pdfcpu/pdfcpu/releases).
-
-Put the executable directories on `PATH`.
+See the [macOS tool installation options](README.md#macos) for Homebrew,
+MacPorts, and upstream builds. If you use the MacPorts Node.js port and
+install the CLI through npm, install npm separately.
 
 ### Linux
 
-Use distribution packages or upstream releases for Node.js 26.15.0 or later,
-ICC-capable libvips 8.19.0 or later, and stable pdfcpu 0.16.4 or later for your
-architecture. Put the executable directories on `PATH`.
+Use distribution packages or upstream builds that meet the
+[runtime requirements](#install-the-command).
+Official Linux Node.js binaries require the `libatomic` runtime (often packaged
+as `libatomic1` or `libatomic`). See the [Node.js platform requirements](https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md#official-binary-platforms-and-toolchains).
 
-Debian 13's `libvips-tools` package is below the required version. On Debian 13,
-build libvips from upstream source. Install `liblcms2-dev` before configuring
-Meson and pass `-Dlcms=enabled` so configuration fails if LCMS2 is missing.
-[Debian libvips-tools](https://packages.debian.org/trixie/libvips-tools) · [Debian liblcms2-dev](https://packages.debian.org/trixie/liblcms2-dev)
+The base `libvips-tools` packages in [Debian 13](https://packages.debian.org/trixie/libvips-tools)
+and [Ubuntu 24.04](https://packages.ubuntu.com/noble/libvips-tools), and the
+8.18.0 base package in [Ubuntu 26.04](https://packages.ubuntu.com/resolute/libvips-tools),
+are below the required version. Security backports alone do not establish
+8.19.0 or PNG `cICP` support. Use a qualifying ICC-capable build or build
+libvips from upstream source. Install `liblcms2-dev` before configuring Meson
+and pass `-Dlcms=enabled` so configuration fails if LCMS2 is missing.
 
 ### Windows
 
 Use upstream installers and binary distributions or a package manager of your
-choice. Use Node.js 26.15.0 or later, the ICC-capable libvips **all** distribution,
-and stable pdfcpu 0.16.4 or later for your architecture
-or supported emulation. Put the executable directories on `PATH`. The
-engine uses the built-in Windows PowerShell 5.1 helper for platform queries.
+choice. Use the ICC-capable libvips **all** distribution for your architecture.
+The engine uses the built-in Windows PowerShell 5.1 for platform queries,
+regardless of which shell launches the CLI.
 
-npm installs `.ps1` and `.cmd` launchers. Use `image-files-to-pdf.cmd` in
-PowerShell if its execution policy blocks the `.ps1` launcher. On a Windows
-console, Ctrl+C stops conversion through the `.cmd` launcher and returns exit 1.
+npm installs `.ps1` and `.cmd` launchers. On a Windows console, Ctrl+C stops
+conversion through the `.cmd` launcher and returns exit 1.
 
 ### Codec requirements
 
-Install the codecs for the formats you convert. HDR PNG inputs require a
-libvips build that reads PNG `cICP` metadata.
+Install the codecs for the formats you convert. PNG inputs with supported
+HDR or SDR `cICP` signals require a libvips build that reads those signals.
 
 HEIC, HEIF and AVIF require libvips built with libheif 1.23.2 or later and
 the corresponding decoders. libvips marks the loader untrusted when built
 against older libheif versions, and the engine blocks untrusted loaders. The
 Windows **all** build may lack an HEVC decoder for HEIC.
+HEIF files using the `mini` box layout are refused.
 
 For HEIF and AVIF files from untrusted sources, use decoder packages with the
 security fixes in upstream libheif 1.23.7 or equivalent vendor fixes. Check
@@ -97,18 +132,17 @@ For Finder, follow [the shortcut installation instructions](INSTALL.txt).
 
 ## Run syntax
 
-Use `convert` to save PDFs and `plan` to inspect the proposed work. Quote
-paths with spaces and prefix dash-prefixed names with `./`. Options may appear
-between ordinary paths and before `--`. Help and version are text. The machine
-command also accepts `--help`, `-h` and `help`.
+Use `convert` to save PDFs and `plan` to inspect the proposed work. Quote paths
+with spaces. Options can appear between paths. After `--`, every argument is
+an input path. Prefix dash-prefixed paths with `./` if you put them before
+`--`. `image-files-to-pdf --help` lists the installed command's options.
 
 ```sh
-image-files-to-pdf convert --output 'materials/converted/annex-photos.pdf' --order given -- materials/source/front.jpg materials/source/rear.jpg
-image-files-to-pdf plan 'Trip photos' --output-dir converted --recursive
-image-files-to-pdf convert --beside-sources ./-album
-image-files-to-pdf --help
+image-files-to-pdf plan "Trip photos" --output-dir converted --recursive
+image-files-to-pdf convert --beside-sources --mode separate -- "Trip photos"
 ```
 
+These examples assume that `Trip photos` and `converted` are existing folders.
 Every run needs one destination.
 
 | Option | Placement |
@@ -116,6 +150,14 @@ Every run needs one destination.
 | `--output FILE.pdf` | Combined mode. Use a complete filename in an existing directory. |
 | `--output-dir DIRECTORY` | Separate PDFs in an existing directory, with numbering when a name is occupied. |
 | `--beside-sources` | Automatic placement and numbered filenames when a name is occupied. |
+
+`--beside-sources` defaults to combined output. Use `--mode separate` for one
+PDF per image. To set the timestamp in the generated name of a combined
+beside-source PDF, use `--timestamp YYYYMMDD_HHMMSS` (year `0001` or later).
+The default is the current local time. A single admitted image uses its own
+name regardless of the timestamp. See [Names and saving](#names-and-saving).
+
+### Input paths and selection
 
 Relative paths, including paths inside a JSON request, resolve from the
 invocation's working directory. Local file URLs support an empty or
@@ -182,8 +224,8 @@ On Windows, a directory whose complete native listing exceeds the
 transport limit produces a `folder-too-large` refusal. Other selected
 branches remain eligible under partial rules.
 Windows names with a reserved device spelling, a trailing dot or space, or
-other unsupported syntax are refused by name. Windows measures the 255-unit
-filename limit in UTF-16 code units. Other platforms measure it in UTF-8 bytes.
+other unsupported syntax are refused by name. The filename limit is 255
+UTF-16 code units on Windows and 255 UTF-8 bytes on macOS and Linux.
 
 By default, an input refusal prevents publication. `--allow-partial` permits
 saving the admitted images and yields an incomplete result. It still requires
@@ -198,14 +240,15 @@ An explicit destination folder must exist and allow read, search, and write
 access. Plans and conversions check those permissions without writing a file
 in the destination. On Windows, they request permission to add a file to an
 explicit destination folder. Automatic beside-source paths stay in the plan
-and are tried individually during conversion. If a save fails, the engine
-tries Downloads for that PDF.
+and are tried individually during conversion.
 
-Plans qualify `vipsheader` by checking its version and reading a private PNG
-in the system temporary directory before inspecting your images. If setup
-cannot use the temporary directory, create a writable local directory and
-set `TMPDIR` on macOS or Linux to its path. On Windows, set both `TEMP` and
-`TMP` to the same folder. With both variables set, Node uses `TEMP` for the
+### Temporary directory
+
+Plans and conversions check `vipsheader` against a private PNG in the system
+temporary directory before inspecting your images. If setup cannot use that
+directory, create a writable local directory and set `TMPDIR` on macOS or
+Linux to its path. On Windows, set both `TEMP` and `TMP` to the same folder.
+With both variables set, Node uses `TEMP` for the
 tool check and Windows PowerShell uses `TMP` for helper compilation.
 The helper treats empty `TMP` as unset and uses a configured `TEMP` instead.
 If `TMP` is unset and `TEMP` is explicitly empty, set `TEMP` to a writable local
@@ -218,55 +261,139 @@ streams. Directory names in these paths cannot end in a dot or space. Relative
 paths and ordinary dot and dot-dot components are allowed.
 The helper can create a missing `TMP` directory and its parents. It removes
 its private scratch directory after compilation and leaves the configured
-directory and its parents in place.
-This temporary-directory requirement also applies to conversion. If a file
-blocks the temporary path, the setup error identifies the variable and the
-blocking path component.
+directory and its parents in place. When Windows supplies its protected
+`SystemTemp` directory to a helper running as LocalSystem, the helper uses
+that directory instead of `TMP`.
+If a file blocks the temporary path, the setup error identifies the variable
+and the blocking path component.
 Windows PowerShell 5.1 compiles the native helper in a private folder there.
 The path can contain spaces and Unicode characters. The .NET Framework compiler
 also needs room for its own filenames. If compilation fails with a long path,
 set both `TEMP` and `TMP` to the same shorter, writable local folder and retry.
-On the Windows x64 field host, conversion passed with a 229-UTF-16-unit
-temporary path. At 230 units, the tool check could no longer create its
-test directory. The helper compiler itself reached its path limit at 241
-units.
+
+### Interpreting a plan
+
 Plans leave destination names and conversion workspaces untouched. Windows may
-hydrate cloud placeholders during source inspection. Conversion qualifies all
-three tools, rechecks inputs and destinations, and verifies private source
+hydrate cloud placeholders during source inspection. Conversion checks both
+libvips tools, rechecks inputs and destinations, and verifies private source
 captures before rendering.
 
 An `exact-file` target uses the requested path. An `exact-directory` target
 estimates a name in the selected directory. Conversion checks filesystem
 equivalence when assigning the batch's final names. An `automatic` target is
-the initial beside-source path. Existing filenames can be numbered. If saving fails, the engine tries Downloads. Occupancy is `available`, `occupied` or `unknown` at the time
+the initial beside-source path. Occupancy is `available`, `occupied`, or `unknown` at the time
 of observation. Occupied automatic targets and estimated batch names are
 advisory. An occupied explicit file is refused. Generated names are candidates and may repeat within a plan.
 
 ## Page settings
 
 Page settings use defaults, then values from `--settings FILE`, then explicit
-flags. The optional settings file is one UTF-8 JSON object with an optional
-leading BOM and no duplicate keys. It accepts a subset of the fields below and rejects unknown
-fields and wrong types. Each supplied layer must be valid before precedence applies. Options are single-use. Use `--mode` with `--beside-sources` to choose `combined` (the default) or `separate`. In a machine request, set `destination.mode`. Supply `--timestamp` as a calendar label in `YYYYMMDD_HHMMSS` form, starting with year `0001`.
+flags. Options are single-use. `--settings` reads a UTF-8 JSON file with an
+optional leading BOM and no duplicate or unknown keys. The file is unchanged.
+Print its schema with `image-files-to-pdf machine schema settings`.
+
+```json
+{"schemaVersion":1,"settings":{"quality":90}}
+```
+
+Both the file and flag layers must contain valid values. If either layer sets
+a custom dimension, it must set both. The merged settings must include the
+dimensions exactly when `paperSize` is `Custom`, and `physicalPpi` exactly
+when `fitMode` is `actual-size`. A [machine request](#machine-interface)
+supplies one inline settings object and has no flag or settings-file layer.
 
 | Field | Setting | Flag | Values | CLI default |
 | --- | --- | --- | --- | --- |
 | `imageMetadata` | Image metadata | `--image-metadata` | `strip`, `preserve` | `strip` |
-| `paperSize` | Paper size | `--paper-size` | `A4`, `Letter` | `A4` |
-| `orientation` | Orientation | `--orientation` | `Portrait`, `Landscape` | `Portrait` |
+| `paperSize` | Paper size | `--paper-size` | `A3`, `A4`, `A5`, `Letter`, `Legal`, `Custom` | `A4` |
+| `orientation` | Orientation | `--orientation` | `Portrait`, `Landscape`, `Auto` | `Portrait` |
+| `marginPercent` | Minimum margin | `--margin-percent` | `"0"`, `"5"` | `"0"` |
 | `resolutionLimit` | Maximum resolution | `--resolution-limit` | 72–1017 ppi | 300 |
 | `quality` | JPEG quality | `--quality` | 1–100, for JPEG re-encoding | 82 |
 | `background` | Page background | `--background` | Six hexadecimal digits with optional `#` | `#FFFFFF` |
+| `fitMode` | Image placement | `--fit-mode` | `fit`, `fit-no-enlargement`, `actual-size`, `fill-crop` | `fit` |
+| `customWidthMicrometres` | Custom paper width | `--custom-width-mm` | 25–1000 mm as a flag; 25,000–1,000,000 µm in JSON | — |
+| `customHeightMicrometres` | Custom paper height | `--custom-height-mm` | 25–1000 mm as a flag; 25,000–1,000,000 µm in JSON | — |
+| `physicalPpi` | Actual size density | `--physical-ppi` | 72–1017 ppi on both axes | — |
+
+The margin is a percentage of the shorter page side, applied equally to each
+edge. Use JSON strings for the two presets. Use integer micrometres in JSON
+(100 mm is 100000 µm) and up to three decimal places in millimetre flags.
+Portrait puts the shorter edge horizontally; `Auto` chooses orientation per
+upright image, with squares in portrait. Actual size refuses an image that
+does not fit. Fill crop re-encodes the centered crop. The 100 megapixel raster
+budget may reduce sampling while preserving the physical placement.
+
+```sh
+image-files-to-pdf convert --output photos.pdf --margin-percent 5 photo.jpg
+```
+
+Save a copy of the [custom-paper settings example](examples/custom-paper.settings.json)
+as `custom-paper.settings.json` next to `front.jpg`. It sets a 100 × 150 mm page
+with actual-size placement at 300 ppi. Override that density with a flag:
+
+```sh
+image-files-to-pdf convert --output print.pdf --settings custom-paper.settings.json --physical-ppi 600 -- front.jpg
+```
+
+### Image metadata
+
+The default, `strip`, removes source image metadata such as EXIF (including
+GPS), XMP, IPTC and comments from the image embedded in the PDF. Re-encoding a
+JPEG at the selected quality can change its appearance. With `preserve`, an
+eligible JPEG is embedded byte for byte through its primary end-of-image
+marker. Its metadata can include camera and location information. Appended
+data, such as a motion-photo video, is not included in that embedding.
+
+To qualify, the JPEG must use PDF-compatible YCbCr coding and be an upright,
+standard-range image without an ICC profile. It must also fit the selected
+layout without cropping or resampling, including any reduction due to the
+resolution limit or raster budget. Images that need normalization are
+re-encoded without source metadata. See [Images and PDFs](README.md#images-and-pdfs)
+and [machine page evidence](#page-evidence).
+
+## Diagnose an installation
+
+Run `image-files-to-pdf doctor` to exercise the conversion setup probes in
+private scratch. Use `--plan` to check planning setup with `vipsheader` only,
+or `--cicp` to add PNG cICP header and native color checks to the conversion
+probes. These options are mutually exclusive. `--settings FILE` validates a
+settings file. `--destination DIRECTORY` checks that the directory is readable;
+it does not check whether a PDF can be saved there.
+The command creates no PDF and does not change settings or recover abandoned
+work. Use `--json` for the report and `machine schema doctor` for its schema.
+Exit status is 0 for passed checks, 1 for an unhealthy or unconfirmed check,
+and 2 for invalid options. `--show-paths` includes local paths.
+On Windows, a `windows-platform` failure identifies a problem with helper
+startup or tool protection. Checks that the failure prevented stay unconfirmed.
+If the command starts on a Node version the startup check can refuse, `--json`
+reports the failed runtime check without running the native tools.
+
+On Windows, Win32 launch error 4551 means an Application Control policy
+blocked the launch. The number alone does not identify Smart App Control as
+the policy. Node can report `UNKNOWN` or `-4094` for a failed native launch;
+neither supplies the original Windows reason. To investigate a suspected
+policy block, open **Event Viewer → Applications and Services Logs →
+Microsoft → Windows → CodeIntegrity → Operational**. Find event 3077 for
+the failed launch and check its `PolicyName` or `PolicyId`.
+See [Microsoft's Application Control troubleshooting guide](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/operations/appcontrol-debugging-and-troubleshooting).
+
+### Verify installed CLI bytes
+
+`doctor` checks runtime health. For an npm installation, use
+`image-files-to-pdf --version` to identify the matching release and
+[verify its tarball](README.md#verify-a-download). Compare the SHA-256 of
+`Image-Files-to-PDF.cjs` in the verified archive's `package` directory with
+the SHA-256 of the installed file. Find the installed file in
+`image-files-to-pdf` under the directory printed by `npm root -g`. If you
+installed with `--prefix`, pass that same prefix to `npm root -g`.
+
+### Source refusals
 
 The [source and color rules](README.md#images-and-pdfs) apply to both
 interfaces. The engine verifies raster signatures and source structure before
-using header-tool results. It refuses animated PNG and WebP files and
-HEIF/AVIF sequences, including one-frame animations. HEIF files with
-competing ordinary metadata and mini-box layouts are also refused.
-Unsupported JPEG coding produces `unsupported-jpeg-coding` during admission.
-Decoder warnings that libvips reports count as damage. A JPEG can carry
-a trailer such as a motion-photo video. Data after its primary end-of-image
-marker stays out of the PDF unless it belongs to a verified MPF index.
+using header-tool results. Unsupported JPEG coding produces
+`unsupported-jpeg-coding`. Decoder warnings that libvips reports count as damage.
 
 Structural inspection refuses an image when it reaches the applicable limit
 before completing its safety check. JPEG uses `jpeg-header-budget` at 4,096
@@ -276,66 +403,65 @@ above 4,096 fill bytes between post-scan markers. WebP and HEIF/AVIF use
 `webp-chunk-budget` and `heif-box-budget` at 4,096 chunks or boxes.
 PNG uses `png-chunk-budget` at 131,072 chunks.
 
-With `strip`, source EXIF, GPS, XMP, IPTC and comments are removed from PDF
-image payloads. Eligible JPEGs are re-encoded using the JPEG quality setting,
-which can change their bytes and appearance. `preserve` embeds eligible
-primary JPEG images byte for byte with their metadata. Images that require normalization
-are still encoded without source metadata. See [Images and PDFs](README.md#images-and-pdfs).
-
-Use `--timestamp YYYYMMDD_HHMMSS` only for combined naming beside sources.
-The default is the current local time. A single admitted image uses its own
-name regardless of the timestamp. Keep `timestamp` outside the page settings.
-
 ## Machine interface
 
 Use the dedicated JSON interface from scripts. The running command exposes its
-request and result schemas. It accepts request schema v2 with
-`contract: "image-files-to-pdf/request/destination"` and emits result schema v4
-with `contract: "image-files-to-pdf/result/destination"`. Validate both
-`schemaVersion` and `contract` at each boundary.
-
-Save the example below as `request.json` and set its inputs and destination
-to paths on your machine before running a plan or conversion.
+request and result schemas. It accepts request schema v3 with
+`contract: "image-files-to-pdf/request/page-layout"` and emits result schema v4
+with `contract: "image-files-to-pdf/result/page-evidence"`. Validate both
+`schemaVersion` and `contract` at each boundary. Get the schemas from the same
+executable that will run the request. `machine --help`, `machine -h`, and
+`machine help` show text help.
 
 ```sh
 image-files-to-pdf machine schema request
 image-files-to-pdf machine schema result
-image-files-to-pdf machine plan --request request.json
-image-files-to-pdf machine convert --request - < request.json
 ```
 
-Take the schema and results from the same artifact when testing unreleased
-builds. Earlier local v4 candidates declared different allowed refusal or
-diagnostic values.
-
-Use `machine convert --request request.json` with a regular file on Windows.
-Windows PowerShell 5.1's default text pipeline can replace non-ASCII request
-characters, and its default `>` redirection writes UTF-16LE. PowerShell 7.4 or
-later can redirect native stdout as bytes. Read
-`$LASTEXITCODE` immediately in PowerShell, `%ERRORLEVEL%` in Command Prompt,
-or `$?` in a POSIX shell.
-[PowerShell redirection documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection#redirecting-output-from-native-commands)
+### Request file
 
 A request is one UTF-8 JSON object with an optional leading BOM and at most
 1 MiB of input.
 Surrounding whitespace is allowed. Duplicate keys, malformed UTF-8 or JSON,
 unknown fields, unsupported versions, missing or unsupported contract identifiers, and wrong types are refused. An unreadable request file or terminal used as stdin produces `invalid-request` and exit 2. Stop can interrupt a pipe read.
 
+Save this example as `request.json` next to the two JPEGs from the
+[first conversion](#first-conversion). Adjust the paths to your own files.
+The output directory must exist and `machine-photos.pdf` must be unused.
+
 ```json
 {
-  "schemaVersion": 2,
-  "contract": "image-files-to-pdf/request/destination",
-  "inputs": [
-    "materials/source/front.jpg",
-    "materials/source/rear.jpg"
-  ],
-  "destination": {
-    "kind": "file",
-    "path": "materials/converted/annex-photos.pdf"
-  },
-  "order": "given"
+  "schemaVersion": 3,
+  "contract": "image-files-to-pdf/request/page-layout",
+  "inputs": ["front.jpg", "rear.jpg"],
+  "destination": {"kind": "file", "path": "machine-photos.pdf"},
+  "order": "given",
+  "settings": { "marginPercent": "5" }
 }
 ```
+
+Use a regular request file in any supported shell:
+
+```sh
+image-files-to-pdf machine plan --request request.json
+image-files-to-pdf machine convert --request request.json
+```
+
+In a POSIX shell, use this alternative to send the request to standard input
+and save the receipt to a file. If the previous conversion already saved a
+PDF, change the destination in `request.json` before running it again.
+
+```sh
+image-files-to-pdf machine convert --request - < request.json > receipt.json
+```
+
+On Windows, use `--request request.json` rather than a text pipeline.
+Windows PowerShell 5.1's text pipeline can replace non-ASCII request
+characters, and its default `>` writes UTF-16LE. PowerShell 7.4 or later can
+redirect native stdout as bytes. Read the exit status immediately after the
+command: `$LASTEXITCODE` in PowerShell, `%ERRORLEVEL%` in Command Prompt, or
+`$?` in a POSIX shell. See the
+[PowerShell redirection documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection#redirecting-output-from-native-commands).
 
 Example requests cover [combined output](examples/combined.request.json),
 [separate outputs](examples/separate.request.json), and
@@ -347,12 +473,13 @@ Beside-source placement requires `mode` and accepts `timestamp` only with
 `"combined"`. An exact PDF file implies combined output. An existing output
 directory implies separate PDFs. Optional `settings`, `order`, `recursive`
 and `allowPartial` follow the rules above. Machine `settings` contains only
-page rendering fields. For an exact file destination, the
-schema accepts a `file://` prefix or checks for a nonempty filename stem
-followed by `.pdf` in any letter case. The lexical check recognizes forward
+page rendering fields; choosing `Custom` or `actual-size` requires the
+corresponding dimensions or density in that object. For an exact file
+destination, the schema accepts a `file://` prefix or checks for a nonempty
+filename stem followed by `.pdf` in any letter case. The lexical check recognizes forward
 slashes as separators. A backslash can be a POSIX filename byte or a Windows
 separator. The runtime resolves the destination and checks the decoded
-basename, byte limit, local URL authority, platform path rules and filesystem.
+basename, filename limit, local URL authority, platform path rules and filesystem.
 A structurally valid platform-specific path or file URL can therefore be
 refused. The runtime also validates calendar dates. A request has no effect on
 Finder preferences. Destination validation names the offending field. Setup
@@ -367,8 +494,13 @@ The issue gives the selected executable in `params.path` for automatic
 discovery or in `params.value` with `params.variable` for a CLI override.
 Raw native messages and tool output appear in diagnostics.
 
+### Results
+
 Each handled machine operation writes one newline-terminated JSON result.
-Its `toolVersion` is the product version printed by `--version`. Both plan
+Its `toolVersion` is the product version printed by `--version`.
+`provenance` records the build identifier, running Node version, and results
+of tool probes that ran. A version string identifies what the tool reported;
+the probes test specific capabilities on this invocation. Both plan
 and convert have top-level selection arrays. A plan includes destination
 intent and effective page settings. A conversion receipt reports destination
 and effective page settings together once execution starts. Before execution,
@@ -412,7 +544,26 @@ that embed eligible source JPEGs, whether or not a particular image contains
 metadata tags. Documents without a confirmed PDF report zero. The human CLI
 and Finder show a notice when a PDF embeds eligible source JPEGs.
 
-For example, one document from a completed conversion can read:
+### Page evidence
+
+`pageFacts` on fresh confirmed outputs contains ordered, zero-based source
+indices, PDF point geometry, embedded sample dimensions and depth, and measured
+horizontal and vertical ppi. `samplingBounds` gives the maximum sample counts
+used during preparation; the embedded raster can be smaller. A thin axis may
+need one sample above its resolution ceiling.
+
+`treatment` describes the captured source and preparation, including JPEG
+retention or re-encoding. For JPEG, `metadata` compares recognized EXIF and XMP
+application markers and comment markers within the primary JPEG stream.
+It reports `absent` if neither stream contained a matching marker, `removed`
+if the marker is absent from the re-encoded JPEG, and `byte-equal` if the
+primary JPEG bytes were kept. GPS and IPTC are always `unknown` in this
+evidence, even when the image was re-encoded. Metadata of non-JPEG sources
+is also unverified. No metadata values or trailer contents are included.
+Recovery after an interrupted earlier invocation cannot report the earlier
+preparation history.
+
+For example, a saved document can contain these fields (page evidence omitted):
 
 ```json
 {
@@ -425,6 +576,8 @@ For example, one document from a completed conversion can read:
   "output": "/materials/converted/annex-photos.pdf"
 }
 ```
+
+### Exit status and terminal output
 
 Read the operation and state alongside the exit status. Issues include a
 stable code, stage, optional field and parameters. A handled reporting or
@@ -451,7 +604,6 @@ Ctrl+C interrupts the running native command. The CLI handles `SIGINT` and
 `SIGHUP` on all platforms, `SIGTERM` and `SIGQUIT` on POSIX, and `SIGBREAK` on
 Windows. Confirmed PDFs remain saved. Reporting after a terminal closes is
 best effort.
-A broken stdout or abrupt termination can prevent a result from arriving.
 For an exact-destination job, require exit 0, state `complete`, and the
 requested document confirmed saved. An occupied path after a lost result
 cannot identify who created it.
@@ -460,16 +612,13 @@ cannot identify who created it.
 
 An explicit file uses its exact basename. An occupied file, directory or link
 at that path produces `output-exists`. If another process claims the path after
-preflight, the validated PDF follows the Downloads recovery rule. An explicit
-directory stays fixed while
-each PDF uses the sanitized image stem and retries with a number after a verified
-collision. Automatic placement uses the same numbering rule. Generated stems
-replace Windows-forbidden characters, C0/C1 controls and bidirectional
-formatting controls on every platform.
-An explicit `--output` basename keeps its exact spelling. The filesystem
-determines which names collide. Exclusive publication determines whether the
-verified parent permits saving. Plans check the target folders without creating
-probe files. The advisory `claimHint` reports `exclusive-create-expected` for
+preflight, the validated PDF follows the [recovery rule](#interrupted-and-failed-saves).
+Separate PDFs in a selected folder use sanitized image stems and add a number
+after a verified collision. Automatic placement uses the same numbering rule.
+Generated stems replace Windows-forbidden characters, C0/C1 controls and
+bidirectional formatting controls on every platform.
+The filesystem determines which names collide. The advisory `claimHint`
+reports `exclusive-create-expected` for
 macOS FAT32 and exFAT, and `unknown` when the strategy cannot be predicted.
 Writable FAT32 and exFAT volumes can save PDFs on the volume; a new file can
 be visible during copying. When an atomic claim is unavailable, including if
@@ -477,34 +626,29 @@ staging creation or writing is refused, the engine uses exclusive create for
 the final name. Confirmed paths use the observed stored spelling. Machine
 document diagnostics record the claim strategy for a confirmed save.
 
-When an ordinary save fails, the engine tries to recover the verified PDF to
-Downloads under the intended name. When adding a number, it shortens the stem
-at a grapheme boundary if needed to fit the 255-byte filename limit. This
-applies to explicit and beside-source destinations. If Downloads is unavailable,
-a verified PDF can remain in private storage after a failed save.
-Stop discards unsaved PDFs. A settled unsaved document has state `canceled`
-without a `recovery` field. A confirmed output remains `saved`.
-On POSIX, saved and recovered PDFs use `0666 & ~umask`.
-A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
-A later conversion can adopt an interrupted workspace and validate its PDF
-again before recovering it to Downloads. For exclusive create, it compares the
-destination file in the recorded parent with the verified PDF. A complete
-match counts as a save at the original destination. A shorter byte prefix is
-removed before recovery. Other files are left in place and reported.
-Staging cleanup can be reported separately
-while the verified PDF is recovered. A corrupt private PDF is discarded.
-Operational lookup and validation failures defer the private PDF while the new
-conversion continues. When a private PDF is absent, any unresolved staging
-entries stay recorded until cleanup can finish, including when a destination
-is offline or a different volume occupies its path. Plans leave workspaces
-untouched. An adopted workspace with an unreadable recovery record recovers
-valid PDFs to Downloads as `Recovered PDF.pdf` with numbering. Invalid PDFs
-are discarded and the result is reported once. The unknown page count is
-validated structurally without assuming a count from the unreadable record.
-
 With `--beside-sources`, images found under a selected root are placed in
 that root. Explicitly selected files are placed beside the source, and the
 first admitted image determines the location for a combined PDF. Combined
-PDFs of two or more images use `Images YYYY-MM-DD at HH.MM.SS.pdf`. Automatic
-placement retries occupied names with numbers and can recover verified PDFs
-to Downloads. See [Security](SECURITY.md#file-safety-boundary).
+PDFs of two or more images use `Images YYYY-MM-DD at HH.MM.SS.pdf`.
+
+### Interrupted and failed saves
+
+When an ordinary save fails, the engine tries to recover the verified PDF to
+Downloads under the intended name. When adding a number, it shortens the stem
+at a grapheme boundary if needed to fit the [platform filename limit](#input-paths-and-selection).
+This applies to every destination kind. If Downloads is unavailable, a verified
+PDF can remain in private storage after a failed save. Check the report for the
+confirmed saved or recovered path and any pending cleanup.
+Stop discards unsaved PDFs when it can verify safe cleanup. A settled unsaved document has state `canceled`
+without a `recovery` field. A confirmed output remains `saved`.
+On POSIX, saved and recovered PDFs use `0666 & ~umask`.
+A `publication-uncertain` issue reports an unconfirmed claim and preserves possible public and private copies for inspection.
+A later conversion can validate interrupted work again. It can confirm a save
+at the original name or recover the PDF to Downloads. An unavailable
+destination or a lookup error can leave recovery or cleanup pending while the
+new conversion continues. Unsupported journals and PDFs with unconfirmed
+initial validation, an unrecognized writer profile or a conflicting recorded
+page count stay private for manual review. A verified current-profile PDF
+with an unreadable recovery record can be recovered as `Recovered PDF.pdf`,
+with a number added if needed. See the
+[interrupted-work and recovery rules](SECURITY.md#interrupted-work-and-recovery).

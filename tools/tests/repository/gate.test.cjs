@@ -100,7 +100,7 @@ test("the repository's declared facts agree with each other", async () => {
 
     assert.match(
         await checkConsistency(),
-        /^version \d+\.\d+\.\d+, node \d+\.\d+\.\d+, npm \d+\.\d+\.\d+, pdfcpu \d+\.\d+\.\d+, libvips \d+\.\d+\.\d+, macOS \d+\.\d+\+, https:\/\/\S+$/u
+        /^version \d+\.\d+\.\d+, node \d+\.\d+\.\d+, npm \d+\.\d+\.\d+, QA pdfcpu \d+\.\d+\.\d+, libvips \d+\.\d+\.\d+, macOS \d+\.\d+\+, https:\/\/\S+$/u
     );
 });
 

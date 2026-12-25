@@ -82,8 +82,7 @@ test("conversion passes storage recovery the same page validator before opening 
             const result = await recover(workspace, journal);
             assert.equal(result.release, true);
             assert.equal(result.diagnostics[0].kind, "interrupted-recovery");
-            assert.deepEqual(app.commands.filter(([, verb]) => ["info", "validate"].includes(verb)).map(([, verb]) => verb),
-                ["info", "validate"]);
+            assert.deepEqual(app.events.filter(([event]) => event === "readPdf"), [["readPdf", staged]]);
             invoked = true;
             return [];
         }
@@ -151,8 +150,8 @@ test("discarded candidates are removed without revalidation while staging remain
     assert.deepEqual(await recoverInterrupted(job, workspace, pending), { release: true, diagnostics: [cleanup] });
     assert.equal(files.has(staged), false);
     assert.deepEqual(discarded, [true]);
-    job.conversion.pageCount = () => assert.fail("A discarded file must not be revalidated.");
-    assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, discarded: true }), { release: true, diagnostics: [cleanup] });
+    job.operations.readPdf = () => assert.fail("A discarded file must not be revalidated.");
+    assert.deepEqual(await recoverInterrupted(job, workspace, { ...pending, discarded: facts }), { release: true, diagnostics: [cleanup] });
     assert.deepEqual(claims, []);
 });
 
@@ -166,7 +165,7 @@ test("operational validator failures retain the candidate for retry and render a
         [["interrupted-validation-deferred", "recovery", "private I/O detail"]]);
     const sections = reportSections(runOutcome([], [], [], result.diagnostics));
     assert.equal(sections.at(-1).text, "An interrupted PDF at /state/adopted/staged-0.pdf could not be checked. Run a conversion after the file is accessible to retry recovery.");
-    job.conversion.validate = () => undefined;
+    job.operations.readPdf = () => 2;
     assert.equal((await recoverInterrupted(job, workspace, journal)).release, true);
     assert.deepEqual(claims, [[atomic("/downloads/out.pdf"), true]]);
 });
@@ -178,16 +177,16 @@ test("a failed removal leaves the discarded journal for a cleanup-only retry", a
     assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: false, diagnostics: [issue] });
     assert.deepEqual(discarded, [true]);
     assert.equal(files.has(staged), true);
-    job.conversion.pageCount = () => assert.fail("The invalid file was already decided.");
+    job.operations.readPdf = () => assert.fail("The invalid file was already decided.");
     job.operations.removeFile = (file) => { files.delete(file); return { state: "removed" }; };
-    assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, discarded: true }), { release: true, diagnostics: [] });
+    assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, discarded: facts }), { release: true, diagnostics: [] });
     assert.equal(files.has(staged), false);
 });
 
 test("an observed empty PDF is conclusively invalid", async () => {
     const { job, files, discarded } = fixture();
-    files.set(staged, { identity: "empty", size: 0 });
-    job.conversion.pageCount = () => assert.fail("An empty file needs no validator.");
+    files.set(staged, { ...facts, size: 0 });
+    job.operations.readPdf = () => assert.fail("An empty file needs no validator.");
     assert.deepEqual(await recoverInterrupted(job, workspace, journal), { release: true, diagnostics: [] });
     assert.equal(files.has(staged), false);
     assert.deepEqual(discarded, [true]);
@@ -196,7 +195,7 @@ test("an observed empty PDF is conclusively invalid", async () => {
 test("a missing candidate needs no validation or removal and retains only unresolved staging", async () => {
     const { job, files, discarded, claims } = fixture();
     files.delete(staged);
-    job.conversion.pageCount = () => assert.fail("An absent candidate must not be validated.");
+    job.operations.readPdf = () => assert.fail("An absent candidate must not be validated.");
     job.operations.removeFile = () => assert.fail("There is no candidate to remove.");
     assert.deepEqual(await recoverInterrupted(job, workspace, { ...journal, staging: [{}] }), {
         release: true, diagnostics: [{ kind: "interrupted-staging-retained", path: workspace, issues: [{ code: "cleanup" }] }]
@@ -205,18 +204,16 @@ test("a missing candidate needs no validation or removal and retains only unreso
     assert.deepEqual([discarded, claims], [[], []]);
 });
 
-test("an operational recheck failure cannot authorize discard even when the parser rejects the PDF", async () => {
-    const { job, files, discarded, claims } = fixture();
-    const unavailable = new OperationError("Candidate lookup failed.", { diagnostic: { message: "I/O error" } });
-    job.conversion.pageCount = () => {
-        job.publication.recoveryFacts = () => { throw unavailable; };
-        throw invalidPdf("pdfStructureInvalid");
-    };
-    const result = await recoverInterrupted(job, workspace, journal);
+test("a mismatched recorded count and an unfinished validation both retain the private bytes", async () => {
+    const { job, files, claims, discarded } = fixture();
+    const result = await recoverInterrupted(job, workspace, { ...journal, pages: 1 });
     assert.equal(result.release, false);
-    assert.deepEqual(result.diagnostics.map(({ kind, issues }) => [kind, issues.map(({ message }) => message)]),
-        [["interrupted-validation-deferred", ["Candidate lookup failed.", "The private PDF has invalid structure."]]]);
-    assert.deepEqual([files.has(staged), discarded, claims], [true, [], []]);
+    assert.match(result.diagnostics[0].issues[0].message, /has 2 pages\. Expected 1/u);
+    job.operations.readPdf = () => 2;
+    const pending = await recoverInterrupted(job, workspace, { ...journal, claim: null, validationPending: true });
+    assert.deepEqual(pending, { release: false, diagnostics: [{ kind: "interrupted-validation-pending", path: staged }] });
+    assert.match(reportSections(runOutcome([], [], [], pending.diagnostics)).at(-1).text, /will not be recovered automatically/u);
+    assert.deepEqual([files.has(staged), claims, discarded], [true, [], []]);
 });
 
 test("adoption keeps the private PDF when recording confirmed recovery fails", async () => {

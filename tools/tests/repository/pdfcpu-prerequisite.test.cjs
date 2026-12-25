@@ -49,23 +49,25 @@ if (process.argv[2] === "version") {
     }
 }
 
-test("the CI prerequisite accepts the supported release and stateless image limit", async () => {
-    const result = await checkPrerequisite("0.16.4", 100000000);
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Stateless image pixel limit: 100000000/u);
+test("the QA prerequisite accepts stable releases covering the page raster budget", async () => {
+    for (const [version, pixels] of [["0.16.4", 100000000], ["0.16.12", 100000001]]) {
+        const result = await checkPrerequisite(version, pixels);
+        assert.equal(result.status, 0, result.stderr);
+        assert.ok(result.stdout.includes(`Stateless image pixel limit: ${pixels}`));
+    }
 });
 
-test("the CI prerequisite rejects an older installed release", async () => {
-    const result = await checkPrerequisite("0.16.3", 100000000);
-
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Version 0\.16\.4 or later is required/u);
+test("the QA prerequisite rejects older and unstable releases", async () => {
+    for (const version of ["0.16.3", "0.17.0-rc.1"]) {
+        const result = await checkPrerequisite(version, 100000000);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /Version 0\.16\.4 or later is required/u);
+    }
 });
 
-test("the CI prerequisite rejects backend pixel limits that no longer match the ppi calculation", async () => {
+test("the QA prerequisite rejects a validator that cannot cover the page raster budget", async () => {
     const result = await checkPrerequisite("0.16.4", 99999999);
 
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /stateless image pixel limit differs/u);
+    assert.match(result.stderr, /stateless image pixel limit must cover/u);
 });

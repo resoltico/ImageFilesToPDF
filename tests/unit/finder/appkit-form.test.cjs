@@ -23,11 +23,11 @@ function build(spec = formSpec()) {
 
 test("every row becomes a label, a control, and a hint where it has one", () => {
     const { spec, view, controls } = build();
-    const withHints = spec.rows.filter((row) => row.hint).length;
+    const withHints = spec.rows.filter((row) => row.hint && row.kind !== "choice").length;
 
     assert.equal(view.subviews.length, spec.rows.length * 2 + withHints + 1);
     assert.equal(Object.keys(controls).length, spec.rows.length);
-    assert.equal(withHints, 3, "every row that is typed into states its rule");
+    assert.equal(withHints, 6, "every row that is typed into states its rule");
 
     for (const row of spec.rows) {
         assert.ok(controls[row.key], `${row.key} has no control`);
@@ -57,10 +57,12 @@ test("rows read top to bottom, which is upside down in AppKit", () => {
 
 test("a choice row offers every option, in order", () => {
     const { controls } = build();
-    const { paperSize } = controls;
+    const { paperSize, marginPercent } = controls;
 
     assert.equal(paperSize.kind, "popup");
-    assert.deepEqual(paperSize.items.map((item) => item.title), ["A4", "US Letter"]);
+    assert.deepEqual(paperSize.items.map((item) => item.title), ["A4", "US Letter", "A3", "A5", "Legal", "Custom"]);
+    assert.deepEqual(marginPercent.items.map((item) => item.title), ["0% (None)", "5%"]);
+    assert.match(marginPercent.accessibilityHelp, /shorter side/u);
 });
 
 test("the background is a control that is a list and a field at once", () => {
@@ -120,7 +122,7 @@ test("the form is as tall as it has rows, plus its margins", () => {
 
     assert.equal(
         view.rect.height,
-        spec.rows.length * ROW_HEIGHT + PADDING * 2 + 210
+        spec.rows.length * ROW_HEIGHT + PADDING * 2 + 98
     );
     assert.equal(view.rect.width, FORM_WIDTH);
 });

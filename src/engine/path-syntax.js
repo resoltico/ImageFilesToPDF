@@ -4,7 +4,7 @@ const { MAX_FILENAME_UNITS } = require("../core/limits.js");
 
 const DRIVE_PREFIX_LENGTH = 2;
 const ABSOLUTE_DRIVE = /^[a-z]:[/\\]/iu;
-const NAMESPACE = /^[/\\][/\\][?.][/\\]|^[/\\]\?\?[/\\]/u;
+const NAMESPACE = /^(?:[/\\][/\\][?.][/\\]|[/\\]\?\?[/\\])/u;
 const DEVICE = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/iu;
 // eslint-disable-next-line no-control-regex -- Win32 forbids control characters in ordinary path components.
 const INVALID = /[<>"|\x00-\x1F]/u;
@@ -29,19 +29,15 @@ function windowsComponents(value) {
     return value.slice(hasDrive(value) ? DRIVE_PREFIX_LENGTH : 0).split(/[/\\]/u).filter((part) => part !== "." && part !== "..");
 }
 
-function componentSyntaxProblem(component, pattern) {
-    if (component.includes(":")) { return "alternate-stream"; }
-    if (forbiddenCharacters(component, pattern)) { return "forbidden-character"; }
-    if (/[ .]$/u.test(component)) { return "trailing-dot-or-space"; }
-    return null;
-}
+const streamProblem = (component) => component.includes(":") ? "alternate-stream" : null;
+const suffixProblem = (component) => /[ .]$/u.test(component) ? "trailing-dot-or-space" : null;
 
 function windowsScratchPathProblem(value) {
     if (NAMESPACE.test(value)) { return "device-namespace"; }
     // A quoted drive path is malformed, not a path with a stream suffix.
     if (forbiddenCharacters(value, false)) { return "forbidden-character"; }
     for (const component of windowsComponents(value)) {
-        const problem = componentSyntaxProblem(component, false);
+        const problem = streamProblem(component) ?? suffixProblem(component);
         if (problem) { return problem; }
     }
     return null;
@@ -57,7 +53,7 @@ function ordinaryWindowsPath(value, wildcardLeaf = false) {
     const components = windowsComponents(value);
     for (const [index, component] of components.entries()) {
         const pattern = wildcardLeaf && index === components.length - 1;
-        const problem = componentSyntaxProblem(component, pattern);
+        const problem = streamProblem(component) ?? (forbiddenCharacters(component, pattern) ? "forbidden-character" : suffixProblem(component));
         if (problem) { return { problem, component }; }
         if (DEVICE.test(component)) { return { problem: "reserved-device-name", component }; }
         if ((pattern ? component.replaceAll("*", "") : component).length > MAX_FILENAME_UNITS) { return { problem: "name-too-long", component }; }

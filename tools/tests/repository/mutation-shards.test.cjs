@@ -42,8 +42,8 @@ function configuration(file) {
         timeoutMS: 20000, timeoutFactor: 1.5, disableTypeChecks: true, disableBail: false,
         allowEmpty: false, dryRunOnly: false, inPlace: false, symlinkNodeModules: false, cleanTempDir: "always",
         ignorePatterns: [".stryker-tmp", "reports", ".DS_Store", "*.log"],
-        checkers: [], ignorers: [], mutator: { plugins: null, excludedMutations: [] },
-        tap: { nodeArgs: ["-r", "./tests/unit/fast-check-mutation.cjs", "--test-reporter=tap"],
+        checkers: [], ignorers: [], mutator: { plugins: null, excludedMutations: [], legacyDecorators: true },
+        tap: { nodeArgs: ["-r", "./tests/unit/fast-check-mutation.cjs", "--test-reporter=./tools/mutation-test-reporter.mjs"],
             testFiles: ["tests/unit/**/*.test.cjs", "tools/tests/unit/**/*.test.cjs"], forceBail: true },
         mutate: [file], thresholds: { ...THRESHOLDS }
     };

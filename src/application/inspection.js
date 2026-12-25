@@ -7,7 +7,7 @@ const { admittedImages } = require("./admission.js");
 const ACCESS_CHECK_INTERVAL = 32;
 
 function expectedFailure(error) {
-    if (isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
+    if (isUserCanceled(error) || error?.diagnostic?.settlement === "uncertain" || hasFatalIssue(failureIssues(error))) { throw error; }
 }
 
 async function fileCandidates(ports, images, rejected) {

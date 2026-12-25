@@ -35,20 +35,14 @@ test("a command that cannot start reports the system's reason", async () => {
     try {
         const result = await commands.request([path.join(path.dirname(process.execPath), "no-such-command")]);
         assert.match(result.error, /ENOENT/u);
+        assert.equal(result.started, false);
+        assert.equal(result.launchDiagnostic.code, "ENOENT");
         assert.equal(result.settlement, "settled");
         const missingParent = await commands.request([path.join(path.dirname(process.execPath), "no-such-parent", "no-such-command")]);
         assert.match(missingParent.error, /ENOENT/u);
+        assert.equal(missingParent.started, false);
+        assert.equal(missingParent.launchDiagnostic.code, "ENOENT");
         assert.equal(missingParent.settlement, "settled");
-    } finally { commands.close(); }
-});
-
-test("a native command receives explicit environment values in its spawned child", async () => {
-    const commands = commandSession();
-    try {
-        const argv = node("process.stdout.write(process.env.IFTP_NATIVE_WITNESS)");
-        const result = await commands.request(argv, { env: { IFTP_NATIVE_WITNESS: "child witness" } });
-        assert.equal(commandOutput(result, argv, "testing"), "child witness");
-        assert.equal(result.settlement, "settled");
     } finally { commands.close(); }
 });
 
@@ -204,7 +198,7 @@ function observeChild(context) {
         // test and let the fixtures start without the source-runner preload.
         const env = { ...(options.env ?? process.env) };
         delete env.NODE_OPTIONS;
-        delete env.NODE_V8_COVERAGE;
+        env.NODE_V8_COVERAGE = undefined;
         const child = spawn(file, args, { ...options, env });
         observation.child = child;
         child.once("close", () => { observation.closed = true; });

@@ -13,7 +13,7 @@ const { identity, BIGINT } = require("./filesystem.js");
 const { locations } = require("./workspace-locations.js");
 const { setupEnvironmentError } = require("./directory-components.js");
 const { MAC_PS } = require("../core/system-executables.js");
-const { readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
+const { UNSUPPORTED_JOURNAL, readJournal, writeNew, updateJournal, replaceUnreadableJournal, rememberStaging, forgetStaging } = require("./workspace-journal.js");
 
 const TAG = "image-files-to-pdf-workspace";
 const OWNER = "owner.json";
@@ -110,6 +110,9 @@ function readRecovery(directory) {
             if (journal) { journals.push({ marker, journal }); }
         } catch (error) {
             if (!(error instanceof OperationError)) { throw error; }
+            if (error.evidence === UNSUPPORTED_JOURNAL) {
+                return { unsupported: true, diagnostics: issuesOf(error, "recovery") };
+            }
             journals.push({ marker, journal: null });
         }
     }
@@ -129,7 +132,8 @@ async function reclaimCandidate(directory, ports, files) {
         const owner = ownerAt(`${directory}/${OWNER}`);
         if (owner?.format !== TAG || !validWorkspaceOwner(owner) || owner.identity !== id) { return null; }
         if (!await canAdopt(directory, owner, ports)) { return null; }
-        const { journals, diagnostics } = readRecovery(directory);
+        const { journals, diagnostics, unsupported } = readRecovery(directory);
+        if (unsupported) { return { diagnostics }; }
         const started = await processStart(pid, commands, windows);
         if (!started || identity(inspect(directory)) !== id) { return null; }
         // This name makes the new owner visible as part of the one atomic rename.
@@ -173,6 +177,18 @@ function hasJournalStages(directory, marker) {
     return Boolean(readJournal(directory, marker)?.staging.length);
 }
 
+function confirmedJournal({ validationPending, ...record }) {
+    if (!validationPending) { throw new Error("Only an unvalidated document can be confirmed."); }
+    return record;
+}
+
+function decidedDiscard(record, discarded) {
+    // A dead writer may leave a conclusively damaged file before validation.
+    const next = { ...record, discarded };
+    delete next.validationPending;
+    return next;
+}
+
 function retireAdoptedJournal(directory, marker) {
     if (hasJournalStages(directory, marker)) { return false; }
     fs.rmSync(`${directory}/${marker}`, { force: true });
@@ -204,7 +220,7 @@ async function reclaimWorkspaces(root, files, ports) {
     const bound = { ...ports, root };
     for (const name of fs.readdirSync(root).filter((entry) => isWorkspaceName(entry) || ADOPTION.test(entry))) {
         const candidate = await reclaimCandidate(`${root}/${name}`, bound, files);
-        if (candidate) { diagnostics.push(...await handleAdoption(candidate, ports)); }
+        if (candidate) { diagnostics.push(...candidate.directory ? await handleAdoption(candidate, ports) : candidate.diagnostics); }
     }
     return diagnostics;
 }
@@ -285,10 +301,10 @@ async function workspaceStore(files, commands, windows) {
         },
         reclaim: (recover) => reclaimWorkspaces(root, files, { commands, inspect, windows, recover, activateAdoption }),
         rememberClaim(claim, recovery) { writeJournal((record) => ({ ...record, [recovery ? "recoveryClaim" : "claim"]: claim })); },
-        rememberPublished(path, original, publicCopy, volumeUUID = null) {
-            writeJournal((record) => ({ ...record, published: { path, original, publicCopy, volumeUUID } }));
-        },
-        rememberDiscarded() { writeJournal((record) => ({ ...record, discarded: true })); },
+        rememberPublished: (path, original, publicCopy, volumeUUID = null) =>
+            writeJournal((record) => ({ ...record, published: { path, original, publicCopy, volumeUUID } })),
+        rememberDiscarded: (discarded) => writeJournal((record) => decidedDiscard(record, discarded)),
+        rememberValidated: () => writeJournal(confirmedJournal),
         replaceJournal(marker, record) {
             if (current?.marker !== marker) { throw new OperationError(wording("workspaceOwnershipUnknown")); }
             replaceUnreadableJournal(current.directory, marker, record);

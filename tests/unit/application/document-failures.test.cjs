@@ -100,6 +100,7 @@ test("a failed append releases its prepared page and keeps both writer and clean
     assert.equal(record.issues[0].diagnostic.message, "Writer disk full.");
     assert.deepEqual(removed, ["/work/0.jpg", "/work/0.pdf"]);
     assert.equal(record.issues.filter(({ stage }) => stage === "cleanup").length, 2);
+    assert.equal(sample.artifacts.get("/work/0.pdf").state, "retained");
 });
 
 test("cleanup faults after an earlier commit retain saved and failed document records",async ()=>{
@@ -235,7 +236,7 @@ test("an ordinary allocation failure is reported once, without a reporting fault
 test("observer and disposal faults are attributed to their own stages", async () => {
     const sample = fixture(1);
     sample.ports.completed = () => { throw new TypeError("observer bug"); };
-    sample.ports.validate = () => { throw new OperationError("invalid PDF"); };
+    sample.ports.validate = () => { throw new OperationError("invalid PDF", { evidence: "invalid-pdf" }); };
     const {remove} = sample.ports;
     sample.ports.remove = (path) => { if (path === "/work/0.pdf") { throw new OperationError("busy"); } return remove(path); };
     const [record] = (await executeDocuments(sample.ports, sample.plans));

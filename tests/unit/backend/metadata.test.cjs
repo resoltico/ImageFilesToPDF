@@ -12,8 +12,13 @@ function header(path, fields = base) {
 test("missing codec detection reads the libheif report with or without a plugin hint", () => {
     const cause = "Support for this compression format has not been built in: HEVC";
     assert.equal(missingDecoder(cause), "HEVC");
+    assert.equal(missingDecoder(`vips:heif: ${cause}`), "HEVC");
+    assert.equal(missingDecoder(`Command failed.\r\nvipsheader:\t  heif: ${cause}\t (11.6003) \t\r\n`), "HEVC");
     assert.equal(missingDecoder(`vips.exe: heif: Error while loading plugin: ${cause} (a suitable decoder plugin is libde265) (11.6003)\r\n`), "HEVC");
-    assert.equal(missingDecoder("heif: Invalid input"), undefined);
+    for (const detail of [`While examining ${cause}`, `A filename contained vips: ${cause}`, `${cause}, or invalid input`,
+        `${cause} vips: `, "heif: Invalid input"]) {
+        assert.equal(missingDecoder(detail), undefined, detail);
+    }
 });
 
 test("metadata parsing accepts shell CR, CRLF and LF records", () => {
@@ -132,6 +137,15 @@ test("field spacing is normalized without accepting keys inside unrelated text",
     assert.equal(fieldAbsent('  vips_image_get: field "orientation" not found \t', "orientation"), true);
     assert.equal(headerFailureCode("VipsJpeg: truncated header"), "damaged");
     assert.equal(headerFailureCode("vipsheader:\t \tVipsPng: broken"), "unknown");
+});
+
+test("only a colon separates a known field from its value", () => {
+    assert.deepEqual(readMetadata(`widthx\n${base}`).raw, expected);
+    assert.deepEqual(readMetadata(`xmp-data: first\nxmp-data: second\n${base}`).raw, expected);
+    assert.equal(readMetadata("interpretation: space:custom").raw.interpretation, "space:custom");
+    for (const separator of ["\u2028", "\u2029"]) {
+        assert.equal(readMetadata(`width: 400${separator}not a value`).raw.width, 400);
+    }
 });
 
 test("unprefixed continuation text cannot become a batch fact", () => {

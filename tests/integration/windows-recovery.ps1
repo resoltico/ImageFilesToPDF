@@ -39,22 +39,28 @@ try {
     $probe = Join-Path $work 'deny-claim.cjs'
     $env:IFTP_TEST_CLAIM_TARGET = Join-Path $destination.FullName "$name.pdf"
     $env:IFTP_TEST_CLAIM_USER = "*$sid"
-    $env:IFTP_TEST_CLAIM_DIRECTORY = $destination.FullName
     @'
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const link = fs.linkSync;
+const requested = process.env.IFTP_TEST_CLAIM_TARGET;
+const directory = fs.realpathSync.native(path.dirname(requested));
+const target = path.join(directory, path.basename(requested));
 fs.linkSync = (from, to) => {
-    if (path.normalize(to) === process.env.IFTP_TEST_CLAIM_TARGET) {
+    if (path.normalize(to) === target) {
         execFileSync(path.join(process.env.SystemRoot, "System32/icacls.exe"),
-            [process.env.IFTP_TEST_CLAIM_DIRECTORY, "/deny", process.env.IFTP_TEST_CLAIM_USER + ":(WD)"]);
+            [directory, "/deny", process.env.IFTP_TEST_CLAIM_USER + ":(WD)"]);
     }
     return link(from, to);
 };
 '@ | Set-Content -LiteralPath $probe -Encoding utf8
     & node --require $probe $Artifact machine convert --request $settings > $receiptFile
-    if ($LASTEXITCODE -ne 1) { throw 'Expected an incomplete run after the denied claim.' }
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 1) {
+        Get-Content -LiteralPath $receiptFile -Raw -Encoding utf8
+        throw "Expected an incomplete run after the denied claim, but the CLI exited $exitCode."
+    }
     $receipt = [IO.File]::ReadAllText($receiptFile, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json
     $document = $receipt.documents[0]
     if ($document.state -ne 'recovered' -or [IO.File]::Exists((Join-Path $destination.FullName "$name.pdf")) -or
@@ -76,7 +82,7 @@ finally {
     else { $registry.SetValue($key, $oldValue, $oldKind) }
     $registry.Dispose()
     Remove-Item Env:IFTP_TEST_DOWNLOADS_BASE -ErrorAction SilentlyContinue
-    Remove-Item Env:IFTP_TEST_CLAIM_TARGET,Env:IFTP_TEST_CLAIM_USER,Env:IFTP_TEST_CLAIM_DIRECTORY -ErrorAction SilentlyContinue
+    Remove-Item Env:IFTP_TEST_CLAIM_TARGET,Env:IFTP_TEST_CLAIM_USER -ErrorAction SilentlyContinue
     Set-Acl -LiteralPath $destination.FullName -AclObject $beforeAcl
     if ($recovery -and [IO.Path]::GetFileName($recovery) -ceq "$name.pdf") {
         [IO.File]::Delete($recovery)

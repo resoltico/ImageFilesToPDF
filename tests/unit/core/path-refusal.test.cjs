@@ -16,6 +16,7 @@ test("path refusal kinds remain stable across interfaces", () => {
     assert.equal(refusal.message, "read-only");
     assert.equal(refusal.problem, "read-only");
     assert.equal(refusal.cause, cause);
+    assert.equal(Object.hasOwn(refusal, "component"), false);
     const missing = new PathRefusal(PATH_PROBLEM.missing, cause, "/outer/missing");
     assert.equal(missing.component, "/outer/missing");
 });

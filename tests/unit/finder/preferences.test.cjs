@@ -92,7 +92,7 @@ test("the record goes in a suite of this action's own", () => {
     assert.equal(state.imported, "Foundation", "NSUserDefaults comes from Foundation");
     assert.deepEqual(state.suites, [DOMAIN]);
     assert.deepEqual(state.wrote, [{ value: "{}", key: KEY }]);
-    assert.deepEqual(state.removed, ["lastSettings.v2", "lastSettings.v1"]);
+    assert.deepEqual(state.removed, ["lastSettings.v4", "lastSettings.v3", "lastSettings.v2", "lastSettings.v1"]);
     assert.ok(
         !state.reachedForStandard,
         "the standard defaults belong to whatever is running the script"
@@ -162,7 +162,7 @@ test("preference recall distinguishes absent, unavailable, and unrelated diagnos
 
 test("remembering an executable does not clear settings records", () => {
     const { objc, ns, state } = bridge();
-    createMemory(objc, ns).remember("/bin/pdfcpu", "tool.pdfcpu");
-    assert.deepEqual(state.wrote, [{ value: "/bin/pdfcpu", key: "tool.pdfcpu" }]);
+    createMemory(objc, ns).remember("/bin/vips", "tool.vips");
+    assert.deepEqual(state.wrote, [{ value: "/bin/vips", key: "tool.vips" }]);
     assert.deepEqual(state.removed, []);
 });

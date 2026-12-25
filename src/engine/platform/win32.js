@@ -4,6 +4,7 @@ const { env } = require("node:process");
 const path = require("node:path");
 const { OperationError, UserCanceled } = require("../../core/errors.js");
 const { helperSession } = require("../line-helper.js");
+const { systemEnvironment } = require("../command-environment.js");
 const { WINDOWS_DIRECTORY_LIMIT, windowsReply } = require("./helper-codec.js");
 const { windowsHelperArgs } = require("./windows-helper.js");
 const { windowsScratchPathProblem, windowsToolPath } = require("../path-syntax.js");
@@ -59,10 +60,15 @@ function temporaryDirectoryIssue() {
 }
 
 function helperEnvironment() {
-    // Omit empty TMP before PowerShell can use it for startup scratch files.
-    const inherited = Object.entries(env).filter(([name, value]) => name.toUpperCase() !== "TMP" || value !== "");
+    const environment = systemEnvironment();
+    if (environment.TMP === "") { delete environment.TMP; }
     // This child needs no persistent PowerShell module-discovery cache.
-    return { ...Object.fromEntries(inherited), PSMODULEANALYSISCACHEPATH: "NUL" };
+    return { ...environment, PSMODULEANALYSISCACHEPATH: "NUL" };
+}
+
+function expandDownloads(configured) {
+    // Expand registry references in the engine's environment, not PowerShell's restricted environment.
+    return configured && configured.replace(/%(?<name>[^%]+)%/gu, (reference, name) => env[name] ?? reference);
 }
 
 function windowsNative(commands) {
@@ -134,7 +140,7 @@ function windowsNative(commands) {
             if (problem) { return problem; }
             throw Object.assign(new Error(message("windowsPlatformFactUnavailable", { type: "addFile" })), { diagnostic: reply });
         },
-        downloads: () => value("downloads"),
+        downloads: () => value("downloads").then(expandDownloads),
         startTime: (pid) => value("startTime", { pid }),
         protectCommand: (pid) => value("protectCommand", { pid }, { timeoutMs: COMMAND_PROTECTION_LIMIT_MS }),
         releaseCommand: (pid) => value("releaseCommand", { pid }),

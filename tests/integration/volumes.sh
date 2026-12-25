@@ -6,10 +6,6 @@
 # are not on the same filesystem, so the claim cannot be made from the
 # workspace and the PDF has to be taken to the destination first. What a
 # card's format can and cannot do is cards.sh.
-#
-# Exercised against a real volume attached for the test, and skipped, loudly,
-# where one cannot be attached: whether that is possible is the machine's
-# decision rather than the code's.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -56,9 +52,6 @@ assert_nothing_left_behind() {
 
 # ---------------------------------------------------------------------------
 # Across volumes, where mv copies rather than renames.
-#
-# Skipped rather than failed where a test volume cannot be attached: the
-# machine, not the code, decides whether that is possible.
 # ---------------------------------------------------------------------------
 
 if attach_test_volume APFS "$VOLUME_NAME" "$VOLUME"; then
@@ -97,7 +90,7 @@ if attach_test_volume APFS "$VOLUME_NAME" "$VOLUME"; then
     fi
     detach_test_volume "$VOLUME" "$WORK/$VOLUME_NAME.dmg"
 else
-    printf 'cross-volume publication skipped: no test volume could be attached\n'
+    fail "Could not attach the required APFS cross-volume publication volume"
 fi
 
 VOLUME="$WORK/mount-HFS"
@@ -111,7 +104,7 @@ if attach_test_volume "HFS+" "$VOLUME_NAME" "$VOLUME"; then
     assert_nothing_left_behind "$VOLUME"
     detach_test_volume "$VOLUME" "$WORK/$VOLUME_NAME.dmg"
 else
-    printf 'HFS+ publication skipped: no test volume could be attached\n'
+    fail "Could not attach the required HFS+ cross-volume publication volume"
 fi
 
 printf 'macOS volume integration passed\n'

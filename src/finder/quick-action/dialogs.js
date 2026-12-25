@@ -1,13 +1,13 @@
 "use strict";
 
-const { normalizeSettings, EFFECTIVE_SETTINGS, SETTINGS_FIELDS } = require("../../core/settings.js");
+const { normalizeSettings, EFFECTIVE_SETTINGS, SETTINGS_FIELDS, CONDITIONAL_SETTINGS } = require("../../core/settings.js");
 const { message } = require("../../core/messages.js");
 const { UserCanceled } = require("../../core/errors.js");
 const { readColor } = require("./settings-model.js");
 const { chooseRequired, askUntil, promptInteger } = require("./prompts.js");
 
 /*
- * The interactive front end when the form cannot be shown: the same seven
+ * The interactive front end when the form cannot be shown: the same
  * questions, one at a time. What the run reports afterwards is completion.js.
  *
  * It opens on the answers it is given, which are the last run's when there
@@ -71,14 +71,22 @@ function dialogSetting(app, field, answers, context) {
     const control = CONTROLS[field];
     const { kind } = EFFECTIVE_SETTINGS[field];
     if (kind === "color") { return chooseColor(app, answers[field]); }
-    if (kind === "integer") { return promptInteger(app, control, answers[field], context.locale); }
+    const opening = answers[field] ?? control.defaultAnswer;
+    if (kind === "integer") { return promptInteger(app, control, opening, context.locale); }
     const prompt = field === "mode"
-        ? { ...control, prompt: [selectionSummary(context, context.locale), outputAlternatives(context, context.locale), control.prompt].join("\n") } : control;
-    return chooseRequired(app, prompt, answers[field]);
+        ? { ...control, prompt: [selectionSummary(context, context.locale), outputAlternatives(context, context.locale), control.prompt].join("\n") }
+        : { ...control, prompt: [control.hint, control.prompt].filter(Boolean).join("\n") };
+    return chooseRequired(app, prompt, opening);
 }
 
 function collectDialogSettings(app, answers = defaultAnswers(), context = {}) {
-    const settings = Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, dialogSetting(app, field, answers, context)]));
+    const settings = {};
+    for (const field of SETTINGS_FIELDS) {
+        const condition = CONDITIONAL_SETTINGS.find(({ requires }) => requires.includes(field));
+        if (!condition || settings[condition.field] === condition.value) {
+            settings[field] = dialogSetting(app, field, answers, context);
+        }
+    }
     const values = normalizeSettings(settings);
     return context.destinationReview ? values : confirmSettings(app, values, context);
 }

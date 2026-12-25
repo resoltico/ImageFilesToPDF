@@ -111,7 +111,8 @@ const target = (value) => fields(value, { required: { path,
 }, optional: { claimHint: (hint) => CLAIM_HINTS.includes(hint) } });
 const plan = (description) => fields(description, {
     required: { settings: effectiveSettings, destination: (value) => validDestination(value),
-        documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: paths, target } })) }
+        documents: (value) => Array.isArray(value) && value.every((entry) => fields(entry, { required: { sources: paths, target } })) },
+    optional: { rasterBudgetLimitedPages: positive }
 }) && description.documents.every((entry) => entry.target.kind === targetKindFor(description.destination.kind) &&
     (entry.target.kind !== TARGET_KIND.file || entry.target.path === description.destination.path));
 

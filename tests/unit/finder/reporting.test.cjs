@@ -54,7 +54,8 @@ test("preview, successful completion and no-images presentation use the same omi
     const app = createFakeApp();
     const selection = { duplicates: [{ path: "/album/b.png", admitted: "/album/a.png", kind: "image" }],
         skipped: [{ path: "/album/.quiet.png", code: "hidden" }], rejected: [], diagnostics: [] };
-    const preview = previewText({ settings: DEFAULT_SETTINGS, documents: [] }, selection);
+    const preview = previewText({ settings: DEFAULT_SETTINGS, documents: [], rasterBudgetLimitedPages: 2 }, selection);
+    assert.match(preview, /100 megapixel raster budget for 2 pages/u);
     const saved = { state: "saved", sources: ["/album/a.png"], target: { kind: "automatic", path: "/album/a.pdf" }, embeddedSourceMetadata: 0, output: "/album/a.pdf", pages: 1, issues: [] };
     reportResult(app, { ...selection, state: "complete", documents: [saved], issues: [] });
     reportNoImages(app, { ...selection, documents: [], issues: [] });

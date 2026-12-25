@@ -1,5 +1,5 @@
 import path from "node:path";
-import { parseScript } from "./javascript.mjs";
+import { moduleSpecifier, parseScript, syntaxNodes } from "./javascript.mjs";
 
 const PURE_LAYERS = ["core", "application", "backend", "finder-wire"];
 const PORT_LAYERS = new Set(["engine", "cli", "serve"]);
@@ -13,8 +13,10 @@ const DECLARED_FILES = [
     "src/engine/file-handles.js",
     "src/engine/filesystem-failure.js",
     "src/engine/path-syntax.js",
+    "src/engine/pdf-profile.js",
     "src/engine/platform/linux-paths.js",
     "src/engine/platform/helper-codec.js",
+    "src/engine/platform/windows-helper-compiler.js",
     "src/engine/platform/windows-helper.js",
     "src/serve/dialogue.js",
     "src/serve/interactions.js"
@@ -55,19 +57,16 @@ export const unitScope = [...purePatterns.filter((pattern) => !pattern.startsWit
 export const nativeScope = [...PORT_LAYERS].map((layer) => `src/${layer}/**/*.js`);
 export const nativeExcluded = DECLARED_FILES;
 
-function ambient(value) {
-    if (!value || typeof value !== "object") { return false; }
-    if (value.type === "Identifier" && HOST_GLOBALS.has(value.name)) { return true; }
-    return Object.values(value).some(ambient);
-}
-
 function readsOnlyValues(file, sources, visiting = new Set()) {
     if (VALUE_MODULES.has(file) || PURE_LAYERS.includes(file.split("/")[1]) || visiting.has(file)) { return true; }
     const code = sources.get(file);
-    if (!code || ambient(parseScript(code, "latest"))) { return false; }
+    if (!code) { return false; }
     const next = new Set([...visiting, file]);
-    for (const match of code.matchAll(/require\("(?<target>[^"]+)"\)/gu)) {
-        const name = match.groups.target;
+    const syntax = [...syntaxNodes(parseScript(code, "latest", "module"))];
+    if (syntax.some((node) => node.type === "Identifier" && HOST_GLOBALS.has(node.name))) { return false; }
+    for (const specifier of syntax.map(moduleSpecifier).filter(Boolean)) {
+        if (specifier.type !== "Literal" || typeof specifier.value !== "string") { return false; }
+        const name = specifier.value;
         const target = name.startsWith(".") ? path.posix.normalize(path.posix.join(path.posix.dirname(file), name)) : name;
         const resolved = !sources.has(target) && sources.has(`${target}.js`) ? `${target}.js` : target;
         if (!readsOnlyValues(resolved, sources, next)) { return false; }

@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const fs = require("node:fs");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
@@ -112,7 +112,10 @@ test("an interrupted candidate that fails revalidation is discarded", { skip: !P
     const crashed = run(["--output", final, image], { fault: "crash-before-staged-link", final });
     assert.equal(crashed.signal, "SIGKILL", crashed.stdout + crashed.stderr);
     const [abandoned] = fs.readdirSync(workspaces);
-    fs.writeFileSync(path.join(workspaces, abandoned, "staged-0.pdf"), "invalid PDF content");
+    const candidate = path.join(workspaces, abandoned, "staged-0.pdf");
+    const original = fs.readFileSync(candidate, "latin1");
+    assert.ok(original.startsWith("%PDF-1.7"));
+    fs.writeFileSync(candidate, original.replace("%PDF-1.7", "%NOT-PDF"), "latin1");
     const later = run(["--output", path.join(root, "new.pdf"), image]);
     assert.equal(later.status, 0, later.stdout + later.stderr);
     assert.doesNotMatch(later.stdout, /Recovered from an interrupted earlier run/u);
@@ -183,7 +186,7 @@ test("unreadable old staging allows recovery and a new PDF with native detail in
     assert.doesNotMatch(result.stdout + result.stderr, /Injected old staging lookup I\/O error/u);
     assert.equal(fs.readFileSync(witness, "utf8"), stage);
     const request = path.join(root, "later.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [image],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [image],
         destination: { kind: "file", path: path.join(root, "later.pdf") } }));
     const replay = run(["convert", "--request", request], { ...fault, operation: "machine" });
     assert.equal(replay.status, 0, replay.stdout + replay.stderr);
@@ -198,28 +201,9 @@ test("unreadable old staging allows recovery and a new PDF with native detail in
     execFileSync("qpdf", ["--check", path.join(downloads, "first.pdf")], { stdio: "pipe" });
 });
 
-function validatorTrace(root) {
-    const tool = path.join(root, "pdfcpu-trace");
-    const trace = path.join(root, "validation-trace");
-    const actual = execFileSync("/usr/bin/which", ["pdfcpu"], { encoding: "utf8" }).trim();
-    fs.writeFileSync(tool, `#!/bin/sh
-case "$*" in *adopt-*/staged-0.pdf*)
-    echo checked >> "$IFTP_VALIDATION_TRACE"
-    if [ "\${IFTP_VALIDATION_REFUSED:-}" = yes ]; then
-        echo 'A previously staged file could not be opened: input/output error' >&2
-        exit 1
-    fi
-esac
-exec "$IFTP_REAL_PDFCPU" "$@"
-`, { mode: 0o700 });
-    return { trace, options: { variables: { IMAGE_FILES_TO_PDF_PDFCPU: tool, IFTP_REAL_PDFCPU: actual, IFTP_VALIDATION_TRACE: trace } } };
-}
-
-const brokenPageTree = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n%%EOF\n";
-
-for (const [description, contents, expectedError] of [
-    ["a missing PDF header", "invalid PDF content", /unable to find trailer dictionary/u],
-    ["a broken PDF page tree", brokenPageTree, /root of pages tree has no \/Kids array/u]
+for (const [description, from, to] of [
+    ["a recognized candidate with a broken PDF header", "%PDF-1.7", "%NOT-PDF"],
+    ["a recognized candidate with a broken page tree", "/Count 1 /Kids", "/Count 2 /Kids"]
 ]) {
     test(`${description} is discarded once while its unverified stage and journal remain`, { skip: !POSIX }, (context) => {
         const area = fixture(context);
@@ -227,14 +211,12 @@ for (const [description, contents, expectedError] of [
         const stage = pendingStage(area);
         const [abandoned] = fs.readdirSync(workspaces);
         const privatePdf = path.join(workspaces, abandoned, "staged-0.pdf");
-        fs.writeFileSync(privatePdf, contents);
-        const checked = spawnSync("qpdf", ["--check", privatePdf], { encoding: "utf8" });
-        assert.equal(checked.status, 2, checked.stderr);
-        assert.match(checked.stderr, expectedError);
-        const { trace, options } = validatorTrace(root);
+        const original = fs.readFileSync(privatePdf, "latin1");
+        assert.ok(original.includes(from));
+        fs.writeFileSync(privatePdf, original.replace(from, to), "latin1");
         for (const attempt of [1, 2]) {
             const output = path.join(root, `new-${attempt}.pdf`);
-            const result = run(["--output", output, image], options);
+            const result = run(["--output", output, image]);
             assert.equal(result.status, 0, result.stdout + result.stderr);
             assert.match(result.stdout, /Files from an interrupted run remain at/u);
             assert.doesNotMatch(result.stdout, /Recovered from an interrupted earlier run|could not be verified and remains in private storage/u);
@@ -243,9 +225,8 @@ for (const [description, contents, expectedError] of [
             const [recorded] = fs.readdirSync(workspaces);
             const workspace = path.join(workspaces, recorded);
             assert.deepEqual(fs.readdirSync(workspace).sort(), ["owner.json", "retain"]);
-            assert.equal(JSON.parse(fs.readFileSync(path.join(workspace, "retain"), "utf8")).discarded, true);
+            assert.equal(JSON.parse(fs.readFileSync(path.join(workspace, "retain"), "utf8")).discarded.size, original.length);
         }
-        assert.equal(fs.readFileSync(trace, "utf8"), "checked\n");
     });
 }
 
@@ -272,7 +253,7 @@ test("missing private PDF leaves only the pending stage, then retires its journa
 function verifyMachineLookupFailure({ root, run, fault, raw, witness }) {
     const output = path.join(root, "second-new.pdf");
     const request = path.join(root, "second.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [image],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [image],
         destination: { kind: "file", path: output } }));
     const second = run(["convert", "--request", request], { ...fault, operation: "machine" });
     assert.equal(second.status, 0, second.stdout + second.stderr);
@@ -316,13 +297,10 @@ test("operational validation failure retains a valid private candidate for a lat
     const area = fixture(context);
     const { root, downloads, workspaces, run } = area;
     const stage = pendingStage(area);
-    const { options } = validatorTrace(root);
-    const deferred = run(["--output", path.join(root, "new.pdf"), image], {
-        variables: { ...options.variables, IFTP_VALIDATION_REFUSED: "yes" }
-    });
+    const deferred = run(["--output", path.join(root, "new.pdf"), image], { fault: "refuse-adopted-pdf-read" });
     assert.equal(deferred.status, 0, deferred.stdout + deferred.stderr);
     assert.match(deferred.stdout, /An interrupted PDF at .* could not be checked/u);
-    assert.doesNotMatch(deferred.stdout + deferred.stderr, /input\/output error/u);
+    assert.doesNotMatch(deferred.stdout + deferred.stderr, /Injected PDF read I\/O error/u);
     const [recorded] = fs.readdirSync(workspaces);
     execFileSync("qpdf", ["--check", path.join(workspaces, recorded, "staged-0.pdf")], { stdio: "pipe" });
     assert.deepEqual(fs.readdirSync(downloads), []);

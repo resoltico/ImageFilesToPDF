@@ -7,58 +7,9 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { Buffer } = require("node:buffer");
-const { crc32, deflateSync, inflateSync } = require("node:zlib");
+const { inflateSync } = require("node:zlib");
 
-const cli = path.resolve(process.env.IFTP_TEST_CLI ?? "dist/Image-Files-to-PDF.cjs");
-
-function convert(pdf, inputs, extra = []) {
-    execFileSync(process.execPath, [cli, "convert", "--output", pdf, ...extra, ...inputs]);
-}
-
-function qpdf(...args) { return execFileSync("qpdf", args); }
-
-function pdfObjects(file) {
-    const { pages } = JSON.parse(qpdf("--json", file));
-    return {
-        images: pages.flatMap((page) => page.images.map((image) => image.object.split(" ")[0])),
-        content: pages.flatMap((page) => page.contents.map((object) => object.split(" ")[0]))
-    };
-}
-
-function objectStream(file, id, decoded = true) {
-    return qpdf(`--show-object=${id}`, decoded ? "--filtered-stream-data" : "--raw-stream-data", file);
-}
-
-function chunk(type, data) {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const length = Buffer.alloc(4);
-    const crc = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-}
-
-function rasterFixture(file, channels, values, { depth = 8, width = 2, height = 1, colorChunks = [] } = {}) {
-    const header = Buffer.alloc(13);
-    header.writeUInt32BE(width);
-    header.writeUInt32BE(height, 4);
-    header[8] = depth;
-    header[9] = [undefined, 0, 4, 2, 6][channels];
-    const rowBytes = width * channels * (depth / 8);
-    const pixels = Buffer.alloc(height * (rowBytes + 1));
-    for (let index = 0; index < values.length; index += 1) {
-        const stride = depth / 8;
-        const offset = index * stride + Math.floor(index * stride / rowBytes) + 1;
-        if (depth === 16) { pixels.writeUInt16BE(values[index], offset); }
-        else { pixels[offset] = values[index]; }
-    }
-    fs.writeFileSync(file, Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"),
-        chunk("IHDR", header), ...colorChunks, chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]));
-}
-
-function point(file, horizontal) {
-    return execFileSync("vips", ["getpoint", file, String(horizontal), "0"], { encoding: "utf8" }).trim().split(/\s+/u).map(Number);
-}
+const { cli, area, convert, qpdf, pdfObjects, objectStream, chunk, rasterFixture, point, ushortSamples } = require("../../integration/lib/pdf-fixtures.cjs");
 
 test("lossless alpha mattes have exact RGB independently of the page margin",
     { skip: process.platform === "win32" }, (context) => {
@@ -83,17 +34,6 @@ test("lossless alpha mattes have exact RGB independently of the page margin",
             }
         }
     });
-
-function area(context) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "iftp-writer-"));
-    context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    return dir;
-}
-
-function ushortSamples(bytes) {
-    assert.equal(bytes.length % 2, 0);
-    return Array.from({ length: bytes.length / 2 }, (unused, index) => bytes.readUInt16BE(index * 2));
-}
 
 test("lossless normalization preserves gray and RGB ushort samples and scales the alpha matte", (context) => {
     const dir = area(context);
@@ -134,6 +74,56 @@ function pngChunk(file, type) {
     return null;
 }
 
+function alternateRgbProfile(dir) {
+    const plain = path.join(dir, "plain.png");
+    const tagged = path.join(dir, "p3.png");
+    const profile = path.join(dir, "p3.icc");
+    rasterFixture(plain, 3, [128, 128, 128]);
+    execFileSync("vips", ["copy", plain, `${tagged}[profile=p3]`]);
+    const icc = pngChunk(tagged, "iCCP");
+    const separator = icc.indexOf(0, 8);
+    assert.equal(icc[separator + 1], 0);
+    fs.writeFileSync(profile, inflateSync(icc.subarray(separator + 2, -4)));
+    return profile;
+}
+
+function checkMatteRender(dir, pdf) {
+    const rendered = `${pdf}-p3`;
+    execFileSync("pdftoppm", ["-r", "72", "-singlefile", "-defaultrgbprofile", alternateRgbProfile(dir), pdf, rendered]);
+    const raster = point(`${rendered}.ppm`, 372, 420);
+    const paper = point(`${rendered}.ppm`, 372, 100);
+    assert.ok(raster.every((value, index) => Math.abs(value - paper[index]) <= 2), `${raster} vs ${paper}`);
+}
+
+for (const depth of [8, 16]) {
+    test(`${depth}-bit tagged gray-alpha RGB agrees with the page matte under alternate device RGB`, (context) => {
+        const dir = area(context);
+        const max = 2 ** depth - 1;
+        const source = path.join(dir, `gray-${depth}.png`);
+        const pdf = path.join(dir, `gray-${depth}.pdf`);
+        const gray = Math.floor(max / 4);
+        const half = Math.floor(max / 2);
+        rasterFixture(source, 2, [gray, max, half, half, Math.floor(max / 3), 0, max, max],
+            { width: 4, depth, colorChunks: [chunk("sRGB", Buffer.from([0]))] });
+        const result = spawnSync(process.execPath, [cli, "machine", "convert", "--request", "-"], {
+            input: JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [source],
+                destination: { kind: "file", path: pdf }, settings: { background: "#21A5E7" } }),
+            encoding: "utf8", timeout: 60000
+        });
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        const [page] = JSON.parse(result.stdout).documents[0].pageFacts;
+        assert.deepEqual([page.colorSpace, page.depth], ["ICCBased-sRGB", depth]);
+        const [id] = pdfObjects(pdf).images;
+        assert.match(qpdf(`--show-object=${id}`, pdf).toString(), /\/ColorSpace \[ \/ICCBased \d+ 0 R \]/u);
+        const bytes = objectStream(pdf, id);
+        const observed = depth === 16 ? ushortSamples(bytes) : [...bytes];
+        const matte = [33, 165, 231].map((sample) => sample * (max / 255));
+        const blended = matte.map((sample) => Math.floor((half * half + sample * (max - half)) / max));
+        assert.deepEqual(observed, [gray, gray, gray, ...blended, ...matte, max, max, max]);
+        if (process.platform !== "win32") { checkMatteRender(dir, pdf); }
+    });
+}
+
 function cicpRgbWithIcc(dir, cicp, values) {
     const input = path.join(dir, "plain.png");
     const profile = path.join(dir, "profile.png");
@@ -171,7 +161,9 @@ test("a non-HDR Display P3 profile transforms unchanged RGB16 source samples to 
         const pdf = `${image}.pdf`;
         convert(pdf, [image]);
         const [id] = pdfObjects(pdf).images;
-        assert.match(qpdf(`--show-object=${id}`, pdf).toString(), /\/BitsPerComponent 16/u);
+        const details = qpdf(`--show-object=${id}`, pdf).toString();
+        assert.match(details, /\/BitsPerComponent 16/u);
+        assert.match(details, image === tagged ? /\/ColorSpace \[ \/ICCBased \d+ 0 R \]/u : /\/ColorSpace \/DeviceRGB/u);
         return ushortSamples(objectStream(pdf, id));
     });
     const agrees = (samples) => samples.length === expected.length &&
@@ -187,7 +179,7 @@ function assertHdrSamples(png, { channels, depth, expected }) {
     const [id] = pdfObjects(pdf).images;
     const details = qpdf(`--show-object=${id}`, pdf).toString();
     assert.match(details, new RegExp(`/BitsPerComponent ${depth}\\b`, "u"));
-    assert.match(details, channels === 3 ? /\/ColorSpace \/DeviceRGB/u : /\/ColorSpace \/DeviceGray/u);
+    assert.match(details, channels === 3 ? /\/ColorSpace \[ \/ICCBased \d+ 0 R \]/u : /\/ColorSpace \/DeviceGray/u);
     const data = objectStream(pdf, id);
     const actual = depth === 16 ? ushortSamples(data) : [...data];
     assert.equal(actual.length, expected.length);
@@ -231,7 +223,7 @@ test("narrow-range HDR PNG is refused before a PDF target is offered", (context)
     const pdf = path.join(dir, "unpublished.pdf");
     const cicp = chunk("cICP", Buffer.from([9, 16, 0, 0]));
     rasterFixture(png, 1, [16384, 32768], { depth: 16, colorChunks: [cicp] });
-    const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [png],
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [png],
         destination: { kind: "file", path: pdf } };
     for (const action of ["plan", "convert"]) {
         const run = spawnSync(process.execPath, [cli, "machine", action, "--request", "-"],
@@ -261,7 +253,7 @@ test("exact centered page rectangles honor per-axis sampling bounds", (context) 
                 const expectedScale = Math.min(pageWidth / width, pageHeight / height);
                 const rectangle = [expectedScale * width, 0, 0, expectedScale * height,
                     (pageWidth - expectedScale * width) / 2, (pageHeight - expectedScale * height) / 2];
-                const matrix = objectStream(pdf, objects.content[0]).toString().match(/^(?<matrix>[\d. ]+) cm$/mu).groups.matrix.split(" ").map(Number);
+                const matrix = objectStream(pdf, objects.content[0]).toString().match(/^(?<matrix>[-\d. ]+) cm$/mu).groups.matrix.split(" ").map(Number);
                 rectangle.forEach((value, index) => assert.ok(Math.abs(value - matrix[index]) < 0.000001, matrix));
                 const page = JSON.parse(qpdf("--json", pdf));
                 const pageRef = page.pages[0].object;
@@ -276,13 +268,42 @@ test("exact centered page rectangles honor per-axis sampling bounds", (context) 
     }
 });
 
-test("eligible JPEG streams preserve source bytes", (context) => {
+test("the margin preserves an eligible JPEG until the inset requires downsampling", (context) => {
     const dir = area(context);
     const jpeg = path.join(dir, "original.jpg");
-    execFileSync("vips", ["black", jpeg, "64", "48", "--bands=3"]);
+    execFileSync("vips", ["black", jpeg, "560", "420", "--bands=3"]);
     const pdf = `${jpeg}.pdf`;
-    convert(pdf, [jpeg], ["--image-metadata", "preserve"]);
+    const options = ["--image-metadata", "preserve", "--resolution-limit", "72"];
+    convert(pdf, [jpeg], options);
     assert.deepEqual(objectStream(pdf, pdfObjects(pdf).images[0], false), fs.readFileSync(jpeg));
+
+    const inset = path.join(dir, "inset.pdf");
+    convert(inset, [jpeg], [...options, "--margin-percent", "5", "--background", "#8E79E0"]);
+    const { images, content } = pdfObjects(inset);
+    assert.notDeepEqual(objectStream(inset, images[0], false), fs.readFileSync(jpeg));
+    assert.match(objectStream(inset, content[0]).toString(), /^535\.74804 0 0 401\.81103 29\.76378 220\.039385 cm$/mu);
+    const written = JSON.parse(qpdf("--json", inset));
+    const [{ object, images: [{ width, height }] }] = written.pages;
+    assert.deepEqual(written.qpdf[1][`obj:${object}`].value["/MediaBox"], [0, 0, 595.2756, 841.8898]);
+    assert.ok(width > 0 && width <= 535 && height > 0 && height <= 401, `${width} × ${height} embedded samples`);
+    if (process.platform !== "win32") {
+        const rendered = path.join(dir, "inset");
+        execFileSync("pdftoppm", ["-r", "72", "-singlefile", inset, rendered]);
+        assert.deepEqual(point(`${rendered}.ppm`, 15, 421), [142, 121, 224]);
+        assert.deepEqual(point(`${rendered}.ppm`, 34, 421), [0, 0, 0]);
+    }
+});
+
+test("a JPEG exactly at the inset resolution limit is embedded byte for byte", (context) => {
+    const dir = area(context);
+    const jpeg = path.join(dir, "threshold.jpg");
+    const pdf = path.join(dir, "threshold.pdf");
+    execFileSync("vips", ["black", jpeg, "918", "400", "--bands=3"]);
+    convert(pdf, [jpeg], ["--paper-size", "Letter", "--margin-percent", "5", "--resolution-limit", "120", "--image-metadata", "preserve"]);
+
+    const { images, content } = pdfObjects(pdf);
+    assert.match(objectStream(pdf, content[0]).toString(), /^550\.8 0 0 240 30\.6 276 cm$/mu);
+    assert.ok(objectStream(pdf, images[0], false).equals(fs.readFileSync(jpeg)), "The PDF should contain the original JPEG bytes.");
 });
 
 test("105 distinct input paths keep their independently read image samples in given order", (context) => {
@@ -316,7 +337,7 @@ test("JPEG plan and conversion distinguish the header budget from unsupported co
     convert(pdf, [lower], ["--image-metadata", "preserve"]);
     assert.deepEqual(objectStream(pdf, pdfObjects(pdf).images[0], false), fs.readFileSync(lower));
     for (const action of ["plan", "convert"]) {
-        const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [higher], destination: { kind: "file", path: path.join(dir, "refused.pdf") } };
+        const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [higher], destination: { kind: "file", path: path.join(dir, "refused.pdf") } };
         const result = spawnSync(process.execPath, [cli, "machine", action, "--request", "-"], { input: JSON.stringify(request), encoding: "utf8" });
         assert.equal(result.status, 1, result.stderr);
         const [refusal] = JSON.parse(result.stdout).rejected;
@@ -324,4 +345,41 @@ test("JPEG plan and conversion distinguish the header budget from unsupported co
         assert.match(refusal.reason, /header exceeds the 4,096-record inspection limit/u);
     }
     assert.equal(fs.existsSync(path.join(dir, "refused.pdf")), false);
+});
+
+function jpegWithComment(input, comment, trailer) {
+    execFileSync("vips", ["black", `${input}[keep=none]`, "32", "24", "--bands=3"]);
+    const jpeg = fs.readFileSync(input);
+    const marker = Buffer.from("fffe0000", "hex");
+    marker.writeUInt16BE(comment.length + 2, 2);
+    const primary = Buffer.concat([jpeg.subarray(0, 2), marker, comment, jpeg.subarray(2)]);
+    fs.writeFileSync(input, Buffer.concat([primary, trailer]));
+    return primary;
+}
+
+test("confirmed JPEG metadata dispositions agree with the independently extracted primary streams", (context) => {
+    const dir = area(context);
+    const input = path.join(dir, "tagged.jpg");
+    const comment = Buffer.from("synthetic marker text");
+    const trailer = Buffer.from("ffe10008457869660000", "hex");
+    const primary = jpegWithComment(input, comment, trailer);
+    for (const imageMetadata of ["preserve", "strip"]) {
+        const pdf = path.join(dir, `${imageMetadata}.pdf`);
+        const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [input],
+            destination: { kind: "file", path: pdf }, settings: { imageMetadata } };
+        const run = spawnSync(process.execPath, [cli, "machine", "convert", "--request", "-"],
+            { input: JSON.stringify(request), encoding: "utf8", timeout: 30000 });
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        assert.ok(!run.stdout.includes(comment.toString()));
+        qpdf("--check", pdf);
+        const bytes = objectStream(pdf, pdfObjects(pdf).images[0], false);
+        const preserve = imageMetadata === "preserve";
+        assert.equal(bytes.includes(comment), preserve);
+        assert.equal(bytes.includes(trailer), false);
+        if (preserve) { assert.deepEqual(bytes, primary); }
+        const [document] = JSON.parse(run.stdout).documents;
+        assert.equal(document.embeddedSourceMetadata, Number(preserve));
+        assert.deepEqual(document.pageFacts[0].treatment.metadata, { comment: preserve ? "byte-equal" : "removed",
+            exif: "absent", xmp: "absent", iptc: "unknown", gps: "unknown" });
+    }
 });

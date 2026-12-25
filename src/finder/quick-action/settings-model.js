@@ -1,5 +1,6 @@
 "use strict";
-const { EFFECTIVE_SETTINGS, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIssue } = require("../../core/settings.js");
+const { EFFECTIVE_SETTINGS, SETTINGS_FIELDS, PDF_MODE, CONDITIONAL_SETTINGS, validateSettings, settingIssue,
+    numberSettingFromText } = require("../../core/settings.js");
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
 const { formSummary } = require("../../core/output-description.js");
@@ -8,10 +9,16 @@ const { displayPath } = require("../../core/display-path.js");
 
 function controlFor(field, locale) {
     const rule = EFFECTIVE_SETTINGS[field];
-    const range = rule.kind === "integer" ? message(rule.unit ? "settingsRangeWithUnit" : "settingsRange", rule, undefined, locale) : "";
-    const hint = rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : rule.formHint ?? range;
-    return { field, label: `${rule.name}:`, prompt: range ? `${rule.name} (${range}):` : `${rule.name}:`, defaultValue: rule.default,
-        defaultAnswer: String(rule.default), minimum: rule.minimum, maximum: rule.maximum, hint,
+    const scale = rule.inputScale ?? 1;
+    const rendered = { ...rule, minimum: rule.minimum / scale, maximum: rule.maximum / scale, unit: rule.inputUnit ?? rule.unit };
+    const range = rule.kind === "integer" ? message(rendered.unit ? "settingsRangeWithUnit" : "settingsRange", rendered, undefined, locale) : "";
+    const hint = rule.inputScale ? message("settingsDecimalHint", { range })
+        : rule.formHint ?? (rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : range);
+    const standardPrompt = range ? `${rule.name} (${range}):` : `${rule.name}:`;
+    const prompt = rule.inputScale ? message("settingsDecimalPrompt", { subject: rule.name, hint }) : standardPrompt;
+    const defaultValue = rule.default ?? rule.fallback;
+    return { field, label: `${rule.name}:`, prompt, defaultValue,
+        defaultAnswer: String(defaultValue ?? ""), minimum: rendered.minimum, maximum: rendered.maximum, hint,
         get choices() {
             return (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` }));
         }
@@ -55,7 +62,10 @@ const NUMBER_ROWS = rowsFor("integer");
 
 // Every answer is text, as a form holds it; only the numbers are not already.
 function answersFromSettings(settings) {
-    return Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, String(settings[field])]));
+    return Object.fromEntries(SETTINGS_FIELDS.filter((field) => settings[field] !== undefined).map((field) => {
+        const scale = EFFECTIVE_SETTINGS[field].inputScale;
+        return [field, String(scale ? settings[field] / scale : settings[field])];
+    }));
 }
 
 function defaultAnswers() {
@@ -67,8 +77,9 @@ function formRows(answers, invalid, locale) {
         key,
         kind: "choice",
         label: control.label,
-        value: String(answers[key]),
+        value: String(answers[key] ?? control.defaultAnswer),
         invalid: invalid.has(key),
+        ...(control.hint ? { hint: control.hint } : {}),
         options: control.choices
     }));
 
@@ -86,7 +97,7 @@ function formRows(answers, invalid, locale) {
 
     const numbers = NUMBER_ROWS.map(({ key }) => {
         const control = controlFor(key, locale);
-        return { key, kind: "number", label: control.label, hint: control.hint, value: String(answers[key]),
+        return { key, kind: "number", label: control.label, hint: control.hint, value: String(answers[key] ?? control.defaultAnswer),
             invalid: invalid.has(key), minimum: control.minimum, maximum: control.maximum };
     });
 
@@ -95,26 +106,47 @@ function formRows(answers, invalid, locale) {
 
 
 
-function numberValue(answer) {
-    const text = String(answer).trim();
-    return /^\d+$/u.test(text) ? Number(text) : NaN;
+function guiIssue(issue) {
+    if (issue.code !== "integer") { return issue; }
+    const rule = EFFECTIVE_SETTINGS[issue.field];
+    if (!rule.inputScale) { return issue; }
+    const { minimum, maximum } = CONTROLS[issue.field];
+    const messageParams = { subject: rule.name, minimum, maximum, unit: rule.inputUnit };
+    return { ...issue, messageId: "settingsDecimal", messageParams, message: message("settingsDecimal", messageParams) };
 }
 
 function readNumber(answer, control) {
-    const value = numberValue(answer);
+    const value = numberSettingFromText(control.field, String(answer).trim());
     const issue = settingIssue(control.field, value);
-    if (issue) { throw new Error(renderDiagnostic(issue, displayPath, control.locale)); }
+    if (issue) { throw new Error(renderDiagnostic(guiIssue(issue), displayPath, control.locale)); }
     return value;
 }
 
 function readColor(answer) { const issue = settingIssue("background", answer); if (issue) { throw new Error(issue.message); } return normalizeColor(answer); }
 
+function applySettingAvailability(answers, setAvailable) {
+    for (const { field, value, requires } of CONDITIONAL_SETTINGS) {
+        for (const key of requires) { setAvailable(key, answers[field] === value); }
+    }
+}
+
+function projectAnswers(answers) {
+    const projected = { ...answers };
+    applySettingAvailability(answers, (key, available) => {
+        if (!available) { delete projected[key]; }
+    });
+    return projected;
+}
+
 function readAnswers(answers) {
-    const values = { ...answers };
-    for (const { key } of NUMBER_ROWS) { values[key] = numberValue(answers[key]); }
+    const values = projectAnswers(answers);
+    for (const { key } of NUMBER_ROWS) {
+        if (CONTROLS[key].defaultValue === undefined && !String(values[key] ?? "").trim()) { delete values[key]; }
+        else { values[key] = numberSettingFromText(key, String(values[key]).trim()); }
+    }
     const result = validateSettings(values);
     return result.settings ? { settings: result.settings } : {
-        problems: result.issues.map((issue) => ({ ...issue, key: issue.field }))
+        problems: result.issues.map((issue) => ({ ...guiIssue(issue), key: issue.field }))
     };
 }
 
@@ -134,15 +166,20 @@ function correctionLine(problems, destinationReview) {
 }
 
 function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
-    const note = (mode) => [problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n"), invitation(context, mode)].filter(Boolean).join("\n\n");
+    const settingsHelp = message("settingMarginHint", {}, undefined, context.locale);
+    const selectionDetails = { combined: invitation(context, PDF_MODE.combined), separate: invitation(context, PDF_MODE.separate) };
+    const corrections = problems.map((problem) => renderDiagnostic(problem, displayPath, context.locale)).join("\n");
+    const note = (mode) => [corrections, selectionDetails[mode], settingsHelp].filter(Boolean).join("\n\n");
     return {
         title: APP_NAME,
         detail: correctionLine(problems, context.destinationReview),
         fullDetail: note(answers.mode),
         summaryDetails: { combined: note(PDF_MODE.combined), separate: note(PDF_MODE.separate) },
+        selectionDetails,
+        settingsHelp,
         rows: formRows(answers, new Set(problems.map((problem) => problem.key)), context.locale),
         buttons: [context.destinationReview ? ACTIONS.continue : CREATE_BUTTON, CANCEL_BUTTON]
     };
 }
 
-module.exports = { CONTROLS, PAPER_SIZE, BACKGROUND, controlFor, labelsOf, valueOfLabel, labelOfValue, defaultAnswers, readAnswers, answersFromSettings, readNumber, readColor, CREATE_BUTTON, CANCEL_BUTTON, formSpec };
+module.exports = { CONTROLS, PAPER_SIZE, BACKGROUND, controlFor, labelsOf, valueOfLabel, labelOfValue, defaultAnswers, readAnswers, answersFromSettings, readNumber, readColor, CREATE_BUTTON, CANCEL_BUTTON, formSpec, applySettingAvailability, projectAnswers };

@@ -51,6 +51,9 @@ test("path observation derives its kinds from the filesystem failure", () => {
     for (const [code, problem] of Object.entries(cases)) { assert.equal(loaded.nativePathProblem({ code }), problem); }
     assert.equal(loaded.nativePathProblem({ code: "EXDEV" }), undefined);
     assert.equal(loaded.nativePathProblem({ code: "UNEXPECTED" }), undefined);
+    for (const [code, kind] of [["EEXIST", "exists"], ["EXDEV", "cross-device"], ["EFBIG", "file-too-large"]]) {
+        assert.equal(loaded.filesystemFailure({ code }), kind);
+    }
 });
 
 test("setup directory failures name the selected variable and keep native details separate", () => {

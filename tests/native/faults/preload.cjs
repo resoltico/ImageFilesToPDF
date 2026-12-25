@@ -14,17 +14,6 @@ const childProcess = require("node:child_process");
 const { Buffer } = require("node:buffer");
 const { gzipSync, gunzipSync } = require("node:zlib");
 
-function versionOnlyHeader() {
-    const { spawn } = childProcess;
-    childProcess.spawn = (executable, args, options) => {
-        if (basename(executable).toLowerCase() !== "vipsheader.exe" || args[0] !== "-f" || args[1] !== "width") {
-            return spawn(executable, args, options);
-        }
-        fs.appendFileSync(process.env.IFTP_TEST_WITNESS, `${args[2]}\n`);
-        return spawn(process.execPath, ["-e", 'process.stderr.write("header read unavailable\\n"); process.exitCode = 1;'], options);
-    };
-}
-
 function unsupportedLinks() {
     fs.linkSync = () => {
         const code = process.platform === "linux" ? "EPERM" : "ENOTSUP";
@@ -45,7 +34,7 @@ function windowsWithFixtureDownloads(change = (script) => script) {
         if (!script.includes(lookup)) { throw new Error("Cannot isolate Windows Downloads for this test."); }
         const changed = change(script.replace(lookup, "{ return [IO.Path]::Combine($env:HOME, 'Downloads') }"));
         changes[index] = Buffer.from(launch.replace(embedded, gzipSync(changed).toString("base64")), "utf16le").toString("base64");
-        return spawn(executable, changes, options);
+        return spawn(executable, changes, { ...options, env: { ...options.env, HOME: process.env.HOME } });
     };
 }
 
@@ -287,9 +276,19 @@ function refuseDestination() {
     };
 }
 
+function refuseAdoptedPdfRead() {
+    const { open } = fs.promises;
+    fs.promises.open = async (file, flags, ...args) => {
+        const handle = await open(file, flags, ...args);
+        if (flags === "r" && typeof file === "string" && file.includes("/adopt-") && basename(file) === "staged-0.pdf") {
+            handle.read = () => Promise.reject(Object.assign(new Error("Injected PDF read I/O error."), { code: "EIO" }));
+        }
+        return handle;
+    };
+}
+
 const FAULTS = {
     "windows-fixture-downloads": windowsWithFixtureDownloads,
-    "version-only-header": versionOnlyHeader,
     "stop-during-exclusive-create": () => interruptExclusiveCreate(true),
     "crash-during-exclusive-create": () => interruptExclusiveCreate(false),
     "stop-before-writer": stopBeforeWriter,
@@ -301,6 +300,7 @@ const FAULTS = {
     "deny-staging-write": () => denyStagingCopy(true),
     "refuse-old-stage-inspection": refuseOldStageInspection,
     "refuse-private-candidate-lookup": () => refusePrivateCandidateLookup("staged-0.pdf", process.env.IFTP_TEST_WITNESS),
+    "refuse-adopted-pdf-read": refuseAdoptedPdfRead,
     "defer-second-candidate": () => refusePrivateCandidateLookup("staged-1.pdf"),
     "refuse-first-private-removal": refuseFirstPrivateRemoval,
     "refuse-live-private-removal": () => refuseFirstPrivateRemoval("run-"),

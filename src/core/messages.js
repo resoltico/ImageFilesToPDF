@@ -6,6 +6,8 @@ const { FILESYSTEM_MESSAGES } = require("./filesystem-failure.js");
 const { RECOVERY_MESSAGES } = require("./recovery-messages.js");
 const { INSPECTION_MESSAGES } = require("./inspection-messages.js");
 const { FINDER_STARTUP_MESSAGES } = require("./finder-startup-messages.js");
+const { PAGE_LAYOUT_MESSAGES } = require("./page-layout-messages.js");
+const { DIAGNOSTIC_COMMAND_MESSAGES } = require("./diagnostic-command-messages.js");
 
 const { DEFAULT_LOCALE, renderingLocale, renderTemplate, catalog } = require("./message-format.js");
 
@@ -20,6 +22,8 @@ const MESSAGES = Object.freeze({
     ...DESTINATION_MESSAGES,
     ...DIAGNOSTIC_MESSAGES,
     ...FILESYSTEM_MESSAGES,
+    ...PAGE_LAYOUT_MESSAGES,
+    ...DIAGNOSTIC_COMMAND_MESSAGES,
     pdfCloseUnconfirmed: "The working PDF could not be confirmed closed.",
     previewStripMetadata: "Image metadata will be stripped.",
     previewKeepMetadata: "Eligible JPEGs will keep their image metadata.",
@@ -78,12 +82,11 @@ const MESSAGES = Object.freeze({
     operationNormalizingImage: "normalizing the image",
     hdrPngEncodingUnsupported: "This HDR PNG uses color signaling that cannot be converted to sRGB. Export it as a full-range BT.2020 HDR PNG or an sRGB PNG and try again.",
     hdrPngDecoderUnavailable: "The installed libvips PNG decoder did not report this image’s HDR color signaling. Use a libvips build with PNG cICP support or export the image as an sRGB PNG.",
+    pngCicpDecoderUnavailable: "The installed libvips PNG decoder did not report this image’s cICP color signaling. Use a libvips build with PNG cICP support or export the image as an sRGB PNG.",
     operationFlattening: "flattening transparency",
     operationCheckingImageData: "checking image data",
     artifactPreparedImage: "prepared image",
-    operationCountingPages: "counting the pages",
     artifactPartialPdf: "partial PDF",
-    operationValidatingPdf: "validating PDF",
     progressCount: "{done} of {total}",
     progressImage: "{index} of {total} — {name}",
     reportCountSaved: Object.freeze({ one: "{count} PDF saved", other: "{count} PDFs saved" }),
@@ -151,6 +154,9 @@ const MESSAGES = Object.freeze({
     stagedFileSizeMismatch: "the staged file is {found} bytes where {expected} were expected",
     pdfWriterFailed: "The PDF could not be written.",
     pdfPageCountMismatch: "The PDF has {found} pages. Expected {expected}.",
+    pdfReadbackInvalid: "The staged PDF does not match the verified document: {path}.",
+    pdfReadbackUnverified: "The staged PDF could not be verified and will not be published: {path}.",
+    workspaceJournalUnsupported: "The private workspace uses unsupported recovery record version {version}. Its files were left at {path}.",
     publicationClaimUnverified: "The destination claim could not be verified. The validated original was retained.",
     publicationOriginalUnknown: "The original PDF could not be verified; no trustworthy recovery path is available.",
     publicationOriginalRetained: "The original PDF could not be verified and was not removed.",
@@ -269,7 +275,7 @@ const MESSAGES = Object.freeze({
     sourceCaptureFailed: "This file could not be copied for conversion.",
     sourceDecoderMissing: "This libvips build does not include the decoder for {codec}. Use a build with that decoder or export the image in another format. See the installation guide ({guide}).",
     toolNotStarted: "{name} could not be started. No specific launch error was reported.",
-    toolNativeStartError: "{name} could not be started. The native error code was {nativeCode}.",
+    toolNativeStartError: "{name} could not be started. The launch error code was {nativeCode}.",
     toolMissingDll: "{name} could not be started because a required Windows DLL could not be found.",
     windowsPlatformSetupFailed: "The Windows PowerShell helper could not initialize or protect a tool process. If compilation failed, set TEMP and TMP to a shorter, writable local folder. The compiler needs room for its scratch filenames.",
     fileInUse: "The file is in use by another program. Close it there and try again.",
@@ -285,14 +291,12 @@ const MESSAGES = Object.freeze({
     settingsObject: "Settings must be an object.",
     settingsUnknownKey: "{key} is not a recognized setting.",
     settingsUnknownField: "Unknown setting: {field}.",
-    cliMachineSyntax: "Use {machineLine} or {command} machine schema <request|result>.",
     cliRepeatedOption: "The option {option} can only be used once.",
     cliUnknownOption: "Unknown option {option}. Prefix a dash-prefixed name with ./, as in ./-photo.png.",
     cliInlineOption: "Write {option} and its value as separate arguments.",
     cliOptionNeedsValue: "The option {option} needs a value.",
     cliChooseDestination: "Choose one of --output, --output-dir or --beside-sources.",
     cliInputRequired: "Provide at least one input path.",
-    cliChooseCommand: "Choose convert, plan or machine.",
     cliUsageHint: "{problem} Run {command} --help for usage.",
     cliJsonPath: "The JSON file must use a local path or file URL with verifiable directory components.",
     cliNonemptyInputs: "Provide at least one nonempty input path.",
@@ -302,13 +306,13 @@ const MESSAGES = Object.freeze({
     requestContract: "Use request contract {contract}.",
     requestUnknownField: "Unknown request field {field}.",
     settingsFileIssue: "In settings file {path}: {detail}",
-    cliSettingHelp: "  {flag} {values} (default {defaultValue}){hint}",
     cliUsage: `{app} {version}
 
 Usage
   {runLine}
   {machineLine}
-  {command} machine schema <request|result>
+  {command} doctor [--json] [--plan|--cicp] [--settings FILE] [--destination DIRECTORY] [--show-paths]
+  {command} machine schema <request|result|settings|doctor>
   {command} machine --help
   {command} --help or --version
 
@@ -369,6 +373,12 @@ Examples
     settingStripMetadata: "Strip image metadata",
     settingPaperSize: "Paper size",
     settingOrientation: "Orientation",
+    settingMargin: "Minimum margin",
+    settingMarginNone: "0% (None)",
+    settingMarginFive: "5%",
+    settingMarginRule: "Percent of the shorter page side, applied to each edge",
+    settingMarginHint: "The minimum margin is a percentage of the page’s shorter side. Image proportions can leave extra space.",
+    settingMarginSummary: "Minimum margin: {margin}.",
     settingLetter: "US Letter",
     settingResolution: "Maximum resolution",
     settingQuality: "JPEG quality",

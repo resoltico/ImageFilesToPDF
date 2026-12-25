@@ -69,10 +69,11 @@ function boxes(types) {
 
 test("HEIF media tracks cannot be admitted based on a single reported top-level image", () => {
     for (const [types, pages, expected] of [
-        [["ftyp", "meta", "mdat"], 1, { kind: "still", count: 1 }],
+        [["ftyp", "meta", "mdat"], 1, { kind: "still", count: 1, heifColor: { state: "unexamined" } }],
         [["ftyp", "meta", "mdat"], 2, { kind: "multiple", count: 2 }],
         [["ftyp", "meta"], undefined, { kind: "ambiguous" }],
         [["meta"], 1, { kind: "ambiguous" }],
+        [["ftyp", "meta", "meta"], 1, { kind: "ambiguous" }],
         [["ftyp", "moov", "mdat"], 1, { kind: "sequence", count: null }],
         [["ftyp", "moov", "mdat"], 3, { kind: "sequence", count: 3 }],
         [["ftyp", "mdat"], 1, { kind: "ambiguous" }]
@@ -125,7 +126,7 @@ test("MPF counts primary images and recognizes only proven auxiliary content", a
     assert.equal((await qualify(indexed({ auxiliary: 0x010002 }))).kind, "auxiliary");
     const hdr = indexed({ auxiliary: 0 });
     hdr.writeUInt32BE(2000, 56);
-    assert.deepEqual(await qualify(hdr, true), { kind: "auxiliary", count: 1 });
+    assert.deepEqual(await qualify(hdr, true), { kind: "auxiliary", count: 1, primaryEnd: hdr.length - jpeg.length });
     const earlyEnd = Buffer.from(hdr);
     earlyEnd.writeUInt16BE(0xffd9, hdr.length - jpeg.length - 4);
     assert.equal((await qualify(earlyEnd, true)).kind, "ambiguous");
@@ -200,7 +201,7 @@ test("container scans stop at the record budget before a trailing image or metad
 
     const boundedHeif = boxes(["ftyp", ...beforeLimit.slice(1), "meta"]);
     const outsideHeif = boxes(["ftyp", ...beforeLimit, "meta"]);
-    assert.deepEqual(pictureFacts(reader(boundedHeif), boundedHeif.length, { format: "HEIF", pages: 1 }), { kind: "still", count: 1 });
+    assert.deepEqual(pictureFacts(reader(boundedHeif), boundedHeif.length, { format: "HEIF", pages: 1 }), { kind: "still", count: 1, heifColor: { state: "unexamined" } });
     assert.deepEqual(pictureFacts(reader(outsideHeif), outsideHeif.length, { format: "HEIF", pages: 1 }), { kind: "budget", code: "heif-box-budget" });
     const movie = boxes(["ftyp", ...beforeLimit.slice(1), "moov"]);
     assert.deepEqual(pictureFacts(reader(movie), movie.length, { format: "HEIF", pages: 2 }), { kind: "sequence", count: 2 });
@@ -392,7 +393,6 @@ test("a too-short JPEG segment is refused before scanning bytes within its lengt
     assert.deepEqual(await pictureFacts(observed, bytes.length, { format: "JPEG" }), { kind: "malformed" });
     assert.ok(!offsets.includes(5));
 });
-
 test("an HEIF scan cannot accept earlier metadata with a box still outside its budget", () => {
     const bytes = boxes(["ftyp", "meta", ...Array(4095).fill("free")]);
     assert.deepEqual(pictureFacts(reader(bytes), bytes.length, { format: "HEIF", pages: 1 }), { kind: "budget", code: "heif-box-budget" });

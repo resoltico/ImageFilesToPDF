@@ -220,6 +220,33 @@ test("advisory planning neither reads the elapsed clock nor includes elapsedMs",
         workflowOptions(app, { interaction: unattended, capabilities: caps, duration() { assert.fail("A plan is untimed."); } }));
     assert.equal(result.state, "complete");
     assert.equal(Object.hasOwn(result, "elapsedMs"), false);
+    assert.equal(Object.hasOwn(result.plan, "rasterBudgetLimitedPages"), false);
+});
+
+test("an advisory plan counts only the pages constrained by the raster budget", async () => {
+    const inputItems = ["/large.png", "/small.png"];
+    const { app, caps } = fixture({ files: inputItems });
+    const conversion = {
+        batches: (entries) => [entries],
+        inspectBatch: () => [12000, 100].map((edge) => ({ format: "PNG", width: edge, height: edge,
+            bands: 3, pages: 1, orientation: 1, sampleFormat: "uchar", interpretation: "srgb" }))
+    };
+    const result = await execute({ inputItems, operation: "plan", settings: { ...settings, resolutionLimit: 1017,
+        paperSize: "Custom", customWidthMicrometres: 1000000, customHeightMicrometres: 1000000 } },
+    workflowOptions(app, { interaction: unattended, capabilities: caps, conversion: () => conversion }));
+    assert.equal(result.state, "complete");
+    assert.equal(result.plan.rasterBudgetLimitedPages, 1);
+});
+
+test("an unexpected placement fault prevents a plan from being reported", async () => {
+    const { app, caps } = fixture();
+    const failure = new TypeError("The raster resolution could not be used.");
+    const resolutionLimit = { valueOf() { throw failure; } };
+    const result = await execute({ inputItems: ["/source.png"], operation: "plan", settings: { ...settings, resolutionLimit } },
+        workflowOptions(app, { interaction: unattended, capabilities: caps }));
+    assert.deepEqual(result.issues.map(({ code, stage, message }) => [code, stage, message]),
+        [["fault", "planning", failure.message]]);
+    assert.equal(Object.hasOwn(result, "plan"), false);
 });
 
 test("an untimed conversion still completes with confirmed output and omits the elapsed field", async () => {

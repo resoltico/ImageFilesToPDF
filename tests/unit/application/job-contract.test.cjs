@@ -6,7 +6,7 @@ const { unitsOf } = require("../../../src/application/job.js");
 const {createConversionFixture}=require("../ports/fake-conversion.cjs");
 const {imageOf}=require("../ports/fake-job.cjs");
 const {createProgress}=require("../ports/fake-progress.cjs");
-const settings={paperSize:"A4",orientation:"Portrait",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
+const settings={paperSize:"A4",orientation:"Portrait",marginPercent:"0",mode:"combined",resolutionLimit:72,quality:85,background:"#FFFFFF"};
 const tools={vips:"/v/vips",vipsheader:"/v/vipsheader",pdfcpu:"/v/pdfcpu"};
 const stamp="20261029_070000";
 
@@ -26,7 +26,7 @@ test("job carries validated settings, exact geometry, ownership and explicit pro
     const {job}=(await jobFixture());
     assert.equal(job.timestamp,stamp);assert.equal(typeof job.operations.writePdf, "function");
     assert.deepEqual(job.settings,settings);
-    assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898,resolutionLimit:72,background:{red:255,green:255,blue:255}});
+    assert.deepEqual(job.geometry,{widthPoints:595.2756,heightPoints:841.8898, insetPoints: 0,resolutionLimit:72,background:{red:255,green:255,blue:255}});
     assert.ok([...job.artifacts.values()].every(artifact=>artifact.state==="released"));
     assert.equal(unitsOf(settings,2),3);assert.equal(unitsOf({...settings,mode:"separate"},2),2);
     job.progress.phase("Checking");assert.deepEqual(job.progress.diagnostics,[]);
@@ -122,20 +122,31 @@ test("PDF writing, validation and publication clear image detail and new images 
 
 test("writing, validation and cleanup keep their progress and ownership boundaries", async () => {
     const { job, app, events } = (await jobFixture("combined"));
-    const { run } = job.operations;
+    const { readPdf } = job.operations;
     const { write } = job.storage;
     let retained = false;
+    let markerValidated = false;
     job.storage.write = (path, text) => {
         assert.ok(path.endsWith("/retain"));
         assert.deepEqual(JSON.parse(text), {
-            version: 8, file: "staged-0.pdf", intended: "/a/1.pdf", pages: 1, claim: null, staging: []
+            version: 9, file: "staged-0.pdf", intended: "/a/1.pdf", pages: 1, claim: null, staging: [], validationPending: true
         });
         retained = true;
         write(path, text);
     };
-    job.operations.run = (argv, label) => {
-        if (argv[1] === "validate") { assert.equal(retained, true); }
-        return run(argv, label);
+    job.operations.readPdf = (...args) => {
+        assert.equal(retained, true);
+        assert.equal(markerValidated, false);
+        return readPdf(...args);
+    };
+    job.storage.rememberValidated = () => {
+        assert.equal(app.events.some(([event]) => event === "readPdf"), true);
+        markerValidated = true;
+    };
+    const { link } = job.publication;
+    job.publication.link = (...args) => {
+        assert.equal(markerValidated, true);
+        return link(...args);
     };
     const outcome = (await runJob(job, [imageOf("/a/1.png")]));
     assert.equal(outcome.state, "complete");
@@ -143,6 +154,7 @@ test("writing, validation and cleanup keep their progress and ownership boundari
     assert.ok(events.some(([done, description]) => done === 1 && description === "Validating PDF"));
     assert.deepEqual(outcome.issues, []);
     assert.deepEqual(outcome.documents[0].issues, []);
+    assert.equal(markerValidated, true);
     assert.ok(app.events.some(([event]) => event === "removeWorkspace"));
 });
 
@@ -204,13 +216,18 @@ test("empty prepared output cannot reach the writer and is removed", async () =>
 
 test("mandatory cleanup failure immediately before validation prevents the validator from writing", async () => {
     const { job, app } = (await jobFixture());
-    const {write} = job.storage;
+    const { writePdf } = job.operations;
     const failure = { code: "cleanup", stage: "cleanup", message: "Pre-validation cleanup failed." };
-    job.storage.write = (marker, content) => { write(marker, content); job.cleanupIssues.push(failure); };
+    job.operations.writePdf = async (...args) => {
+        const expectation = await writePdf(...args);
+        job.cleanupIssues.push(failure);
+        return expectation;
+    };
     const result = await runJob(job, [imageOf("/a/1.png")]);
     assert.equal(result.documents[0].state, "failed");
     assert.ok(result.documents[0].issues.some((issue) => issue.message === failure.message));
-    assert.ok(!app.commands.some((command) => command.includes("validate")));
+    assert.ok(app.events.some(([event]) => event === "appendPage"));
+    assert.ok(!app.events.some(([event]) => event === "readPdf"));
 });
 
 test("a marker inspection fault remains visible and prevents workspace removal", async () => {

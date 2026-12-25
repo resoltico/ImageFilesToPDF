@@ -8,7 +8,7 @@ const MAX_CHUNK_LENGTH = 0x7fffffff;
 const MAX_CHUNKS = INSPECTION_BUDGETS["png-chunk-budget"];
 const CHUNK_HEADER = 8;
 const CRC_BYTES = 4;
-const CONTROL_SIZE = { acTL: 8, cICP: 4, fcTL: 26, IEND: 0, IHDR: 13 };
+const CONTROL_SIZE = { acTL: 8, cICP: 4, fcTL: 26, IEND: 0, IHDR: 13, sRGB: 1 };
 const WORD = 4;
 const IHDR_FORMAT_OFFSET = 8;
 // The fixed RGB8 source and sRGB thumbnail use PNG's default non-interlaced RGB encoding.
@@ -17,18 +17,30 @@ const THUMBNAIL_FORMAT = [8, 2, 0, 0, 0];
 const THUMBNAIL_CRITICAL_CHUNKS = ["IHDR", "IDAT", "IEND"];
 const FRAME_FIELDS = { width: 4, height: 8, xOffset: 12, yOffset: 16, dispose: 24, blend: 25 };
 const LAST_DISPOSE_OP = 2;
-const CICP_TRANSFER = { pq: 16, hlg: 18 };
+const CICP_TRANSFER = { srgb: 13, pq: 16, hlg: 18 };
 // The HDR transform supports full-range RGB with these H.273 primaries.
-const SUPPORTED_HDR_PRIMARIES = new Set(Object.values({
+const PRIMARIES = {
     bt709: 1, bt470m: 4, bt470bg: 5, bt601: 6, smpte240: 7, genericFilm: 8,
     bt2020: 9, dciP3: 11, displayP3: 12, ebu3213: 22
-}));
+};
+const SUPPORTED_HDR_PRIMARIES = new Set(Object.values(PRIMARIES));
 
-function hdrPngValues(color) {
+function pngCicpValues(color) {
     const bytes = new Uint8Array(CONTROL_SIZE.cICP);
     new DataView(bytes.buffer).setUint32(0, color);
-    const [primaries, , , fullRange] = bytes;
-    return SUPPORTED_HDR_PRIMARIES.has(primaries) && fullRange === 1 ? bytes : null;
+    return bytes;
+}
+
+function pngCicpKind(color) {
+    if (color === undefined) { return "absent"; }
+    const [primaries, transfer, matrix, fullRange] = pngCicpValues(color);
+    const supported = matrix === 0 && fullRange === 1;
+    if (transfer === CICP_TRANSFER.pq || transfer === CICP_TRANSFER.hlg) {
+        return supported && SUPPORTED_HDR_PRIMARIES.has(primaries) ? "hdr" : "unsupported-hdr";
+    }
+    // The two sRGB-transfer SDR encodings qualified by the native pipeline.
+    const sdrPrimaries = [PRIMARIES.bt709, PRIMARIES.displayP3];
+    return supported && transfer === CICP_TRANSFER.srgb && sdrPrimaries.includes(primaries) ? "sdr" : "unknown";
 }
 
 function requirePng(ok) {
@@ -107,6 +119,25 @@ function checkThumbnailChunk(reader, offset, chunk) {
     }
 }
 
+function observeColor({ type, length }, state, control) {
+    if (type === "cICP") {
+        requirePng(!state.idat && !state.palette && state.cicp === undefined);
+        const data = control();
+        const [, , matrix, range] = data;
+        requirePng(matrix === 0 && range <= 1);
+        state.cicp = unsignedWord(data, 0);
+    } else if (type === "iCCP") {
+        requirePng(!state.idat && !state.palette && !state.icc && length > 0);
+        // The native loader validates and exposes the profile bytes; its tag
+        // alone cannot establish whether an iCCP chunk was present.
+        state.icc = true;
+    } else if (type === "sRGB") {
+        const lastRenderingIntent = 3;
+        requirePng(!state.idat && !state.palette && !state.srgb && control()[0] <= lastRenderingIntent);
+        state.srgb = true;
+    }
+}
+
 function observeChunk(reader, offset, chunk, state) {
     const { length, type } = chunk;
     const control = () => controlData(reader, offset, chunk, CONTROL_SIZE[type]);
@@ -123,19 +154,14 @@ function observeChunk(reader, offset, chunk, state) {
     } else if (type === "fcTL") {
         requirePng(state.declared > state.frames);
         frameControl(control(), state);
-    } else if (type === "cICP") {
-        requirePng(!state.idat && !state.palette && state.cicp === undefined);
-        const data = control();
-        const [, transfer, matrix, range] = data;
-        requirePng(matrix === 0 && range <= 1);
-        state.cicp = unsignedWord(data, 0);
-        if (transfer === CICP_TRANSFER.pq || transfer === CICP_TRANSFER.hlg) { state.hdrPng = state.cicp; }
     } else if (type === "PLTE") {
         state.palette = true;
     } else if (type === "IDAT") {
         imageData(state, length);
     } else if (type === "fdAT") {
         animationData(reader, offset, state, length);
+    } else {
+        observeColor(chunk, state, control);
     }
 }
 
@@ -153,11 +179,13 @@ function inspectPng(reader, fileSize, { thumbnail = false } = {}) {
             requirePng(chunk.end === fileSize && state.imageData && state.frames === state.declared && completedFrame(state));
             if (thumbnail) { requirePng(state.width === 1 && state.height === 1); }
             const count = state.frames + Number(!state.defaultFrame);
-            return { kind: state.declared > 0 ? "sequence" : "still", count, ...(state.hdrPng === undefined ? {} : { hdrPng: state.hdrPng }) };
+            return { kind: state.declared > 0 ? "sequence" : "still", count,
+                ...(state.cicp === undefined ? {} : { pngCicp: state.cicp }),
+                ...(state.icc ? { pngIcc: true } : {}), ...(state.srgb ? { pngSrgb: true } : {}) };
         }
         observeChunk(reader, offset, chunk, state);
         offset = chunk.end;
     }
     return { kind: "budget", code: "png-chunk-budget" };
 }
-module.exports = { inspectPng, hdrPngValues };
+module.exports = { inspectPng, pngCicpValues, pngCicpKind };

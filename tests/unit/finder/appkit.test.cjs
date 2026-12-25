@@ -35,7 +35,8 @@ function controlsIn(alert) {
 test("clicking Create returns what the controls hold", () => {
     const { outcome } = present([CREATE]);
 
-    assert.deepEqual(outcome.answers, defaultAnswers());
+    assert.deepEqual(outcome.answers, { ...defaultAnswers(), fitMode: "fit", customWidthMicrometres: "",
+        customHeightMicrometres: "", physicalPpi: "" });
     assert.equal(outcome.canceled, undefined);
 });
 

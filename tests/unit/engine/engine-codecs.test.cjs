@@ -69,6 +69,8 @@ test("native helper launch declarations use pinned absolute macOS executables an
     for (const token of ["UTF8Encoding", "OpenStandardInput", "OpenStandardOutput", "SetConsoleCtrlHandler",
         "'volume'", "'entries'", "'hidden'", "'downloads'", "'privateDirectory'", "'startTime'", "'move'",
         "'protectCommand'", "'releaseCommand'"]) { assert.ok(payload.includes(token), token); }
+    assert.match(payload, /\.WaitForExit\(\)[\s\S]+\.ExitCode[\s\S]+\[Reflection\.Assembly\]::Load/u);
+    assert.doesNotMatch(payload, /\$LASTEXITCODE/u);
     assert.equal(script(windowsHelperArgs("Write-Output 'fixture'").at(-1)), "Write-Output 'fixture'");
 });
 

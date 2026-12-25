@@ -8,6 +8,7 @@ const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const { tmpdir } = require("node:os");
 const { setTimeout: delay } = require("node:timers/promises");
+const integration = path.resolve(__dirname, "../../../tests/integration");
 
 function nativeGateEnvironment(folder) {
     const root = path.resolve(__dirname, "../../..");
@@ -35,6 +36,7 @@ export function coverageProducers() {
 `);
     fs.writeFileSync(path.join(folder, "tests/integration/macos-suite.sh"), `
 set -eu
+test "$#" -eq 1 && test "$1" = --source-coverage || exit 9
 "$NATIVE_TEST_NODE" "$IFTP_TEST_CLI" --version
 case "$NATIVE_STAGE_MODE" in
     cache)
@@ -72,6 +74,69 @@ printf '%s\\n' 'Native CLI completed: {"caseSet":"full","cases":["exact-destinat
         } : {}) } })
     };
 }
+
+function macosShellFixture(folder, script, commands) {
+    const bin = path.join(folder, "bin");
+    const scripts = path.join(folder, "tests", "integration");
+    fs.mkdirSync(bin);
+    fs.mkdirSync(scripts, { recursive: true });
+    fs.copyFileSync(path.join(integration, script), path.join(scripts, script));
+    const tools = { mktemp: 'exec /usr/bin/mktemp -d "$TMPDIR/$3.XXXXXX"', ...commands };
+    for (const [name, body] of Object.entries(tools)) {
+        fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    }
+    return {
+        scripts,
+        run(args, env) {
+            return spawnSync("/bin/bash", [path.join(scripts, script), ...args], {
+                encoding: "utf8", timeout: 15000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`,
+                    HOME: folder, TMPDIR: folder, ...env }
+            });
+        }
+    };
+}
+
+test("macOS artifact qualification runs the npm route with ambient V8 coverage; source qualification omits it", {
+    skip: process.platform === "win32"
+}, () => {
+    using fixture = fs.mkdtempDisposableSync(path.join(tmpdir(), "iftp-macos-mode-"));
+    const { run } = macosShellFixture(fixture.path, "macos-suite.sh", {
+        bash: "exit 0",
+        python3: "exit 0",
+        node: `case "$1" in
+    -p) printf '%s\\n' "$0" ;;
+    */npm-route.cjs) printf '%s\\n' "$2" ;;
+esac`
+    });
+    const tarball = path.join(fixture.path, "checked.tgz");
+    const artifact = run([], { IFTP_TEST_TARBALL: tarball, NODE_V8_COVERAGE: path.join(fixture.path, "ambient") });
+    assert.equal(artifact.status, 0, artifact.stderr);
+    assert.equal(artifact.stdout.trim(), tarball);
+
+    const source = run(["--source-coverage"], { IFTP_TEST_TARBALL: tarball, NODE_V8_COVERAGE: undefined });
+    assert.equal(source.status, 0, source.stderr);
+    assert.equal(source.stdout, "");
+    expectNativeGateRefusal(run(["--source-coverag"], {}), /Usage: macos-suite\.sh/u);
+});
+
+test("cross-volume qualification refuses an unavailable APFS volume", {
+    skip: process.platform === "win32"
+}, () => {
+    using fixture = fs.mkdtempDisposableSync(path.join(tmpdir(), "iftp-macos-volume-"));
+    const { scripts, run } = macosShellFixture(fixture.path, "volumes.sh", {
+        hdiutil: "printf '%s\\n' \"$*\" >&2; exit 33"
+    });
+    const lib = path.join(scripts, "lib");
+    fs.mkdirSync(lib);
+    for (const name of ["assert.sh", "volume.sh"]) {
+        fs.copyFileSync(path.join(integration, "lib", name), path.join(lib, name));
+    }
+    fs.writeFileSync(path.join(lib, "fixtures.sh"), "require_tools() { :; }\nsolid_svg() { :; }\nvips() { :; }\n");
+    const unavailable = run([], {});
+    expectNativeGateRefusal(unavailable, /Could not attach the required APFS cross-volume publication volume/u);
+    assert.match(unavailable.stderr, /create -size 40m -fs APFS/u);
+    assert.doesNotMatch(unavailable.stdout, /macOS volume integration passed/u);
+});
 
 test("native qualification keeps proof on request and treats failed or stale run directories separately", {
     skip: process.platform === "win32"

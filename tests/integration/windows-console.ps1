@@ -18,7 +18,7 @@ if ($Scenario -eq 'Shim') {
 $env:IFTP_CONSOLE_NODE = (& node --print process.execPath).Trim()
 $env:IFTP_CONSOLE_VIPS = (Get-Command vips -CommandType Application -TotalCount 1).Source
 $toolName = if ($Scenario -eq 'Change') { 'vipsheader' } else { 'vips' }
-$env:IFTP_CONSOLE_TOOL = (Get-Command $toolName -CommandType Application -TotalCount 1).Source
+$tool = (Get-Command $toolName -CommandType Application -TotalCount 1).Source
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 
 $decoder = @'
@@ -37,8 +37,9 @@ public class DecoderProbe
 
     public static int Main(string[] argv)
     {
-        string folder = Environment.GetEnvironmentVariable("IFTP_CONSOLE_FIXTURE");
-        bool change = Environment.GetEnvironmentVariable("IFTP_CONSOLE_SCENARIO") == "Change";
+        string folder = AppDomain.CurrentDomain.BaseDirectory;
+        string[] settings = File.ReadAllLines(Path.Combine(folder, "decoder-settings.txt"));
+        bool change = settings[0] == "Change";
         string operation = change ? "-a" : "thumbnail";
         string watched = change ? "/photo.png" : "/input-0";
         if (argv.Length > 1 && argv[0] == operation && argv[1].Replace('\\', '/').Contains(watched))
@@ -52,7 +53,7 @@ public class DecoderProbe
             File.WriteAllText(Path.Combine(folder, "settled"), "yes");
         }
         using (var child = Process.Start(new ProcessStartInfo {
-            FileName = Environment.GetEnvironmentVariable("IFTP_CONSOLE_TOOL"),
+            FileName = settings[1],
             Arguments = String.Join(" ", argv.Select(arg => "\"" + arg + "\"")),
             UseShellExecute = false,
             RedirectStandardOutput = true
@@ -218,6 +219,8 @@ $runtime = $null
 $writer = $null
 $helper = $null
 try {
+    # The CLI does not pass fixture environment variables to the decoder.
+    [IO.File]::WriteAllLines((Join-Path $work 'decoder-settings.txt'), [string[]]@($Scenario, $tool), $utf8)
     [IO.File]::WriteAllText((Join-Path $work 'decoder.cs'), $decoder, $utf8)
     @'
 const { writeFileSync } = require("node:fs");
@@ -244,23 +247,28 @@ writeFileSync("ctrl-ready", String(process.pid));
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($launcher))
     $console = Start-Process -FilePath $shell -ArgumentList '-NoLogo', '-NoProfile', '-EncodedCommand', $encoded -WorkingDirectory $work -PassThru
     Wait-File (Join-Path $work 'launched')
-    Wait-File (Join-Path $work 'started')
     Wait-File (Join-Path $work 'node-pid')
-    $writerId = [int][IO.File]::ReadAllText((Join-Path $work 'started'))
     $nodeId = [int][IO.File]::ReadAllText((Join-Path $work 'node-pid'))
     if ($Scenario -eq 'Shim') {
-        # The launched process is cmd.exe running npm's .cmd; Node is its child.
         $cmdShell = Get-Process -Id $nodeId
         $null = $cmdShell.Handle
+    } else {
+        $runtime = Get-Process -Id $nodeId
+        $null = $runtime.Handle
+    }
+    # Readiness includes helper startup, tool probes and image preparation.
+    Wait-File (Join-Path $work 'started') 90
+    if ($Scenario -eq 'Shim') {
+        # The launched process is cmd.exe running npm's .cmd; Node is its child.
         $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$nodeId AND Name='node.exe'")
         if ($children.Count -ne 1) { throw 'Expected exactly one Node process under the npm launcher.' }
-        $nodeId = [int]$children[0].ProcessId
+        $runtime = Get-Process -Id $children[0].ProcessId
+        $null = $runtime.Handle
     }
+    $writerId = [int][IO.File]::ReadAllText((Join-Path $work 'started'))
     $writer = Get-Process -Id $writerId
-    $runtime = Get-Process -Id $nodeId
-    $null = $runtime.Handle
     $null = $writer.Handle
-    $helperInfo = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$nodeId AND Name='powershell.exe'")
+    $helperInfo = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($runtime.Id) AND Name='powershell.exe'")
     if ($helperInfo.Count -ne 1) { throw 'Expected exactly one live platform helper.' }
     $helper = Get-Process -Id $helperInfo[0].ProcessId
     $null = $helper.Handle
@@ -274,7 +282,7 @@ writeFileSync("ctrl-ready", String(process.pid));
 catch {
     foreach ($name in 'launcher-error.txt', 'stderr.txt', 'receipt.json', 'status') {
         $file = Join-Path $work $name
-        if ([IO.File]::Exists($file)) { Get-Content -LiteralPath $file -Raw }
+        if ([IO.File]::Exists($file)) { Get-Content -LiteralPath $file -Raw -ErrorAction Continue }
     }
     if ($console -and $console.HasExited) { Write-Output "Test console exit: $($console.ExitCode)" }
     throw
@@ -282,7 +290,7 @@ catch {
 finally {
     if ($writer -and -not $writer.HasExited) { [IO.File]::WriteAllText((Join-Path $work 'release'), 'yes', $utf8); $null = $writer.WaitForExit(10000) }
     if ($runtime -and -not $runtime.HasExited) { $runtime.Kill(); $runtime.WaitForExit() }
-    if ($cmdShell -and -not $cmdShell.HasExited) { $cmdShell.Kill(); $cmdShell.WaitForExit() }
+    if ($cmdShell -and -not $cmdShell.HasExited) { $cmdShell.Kill($true); $cmdShell.WaitForExit() }
     if ($helper -and -not $helper.HasExited) { $helper.Kill(); $helper.WaitForExit() }
     if ($console -and -not $console.HasExited) { $console.Kill(); $console.WaitForExit() }
     [IO.Directory]::Delete($work, $true)

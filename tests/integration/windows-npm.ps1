@@ -56,7 +56,7 @@ try {
         $dash = & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $ps1 plan --output dash.pdf ./-dash.png | Out-String
         if ($LASTEXITCODE -ne 0 -or $dash -notmatch '-dash\.png') { throw 'Relative dash path through npm .ps1 failed.' }
     } finally { Pop-Location }
-    foreach ($expected in ([ordered]@{ request = 2; result = 4 }).GetEnumerator()) {
+    foreach ($expected in ([ordered]@{ request = 3; result = 4 }).GetEnumerator()) {
         $schema = (& $cmd machine schema $expected.Key) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $schema.title -ne "Image Files to PDF $($expected.Key) v$($expected.Value)") {
             throw "Missing installed $($expected.Key) schema v$($expected.Value)."
@@ -65,19 +65,43 @@ try {
     $settings = Join-Path $work 'settings.json'
     Write-BesideRequest $settings @($photo) 'separate'
     $receiptFile = Join-Path $work 'receipt.json'
-    & $cmd machine convert --request $settings > $receiptFile
-    if ($LASTEXITCODE -ne 0) { throw "Conversion through the .cmd launcher exited $LASTEXITCODE." }
+    $nodeDirectory = Split-Path -Parent (& node --print process.execPath)
+    $vipsDirectory = Split-Path -Parent (Get-Command vips.exe).Source
+    $savedPath = $env:PATH
+    try {
+        $env:PATH = "$nodeDirectory;$vipsDirectory;$env:SystemRoot\System32"
+        if (Get-Command pdfcpu.exe -ErrorAction SilentlyContinue) { throw 'The isolated runtime PATH contains pdfcpu.' }
+        & $cmd machine convert --request $settings > $receiptFile
+        if ($LASTEXITCODE -ne 0) { throw "Conversion through the .cmd launcher exited $LASTEXITCODE." }
+    } finally { $env:PATH = $savedPath }
     $receipt = $utf8.GetString([IO.File]::ReadAllBytes($receiptFile)) | ConvertFrom-Json
     if ($receipt.state -ne 'complete' -or -not [IO.File]::Exists($receipt.documents[0].output)) { throw 'The conversion receipt is not complete.' }
     if ($receipt.schemaVersion -ne 4 -or $receipt.toolVersion -ne $version -or $receipt.destination.mode -ne 'separate') {
         throw 'The packaged conversion has inconsistent provenance.'
     }
-    & pdfcpu validate --mode=strict $receipt.documents[0].output
+    & pdfcpu validate --conf disable --mode=strict $receipt.documents[0].output
     if ($LASTEXITCODE -ne 0) { throw 'The PDF failed strict validation.' }
+    & qpdf --check $receipt.documents[0].output
+    if ($LASTEXITCODE -ne 0) { throw 'The PDF failed the qpdf structure check.' }
+
+    $packedSettings = Join-Path $prefix 'node_modules/image-files-to-pdf/docs/examples/custom-paper.settings.json'
+    $customPdf = Join-Path $work 'custom.pdf'
+    & $cmd convert --settings $packedSettings --physical-ppi 600 --output $customPdf $photo
+    if ($LASTEXITCODE -ne 0) { throw 'Conversion with the packaged standalone settings failed.' }
+    & qpdf --check $customPdf
+    if ($LASTEXITCODE -ne 0) { throw 'The custom PDF failed the qpdf structure check.' }
+    $custom = (& qpdf --json $customPdf) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $custom.pages.Count -ne 1) { throw 'Expected one custom PDF page.' }
+    $drawing = $custom.pages[0].contents[0].Split(' ')[0]
+    $operators = (& qpdf "--show-object=$drawing" --filtered-stream-data $customPdf) | Out-String
+    if ($LASTEXITCODE -ne 0 -or $operators -notmatch '0 0 283\.4645669291 425\.1968503937 re f' -or
+        $operators -notmatch '7\.68 0 0 5\.76 .* cm') { throw 'The custom paper or explicit density did not reach the PDF.' }
+    $diagnostic = (& $cmd doctor --json --plan --settings $packedSettings --destination $work) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $diagnostic.healthy -or ($diagnostic.checks.id -join ',') -ne 'node,settings,destination,probe-scratch,vipsheader') {
+        throw 'Expected the installed doctor to qualify planning with the packaged settings.'
+    }
 
     # Only Node's directory and the system directory stay on PATH.
-    $nodeDirectory = Split-Path -Parent (& node --print process.execPath)
-    $savedPath = $env:PATH
     try {
         $env:PATH = "$nodeDirectory;$env:SystemRoot\System32"
         $refusalFile = Join-Path $work 'refusal.json'
@@ -90,7 +114,7 @@ try {
         throw 'The packaged setup refusal has inconsistent provenance.'
     }
     $codes = @($refusal.issues | ForEach-Object { $_.code }) -join ','
-    if ($codes -ne 'tool-missing,tool-missing,tool-missing,install-hint') { throw "Unexpected setup issues: $codes" }
+    if ($codes -ne 'tool-missing,tool-missing,install-hint') { throw "Unexpected setup issues: $codes" }
 
     & npm uninstall --global --prefix $prefix image-files-to-pdf
     if ($LASTEXITCODE -ne 0) { throw 'npm uninstall failed.' }

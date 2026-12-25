@@ -10,6 +10,7 @@ const { makeTimestamp } = require("../core/timestamps.js");
 const { createJob, unitsOf, runJob } = require("./job.js");
 const { selectionContext, selectionEvidence } = require("../core/selection-policy.js");
 const { validateSettings } = require("../core/settings.js");
+const { calculatePageGeometry, calculatePlacement } = require("../core/geometry.js");
 const { AUTOMATIC_DESTINATION, destinationIssues, resolvedDestination, invalidRequest, pageSettings, modeFor } = require("../core/conversion-request.js");
 const { ISSUE, RUN_OUTCOME, runOutcome, noImagesIssue, issuesOf } = require("../core/outcomes.js");
 const { planDocuments, requirePlanParent } = require("./planner.js");
@@ -35,9 +36,10 @@ async function select(invocation, { operations, progress }, { tree, sources, con
     return inspectCandidates(conversion, selected, { sources, progress, order: invocation.order });
 }
 
-function describePlan(settings, destination, planned) {
+function describePlan(settings, destination, planned, rasterBudgetLimitedPages) {
     return {
         settings, destination,
+        ...(rasterBudgetLimitedPages > 0 ? { rasterBudgetLimitedPages } : {}),
         documents: planned.documents.map((document, index) => ({
             sources: document.sources.map((source) => source.path), target: planned.targets[index]
         }))
@@ -58,8 +60,20 @@ async function requestPlan(invocation, selection, ports, advisory) {
     const { settings, destination, previewParent } = invocation;
     const { timestamp } = destination;
     const planned = await planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
+    let rasterBudgetLimitedPages = 0;
+    for (const source of selection.images) {
+        const { image } = source.admission;
+        try {
+            const placement = calculatePlacement(calculatePageGeometry(settings, image), image, settings);
+            if (placement.rasterBudgetLimited) { rasterBudgetLimitedPages += 1; }
+        }
+        catch (error) {
+            if (!(error instanceof OperationError)) { throw error; }
+            planned.issues.push(...error.issues.map((issue) => ({ ...issue, source: source.path })));
+        }
+    }
     if (advisory) { await observeClaimHints(planned, ports.destinationNames); }
-    return { ...planned, description: advisory ? describePlan(settings, destination, planned) : null };
+    return { ...planned, description: advisory ? describePlan(settings, destination, planned, rasterBudgetLimitedPages) : null };
 }
 
 async function normalizeIntent(request, operations, draft = false) {

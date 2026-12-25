@@ -11,16 +11,19 @@ const root = path.resolve(__dirname, "../../..");
 const gateAction = "./.github/actions/native-coverage-gate";
 const read = async (file) => parse(await readFile(path.join(root, file), "utf8"));
 
-function checkRelease(release, mergeAction) {
-    const { publish, qualify, "native-coverage": producers, "native-coverage-gate": gate } = release.jobs;
-    assert.ok(publish.needs.includes("native-coverage-gate"), "publication needs the merged gate");
-    assert.equal(publish.if, undefined, "publication uses the normal success condition");
-    for (const need of ["build", "qualify", "native-coverage"]) { assert.ok(gate.needs.includes(need), `gate needs ${need}`); }
-    assert.equal(gate.if, undefined, "the gate requires successful producer jobs");
-    assert.equal(producers.uses, "./.github/workflows/native-cli.yml");
-    assert.equal(producers.with.coverage, true);
-    assert.ok(qualify.steps.some((step) => /native-coverage\.mjs collect macos-coverage/u.test(step.run)));
-    assert.ok(qualify.steps.some((step) => step.with?.name === `native-coverage-macos-coverage-attempt-\${{ github.run_attempt }}`));
+function checkReleaseMacCoverage(qualify) {
+    assert.equal(qualify.name, "Qualify the release candidate on macOS");
+    const macCoverage = qualify.steps.findIndex((step) => /native-coverage\.mjs collect macos-coverage/u.test(step.run));
+    const macUpload = qualify.steps.findIndex((step) => step.with?.name === `native-coverage-macos-coverage-attempt-\${{ github.run_attempt }}`);
+    assert.ok(macCoverage >= 0 && macCoverage < macUpload, "macOS uploads after collecting coverage");
+    assert.equal(qualify.steps[macUpload].name, "Upload native coverage record");
+    assert.equal(qualify.steps[macUpload].with["if-no-files-found"], "error");
+    assert.ok([macCoverage, macUpload].every((index) => !qualify.steps[index].if && !qualify.steps[index]["continue-on-error"]),
+        "macOS coverage and upload are required");
+}
+
+function checkReleaseCoverageMerge(gate, mergeAction) {
+    assert.deepEqual(gate.permissions, { contents: "read", actions: "read" });
     assert.match(gate.env.CANDIDATE_DIGEST, /^\$\{\{ needs\.build\.outputs\.digest \}\}$/u);
     const verify = gate.steps.findIndex((step) => /release-candidate\.mjs verify release/u.test(step.run));
     const merge = gate.steps.findIndex((step) => step.uses === gateAction);
@@ -29,26 +32,56 @@ function checkRelease(release, mergeAction) {
         assert.ok(gate.steps[verify].run.includes(`cmp dist/${bundle} release/${bundle}`), bundle);
     }
     const checks = mergeAction.runs.steps;
-    assert.ok(checks.some((step) => step.with?.pattern === `native-coverage-*-attempt-\${{ github.run_attempt }}`));
-    assert.ok(checks.some((step) => /native-coverage\.mjs gate/u.test(step.run)));
+    const stage = checks.findIndex((step) => step.run === 'node tools/native-coverage-artifacts.mjs release "$RUNNER_TEMP/native-coverage"');
+    const mergeCoverage = checks.findIndex((step) => step.run === 'node tools/native-coverage.mjs gate "$RUNNER_TEMP/native-coverage"');
+    assert.ok(stage >= 0 && stage < mergeCoverage, "merge uses the staged Release producer records");
+    assert.equal(gate.env.GH_TOKEN, undefined);
+    assert.deepEqual([...gate.steps, ...checks].filter((step) => step.env?.GH_TOKEN !== undefined), [checks[stage]],
+        "only the staging step receives the Actions token");
+    assert.equal(checks[stage].env.GH_TOKEN, `\${{ github.token }}`);
     assert.ok([...gate.steps, ...checks].every((step) => !step.if && !step["continue-on-error"]),
         "all merge steps are required");
 }
 
-test("publishing waits for the tagged candidate coverage matrix to pass", async () => {
+function checkRelease(release, mergeAction) {
+    const { build, quality, publish, qualify, "native-coverage": producers, "native-coverage-gate": gate } = release.jobs;
+    assert.equal(build.needs, "quality");
+    assert.equal(quality.needs, "mutation");
+    assert.ok(quality.steps.some((step) => step.env?.MUTATION_ATTEMPT === `\${{ needs.mutation.outputs.verified-attempt }}` &&
+        step.run?.includes('test "$MUTATION_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"')), "source quality requires the current mutation campaign");
+    assert.deepEqual(publish.needs, ["build", "qualify", "native-cli", "native-coverage-gate"],
+        "publication needs the candidate, artifact tests and merged coverage");
+    assert.equal(publish.if, undefined, "publication uses the normal success condition");
+    for (const need of ["build", "qualify", "native-coverage"]) { assert.ok(gate.needs.includes(need), `gate needs ${need}`); }
+    assert.equal(gate.if, undefined, "the gate requires successful producer jobs");
+    assert.equal(producers.uses, "./.github/workflows/native-cli.yml");
+    assert.equal(producers.with.coverage, true);
+    checkReleaseMacCoverage(qualify);
+    checkReleaseCoverageMerge(gate, mergeAction);
+}
+
+test("publishing waits for the release candidate coverage matrix to pass", async () => {
     const [release, action] = await Promise.all([
         read(".github/workflows/release.yml"), read(".github/actions/native-coverage-gate/action.yml")
     ]);
     checkRelease(release, action);
     const missing = parse(stringify(release));
     missing.jobs.publish.needs = ["build", "qualify", "native-cli"];
-    assert.throws(() => checkRelease(missing, action), /publication needs the merged gate/u);
+    assert.throws(() => checkRelease(missing, action), /publication needs the candidate, artifact tests and merged coverage/u);
     const artifactOnly = parse(stringify(release));
     artifactOnly.jobs["native-coverage"].with.coverage = false;
     assert.throws(() => checkRelease(artifactOnly, action));
     const bypass = parse(stringify(release));
     bypass.jobs["native-coverage-gate"].steps.at(-1)["continue-on-error"] = true;
     assert.throws(() => checkRelease(bypass, action), /all merge steps are required/u);
+    const wrongWorkflow = parse(stringify(action));
+    const staging = wrongWorkflow.runs.steps.find((step) => step.env?.GH_TOKEN);
+    staging.run = staging.run.replace(" release ", " quality ");
+    assert.throws(() => checkRelease(release, wrongWorkflow), /merge uses the staged Release producer records/u);
+    const mixedMutation = parse(stringify(release));
+    const mutationGuard = mixedMutation.jobs.quality.steps.find((step) => step.env?.MUTATION_ATTEMPT);
+    mutationGuard.run = mutationGuard.run.replace('test "$MUTATION_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"', "");
+    assert.throws(() => checkRelease(mixedMutation, action), /source quality requires the current mutation campaign/u);
 });
 
 function verifyMacosCoverageGuard(script) {
@@ -70,23 +103,44 @@ function verifyMacosCoverageGuard(script) {
     }
 }
 
+function checkQualityMacStages(mac) {
+    const lookup = mac.steps.findIndex((step) => /macos-artifact-evidence\.mjs prepare/u.test(step.run));
+    const integration = mac.steps.findIndex((step) => /npm run test:integration:macos/u.test(step.run));
+    const checkpoint = mac.steps.findIndex((step) => step.with?.name === `macos-artifact-checkpoint-attempt-\${{ github.run_attempt }}`);
+    const coverage = mac.steps.findIndex((step) => /native-coverage\.mjs collect macos-coverage/u.test(step.run));
+    const upload = mac.steps.findIndex((step) => step.with?.name === `native-coverage-macos-coverage-attempt-\${{ github.run_attempt }}`);
+    assert.ok(lookup >= 0 && lookup < integration && integration < checkpoint && checkpoint < coverage && coverage < upload);
+    assert.equal(mac.steps[lookup].id, "artifact-checkpoint");
+    assert.equal(mac.steps[lookup].env.GH_TOKEN, `\${{ github.token }}`);
+    assert.match(mac.steps[integration].run, /test:integration:macos\n\s*node tools\/macos-artifact-evidence\.mjs record/u);
+    for (const index of [integration, checkpoint]) {
+        assert.equal(mac.steps[index].if, "steps.artifact-checkpoint.outputs.reuse != 'true'");
+    }
+    assert.equal(mac.steps[checkpoint].name, "Upload macOS artifact checkpoint");
+    assert.equal(mac.steps[checkpoint]["continue-on-error"], true);
+    assert.equal(mac.steps[upload].name, "Upload native coverage record");
+    assert.equal(mac.steps[upload].with["if-no-files-found"], "error");
+    assert.ok([coverage, upload].every((index) => !mac.steps[index].if));
+    assert.ok([lookup, integration, coverage, upload].every((index) => !mac.steps[index]["continue-on-error"]));
+}
+
 test("Quality requires coverage from one macOS runner and verifies retained evidence before merging", async () => {
     const { jobs } = await read(".github/workflows/quality.yml");
     const { "macos-integration": mac, "macos-coverage": receipt, "native-coverage-gate": gate } = jobs;
     assert.deepEqual(Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26").map(([name]) => name),
         ["macos-integration"]);
     assert.equal(mac.strategy, undefined);
-    const integration = mac.steps.findIndex((step) => step.run === "npm run test:integration:macos");
-    const coverage = mac.steps.findIndex((step) => /native-coverage\.mjs collect macos-coverage/u.test(step.run));
-    const upload = mac.steps.findIndex((step) => step.with?.name === `native-coverage-macos-coverage-attempt-\${{ github.run_attempt }}`);
-    assert.ok(integration >= 0 && integration < coverage && coverage < upload);
-    assert.equal(mac.steps[upload].with["if-no-files-found"], "error");
-    assert.ok([integration, coverage, upload].every((index) => !mac.steps[index].if && !mac.steps[index]["continue-on-error"]));
+    checkQualityMacStages(mac);
+    const bypass = { ...mac, steps: mac.steps.map((step) =>
+        step.name === "Qualify native coverage on macOS" ? { ...step, if: "false" } : step) };
+    assert.throws(() => checkQualityMacStages(bypass));
     assert.equal(receipt.needs, "macos-integration");
     assert.equal(receipt.if, "always()");
     assert.ok(gate.needs.includes("macos-coverage"));
-    const merge = gate.steps.find((step) => step.run?.includes("tools/quality-coverage-artifacts.mjs"));
-    assert.match(merge.run, /quality-coverage-artifacts\.mjs[^\n]*\n[^\n]*native-coverage\.mjs gate/u);
+    assert.equal(gate.if, `\${{ !cancelled() }}`);
+    assert.match(gate.steps[0].run, /test "\$MACOS_RESULT" = success\n\s*test "\$NATIVE_RESULT" = success/u);
+    const merge = gate.steps.find((step) => step.run?.includes("tools/native-coverage-artifacts.mjs"));
+    assert.match(merge.run, /native-coverage-artifacts\.mjs quality [^\n]*\n[^\n]*native-coverage\.mjs gate/u);
     assert.ok(!merge.if && !merge["continue-on-error"]);
     const [check] = receipt.steps;
     assert.deepEqual(check.env, {

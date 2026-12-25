@@ -93,3 +93,17 @@ test("Windows facts and add-file checks retain unexpected native refusals", { sk
     reply = { ok: true, value: true };
     assert.equal(await native.addFileProblem(root), null);
 });
+
+test("Windows Downloads preserves absent values and unrecognized registry references", { skip: !WINDOWS }, async (context) => {
+    const { root } = fixture(context);
+    const unknown = "%IFTP_TEST_UNDEFINED_DOWNLOADS%";
+    assert.equal(process.env.IFTP_TEST_UNDEFINED_DOWNLOADS, undefined);
+    let value = null;
+    const native = helper(context, ({ type }) => {
+        assert.equal(type, "downloads");
+        return { ok: true, value };
+    });
+    assert.equal(await native.downloads(), null);
+    value = path.join(root, unknown, "Downloads");
+    assert.equal(await native.downloads(), value);
+});

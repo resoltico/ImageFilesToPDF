@@ -107,7 +107,7 @@ test("the live modal reads the field editor without committing and routes only R
     assert.deepEqual(state.observers, []);
     assert.deepEqual(state.blocks, [["void", ["id"]], ["void", ["id"]]]);
     assert.deepEqual(state.removedObservers.map(({ name }) => name).sort(),
-        ["ImageFilesToPDFChoiceChanged", "NSWindowDidUpdateNotification", "color", "text", "text", "text"]);
+        ["ImageFilesToPDFChoiceChanged", "NSWindowDidUpdateNotification", "color", "text", "text", "text", "text", "text", "text"]);
 });
 
 test("the explanation sits above the rows, and fills the view to its top", () => {

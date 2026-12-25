@@ -60,7 +60,7 @@ test("the pinned LCMS-disabled installation plans but refuses both conversion tr
     const cwd = scratch.path;
     const env = { ...process.env, IMAGE_FILES_TO_PDF_VIPS: vips, TMPDIR: cwd, XDG_STATE_HOME: path.join(cwd, "state") };
     fs.writeFileSync(path.join(cwd, "source.png"), pngFixtures().still);
-    const request = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination",
+    const request = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout",
         inputs: ["source.png"], destination: { kind: "file", path: "result.pdf" } });
     const cli = (args, input) => run(process.execPath, [artifact, ...args], { cwd, env, input });
     const plan = cli(["machine", "plan", "--request", "-"], request);

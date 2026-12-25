@@ -11,7 +11,7 @@ const { readJournal, rememberStaging, replaceUnreadableJournal, updateJournal, w
 
 function fixture(directory) {
     return {
-        version: 8, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
+        version: 9, file: "staged-0.pdf", intended: path.join(directory, "out.pdf"), pages: 1, claim: null, staging: []
     };
 }
 
@@ -25,7 +25,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const published = { path: valid.intended, original, publicCopy: original, volumeUUID: null };
     assert.equal(readJournal(directory), null);
     for (const change of [
-        null, { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { file: 7 }, { file: "../elsewhere.pdf" },
+        null, { version: "9" }, { file: 7 }, { file: "../elsewhere.pdf" },
         { intended: "relative.pdf" }, { intended: path.join(directory, "nul\0.pdf") }, { intended: 0 },
         { pages: 0 }, { pages: 1.5 }, { claim: undefined }, { claim: "relative.pdf" },
         { claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "bad", volume: null } },
@@ -59,7 +59,7 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     const saved = { ...valid,
         claim: { path: valid.intended, strategy: "exclusive-create", parentIdentity: "1:49:123", volume: null },
         recoveryClaim: { path: valid.intended, strategy: "hard-link", parentIdentity: "1:49" },
-        discarded: true, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
+        discarded: original, staging: [{ ...staging, fileIdentity: "1:51:125" }] };
     fs.writeFileSync(file, JSON.stringify(saved));
     assert.deepEqual(readJournal(directory), saved);
     fs.writeFileSync(file, "x".repeat(1048577));
@@ -67,6 +67,27 @@ test("workspace recovery records refuse unrecognized shapes and unowned location
     fs.unlinkSync(file);
     fs.mkdirSync(file);
     assert.throws(() => readJournal(directory), /Files from an earlier run at /u);
+});
+
+test("an unvalidated recovery record cannot include staging or any publication outcome", () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-recovery-record-"));
+    const file = path.join(scratch.path, "retain");
+    const record = { ...fixture(scratch.path), validationPending: true };
+    const claim = { path: record.intended, strategy: "hard-link", parentIdentity: "1:49" };
+    const facts = { identity: "1:2", size: 12, version: "123", entryIdentity: "1:2:456" };
+    const published = { path: record.intended, original: facts, publicCopy: facts, volumeUUID: null };
+    const staging = { directory: path.join(scratch.path, ".ImageFilesToPDF-12345678-1234-1234-1234-123456789abc").replaceAll("\\", "/"),
+        parentIdentity: "1:49:123", volume: null, owned: "1:50:124" };
+    for (const details of [{ published }, { claim }, { discarded: facts }, { recoveryClaim: claim }, { staging: [staging] }]) {
+        const settled = { ...record, ...details };
+        delete settled.validationPending;
+        fs.writeFileSync(file, JSON.stringify(settled));
+        assert.deepEqual(readJournal(scratch.path), settled, "The record must be valid apart from pending validation.");
+        fs.writeFileSync(file, JSON.stringify({ ...settled, validationPending: true }));
+        assert.throws(() => readJournal(scratch.path), /Files from an earlier run at .* could not be checked/u);
+    }
+    fs.writeFileSync(file, JSON.stringify({ ...record, validationPending: false }));
+    assert.throws(() => readJournal(scratch.path), /Files from an earlier run at .* could not be checked/u);
 });
 
 test("recovery records never accept a linked marker and a failed replacement leaves their bytes intact", (context) => {

@@ -107,27 +107,27 @@ test("attempt downloads are staged under canonical names only after all inputs q
     const incoming = path.join(work, "incoming");
     const staged = path.join(work, "staged");
     fs.mkdirSync(incoming);
-    const current = "native-coverage-linux-attempt-4";
-    const previous = "native-coverage-linux-x64-attempt-3";
+    const current = "mutation-shard-1-attempt-4";
+    const previous = "mutation-shard-2-attempt-3";
     fs.mkdirSync(path.join(incoming, current));
-    fs.writeFileSync(path.join(incoming, current, "coverage.json"), '{"producer":"linux"}');
+    fs.writeFileSync(path.join(incoming, current, "report.json"), '{"shard":1}');
     fs.mkdirSync(path.join(incoming, previous));
     const stage = (attempt) => spawnSync(process.execPath,
-        [path.join(root, "tools/attempt-artifacts.mjs"), "native-coverage", incoming, staged],
+        [path.join(root, "tools/attempt-artifacts.mjs"), "mutation-shard", incoming, staged],
         { cwd: root, encoding: "utf8", env: { ...process.env, GITHUB_RUN_ATTEMPT: attempt } });
     const stale = stage("4");
     assert.equal(stale.status, 1, stale.stderr);
-    assert.match(stale.stderr, /only native-coverage directories from attempt 4/u);
+    assert.match(stale.stderr, /only mutation-shard directories from attempt 4/u);
     assert.equal(fs.existsSync(staged), false);
-    assert.equal(fs.existsSync(path.join(incoming, current, "coverage.json")), true);
+    assert.equal(fs.existsSync(path.join(incoming, current, "report.json")), true);
     const missingAttempt = stage("");
     assert.equal(missingAttempt.status, 1, missingAttempt.stderr);
     assert.match(missingAttempt.stderr, /a GitHub run attempt/u);
     fs.rmdirSync(path.join(incoming, previous));
     const currentAttempt = stage("4");
     assert.equal(currentAttempt.status, 0, currentAttempt.stderr);
-    assert.deepEqual(fs.readdirSync(staged), ["native-coverage-linux"]);
-    assert.equal(fs.readFileSync(path.join(staged, "native-coverage-linux", "coverage.json"), "utf8"), '{"producer":"linux"}');
+    assert.deepEqual(fs.readdirSync(staged), ["mutation-shard-1"]);
+    assert.equal(fs.readFileSync(path.join(staged, "mutation-shard-1", "report.json"), "utf8"), '{"shard":1}');
     assert.deepEqual(fs.readdirSync(incoming), []);
 });
 

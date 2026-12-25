@@ -16,15 +16,20 @@ const { spawnSync } = require("node:child_process");
 const load = () => import("../../../tools/coverage.mjs");
 const HOOK = path.join(__dirname, "../../native-coverage-hook.mjs");
 const ROOT = path.resolve("/checkout");
-const at = (relative) => path.join(ROOT, ...relative.split("/"));
 
 function lcov(file, { lines = [], branches = [], functions = [] }) {
     return [
-        `SF:${at(file)}`,
+        `SF:${file}`,
         ...functions.map(([line, name]) => `FN:${line},${name}`),
         ...functions.map(([, name, hits]) => `FNDA:${hits},${name}`),
+        `FNF:${functions.length}`,
+        `FNH:${functions.filter(([, , hits]) => hits > 0).length}`,
         ...branches.map(([line, block, hits]) => `BRDA:${line},${block},0,${hits}`),
+        `BRF:${branches.length}`,
+        `BRH:${branches.filter(([, , hits]) => hits > 0).length}`,
         ...lines.map(([line, hits]) => `DA:${line},${hits}`),
+        `LF:${lines.length}`,
+        `LH:${lines.filter(([, hits]) => hits > 0).length}`,
         "end_of_record"
     ].join("\n");
 }
@@ -48,6 +53,27 @@ test("an unloaded file, and a line, branch and function short of coverage, are e
         "src/b.js: never loaded by a test"
     ]);
     assert.deepEqual(lcovGaps(lcov("tests/helper.cjs", { lines: [[1, 0]] }), ROOT, []), [], "files outside the scope do not count");
+});
+
+test("an incomplete, duplicated or inconsistent record cannot qualify a file", async () => {
+    const { lcovGaps } = await load();
+    const file = "src/a.js";
+    const record = lcov(file, { lines: [[1, 1], [2, 0]], branches: [[2, 0, 1]], functions: [[1, "run", 1]] });
+    assert.throws(() => lcovGaps(`SF:${file}\n`, ROOT, [file]), /Incomplete unit coverage record/u);
+    assert.throws(() => lcovGaps(`${record}\n${lcov(path.resolve(ROOT, file), { lines: [[1, 1]] })}`, ROOT, [file]),
+        /Duplicate unit coverage record/u);
+    for (const truncated of [record.replace("DA:2,0\n", ""), record.replace("BRDA:2,0,0,1\n", ""),
+        record.replace("FNDA:1,run\n", ""), record.replace("LH:1", "LH:2")]) {
+        assert.throws(() => lcovGaps(truncated, ROOT, [file]), /Incomplete or inconsistent unit coverage record/u);
+    }
+    assert.throws(() => lcovGaps(lcov(file, {}), ROOT, [file]), /Incomplete or inconsistent unit coverage record/u);
+});
+
+test("same-named functions retain their separate lines and hit counts", async () => {
+    const { lcovGaps } = await load();
+    const file = "src/a.js";
+    const record = lcov(file, { lines: [[1, 1], [2, 1]], functions: [[1, "run", 0], [2, "run", 1]] });
+    assert.deepEqual(lcovGaps(record, ROOT, [file]), [`${file}:1: function run never called`]);
 });
 
 // A module, run by real Node processes with the given arguments; each leaves raw V8 coverage.

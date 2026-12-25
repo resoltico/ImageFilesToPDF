@@ -2,29 +2,54 @@
 
 ## [Unreleased]
 
+## [9.0.0] - 2026-12-25
+
 ### Action required
 
-- Update machine result readers to accept schema v4 and its new refusal codes. Request schema v2 is unchanged. [Machine interface](HEADLESS.md#machine-interface)
+- Upgrade to Node.js 26.15.1 or later for the fix for [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+- Review layouts that rely on small images staying at their original size. Images now fit the page at the largest size their aspect ratio allows, without cropping.
+- Wrap flat `--settings` files in a version 1 envelope. [Page settings](HEADLESS.md#page-settings)
+- Use request v3 and result v4 with the new contract identifiers, effective settings, tool provenance and confirmed page facts. [Machine interface](HEADLESS.md#machine-interface)
+- Send `destination.kind` as a string; machine requests reject array-valued destination kinds before writing any output.
+- Choose Use Defaults when Finder reports older saved settings, then review your choices before creating PDFs.
 - Give CLI plans a writable system temporary directory so they can check that `vipsheader` reads a PNG. [Planning and conversion](HEADLESS.md#run-syntax)
+- Remove `IMAGE_FILES_TO_PDF_PDFCPU` from conversion scripts and pdfcpu setup issues from receipt-handling rules. Conversion and recovery verify PDFs without pdfcpu.
+- Review retained PDFs manually if they use an older writer profile or recovery journal, or if they pass structural checks but fresh read-back was never confirmed.
+- Re-export images with unsupported channel layouts, such as five-band TIFFs, to a supported layout before converting. Planning and conversion now give the same refusal.
+- Re-export PNGs with unsupported `cICP` color signaling as sRGB PNG. Planning and conversion refuse encodings the engine cannot interpret.
+- Re-export HEIF or AVIF images with identified HDR or unresolved conflicting primary color declarations as SDR sRGB PNG.
 - Replace Windows `TEMP` or `TMP` values that use namespaces, streams, or directory names ending in dots or spaces with ordinary folder paths. [Setup](HEADLESS.md#run-syntax)
 
 ### Changes
 
+- Choose a 0% or 5% minimum margin in Finder or the CLI. The percentage is measured against the shorter page side and applied equally to every edge. [Settings](README.md#settings)
+- Choose A3, A5, Legal or custom paper, per-image auto orientation, fit without enlargement, actual size or centered fill crop.
+- Run `doctor` to check an installed CLI's native tools and scratch directory without creating a PDF. [Diagnostics](HEADLESS.md#diagnose-an-installation)
+- Confirmed PDF pages in machine receipts include placement, effective ppi, sample bounds and primary JPEG metadata dispositions without metadata values.
 - The Windows CLI expands final-component `*` and `?` patterns. Dash-prefixed paths can use a relative prefix across shells and launchers.
 - UTF-8 settings and machine requests may start with one byte-order mark.
+- PDF backgrounds and qualified RGB and gray rasters carry color profiles. Unqualified gray and unchanged JPEGs keep device color spaces.
+- Tagged sRGB gray-alpha images keep a matching sRGB matte on colored pages. Untagged rasters can show a seam in viewers that apply a different device profile.
+- Actual Size accepts an exact fit inside the printable area, including at zero margin.
+- Finder fits the conversion form within 744 points, applies only active settings, and keeps Destination usable while you correct other fields.
+- Finder shows an occupied exact destination before preview details and explains how to enter a decimal point in custom paper dimensions.
+- PNG conversion honors supported SDR cICP signals, including Display P3, even when the file contains a conflicting ICC profile.
 
 ### Fixed
 
+- Convert linear scRGB TIFF samples to the sRGB transfer before embedding them.
+- Preserve eligible JPEGs byte for byte when their fitted size lands exactly at the maximum resolution.
 - A source locked by another program reports `in-use` and leaves other eligible PDFs to convert when partial conversion is allowed.
 - Windows names the missing folder or the file blocking path traversal, and measures filenames in UTF-16 units.
 - Windows distinguishes alternate streams from ambiguous bare colon spellings in inputs, wildcard operands and destinations.
 - Windows folder scans refuse reserved names, trailing dots or spaces, and invalid Unicode one entry at a time.
 - Windows wildcard operands get individual refusals for unreadable folders or invalid filename patterns.
 - Windows accepts quoted PATH directories and reports a platform helper failure separately from the results of tool checks.
-- Setup explains a missing Windows DLL or reports the available native launch error code and links to the installation guide.
-- The Windows helper uses short private compiler paths and accepts writable temporary folders with Unicode characters.
+- Setup explains a missing Windows DLL or reports the available launch error code and links to the installation guide.
+- The Windows helper uses short private compiler paths, accepts Unicode temporary folder names, and waits for the compiler even when PowerShell does not report its exit status.
 - Windows setup identifies the existing entry blocking a path configured in `TEMP` or `TMP`.
 - Windows setup names the temporary directory and variable when permissions prevent compiler scratch creation.
+- Windows identifies an overlong temporary path when the tool check cannot create its scratch directory.
 - An empty `TMP` uses `TEMP` for the Windows helper. Setup names the missing path component when a temporary drive is unavailable.
 - Windows setup explains how to correct an explicitly empty `TEMP` when `TMP` is unset or empty.
 - Windows setup refuses whitespace-only or invalid characters in temporary paths before creating scratch. Either temporary variable now names an unavailable drive.
@@ -36,9 +61,19 @@
 - CLI and Finder setup identify the selected libvips executable and give an installation remedy when its build lacks ICC color management.
 - CLI plans reject a header tool that reports a supported version but fails to read the setup PNG.
 - Conversion setup checks the size, RGB8 header, critical chunks and checksums of the one-pixel PNG it asks libvips to produce.
+- JPEGs truncated in a marker length are reported as damaged images.
+- The Doctor schema rejects reports whose health flag disagrees with their check statuses.
+- Fit and Fill keep embedded samples within the resolution limit on custom paper without changing image placement.
 
 ### Contributors
 
+- Restore the refreshed development dependencies with `npm ci --ignore-scripts`. Stryker 10.2.0 also tests bitwise operators.
+- Hosted source QA installs checksummed ShellCheck 0.12.0 and actionlint binaries.
+- Linux and Windows QA use qpdf 12.4.4 for upstream security fixes.
+- The coverage gate rejects incomplete records. Mutation verifies that the baseline executes its tests and retains complete failed reports in CI.
+- Windows unit coverage matches file paths in Node's LCOV reports. The Hidden-path fixture uses the spelling recorded on disk.
+- macOS qualification requires both cross-volume publication checks and the npm route in artifact mode. Windows x64 checks the pdfcpu validator before testing.
+- Quality retries can reuse passed macOS artifact tests within the same run. Release retries can retain verified native coverage from successful producers.
 - Run the unit and repository tests on native Windows with Git for Windows' Bash on PATH. The Windows Quality job runs the same tests. [Setup](CONTRIBUTING.md)
 - Linux QA checks the pinned libvips build with LCMS disabled. The macOS coverage guard reports an unsuccessful producer or missing artifact ID. [QA](QA.md#automated-gates)
 

@@ -30,7 +30,7 @@ async function fixture(context) {
     fs.writeFileSync(ownerFile, JSON.stringify({ ...owner, started: "ended-start" }));
     const root = path.dirname(directory).replaceAll("\\", "/");
     function retain() {
-        const journal = { version: 8, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
+        const journal = { version: 9, file: "staged-0.pdf", intended: path.join(home, "out.pdf"), pages: 1, claim: null, staging: [] };
         fs.writeFileSync(`${directory}/retain`, JSON.stringify(journal));
         return journal;
     }
@@ -43,6 +43,17 @@ test("a stale adopter name with a reused process ID does not block adoption", as
     fs.renameSync(directory, earlier);
     await store.reclaim(() => assert.fail("An idle workspace has no recovery handler."));
     assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test("an unsupported recovery record is reported without adopting or rewriting it", async (context) => {
+    const { store, directory, root, retain } = await fixture(context);
+    const marker = `${directory}/retain`;
+    const record = JSON.stringify({ ...retain(), version: 8 });
+    fs.writeFileSync(marker, record);
+    const diagnostics = await store.reclaim(() => assert.fail("An unsupported record must not reach recovery."));
+    assert.match(diagnostics[0].message, /unsupported recovery record version 8/u);
+    assert.equal(fs.readFileSync(marker, "utf8"), record);
+    assert.deepEqual(fs.readdirSync(root), [path.basename(directory)]);
 });
 
 test("adoption leaves the earlier directory alone if the new owner's start time is unavailable", async (context) => {
@@ -93,6 +104,18 @@ test("an active adopter retains an unconfirmed candidate", async (context) => {
     });
     assert.deepEqual(result, [available]);
     assert.ok(fs.existsSync(`${root}/${fs.readdirSync(root)[0]}/retain`));
+});
+
+test("recovery confirmation clears the pending flag once without rewriting an already confirmed record", async (context) => {
+    const { store, directory, retain } = await fixture(context);
+    const record = retain();
+    const marker = `${directory}/retain`;
+    fs.writeFileSync(marker, JSON.stringify({ ...record, validationPending: true }));
+    store.rememberValidated();
+    const confirmed = fs.readFileSync(marker, "utf8");
+    assert.deepEqual(JSON.parse(confirmed), record);
+    assert.throws(() => store.rememberValidated(), /Only an unvalidated document can be confirmed/u);
+    assert.equal(fs.readFileSync(marker, "utf8"), confirmed);
 });
 
 test("an unexpected journal read fault is visible and prevents adoption", async (context) => {

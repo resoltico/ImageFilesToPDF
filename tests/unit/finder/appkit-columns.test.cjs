@@ -51,9 +51,9 @@ test("a hint sits past the control it belongs to, whatever its width", () => {
     const { view, controls, spec } = build();
     const { hints } = columnsOf(view);
 
-    assert.equal(hints.length, 3, "the color and the two numbers");
+    assert.equal(hints.length, 6, "the color and the five numbers");
 
-    for (const row of spec.rows.filter((candidate) => candidate.hint)) {
+    for (const row of spec.rows.filter((candidate) => candidate.hint && candidate.kind !== "choice")) {
         const control = controls[row.key];
         const hint = hints.find((candidate) => candidate.stringValue === row.hint);
 
@@ -123,8 +123,8 @@ test("a choice row can be marked too, not only a typed one", () => {
     // Rare, but reachable: an answer that is not one of the options at all.
     const { defaultAnswers } = require("../../../src/finder/quick-action/settings-model.js");
     const spec = formSpec(
-        { ...defaultAnswers(), paperSize: "Legal" },
-        [{ key: "paperSize", message: 'Paper size: "Legal" is not one of the choices.' }]
+        { ...defaultAnswers(), paperSize: "Tabloid" },
+        [{ key: "paperSize", message: 'Paper size: "Tabloid" is not one of the choices.' }]
     );
     const { controls, view } = buildForm(createFakeObjC(), spec, WIDGETS);
 

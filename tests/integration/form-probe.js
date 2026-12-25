@@ -105,7 +105,6 @@ function snapshot(folder, scenario, appearance) {
     try {
         for (const row of built.rows ?? []) { if (row.invalid) { checkInvalidTint(built.controls[row.key], row.key, `${folder}/${scenario.name}-${appearance}`); } }
         writePreview(alert, path);
-        requireNative(height <= SMALLEST_VISIBLE_HEIGHT, `${scenario.name}: ${height} points exceeds ${SMALLEST_VISIBLE_HEIGHT}`);
     } catch (error) {
         try { writePreview(alert, path); }
         catch (previewError) {
@@ -339,12 +338,12 @@ function run(input) {
     checkPanelEventDelivery();
     for (const mode of ["combined", "separate"]) { checkChooserCancellation(mode, String(input[0])); }
     checkConversionForm();
-    checkLiveDraft(requireNative, MODAL_SCROLL_DELAY);
-    console.log("Native Preview stayed disabled for invalid fields and Return used fresh preview consent.");
     checkPreviewCopy();
     const scenarios = scenariosFor(String(input[1]));
     for (const appearance of ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"]) {
         const name = ObjC.unwrap($[appearance]);
+        checkLiveDraft(requireNative, MODAL_SCROLL_DELAY, name, SMALLEST_VISIBLE_HEIGHT);
+        console.log("Native Preview stayed disabled for invalid fields and Return used fresh preview consent.");
         checkStopControl(name);
         checkModalScroll(name, false);
         checkModalScroll(name, true);

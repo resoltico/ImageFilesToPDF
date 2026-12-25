@@ -12,6 +12,8 @@ const scope = process.env.IFTP_COVERAGE_FILES ? JSON.parse(process.env.IFTP_COVE
     fs.globSync(nativeScope, { cwd: root }).map((file) => file.split(path.sep).join("/")).filter((file) => !nativeExcluded.includes(file));
 const instrumented = new Set(scope.map((file) => path.join(root, file)));
 const run = process.env.IFTP_COVERAGE_RUN ? JSON.parse(process.env.IFTP_COVERAGE_RUN) : undefined;
+// V8 selects its directory at startup. A test may later change what children inherit.
+const coverageDirectory = process.env.NODE_V8_COVERAGE;
 
 let observing = false;
 
@@ -23,7 +25,7 @@ registerHooks({
         if (!instrumented.has(file)) { return loaded; }
         if (!observing) {
             observing = true;
-            keepCompiledProof(instrumented, process.env.NODE_V8_COVERAGE, run);
+            keepCompiledProof(instrumented, coverageDirectory, run);
         }
         if (process.env.IFTP_COVERAGE_INSTRUMENT === "0") { return loaded; }
         const source = loaded.source === undefined || loaded.source === null ? fs.readFileSync(file, "utf8") : String(loaded.source);

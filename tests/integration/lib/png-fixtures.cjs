@@ -64,4 +64,16 @@ function grayAlphaPng(depth) {
     return Buffer.concat([signature, chunk("IHDR", grayHeader), chunk("IDAT", deflateSync(Buffer.from(samples))), chunk("IEND")]);
 }
 
-module.exports = { pngFixtures, grayAlphaPng, pngWithHeaderFields, pngWithExtraChunk };
+function rgb16Png(rows, colorChunks = []) {
+    const width = rows[0].length / 3;
+    const info = Buffer.concat([word(width), word(rows.length), Buffer.from([16, 2, 0, 0, 0])]);
+    const pixels = Buffer.concat(rows.map((values) => {
+        const row = Buffer.alloc(1 + values.length * 2);
+        values.forEach((value, index) => row.writeUInt16BE(value, 1 + index * 2));
+        return row;
+    }));
+    return Buffer.concat([signature, chunk("IHDR", info), ...colorChunks.map(([type, data]) => chunk(type, data)),
+        chunk("IDAT", deflateSync(pixels)), chunk("IEND")]);
+}
+
+module.exports = { pngFixtures, grayAlphaPng, pngWithHeaderFields, pngWithExtraChunk, rgb16Png };

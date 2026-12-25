@@ -29,7 +29,7 @@ function toolPaths() {
     if (process.platform === "darwin") { return {}; }
     const suffix = process.platform === "win32" ? ".exe" : "";
     const search = Object.entries(process.env).find(([key]) => key.toUpperCase() === "PATH")[1].split(path.delimiter);
-    return Object.fromEntries(["vips", "vipsheader", "pdfcpu"].map((name) =>
+    return Object.fromEntries(["vips", "vipsheader"].map((name) =>
         [name, search.map((directory) => path.join(directory, `${name}${suffix}`)).find((file) => fs.existsSync(file))]));
 }
 const PRELOAD = path.resolve(__dirname, "../faults/preload.cjs");

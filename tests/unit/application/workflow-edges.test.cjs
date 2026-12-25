@@ -244,3 +244,20 @@ test("an invalidated branch withholds its images while strict and partial rules 
         assert.equal(result.reviewed, kind !== "hidden" && allowPartial ? true : undefined);
     }
 });
+
+test("planning reports raster limiting and rejects oversized actual size before writing", async () => {
+    const { app, caps } = conversionFixture();
+    Object.assign(app, { width: 16000, height: 16000 });
+    const invocation = { inputItems: ["/source.png"], timestamp: "20261029_010203", settings: {
+        ...settings, paperSize: "A3", resolutionLimit: 1017
+    } };
+    const options = { interaction: { kind: "unattended" }, capabilities: caps };
+    const planned = await execute({ ...invocation, operation: "plan" }, workflowOptions(app, options));
+    assert.equal(planned.plan.rasterBudgetLimitedPages, 1);
+    const oversized = await execute({ ...invocation, operation: "convert", settings: {
+        ...invocation.settings, fitMode: "actual-size", physicalPpi: 72
+    } }, workflowOptions(app, options));
+    assert.equal(oversized.issues[0].code, "actual-size-oversized");
+    assert.equal(oversized.issues[0].source, "/source.png");
+    assert.deepEqual(oversized.documents, []);
+});

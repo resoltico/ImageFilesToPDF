@@ -27,10 +27,16 @@ export { artifactName, nodeArtifactName, nodeArtifactPath, artifactPath, manifes
 
 export async function sourceFiles(directory = "src", base = root) {
     const entries = await readdir(path.join(base, directory), { withFileTypes: true });
-    const found = await Promise.all(entries.map((entry) => entry.isDirectory()
-        ? sourceFiles(`${directory}/${entry.name}`, base)
-        : [`${directory}/${entry.name}`]));
-    return found.flat().filter((file) => file.endsWith(".js")).sort();
+    const found = await Promise.all(entries.map((entry) => {
+        const file = `${directory}/${entry.name}`;
+        if (entry.isDirectory()) { return sourceFiles(file, base); }
+        if (file.endsWith(".js")) { return [file]; }
+        if (/\.(?:[cm][jt]s|[jt]sx?)$/iu.test(file)) {
+            throw new Error(`${file}: production source files must use the .js extension`);
+        }
+        return [];
+    }));
+    return found.flat().sort();
 }
 
 export function assertSourceDiscovery(files, inputs) {
@@ -62,7 +68,7 @@ export async function renderArtifacts(base = root) {
     const definitions = { "globalThis.iftpWireIdentity": JSON.stringify(identity) };
     const [meta, node, engine] = await Promise.all([
         readMetadata((relative) => readFile(path.join(base, relative), "utf8"), MINIMUM_MACOS),
-        nodeBundle("src/cli/entry.js", base, minimumNode),
+        nodeBundle("src/cli/entry.js", base, minimumNode, definitions),
         nodeBundle("src/serve/entry.js", base, minimumNode, definitions)
     ]);
     const engineBundle = { filename: `engine-${meta.version}-${createHash("sha256").update(engine.source).digest("hex").slice(0, HASH_PREFIX_LENGTH)}.cjs`, source: engine.source, identity };
@@ -86,10 +92,10 @@ export async function renderArtifacts(base = root) {
             throw new Error(`${file}: Finder source exceeds ES${ECMASCRIPT_TARGET}`, { cause: error });
         }
     }));
-    const finderRuntime = `Requires macOS ${meta.minimumMacos} or later, Node.js ${minimumNode} or later, libvips and pdfcpu. See README.md for installation.`;
+    const finderRuntime = `Requires macOS ${meta.minimumMacos} or later, Node.js ${minimumNode} or later, and libvips. See README.md for installation.`;
     return {
         [artifactName]: `${renderBanner(meta, finderRuntime)}\n\n${jxa.source}`,
-        [nodeArtifactName]: `#!/usr/bin/env node\n${renderBanner(meta, `Requires Node.js ${minimumNode} or later, libvips and pdfcpu. See HEADLESS.md for setup.`)}\n\n${guardedBundle(node.source, minimumNode, base)}`
+        [nodeArtifactName]: `#!/usr/bin/env node\n${renderBanner(meta, `Requires Node.js ${minimumNode} or later and libvips. See HEADLESS.md for setup.`)}\n\n${guardedBundle(node.source, minimumNode, base, identity)}`
     };
 }
 

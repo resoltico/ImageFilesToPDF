@@ -6,7 +6,6 @@ const { executeDocuments } = require("../../../src/application/documents.js");
 const { OperationError, UserCanceled, IssueError } = require("../../../src/core/errors.js");
 const { documentPlan } = require("../../../src/core/document-plan.js");
 const { runOutcome } = require("../../../src/core/outcomes.js");
-
 const {fixture}=require("./fixture-documents.cjs");
 
 test("plan groups ordered sources and chooses per-source destinations", () => {
@@ -41,6 +40,22 @@ test("confirmed documents carry their publication diagnostics", async () => {
     assert.deepEqual(record.diagnostics, diagnostics);
 });
 
+test("verified page facts follow publication or same-run recovery, never a failed save", async () => {
+    const pageFacts = [{ sourceIndex: 0, width: 64, height: 48 }];
+    for (const result of ["saved", "recovered", "failed"]) {
+        const sample = fixture(1);
+        sample.ports.validate = () => ({ pageFacts });
+        if (result !== "saved") {
+            sample.ports.publish = () => {
+                throw new IssueError("Save failed.", { recovery: result === "recovered" ? "/Downloads/verified.pdf" : null });
+            };
+        }
+        const [record] = await executeDocuments(sample.ports, sample.plans);
+        assert.equal(record.state, result);
+        assert.deepEqual(record.pageFacts, result === "failed" ? undefined : pageFacts);
+    }
+});
+
 test("a combined source failure cannot publish a surviving subset", async () => {
     const sample = fixture(3, { fail: 1 });
     const [result] = (await executeDocuments(sample.ports, sample.plans));
@@ -60,9 +75,11 @@ test("separate source failures continue other documents", async () => {
 test("a failed publication cannot turn an unconfirmed candidate into an output", async () => {
     const sample = fixture(1, { ports: { publish: () => ({ state: "failed", path: "/out/candidate.pdf",
         issues: [{ code: "output-exists", stage: "publication" }] }) } });
+    sample.ports.validate = () => ({ pageFacts: [{ sourceIndex: 0, width: 64, height: 48 }] });
     const [result] = await executeDocuments(sample.ports, sample.plans);
     assert.equal(result.state, "failed");
     assert.equal(Object.hasOwn(result, "output"), false);
+    assert.equal(Object.hasOwn(result, "pageFacts"), false);
 });
 
 for (const operation of ["beginning", "prepare", "append", "validate"]) {
@@ -79,7 +96,7 @@ for (const operation of ["append", "validate"]) {
     test(`${operation} failure never publishes`, async () => {
         const sample = fixture(1, { ports: { [operation]: () => { throw new OperationError("backend"); } } });
         assert.equal((await executeDocuments(sample.ports, sample.plans))[0].state, "failed");
-        assert.equal(sample.owned.size, 0);
+        assert.equal(sample.owned.size, operation === "validate" ? 1 : 0);
     });
 }
 
@@ -192,7 +209,7 @@ test("retain is established before validation and a retention failure prevents v
     (await executeDocuments(sample.ports, sample.plans));
     const kinds = sample.events.map(([kind]) => kind);
     assert.ok(kinds.indexOf("retain") < kinds.indexOf("validate"));
-    const failed = fixture(1, { ports: { beforeValidation() { throw new OperationError("retain write failed"); } } });
+    const failed = fixture(1, { ports: { retain() { throw new OperationError("retain write failed"); } } });
     const [record] = (await executeDocuments(failed.ports, failed.plans));
     assert.equal(record.state, "failed");
     assert.equal(failed.artifacts.get("/work/0.pdf").state, "building");

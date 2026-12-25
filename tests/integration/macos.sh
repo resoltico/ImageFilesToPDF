@@ -20,7 +20,7 @@ source "$ROOT/tests/integration/lib/fixtures.sh"
 require_tools
 create_fixtures "$WORK"
 
-# A pre-schema configuration must block normal pdfcpu use, but never the action.
+# The independent pdfcpu QA checks must work without the personal configuration.
 # Keep this isolated from the user's actual configuration.
 export PDFCPU_CONFIG_ROOT="$WORK/config-root"
 mkdir -p "$PDFCPU_CONFIG_ROOT/pdfcpu"
@@ -44,21 +44,6 @@ run_headless() {
 write_config "$WORK/combined.json" A4 Portrait "combined" "#FFFFFF" 20260904_010203
 run_headless "$WORK/combined.json" \
     "$WORK/page 10 'quoted'.jpg" "$WORK/page 2.png"
-
-# Reject a previously supported release even when it reports a normal version.
-cat >"$WORK/pdfcpu-old" <<'SH'
-#!/bin/sh
-printf 'version: v0.16.3\n'
-SH
-chmod +x "$WORK/pdfcpu-old"
-if IMAGE_FILES_TO_PDF_PDFCPU="$WORK/pdfcpu-old" \
-    beside_conversion "$SCRIPT" "$WORK/combined.json" \
-    "$WORK/page 2.png" >"$WORK/old.out" 2>"$WORK/old.err"; then
-    fail "an unsupported pdfcpu release was accepted"
-fi
-grep -q "Version 0.16.4 or later is required" "$WORK/old.out" ||
-    fail "the release refusal did not explain the requirement"
-test ! -e "$WORK/Images 2026-09-04 at 01.02.03 2.pdf"
 
 COMBINED="$WORK/Images 2026-09-04 at 01.02.03.pdf"
 assert_valid_pdf "$COMBINED"
@@ -105,7 +90,7 @@ assert_pixel "$WORK/color.png" 297 421 224 16 16 18 \
     "Display P3 source must be ICC-converted, not passed through"
 
 # ---------------------------------------------------------------------------
-# A 64px source must cover only the middle of the page.
+# A small square reaches both side edges and keeps its original pixel count.
 # ---------------------------------------------------------------------------
 
 write_config "$WORK/tiny.json" A4 Portrait "combined" "#FFFFFF" 20260904_040506
@@ -114,8 +99,13 @@ run_headless "$WORK/tiny.json" "$WORK/tiny.png"
 TINY="$WORK/tiny.pdf"
 test -s "$TINY"
 pdftoppm -f 1 -singlefile -r 72 -png "$TINY" "$WORK/tiny-page" >/dev/null 2>&1
-assert_pixel "$WORK/tiny-page.png" 397 421 255 255 255 10 \
-    "a 64px source must not be upscaled to fill the page"
+assert_pixel "$WORK/tiny-page.png" 0 421 48 128 192 10 \
+    "a small square reaches the page edge"
+assert_pixel "$WORK/tiny-page.png" 298 100 255 255 255 10 \
+    "the page keeps the top gap required by the square aspect ratio"
+pdfimages -png "$TINY" "$WORK/tiny-embedded"
+test "$(vipsheader -f width "$WORK/tiny-embedded-000.png")" = 64
+test "$(vipsheader -f height "$WORK/tiny-embedded-000.png")" = 64
 
 # ---------------------------------------------------------------------------
 # Accept iPhone HEIC; refuse multi-page TIFF instead of losing pages.

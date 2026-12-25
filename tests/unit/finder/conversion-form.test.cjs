@@ -47,7 +47,7 @@ test("the conversion form keeps the same controls through exact selection, choos
     assert.equal(opened(), 1);
     assert.deepEqual(choosers, [{ mode: "combined", draft: automatic }, { mode: "combined", draft: exact }]);
     assert.deepEqual(displays.map(({ label }) => label), ["Preview", "Create", "Create"]);
-    assert.deepEqual(feedback.map(({ filenameVisible }) => filenameVisible), [false, true, true]);
+    assert.deepEqual(feedback.map(({ destinationKind }) => destinationKind), ["beside-sources", "file", "file"]);
     assert.ok(displays.slice(1).every(({ note }) => note.includes("Exact PDF destination: /case/annex.pdf\n/input/photo.png")));
 });
 
@@ -72,7 +72,8 @@ test("occupied preview stays on Preview and reports the active issue", () => {
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), [{ code: "output-exists", message: "That exact target is occupied." }]), false);
     assert.equal(displays.at(-1).label, "Preview");
-    assert.match(displays.at(-1).note, /That exact target is occupied/u);
+    assert.match(displays.at(-1).note,
+        /^That exact target is occupied\.\nChoose a different PDF filename or folder\.\n\nDestination: \/case\/annex\.pdf\n\n/u);
     assert.deepEqual(port.present({}, {}).destination, automatic);
     assert.equal(port.preview(makePlan(automatic), []), true);
 });
@@ -91,112 +92,28 @@ test("drafts with extra fields require a new preview", () => {
     const { sameDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["sameDraft"]);
     assert.equal(sameDraft({ mode: "combined" }, { mode: "combined", quality: 82 }), false);
 });
-function nativeAdapter(responses) {
-    const { inspectModule } = require("../ports/inspect-module.cjs");
-    const { openDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["openDraft"]);
-    const written = [];
-    const property = (key, label = key) => {
-        let current = "";
-        return Object.defineProperty({}, key, { get: () => current, set: (value) => { current = value; written.push([label, value]); } });
-    };
-    const details = property("string");
-    const primary = property("title");
-    const destinationControl = property("title", "destinationTitle");
-    let shown = null;
-    let unchangedEdit = false;
-    let committed = defaultAnswers();
-    const highlighting = [];
-    const visibility = [];
-    const reads = [];
-    const fakeModal = (unused, spec) => {
-        shown = spec;
-        return { built: { details: { documentView: details }, controls: { destination: destinationControl } },
-            alert: { buttons: { objectAtIndex: (index) => [primary, {}][index] } },
-            run(changed) {
-                const response = responses.shift();
-                if (unchangedEdit) { changed({ ...defaultAnswers(), quality: "082" }); }
-                if (response === 1002) {
-                    changed({ ...defaultAnswers(), mode: "separate" });
-                    changed(defaultAnswers());
-                }
-                return response;
-            },
-            answers(commit = true) { reads.push(commit); return commit ? committed : defaultAnswers(); },
-            setRowVisible(field, visible) { visibility.push([field, visible]); },
-            showProblems(problems, focusInvalid) { highlighting.push({ problems, focusInvalid }); } };
-    };
-    const ns = Object.assign((value) => value, {
-        NSOpenPanel: { openPanel: { runModal: 1, URL: { path: "/case" } } }, NSModalResponseOK: 1
+
+test("an invalid draft can choose a folder without restoring an abandoned exact filename or granting consent", () => {
+    const directory = { kind: "directory", path: "/folder" };
+    const invalid = { mode: "separate", quality: "999", filename: "abandoned.pdf" };
+    const valid = { ...invalid, quality: "36" };
+    const { port, displays, choosers, feedback } = form({
+        actions: [step("choose"), step("choose", invalid, true), step("choose", invalid), step("submit", invalid), step("submit", valid)],
+        choices: [exact, directory, null]
     });
-    const app = { displayDialog: () => ({ buttonReturned: "Save to…" }) };
-    const native = openDraft({ ns, objc: { unwrap: (value) => value } }, { rows: [{ key: "quality" }] }, app, fakeModal);
-    return { native, shown, details, primary, destinationControl, written, highlighting, reads, visibility,
-        setCommitted(answers) { committed = answers; }, enableUnchangedEdit() { unchangedEdit = true; } };
-}
-
-test("the native form adapter puts destination in the labelled settings row", () => {
-    const { native, shown, details, primary, destinationControl, visibility } = nativeAdapter([1000, 1002, 1001, 2000, -1001]);
-    assert.deepEqual(native.choose(DEFAULT_SETTINGS, automatic), { kind: "file", folder: "/case" });
-    assert.deepEqual(shown.buttons, ["Preview", "Cancel"]);
-    assert.deepEqual(shown.rows, [
-        { key: "quality" },
-        { key: "destination", kind: "action", label: "Destination:", value: "Beside Sources…", response: 1002, hint: "Choose where to save the combined PDF." },
-        { key: "filename", kind: "text", label: "PDF filename:", value: "Images.pdf", hint: "Include .pdf." }
+    port.present({}, {});
+    assert.equal(port.preview(makePlan(exact), []), false);
+    assert.deepEqual(choosers, [
+        { mode: "combined", draft: automatic }, { mode: "separate", draft: separateAutomatic }, { mode: "separate", draft: directory }
     ]);
-    assert.equal(shown.detail, "Choose the settings and destination, then preview.");
-    const unchanged = native.show("Engine checked the exact path", "Create", undefined, { filenameVisible: true, destinationKind: "file" });
-    assert.equal(destinationControl.title, "Selected PDF…");
-    assert.deepEqual(visibility, [["filename", true]]);
-    assert.equal(unchanged.action, "submit");
-    assert.equal(unchanged.modeChanged, false);
-    assert.equal(unchanged.edited, false);
-    assert.equal(details.string, "Engine checked the exact path");
-    assert.deepEqual([primary.title, primary.enabled], ["Create", true]);
-    const observed = [];
-    assert.deepEqual(native.show("Review", "Create", (answers, invalidated) => {
-        observed.push([answers.mode, invalidated]);
-        return { note: "The draft changed.", label: "Preview", destinationKind: "beside-sources" };
-    }, { destinationKind: "file" }), { action: "choose", primary: "Preview", answers: defaultAnswers(), modeChanged: true, edited: true });
-    assert.deepEqual(observed, [["separate", true], ["combined", true]]);
-    assert.equal(details.string, "The draft changed.");
-    assert.equal(destinationControl.title, "Beside Sources…");
-    assert.throws(() => native.show("", "Preview"), /Stopped\./u);
-    assert.throws(() => native.show("", "Preview"), /Stopped\./u);
-    assert.equal(native.show("", "Preview"), null);
-});
-
-test("the native adapter forwards initial and live errors and detects a committed edit without notification", () => {
-    const { native, highlighting, reads, primary, destinationControl, setCommitted } = nativeAdapter([1002, 1000]);
-    const prior = [{ key: "quality", message: "Initial quality issue." }, { code: "output-exists", message: "General issue." }];
-    const current = [{ field: "mode", message: "Live mode issue." }];
-    const first = native.show("Review", "Preview", () => {
-        assert.equal(primary.enabled, false);
-        return { label: "Preview", note: "Live", problems: current, destinationKind: "beside-sources" };
-    },
-        { problems: prior, focusInvalid: true });
-    assert.equal(first.edited, true);
-    assert.equal(primary.enabled, false);
-    assert.deepEqual(highlighting, [
-        { problems: prior, focusInvalid: true },
-        { problems: current, focusInvalid: undefined },
-        { problems: current, focusInvalid: undefined }
-    ]);
-    setCommitted({ ...defaultAnswers(), quality: "082" });
-    const committed = native.show("Review", "Create", undefined, { destinationKind: "directory" });
-    assert.deepEqual(reads, [false, true, false, true]);
-    assert.deepEqual([committed.edited, destinationControl.title], [true, "Selected folder…"]);
-});
-test("feedback focuses on an invalid submit and leaves focus alone after an invalid chooser action", () => {
-    const { port, feedback, choosers } = form({ actions: [
-        step("choose", { quality: "900" }), step("submit", { quality: "900" }), step("submit")
-    ] });
-    const prior = [{ field: "quality", message: "Engine quality issue." }];
-    assert.equal(port.present({}, {}, prior).settings.quality, 82);
-    assert.deepEqual(feedback.map(({ focusInvalid }) => focusInvalid), [true, false, true]);
-    assert.deepEqual(feedback[0].problems, prior);
-    assert.match(feedback[1].problems[0].message, /quality.*100/u);
-    assert.deepEqual(feedback[2].problems, feedback[1].problems);
-    assert.deepEqual(choosers, []);
+    assert.deepEqual(feedback.slice(-2).map(({ destinationKind }) => destinationKind), ["directory", "directory"]);
+    assert.deepEqual(feedback.slice(-3).map(({ focusInvalid }) => focusInvalid), [false, false, true]);
+    assert.match(displays.at(-1).note, /JPEG quality/u);
+    assert.doesNotMatch(displays.at(-1).note, /abandoned\.pdf|annex\.pdf/u);
+    const corrected = port.present({}, {});
+    assert.deepEqual(corrected.destination, directory);
+    assert.equal(corrected.settings.quality, 36);
+    assert.equal(corrected.create, false);
 });
 test("a chooser dismissal keeps issues until the underlying draft changes", () => {
     for (const edited of [false, true]) {
@@ -215,20 +132,6 @@ test("a chooser dismissal keeps issues until the underlying draft changes", () =
         assert.equal(displays.at(-1).note.includes(issues[0].message), !edited);
     }
 });
-test("a same-mode edit that preserves preview text and action does not redraw the native details", () => {
-    const { native, primary, written, enableUnchangedEdit } = nativeAdapter([1000]);
-    enableUnchangedEdit();
-    const same = native.show("No change", "Create", (answers, invalidated) => {
-        assert.equal(answers.quality, "082");
-        assert.equal(primary.enabled, true);
-        assert.equal(invalidated, false);
-        return { note: "No change", label: "Create", destinationKind: "beside-sources" };
-    }, { problems: [{ code: "output-exists", message: "General issue." }] });
-    assert.equal(same.modeChanged, false);
-    assert.equal(same.edited, true);
-    assert.deepEqual(written, [["string", "No change"], ["title", "Create"], ["destinationTitle", "Beside Sources…"]]);
-});
-
 test("live edits invalidate preview even when settings normalize to the same value", () => {
     const first = (onEdit) => {
         assert.deepEqual(onEdit({ ...defaultAnswers(), quality: "17" }, false, true), { label: "Preview", note: "Destination: Beside Sources", problems: undefined, destinationKind: "beside-sources" });
@@ -270,7 +173,7 @@ test("the detected mode can invalidate approval even when the native change noti
     port.present({}, {});
     assert.equal(displays[0].note, "Destination: Beside Sources");
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nExact PDF destination: /case/annex.pdf\n/input/photo.png");
+    assert.equal(displays[1].note, "Destination: /case/annex.pdf\n\nImage metadata will be stripped.\n\nMinimum margin: 0% (None).\n\nExact PDF destination: /case/annex.pdf\n/input/photo.png");
     assert.deepEqual(port.present({}, {}).destination, separateAutomatic);
 });
 
@@ -312,26 +215,14 @@ test("the inline filename changes exact intent and does not become a page settin
     assert.equal(port.preview(makePlan({ kind: "file", path: "/case/Other.pdf" }, { ...settings, mode }), []), true);
 });
 
-test("editing another setting after preview requires a second, matching consent", () => {
-    const { port } = form({ actions: [step("submit"), step("submit", { quality: "17" }), step("submit", { quality: "17" })] });
-    port.present({}, {});
-    assert.equal(port.preview(makePlan(automatic), []), false);
-    assert.equal(port.present({}, {}).settings.quality, 17);
-    assert.equal(port.preview(makePlan(automatic, { ...DEFAULT_SETTINGS, quality: 17 }), []), true);
-});
-
-test("changing mode while choosing then canceling clears the previous path and preview", () => {
-    const { port, displays } = form({
-        actions: [step("choose"), step("choose", { mode: "separate" }, true), step("submit", { mode: "separate" })],
-        choices: [exact, null]
-    });
+test("editing only the margin after Preview requires new consent and keeps the exact destination", () => {
+    const margin = step("submit", { marginPercent: "5" });
+    const { port } = form({ actions: [step("choose"), margin, margin], choices: [exact] });
     port.present({}, {});
     assert.equal(port.preview(makePlan(exact), []), false);
-    assert.deepEqual(port.present({}, {}).destination, separateAutomatic);
-    assert.equal(displays.at(-1).label, "Preview");
-    assert.doesNotMatch(displays.at(-1).note, /annex\.pdf/u);
+    assert.partialDeepStrictEqual(port.present({}, {}), { settings: { marginPercent: "5" }, destination: exact });
+    assert.equal(port.preview(makePlan(exact, { ...DEFAULT_SETTINGS, marginPercent: "5" }), []), true);
 });
-
 test("the stepwise fallback can confirm the engine preview when the form is unavailable", () => {
     const details = [];
     const port = conversionForm({ displayDialog(note) { details.push(note); return { buttonReturned: "Create" }; } }, () => ({ show: () => null }));
@@ -386,10 +277,12 @@ test("Preview text and issues disappear when validation invalidates the displaye
 });
 
 test("initial request issues are visible and approval is absent until a preview arrives", () => {
-    const { port, displays } = form({ actions: [step("submit")] });
-    const result = port.present({}, {}, [{ message: "Choose an unoccupied target." }]);
+    const { port, displays, feedback } = form({ actions: [step("submit")] });
+    const issues = [{ field: "quality", message: "Choose a supported JPEG quality." }];
+    const result = port.present({}, {}, issues);
     assert.equal(result.create, false);
-    assert.deepEqual(displays, [{ note: "Destination: Beside Sources\n\nChoose an unoccupied target.", label: "Preview" }]);
+    assert.deepEqual(displays, [{ note: "Destination: Beside Sources\n\nChoose a supported JPEG quality.", label: "Preview" }]);
+    assert.deepEqual(feedback, [{ problems: issues, focusInvalid: true, destinationKind: "beside-sources" }]);
 });
 
 test("a missing issue list does not make a preview ready to create", () => {

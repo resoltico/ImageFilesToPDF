@@ -50,7 +50,7 @@ test("unknown top-level commands produce human usage diagnostics", () => {
     const result = run(NODE, [CLI, "inspect"]);
     assert.equal(result.status, 2);
     assert.equal(result.stdout, "");
-    assert.match(result.stderr, /Choose convert, plan or machine\./u);
+    assert.match(result.stderr, /Choose convert, plan, doctor or machine\./u);
 });
 
 test("a request file accepts exactly 1 MiB and refuses the next byte", (context) => {

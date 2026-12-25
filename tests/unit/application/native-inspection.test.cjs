@@ -14,7 +14,7 @@ const JPEG_PREFIX = Buffer.from("ffd8ff", "hex");
 const jpeg = "/images/one.jpg";
 const png = "/images/two.png";
 const another = "/images/three.jpg";
-const fields = { width: "64", height: "48", bands: "3", "vips-loader": "jpegload", interpretation: "srgb" };
+const fields = { width: "64", height: "48", bands: "3", "vips-loader": "jpegload", interpretation: "srgb", format: "uchar" };
 
 function headers(paths, optional = {}) {
     return paths.map((file) => {
@@ -57,7 +57,8 @@ test("headers confirm just the reported optional fields in their original order 
         fits: (argv) => argv.length <= (argv.includes("-a") ? 4 : 5),
         read(flag, args) {
             if (flag === "-a") { return headers(args, initial); }
-            return { orientation: "6\n8\n", "n-pages": "1\n", "icc-profile-data": "profile\n" }[args[0]];
+            return { orientation: "6\n8\n", "n-pages": "1\n", "icc-profile-data": "profile\n",
+                format: args.slice(1).map(() => "uchar").join("\n") }[args[0]];
         }
     });
     const result = await inspect();
@@ -71,7 +72,9 @@ test("headers confirm just the reported optional fields in their original order 
         ["checking optional image metadata", TOOL, "-f", "orientation", jpeg, png],
         ["checking optional image metadata", TOOL, "-f", "n-pages", png],
         ["checking optional image metadata", TOOL, "-f", "icc-profile-data", png],
-        ["checking image headers", TOOL, "-a", another]
+        ["checking optional image metadata", TOOL, "-f", "format", jpeg, png],
+        ["checking image headers", TOOL, "-a", another],
+        ["checking optional image metadata", TOOL, "-f", "format", another]
     ]);
     assert.deepEqual(events, [
         ["expect", { units: 3, images: 3 }],
@@ -85,6 +88,7 @@ test("malformed combined dumps batch the required scalar fields and confirm opti
         read(flag, args) {
             if (flag === "-a") { throw new OperationError("Ambiguous metadata"); }
             if (args[0] === "orientation") { return "6\n"; }
+            if (args[0] === "format") { return "uchar\n"; }
             if (args[0] === "width") { return " 64\r\n48\r\n3\r\njpegload\r\nsrgb\r\n"; }
             throw new OperationError(`vips_image_get: field "${args[0]}" not found`);
         }
@@ -177,12 +181,12 @@ test("an unreadable signature does not prevent inspection of a readable sibling"
             if (file === jpeg) { throw new OperationError("Signature read failed."); }
             return Buffer.from("89504e470d0a1a0a", "hex");
         },
-        read: (flag, args) => headers(args)
+        read: (flag, args) => flag === "-a" ? headers(args) : "uchar"
     });
     const result = await inspect();
     assert.deepEqual(result.rejected.map(({ path, code }) => [path, code]), [[jpeg, "unexaminable"]]);
     assert.deepEqual(result.images.map(({ path }) => path), [png]);
-    assert.deepEqual(commands, [["checking image headers", TOOL, "-a", png]]);
+    assert.deepEqual(commands, [["checking image headers", TOOL, "-a", png], ["checking optional image metadata", TOOL, "-f", "format", png]]);
 });
 
 test("a timed-out native reader refuses the source without trying scalar probes", async () => {
@@ -207,7 +211,7 @@ test("unknown-format capture inspection classifies the already captured bytes", 
 });
 
 test("inspection reports JPEG header budget exhaustion and confirms frame agreement before preserving the source", async () => {
-    const read = (flag, args) => headers(args);
+    const read = (flag, args) => flag === "-a" ? headers(args) : "uchar";
     const limited = await fixture([jpeg], { read, pictures: () => ({ kind: "budget", code: "jpeg-header-budget" }) }).inspect();
     assert.deepEqual(limited.rejected.map(({ code, reason, stage }) => [code, reason, stage]), [
         ["jpeg-header-budget", "The JPEG header exceeds the 4,096-record inspection limit. Export a simpler PNG or JPEG and try again.", "inspection"]
@@ -217,7 +221,7 @@ test("inspection reports JPEG header budget exhaustion and confirms frame agreem
         { width: 64, height: 49, channels: 3 }, { width: 64, height: 48, channels: 1 }
     ];
     for (const [index, frame] of frames.entries()) {
-        const { images } = await fixture([jpeg], { read, pictures: () => ({ kind: "still", count: 1, frame, primaryEnd: 28 }) }).inspect();
+        const { images } = await fixture([jpeg], { read, pictures: () => ({ kind: "still", count: 1, jpegYcbcr: true, frame, primaryEnd: 28 }) }).inspect();
         assert.equal(images[0].admission.image.pdfJpeg, index === 0 ? true : undefined);
         assert.equal(images[0].admission.image.primaryEnd, 28);
     }

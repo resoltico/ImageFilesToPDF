@@ -1,7 +1,7 @@
 "use strict";
 
 const { APP_NAME, VERSION } = require("../core/product.js");
-const { DEFAULT_SETTINGS, SETTINGS_SCHEMA, validatePageSettings, presentSettingIssue } = require("../core/settings.js");
+const { DEFAULT_SETTINGS, SETTINGS_SCHEMA, validatePageSettings, presentSettingIssue, numberSettingFromText } = require("../core/settings.js");
 const { message: wording, renderDiagnostic } = require("../core/messages.js");
 const { displayPath, visibleText } = require("../core/display-path.js");
 const { OperationError } = require("../core/errors.js");
@@ -11,16 +11,19 @@ const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { localPath } = require("../engine/paths.js");
 const { readJson } = require("./json-input.js");
 const { COMMAND, RUN_LINE, MACHINE_LINE, SETTING_FLAGS, DESTINATION_FLAGS } = require("./grammar.js");
-const { REQUEST_VERSION, REQUEST_CONTRACT } = require("./schemas.js");
+const { REQUEST_VERSION, REQUEST_CONTRACT, SETTINGS_VERSION } = require("./schemas.js");
 
 function settingsHelp(locale) {
     return Object.entries(SETTING_FLAGS).map(([flag, field]) => {
         const rule = SETTINGS_SCHEMA[field];
         const choices = rule.choices?.map(({ value }) => value).join("|");
-        const range = { minimum: String(rule.minimum), maximum: String(rule.maximum) };
-        const values = rule.kind === "integer" ? wording("settingsRange", range, undefined, locale) : { color: "RRGGBB or #RRGGBB", choice: choices }[rule.kind];
-        const defaultValue = DEFAULT_SETTINGS[field];
-        return wording("cliSettingHelp", { flag, values, defaultValue, hint: rule.description ? ` · ${rule.description}` : "" });
+        const scale = rule.inputScale ?? 1;
+        const range = { minimum: String(rule.minimum / scale), maximum: String(rule.maximum / scale), unit: rule.inputUnit ?? "" };
+        const rangeId = rule.inputUnit ? "settingsRangeWithUnit" : "settingsRange";
+        const values = rule.kind === "integer" ? wording(rangeId, range, undefined, locale) : { color: "RRGGBB or #RRGGBB", choice: choices }[rule.kind];
+        const defaultValue = DEFAULT_SETTINGS[field] ?? rule.fallback;
+        const params = { flag, values, defaultValue, hint: rule.description ? ` · ${rule.description}` : "" };
+        return wording(defaultValue === undefined ? "cliOptionalSettingHelp" : "cliSettingHelp", params);
     }).join("\n");
 }
 
@@ -65,12 +68,20 @@ function invocation(operation, { inputs, settings, order = "natural", recursive 
 function flagSettings(flags) {
     return Object.fromEntries(Object.entries(SETTING_FLAGS).filter(([flag]) => flags.has(flag)).map(([flag, field]) => {
         const raw = flags.get(flag);
-        const value = SETTINGS_SCHEMA[field].kind === "integer" && /^\d+$/u.test(raw) ? Number(raw) : raw;
+        const value = SETTINGS_SCHEMA[field].kind === "integer" ? numberSettingFromText(field, raw) : raw;
         return [field, value];
     }));
 }
 
 const FLAGS_BY_FIELD = Object.fromEntries(Object.entries(SETTING_FLAGS).map(([flag, field]) => [field, flag]));
+
+function flagIssue(issue) {
+    const rule = SETTINGS_SCHEMA[issue.field];
+    if (issue.code !== "integer" || !rule.inputScale) { return presentSettingIssue(issue, FLAGS_BY_FIELD[issue.field]); }
+    const messageParams = { subject: FLAGS_BY_FIELD[issue.field], minimum: rule.minimum / rule.inputScale,
+        maximum: rule.maximum / rule.inputScale, unit: rule.inputUnit };
+    return { ...issue, messageId: "settingsDecimal", messageParams, message: wording("settingsDecimal", messageParams) };
+}
 
 function settingsFileIssue(issue, path) {
     if (path === undefined) { return issue; }
@@ -81,8 +92,23 @@ function settingsFileIssue(issue, path) {
         message: wording("settingsFileIssue", messageParams) };
 }
 
+function fileSettingsOf(record) {
+    const version = String(SETTINGS_VERSION);
+    if (!Object.hasOwn(record, "schemaVersion") || !Object.hasOwn(record, "settings")) {
+        throw requestError("settings-envelope", "settings", wording("settingsFileEnvelope", { version }));
+    }
+    if (record.schemaVersion !== SETTINGS_VERSION) {
+        throw requestError("settings-version", "schemaVersion", wording("settingsFileVersion", { version }));
+    }
+    const extra = Object.keys(record).find((key) => key !== "schemaVersion" && key !== "settings");
+    if (extra !== undefined) {
+        throw requestError("settings-field", extra, wording("settingsFileField", { field: JSON.stringify(extra) }));
+    }
+    return record.settings;
+}
+
 async function settingsFrom(file, signal) {
-    try { return await readJson(jsonPath(file, "settings"), "settings", signal); }
+    try { return fileSettingsOf(await readJson(jsonPath(file, "settings"), "settings", signal)); }
     catch (error) {
         if (!(error instanceof OperationError)) { throw error; }
         throw invalidRequest(error.issues.map((issue) => settingsFileIssue(issue, file)));
@@ -94,10 +120,12 @@ function readSettings(fileSettings, argvSettings, file) {
     const fromFlags = validatePageSettings(argvSettings, true);
     const issues = [
         ...fromFile.issues.map((issue) => settingsFileIssue(presentSettingIssue(issue, JSON.stringify(issue.field), true), file)),
-        ...fromFlags.issues.map((issue) => presentSettingIssue(issue, FLAGS_BY_FIELD[issue.field]))
+        ...fromFlags.issues.map(flagIssue)
     ];
     if (issues.length > 0) { throw invalidRequest(issues); }
-    return { ...pageSettings(DEFAULT_SETTINGS), ...fromFile.settings, ...fromFlags.settings };
+    const effective = validatePageSettings({ ...pageSettings(DEFAULT_SETTINGS), ...fromFile.settings, ...fromFlags.settings });
+    if (!effective.settings) { throw invalidRequest(effective.issues); }
+    return effective.settings;
 }
 
 async function machineInvocation(command, signal) {
@@ -140,4 +168,6 @@ function cliInvocation(command, signal) {
     return command.machine ? machineInvocation(command, signal) : humanInvocation(command, signal);
 }
 
-module.exports = { cliInvocation, usage };
+async function validateSettingsFile(file, signal) { return readSettings(await settingsFrom(file, signal), {}, file); }
+
+module.exports = { cliInvocation, usage, validateSettingsFile };

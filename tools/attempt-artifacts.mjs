@@ -2,12 +2,10 @@ import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import path from "node:path";
 import { isEntryPoint } from "./repository.mjs";
 
-const GROUPS = new Set(["mutation-shard", "native-coverage"]);
-
 // Keep the evidence validators independent of how Actions names its transports.
 function stageAttemptArtifacts(group, downloads, destination, attempt) {
-    if (!GROUPS.has(group) || !/^[1-9]\d*$/u.test(attempt ?? "")) {
-        throw new Error("Specify a qualification artifact group and a GitHub run attempt.");
+    if (group !== "mutation-shard" || !/^[1-9]\d*$/u.test(attempt ?? "")) {
+        throw new Error("Specify the mutation-shard group and a GitHub run attempt.");
     }
     const suffix = `-attempt-${attempt}`;
     const entries = readdirSync(downloads, { withFileTypes: true });

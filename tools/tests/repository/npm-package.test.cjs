@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
+const Ajv = require("ajv/dist/2020");
 
 const development = require("../../../package.json");
 
@@ -45,19 +46,29 @@ test("the npm package holds the launcher, matching guides, licence and derived m
     assert.deepEqual(fs.readdirSync(destination.path), [], "a dry run writes no tarball");
 });
 
-function verifyGuides(bytes) {
+function verifyGuides(bytes, validateRequest) {
     const guide = bytes("README.md").toString("utf8");
     assert.match(guide, /image-files-to-pdf convert --output photos.pdf/u);
     const links = [...guide.matchAll(/\]\((?<url>[^)]+)\)/gu)].map(({ groups }) => groups.url);
     assert.deepEqual(links, ["docs/HEADLESS.md", "docs/SECURITY.md"]);
     const contract = bytes(links[0]).toString("utf8");
-    assert.match(contract, /request schema v2/u);
+    assert.match(contract, /request schema v3/u);
     assert.doesNotMatch(contract, /--mode separate --output-dir/u);
-    assert.match(contract, /image-files-to-pdf\/result\/destination/u);
+    assert.match(contract, /image-files-to-pdf\/result\/page-evidence/u);
+    assert.match(contract, /\]\(README\.md#verify-a-download\)/u);
+    assert.match(contract, /\]\(examples\/separate\.request\.json\)/u);
     for (const link of links) { assert.ok(bytes(link).length > 0); }
+    const repositoryGuide = bytes("docs/README.md").toString("utf8");
+    assert.equal(repositoryGuide.match(/\[CONTRIBUTING\.md\]\((?<url>[^)]+)\)/u)?.groups.url,
+        `${development.homepage}/blob/v${development.version}/CONTRIBUTING.md`);
     const example = JSON.parse(bytes("docs/examples/separate.request.json"));
-    assert.deepEqual([example.schemaVersion, example.destination.kind], [2, "directory"]);
+    assert.deepEqual([example.schemaVersion, example.destination.kind], [3, "directory"]);
     assert.equal(example.settings?.mode, undefined);
+    for (const [name, margin] of [["combined", "5"], ["separate", undefined], ["beside-sources", undefined]]) {
+        const request = JSON.parse(bytes(`docs/examples/${name}.request.json`));
+        assert.equal(validateRequest(request), true, JSON.stringify(validateRequest.errors));
+        assert.equal(request.settings?.marginPercent, margin);
+    }
 }
 
 test("one prepared candidate verifies exactly the bytes packaged and rejects replacements", async () => {
@@ -72,7 +83,8 @@ test("one prepared candidate verifies exactly the bytes packaged and rejects rep
     const bytes = (file) => execFileSync("tar", ["-xOf", tarball, `package/${file}`], { cwd: candidate });
     assert.deepEqual(bytes("Image-Files-to-PDF.cjs"), fs.readFileSync(path.join(candidate, "Image-Files-to-PDF.cjs")));
     assert.deepEqual(bytes("LICENSE"), fs.readFileSync(path.join(candidate, "LICENSE")));
-    verifyGuides(bytes);
+    const schema = JSON.parse(execFileSync(process.execPath, [path.join(candidate, "Image-Files-to-PDF.cjs"), "machine", "schema", "request"]));
+    verifyGuides(bytes, new Ajv().compile(schema));
     assert.equal(JSON.parse(bytes("package.json")).version, development.version);
     await assert.rejects(() => verifyCandidate(candidate, "0".repeat(64)), /do not match the prepared candidate/u);
     fs.appendFileSync(path.join(candidate, tarball), "replacement");

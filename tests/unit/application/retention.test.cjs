@@ -29,8 +29,8 @@ test("each retained candidate gets its own record until it is released", () => {
     first.state = "validating";
     second.state = "validated";
     retainCandidate(job, first.path, "/out/result.pdf", 2);
-    const record = JSON.stringify({ version: 8, file: "staged-0.pdf", intended: "/out/result.pdf",
-        pages: 2, claim: null, staging: [] });
+    const record = JSON.stringify({ version: 9, file: "staged-0.pdf", intended: "/out/result.pdf",
+        pages: 2, claim: null, staging: [], validationPending: true });
     assert.deepEqual(events, [["write", marker, record]]);
     retainCandidate(job, second.path, "/out/next.pdf", 1);
     const secondMarker = `${job.workspace}/retain-staged-1.pdf`;

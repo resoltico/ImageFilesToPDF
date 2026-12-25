@@ -9,7 +9,7 @@ const { normalizeSettings } = require("../../../src/core/settings.js");
 function settings(overrides) {
     return {
         paperSize: "A4",
-        orientation: "Portrait",
+        orientation: "Portrait", marginPercent: "0",
         resolutionLimit: 300,
         quality: 92,
         mode: "combined",
@@ -22,7 +22,7 @@ function settings(overrides) {
 test("normalizeSettings canonicalizes the dialog values", () => {
     assert.deepEqual(normalizeSettings(settings()), {
         paperSize: "A4",
-        orientation: "Portrait",
+        orientation: "Portrait", marginPercent: "0",
         resolutionLimit: 300,
         quality: 92,
         mode: "combined",
@@ -40,7 +40,7 @@ test("historical mode labels are rejected without conversion", () => {
 
 test("normalizeSettings rejects unsupported choices", () => {
     assert.throws(
-        () => normalizeSettings(settings({ paperSize: "Legal" })),
+        () => normalizeSettings(settings({ paperSize: "Tabloid" })),
         /Paper size must be/u
     );
     assert.throws(
@@ -110,6 +110,6 @@ test("the vips vector is the hex it was made from", () => {
 });
 
 test("invalid settings are refused with every issue attached", () => {
-    assert.throws(() => normalizeSettings({}), (error) => Array.isArray(error.issues) && error.issues.length === 7 &&
+    assert.throws(() => normalizeSettings({}), (error) => Array.isArray(error.issues) && error.issues.length === 8 &&
         error.issues.every((issue) => issue.stage === "settings"));
 });

@@ -26,7 +26,7 @@ function fixture(context, names) {
     for (const file of inputs) { fs.writeFileSync(file, pngFixtures().still); }
     const request = path.join(root, "request.json");
     const specification = {
-        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs, order: "given",
+        schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs, order: "given",
         destination: { kind: "beside-sources", mode: "separate" }
     };
     const run = (phase, { allowPartial = true, index = 0, errno, deny, handle, primary, closeFails, crossDevice } = {}) => {

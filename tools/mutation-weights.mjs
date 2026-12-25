@@ -26,7 +26,6 @@ export const mutationWeights = Object.freeze({
     "src/backend/image-inspection.js": 52,
     "src/backend/merging.js": 16,
     "src/backend/metadata.js": 175,
-    "src/backend/pdfcpu.js": 37,
     "src/backend/preflight.js": 32,
     "src/backend/tool-check.js": 55,
     "src/cli/exit-code.js": 3,

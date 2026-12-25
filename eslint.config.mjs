@@ -1,10 +1,10 @@
 /*
  * ESLint configuration — strictest mode.
  *
- * The base is `js.configs.all`, which enables every core ESLint rule rather
- * than the curated `recommended` subset. `all` is not version-stable: a new
- * rule in a later release turns on by itself. That is why eslint is pinned to
- * an exact version in package.json and moved deliberately through Dependabot.
+ * The base is `js.configs.all`, which enables every nondeprecated core ESLint
+ * rule rather than the curated `recommended` subset. `all` is not
+ * version-stable, so eslint and @eslint/js are pinned to exact versions in
+ * package.json and updated deliberately through Dependabot.
  *
  * The globals and the rule adjustments live in tools/eslint/; this file only
  * assembles them per area of the tree.
@@ -31,7 +31,8 @@ export default [
     js.configs.all,
 
     {
-        // A directive that suppresses nothing is a stale exception.
+        // The source policy validates inline directives. ESLint checks whether
+        // they have any effect.
         linterOptions: { reportUnusedDisableDirectives: "error", reportUnusedInlineConfigs: "error" },
         rules: { ...deliberateExceptions, ...tunedRules }
     },

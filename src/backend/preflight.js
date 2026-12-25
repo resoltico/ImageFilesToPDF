@@ -2,7 +2,7 @@
 
 const { FAIL_ON_DAMAGE } = require("./commands.js");
 
-const { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION } = require("../core/setup.js");
+const { MINIMUM_VIPS_VERSION } = require("../core/setup.js");
 const { OperationError } = require("../core/errors.js");
 const { inspectPng } = require("../core/png-count.js");
 
@@ -31,10 +31,6 @@ function isVipsThumbnailUsable(bytes, checksum) {
     }
 }
 
-function buildPdfcpuProbeArgv(pdfcpuPath) {
-    return [pdfcpuPath, "version"];
-}
-
 function meetsMinimum(version, floor) {
     const actual = version.split(".").map(Number);
     const minimum = floor.split(".").map(Number);
@@ -45,15 +41,14 @@ function meetsMinimum(version, floor) {
     return true;
 }
 
-/* Stable pdfcpu releases only; an unrecognized or prerelease version fails closed. */
-function versionProblem(name, output) {
-    const pdfcpu = name === "pdfcpu";
-    const text = String(output);
-    const match = pdfcpu ? /^version: v?(?<version>\d+\.\d+\.\d+)[ \t]*$/mu.exec(text)
-        : /^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(text.trim());
-    if (!match) { return { cause: "unrecognized-output" }; }
-    const { version: found } = match.groups;
-    const minimum = pdfcpu ? MINIMUM_PDFCPU_VERSION : MINIMUM_VIPS_VERSION;
+function reportedVipsVersion(output) {
+    return /^vips-(?<version>\d+\.\d+\.\d+)(?:-|$)/u.exec(String(output).trim())?.groups.version ?? null;
+}
+
+function versionProblem(output) {
+    const found = reportedVipsVersion(output);
+    if (!found) { return { cause: "unrecognized-output" }; }
+    const minimum = MINIMUM_VIPS_VERSION;
     return meetsMinimum(found, minimum) ? null : { cause: "too-old", found, minimum };
 }
 
@@ -63,6 +58,5 @@ module.exports = {
     VIPSHEADER_PROBE_IMAGE,
     isVipsheaderUsable,
     isVipsThumbnailUsable,
-    buildPdfcpuProbeArgv,
-    versionProblem
+    versionProblem, reportedVipsVersion
 };

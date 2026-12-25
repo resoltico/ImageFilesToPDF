@@ -93,8 +93,8 @@ test("guarded QA and release commands execute through a checkout alias", () => {
         spawnSync(process.execPath, [...options, path.join(alias, "tools", file), ...args],
             { env, encoding: "utf8", timeout: 30000 });
     const refusals = [
-        ["attempt-artifacts.mjs", /Specify a qualification artifact group/u],
-        ["quality-coverage-artifacts.mjs", /requires a GitHub run identity and destination/u],
+        ["attempt-artifacts.mjs", /Specify the mutation-shard group/u],
+        ["native-coverage-artifacts.mjs", /requires a GitHub workflow .* and destination/u],
         ["mutation-shards.mjs", /Usage: node tools\/mutation-shards\.mjs/u],
         ["native-matrix.mjs", /Specify coverage or artifact/u],
         ["npm-package.mjs", /Usage: node tools\/npm-package\.mjs/u],

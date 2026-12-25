@@ -3,6 +3,8 @@ const { message, issueMessage } = require("../core/messages.js");
 const fs = require("node:fs");
 const { open } = require("node:fs/promises");
 const { pdfWriter } = require("./pdf-writer.js");
+const { readStagedPdf } = require("./pdf-reader.js");
+const { rasterEvidence } = require("./pdf-raster.js");
 const { availableParallelism } = require("node:os");
 const { platform } = require("node:process");
 const { performance } = require("node:perf_hooks");
@@ -33,6 +35,7 @@ async function closePdf(handle, error) {
 }
 
 async function writePdf(storage, { path, geometry, expected }, checkpoint, produce) {
+    const pages = [];
     const { error } = await storage.writePdf(path, async () => {
         let handle = null;
         try {
@@ -40,7 +43,13 @@ async function writePdf(storage, { path, geometry, expected }, checkpoint, produ
             handle = await open(path, "wx", PRIVATE_FILE_MODE);
             const writer = pdfWriter(handle, geometry, expected, checkpoint);
             await writer.start();
-            await produce(writer);
+            await produce({
+                async append(page) {
+                    const evidence = await rasterEvidence(page, checkpoint);
+                    await writer.append(page);
+                    pages.push(evidence);
+                }
+            });
             await writer.finish();
         } catch (failure) {
             // Throw only after close, so a failed write with known settlement can be discarded.
@@ -49,9 +58,18 @@ async function writePdf(storage, { path, geometry, expected }, checkpoint, produ
         return await closePdf(handle);
     });
     if (error) { throw error; }
+    return { geometry, pages };
 }
 
-function configure(commands, verifiedPathText) {
+function pdfOperations(workspace, checkpoint, collectPageFacts) {
+    return {
+        writePdf: (path, geometry, expected, produce) => writePdf(workspace(), { path, geometry, expected }, checkpoint, produce),
+        readPdf: (path, observed, expectation, verifiedPages) => readStagedPdf(path, observed, expectation,
+            { checkpoint, verifiedPages: collectPageFacts ? verifiedPages : undefined })
+    };
+}
+
+function configure(commands, verifiedPathText, collectPageFacts) {
     const windows = WINDOWS ? commands.windows : null;
     const mac = platform === "darwin" ? darwinHelper() : null;
     const files = localFilesystem(windows, mac, commands.checkpoint);
@@ -97,7 +115,7 @@ function configure(commands, verifiedPathText) {
             fits: commands.fits,
             toolPath,
             checkpoint: commands.checkpoint,
-            writePdf: (path, geometry, expected, produce) => writePdf(storage, { path, geometry, expected }, commands.checkpoint, produce),
+            ...pdfOperations(() => storage, commands.checkpoint, collectPageFacts),
             preparationConcurrency: Math.max(1, Math.min(MAX_PREPARATION_WORKERS, availableParallelism() - 1)),
             async run(argv, label, { readOnly = false, env, timeoutMs }) {
                 commands.checkpoint();
@@ -132,19 +150,23 @@ function configure(commands, verifiedPathText) {
     };
 }
 
-function convert(invocation, commands, { session, toolPaths, sink, expandInputItems } = {}) {
-    const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true);
+async function convert(invocation, commands, { session, toolPaths, sink, expandInputItems } = {}) {
+    const ports = configure(commands, Boolean(session) || invocation.verifiedPathText === true, !session);
     const progress = createProgress([session?.sink ?? sink].filter(Boolean), commands.stopped);
     const interaction = session ? { kind: "interactive", review: session.review, settings: session.settings, acceptSettings: session.acceptSettings, preview: session.preview } : { kind: "unattended" };
-    return execute(invocation, {
+    const observations = new Map();
+    const outcome = await execute(invocation, {
         ...ports, progress, interaction, planningTime: new Date(),
         prepareInputItems(inputItems) {
             commands.windows?.checkSetup();
             return expandInputItems ? expandInputItems(inputItems) : inputItems;
         },
-        conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability)),
+        conversion: async (capability) => conversionOperations(ports.operations, await checkTools(commands, toolPaths, capability,
+            (observation) => observations.set(observation.name, observation))),
         reclaim: (storage, recover) => storage.reclaim(recover),
         duration: () => performance.now()
     });
+    return session ? outcome : { ...outcome,
+        toolObservations: ["vips", "vipsheader"].flatMap((name) => observations.has(name) ? [observations.get(name)] : []) };
 }
 module.exports = { convert };

@@ -1,8 +1,9 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const { parseReceipt } = require("../../integration/lib/receipt.cjs");
+const { shellLiteral } = require("../../integration/lib/shell-literal.cjs");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -31,10 +32,10 @@ function versionOnlyHeader(cwd) {
     const temp = process.platform === "win32" ? "TEMP" : "TMPDIR";
     const env = { [temp]: cwd, XDG_STATE_HOME: path.join(cwd, "state") };
     if (process.platform === "win32") {
-        const hook = path.resolve(__dirname, "../faults/preload.cjs").replaceAll("\\", "/");
+        const hook = path.resolve(__dirname, "../faults/version-only-header.cjs").replaceAll("\\", "/");
         return {
             env: { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require="${hook}"`,
-                IFTP_TEST_FAULT: "version-only-header", IFTP_TEST_WITNESS: witness },
+                IFTP_TEST_WITNESS: witness },
             witness, params: { name: "vipsheader", cause: "failed" }, files: ["header-calls", "source.png"]
         };
     }
@@ -53,7 +54,7 @@ exit 1
 test("a version-only header reader fails setup before the CLI inspects a selected source", (context) => {
     const { cwd, run } = fixture(context);
     const { env, witness, params, files } = versionOnlyHeader(cwd);
-    const request = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["missing.png"],
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["missing.png"],
         destination: { kind: "file", path: "planned.pdf" } };
     const result = run(["machine", "plan", "--request", "-"], JSON.stringify(request), env);
     assert.equal(result.status, 3, result.stderr + result.stdout);
@@ -73,10 +74,10 @@ test("a version-only header reader fails setup before the CLI inspects a selecte
     assert.deepEqual(fs.readdirSync(cwd).sort(), files);
 });
 
-test("a working header reader plans with neither conversion tool and reports an unavailable setup temp directory", (context) => {
+test("a working header reader plans without vips and reports an unavailable setup temp directory", (context) => {
     const { cwd, run } = fixture(context);
     const variable = process.platform === "win32" ? "TEMP" : "TMPDIR";
-    const env = { IMAGE_FILES_TO_PDF_VIPS: path.join(cwd, "absent-vips.exe"), IMAGE_FILES_TO_PDF_PDFCPU: path.join(cwd, "absent-pdfcpu.exe") };
+    const env = { IMAGE_FILES_TO_PDF_VIPS: path.join(cwd, "absent-vips.exe") };
     const args = ["plan", "--output", "planned.pdf", "source.png"];
     const valid = run(args, undefined, { ...env, [variable]: cwd });
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -102,15 +103,16 @@ for (const [label, bytes] of [
         const sample = path.join(cwd, "thumbnail.png");
         const temporary = path.join(cwd, "temporary");
         const state = path.join(cwd, "state");
+        const vips = execFileSync("/usr/bin/which", ["vips"], { encoding: "utf8" }).trim();
         fs.mkdirSync(temporary);
         fs.writeFileSync(wrapper, `#!/bin/sh
 case "$1:$2" in
-    thumbnail:*/iftp-check-*/*) exec cp "$IFTP_PROBE_OUTPUT" "$3" ;;
-    *) exec vips "$@" ;;
+    thumbnail:*/iftp-check-*/*) exec cp ${shellLiteral(sample)} "$3" ;;
+    *) exec ${shellLiteral(vips)} "$@" ;;
 esac
 `, { mode: 0o700 });
-        const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_PROBE_OUTPUT: sample, TMPDIR: temporary, XDG_STATE_HOME: state };
-        const request = JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"],
+        const env = { IMAGE_FILES_TO_PDF_VIPS: wrapper, TMPDIR: temporary, XDG_STATE_HOME: state };
+        const request = JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["source.png"],
             destination: { kind: "file", path: "result.pdf" } });
         fs.writeFileSync(sample, bytes);
         const result = run(["machine", "convert", "--request", "-"], request, env);
@@ -139,7 +141,7 @@ function machineRefusal(result, code, field) {
 
 test("machine plan refuses mistyped fields before opening a plan", (context) => {
     const { run } = fixture(context);
-    const base = { schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
+    const base = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["source.png"], destination: { kind: "file", path: "planned.pdf" } };
     const args = ["machine", "plan", "--request", "-"];
     const valid = run(args, JSON.stringify(base));
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -155,6 +157,55 @@ test("machine plan refuses mistyped fields before opening a plan", (context) => 
     ];
     for (const [override, code, field] of invalid) {
         machineRefusal(run(args, JSON.stringify({ ...base, ...override })), code, field);
+    }
+});
+
+function destinationBoundary(cwd) {
+    const home = path.join(cwd, "home");
+    const downloads = path.join(home, "Downloads");
+    const scratch = path.join(cwd, "tmp");
+    const state = path.join(cwd, "state");
+    const out = path.join(cwd, "out");
+    for (const folder of [downloads, scratch, out]) { fs.mkdirSync(folder, { recursive: true }); }
+    const variables = { HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: home, LOCALAPPDATA: state, TMPDIR: scratch, TEMP: scratch, TMP: scratch };
+    if (process.platform === "win32") {
+        const hook = path.resolve(__dirname, "../faults/preload.cjs").replaceAll("\\", "/");
+        variables.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --require="${hook}"`;
+        variables.IFTP_TEST_FAULT = "windows-fixture-downloads";
+    }
+    return { downloads, scratch, out, variables };
+}
+
+function checkDestinationRefusal(result, operation) {
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.state, "invalid-request");
+    assert.deepEqual(receipt.issues.map(({ code, stage, field }) => [code, stage, field]), [["request-destination", "request", "destination"]]);
+    if (operation === "plan") { assert.equal(receipt.plan, null); }
+    else { assert.deepEqual([receipt.destination, receipt.settings, receipt.documents], [null, null, []]); }
+}
+
+test("machine plan and convert reject array destination kinds before accessing output", (context) => {
+    const { cwd, run } = fixture(context);
+    const { downloads, scratch, out, variables } = destinationBoundary(cwd);
+    const source = path.join(cwd, "source.png");
+    const bytes = fs.readFileSync(source);
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["source.png"] };
+    const destinations = [{ kind: "directory", path: out }, { kind: "beside-sources", mode: "combined", timestamp: "20000229_000000" }];
+    for (const operation of ["plan", "convert"]) {
+        for (const destination of destinations) {
+            const result = run(["machine", operation, "--request", "-"],
+                JSON.stringify({ ...request, destination: { ...destination, kind: [destination.kind] } }), variables);
+            checkDestinationRefusal(result, operation);
+        }
+    }
+    assert.deepEqual(fs.readFileSync(source), bytes);
+    assert.deepEqual(fs.readdirSync(cwd).sort(), ["home", "out", "source.png", "tmp"]);
+    for (const folder of [downloads, scratch, out]) { assert.deepEqual(fs.readdirSync(folder), []); }
+    for (const destination of destinations) {
+        const result = run(["machine", "plan", "--request", "-"], JSON.stringify({ ...request, destination }), variables);
+        assert.equal(result.status, 0, result.stderr + result.stdout);
+        assert.equal(parseReceipt(result.stdout).plan.destination.kind, destination.kind);
     }
 });
 
@@ -221,7 +272,7 @@ test("an unexpected request path observation error survives as a setup fault", {
 test("human plans preserve settings from a local file URL and apply typed flags", (context) => {
     const { cwd, run } = fixture(context);
     const settings = path.join(cwd, "page settings.json");
-    fs.writeFileSync(settings, JSON.stringify({ quality: 64, imageMetadata: "preserve" }));
+    fs.writeFileSync(settings, '{"schemaVersion":1,"settings":{"quality":64,"imageMetadata":"preserve"}}');
     const args = ["plan", "--output", "planned.pdf", "--settings", pathToFileURL(settings).href, "source.png"];
     const valid = run([...args, "--quality", "17", "--paper-size", "Letter"]);
     assert.equal(valid.status, 0, valid.stderr + valid.stdout);
@@ -249,7 +300,7 @@ test("a malformed human invocation directs the user to usage", (context) => {
 
 test("the human CLI limits mode and timestamp to the corresponding destination", (context) => {
     const { cwd, run } = fixture(context);
-    fs.writeFileSync(path.join(cwd, "mode.json"), '{"mode":"combined"}');
+    fs.writeFileSync(path.join(cwd, "mode.json"), '{"schemaVersion":1,"settings":{"mode":"combined"}}');
     fs.copyFileSync(path.join(cwd, "source.png"), path.join(cwd, "other.png"));
     const timestamp = "20261205_123456";
     const cases = [

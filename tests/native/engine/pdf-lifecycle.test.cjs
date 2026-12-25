@@ -38,7 +38,7 @@ function childRun(context, mode) {
     execFileSync("vips", ["black", source, "256", "192", "--bands=3"]);
     const request = path.join(folder, "request.json");
     fs.writeFileSync(request, JSON.stringify({
-        schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [source], destination: { kind: "file", path: output }
+        schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [source], destination: { kind: "file", path: output }
     }));
     const env = { ...process.env, HOME: home, XDG_STATE_HOME: state, IFTP_SINK_READY: ready,
         ...(mode === "slow" || mode === "interrupt" || mode === "crash" ? { IFTP_SINK_RELEASE: release } : { IFTP_SINK_FAULT: mode }) };

@@ -4,8 +4,25 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const parseArgs = (args) => require("../../../src/cli/grammar.js").parseArgs(args);
 
+test("doctor grammar scopes capabilities and accepts only declared controls", () => {
+    const command = parseArgs(["doctor", "--json", "--settings", "saved.json", "--destination", "folder", "--show-paths", "--cicp"]);
+    assert.equal(command.kind, "doctor");
+    assert.equal(command.machine, true);
+    assert.deepEqual([...command.flags], [["--json", true], ["--settings", "saved.json"], ["--destination", "folder"],
+        ["--show-paths", true], ["--cicp", true]]);
+    assert.equal(parseArgs(["doctor", "--plan", "--cicp"]).problem, "cicp-requires-conversion");
+    assert.equal(parseArgs(["doctor", "--plan", "--plan"]).problem, "duplicate-option");
+    assert.equal(parseArgs(["doctor", "--plan"]).problem, undefined);
+    for (const options of [["--settings"], ["--json", "--settings"], ["--destination", "--plan"], ["file"]]) {
+        assert.equal(parseArgs(["doctor", ...options]).problem, "invalid-option");
+    }
+});
+
 test("machine has the same standalone help aliases as the CLI", () => {
-    for (const option of ["--help", "-h", "help"]) { assert.deepEqual(parseArgs(["machine", option]), { kind: "help" }); }
+    for (const option of ["--help", "-h", "help"]) {
+        assert.deepEqual(parseArgs(["machine", option]), { kind: "help" });
+        assert.match(parseArgs(["machine", option, "extra"]).problem, /--request FILE\|-/u);
+    }
 });
 
 test("human options can follow ordinary operands and double dash preserves literals", () => {
@@ -29,7 +46,9 @@ test("human CLI requires one destination and refuses invalid syntax", () => {
 
 test("machine subcommands identify operations and schema discovery explicitly", () => {
     assert.deepEqual(parseArgs(["machine", "plan", "--request", "-"]), { kind: "run", operation: "plan", machine: true, file: "-" });
-    assert.deepEqual(parseArgs(["machine", "schema", "result"]), { kind: "schema", machine: true, schema: "result" });
+    for (const schema of ["request", "result", "settings", "doctor"]) {
+        assert.deepEqual(parseArgs(["machine", "schema", schema]), { kind: "schema", machine: true, schema });
+    }
     for (const args of [["plan"], ["convert", "--request", "x", "extra"], ["schema", "x"], ["schema", "result", "extra"]]) {
         const result = parseArgs(["machine", ...args]);
         assert.equal(result.machine, true);
@@ -43,7 +62,7 @@ test("an unknown machine verb is refused even when the remaining arguments name 
     assert.equal(result.operation, null);
     assert.equal(result.machine, true);
     assert.match(result.problem, /machine <convert\|plan> --request FILE\|-/u);
-    assert.match(result.problem, /machine schema <request\|result>/u);
+    assert.match(result.problem, /machine schema <request\|result\|settings\|doctor>/u);
 });
 
 test("human argument errors identify the offending option and how to fix it", () => {
@@ -66,7 +85,7 @@ test("help and version are recognized only as complete commands", () => {
         assert.match(parseArgs(args).problem, /Choose convert|Unknown option|does not take arguments/u);
     }
     assert.equal(parseArgs(["--version", "extra"]).problem, "The option --version does not take arguments.");
-    assert.equal(parseArgs(["unrecognized"]).problem, "Choose convert, plan or machine.");
+    assert.equal(parseArgs(["unrecognized"]).problem, "Choose convert, plan, doctor or machine.");
 });
 
 test("machine operations require the named request option and a nonempty operand", () => {
@@ -74,7 +93,7 @@ test("machine operations require the named request option and a nonempty operand
         ["schema", "not-a-schema"], ["schema", "result", "extra"]]) {
         const result = parseArgs(["machine", ...args]);
         assert.equal(result.kind, undefined);
-        assert.equal(result.problem, "Use image-files-to-pdf machine <convert|plan> --request FILE|- or image-files-to-pdf machine schema <request|result>.");
+        assert.equal(result.problem, "Use image-files-to-pdf machine <convert|plan> --request FILE|- or image-files-to-pdf machine schema <request|result|settings|doctor>.");
     }
 });
 

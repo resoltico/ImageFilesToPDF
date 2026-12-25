@@ -93,7 +93,7 @@ test("one session reviews, repeats invalid settings and publishes its ordered ou
     pipe.send({ type: "continue" });
     await pipe.next("settings-needed");
     pipe.send({ type: "settings", values: {}, destination: besideSources() });
-    assert.equal((await pipe.next("settings-invalid")).issues.length, 6);
+    assert.equal((await pipe.next("settings-invalid")).issues.length, 7);
     pipe.send(settings);
     const { previewId } = await pipe.next("preview");
     pipe.send({ type: "create", previewId });

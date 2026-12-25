@@ -45,15 +45,9 @@ assert_page_size() {
 
 # assert_valid_pdf <pdf>
 #
-# Two validators, for two different reasons.
-#
-# pdfcpu runs here on the published file. The pipeline validates the staged
-# file before publishing it, so this is the only check that what came out the
-# other side of publication is still the PDF that was validated.
-#
-# qpdf is a second, independent implementation. pdfcpu wrote the file, so
-# pdfcpu calling it well formed is not evidence about pdfcpu. Poppler cannot
-# stand in for it: measured against a wrong stream length, a truncated trailer
+# pdfcpu and qpdf check the published file independently of the engine's staged
+# read-back and of each other. Poppler cannot stand in for either validator:
+# measured against a wrong stream length, a truncated trailer
 # and a bad xref entry, pdfinfo and pdftoppm accept all three and repair them
 # silently, which is also why the pixel assertions say nothing about structure.
 assert_valid_pdf() {

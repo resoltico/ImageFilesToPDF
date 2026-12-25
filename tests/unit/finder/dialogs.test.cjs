@@ -14,15 +14,15 @@ test("chooseRequired returns the value behind the chosen label", () => {
 
     app.nextChoice = ["US Letter"];
     assert.equal(chooseRequired(app, PAPER_SIZE, "A4"), "Letter");
-    assert.deepEqual(app.listPrompts[0].options, ["A4", "US Letter"]);
+    assert.deepEqual(app.listPrompts[0].options, ["A4", "US Letter", "A3", "A5", "Legal", "Custom"]);
     assert.deepEqual(app.listPrompts[0].settings.defaultItems, ["A4"]);
 });
 
 test("chooseRequired rejects a label it did not offer", () => {
     const app = createFakeApp();
 
-    app.nextChoice = ["Legal"];
-    assert.throws(() => chooseRequired(app, PAPER_SIZE, "A4"), /Unrecognized choice: Legal/u);
+    app.nextChoice = ["Tabloid"];
+    assert.throws(() => chooseRequired(app, PAPER_SIZE, "A4"), /Unrecognized choice: Tabloid/u);
 });
 
 test("chooseRequired treats a dismissed list as cancellation", () => {
@@ -39,8 +39,30 @@ test("collectDialogSettings asks for every setting", () => {
     app.nextAnswer = "92";
     const settings = collectDialogSettings(app);
 
-    assert.deepEqual(Object.keys(settings).sort(), ["background", "imageMetadata", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
-    assert.equal(app.listPrompts.length, 5);
+    assert.deepEqual(Object.keys(settings).sort(), ["background", "imageMetadata", "marginPercent", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
+    const margin = app.listPrompts.find(({ settings: prompt }) => /Minimum margin/u.test(prompt.withPrompt));
+    assert.deepEqual(margin.options, ["0% (None)", "5%"]);
+    const [hint, question] = margin.settings.withPrompt.split("\n");
+    assert.match(hint, /shorter side/u);
+    assert.equal(question, "Minimum margin:");
+});
+
+test("collectDialogSettings asks for dimensions and physical resolution when the chosen options require them", () => {
+    const app = createFakeApp();
+    const { chooseFromList } = app;
+    app.chooseFromList = (options, settings) => {
+        const choice = options.find((option) => option === "Custom" || option === "Actual size") ?? options[0];
+        app.nextChoice = [choice];
+        return chooseFromList(options, settings);
+    };
+    app.nextAnswer = ["300", "82", "127.125", "200", "600"];
+
+    const settings = collectDialogSettings(app, undefined, { destinationReview: true });
+    assert.equal(settings.paperSize, "Custom");
+    assert.equal(settings.fitMode, "actual-size");
+    assert.equal(settings.customWidthMicrometres, 127125);
+    assert.equal(settings.customHeightMicrometres, 200000);
+    assert.equal(settings.physicalPpi, 600);
 });
 
 test("every prompt actually asks something", () => {

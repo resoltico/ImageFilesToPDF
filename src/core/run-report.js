@@ -106,13 +106,14 @@ function conversionReport(summary, result, view) {
 function describePlan(plan, { tell, renderPath, locale }) {
     if (!plan?.documents.length) { return ""; }
     const number = new Intl.NumberFormat(renderingLocale(locale));
-    const settings = Object.entries(SETTINGS_SCHEMA).map(([field, { name, unit, description, kind }]) => {
+    const settings = Object.entries(SETTINGS_SCHEMA).filter(([field]) => Object.hasOwn(plan.settings, field)).map(([field, { name, unit, description, kind }]) => {
         const displayed = kind === "integer" ? number.format(plan.settings[field]) : plan.settings[field];
-        const value = [displayed, unit].filter(Boolean).join(" ");
+        const value = [displayed, unit].filter(Boolean).join(unit === "%" ? "" : " ");
         const hint = description ? ` (${description})` : "";
         return `  ${name} — ${visibleText(value)}${hint}`;
     });
     return [tell("planIncludes", { count: plan.documents.length }), tell("effectivePageSettings"), ...settings,
+        ...(plan.rasterBudgetLimitedPages ? [tell("rasterBudgetNotice", { count: plan.rasterBudgetLimitedPages })] : []),
         tell("planDestination"), `  ${EFFECTIVE_SETTINGS.mode.name} — ${modeFor(plan.destination)}`,
         ...plan.documents.flatMap(({ target, sources }) => [targetLine(target, renderPath, locale), ...sources.map((source) => `  ${renderPath(source)}`)]),
         ...destinationNotes(plan.documents, renderPath, locale)
@@ -140,6 +141,7 @@ function reportSections(result, viewOptions = {}) {
         if (kind === "unreadable-journal-cleared") { return [tell("unreadableJournalCleared", { path })]; }
         if (kind === "unreadable-journal-deferred") { return [tell("unreadableJournalDeferred", { path })]; }
         if (kind === "interrupted-validation-deferred") { return [tell("interruptedValidationDeferred", { path })]; }
+        if (kind === "interrupted-validation-pending") { return [tell("interruptedValidationPending", { path })]; }
         if (kind === "interrupted-downloads-unavailable") { return [tell("interruptedDownloadsUnavailable", { path })]; }
         if (kind === "interrupted-private-copy-retained") { return [tell("interruptedPrivateCopyRetained", { path })]; }
         if (kind === "interrupted-staging-retained") { return [tell("interruptedStagingRetained", { path })]; }

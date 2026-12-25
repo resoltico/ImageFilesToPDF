@@ -92,15 +92,16 @@ async function keep(job, paths, outcome) {
 }
 
 async function inspectInterrupted(job, staged, pages) {
+    let observed = null;
     try {
         const observe = () => job.publication.recoveryFacts(staged);
-        const observed = observe();
+        observed = observe();
         if (observed === null) { return { kind: "absent" }; }
-        if (observed.identity && observed.size === 0) { return { kind: "invalid" }; }
+        if (observed.identity && observed.size === 0) { return { kind: "invalid", invalid: observed }; }
         return { verified: await validateObservedPdf(job, staged, pages, { observed, observe }) };
     } catch (error) {
         if (!(error instanceof OperationError) || isUserCanceled(error) || hasFatalIssue(failureIssues(error))) { throw error; }
-        if (error.evidence === INVALID_PDF) { return { kind: "invalid" }; }
+        if (error.evidence === INVALID_PDF) { return { kind: "invalid", invalid: observed }; }
         return { kind: "deferred", diagnostic: { kind: "interrupted-validation-deferred", path: staged, issues: issuesOf(error, "recovery") } };
     }
 }
@@ -111,6 +112,21 @@ function discardCandidate(job, staged, diagnostics) {
         return { release: false, diagnostics: [...diagnostics, removed.issue] };
     }
     return { release: true, diagnostics };
+}
+
+function discardInvalidCandidate(job, staged, invalid, diagnostics) {
+    try {
+        const observed = job.publication.recoveryFacts(staged);
+        if (observed === null) { return { release: true, diagnostics }; }
+        if (observed.identity === invalid.identity && observed.size === invalid.size && observed.version === invalid.version &&
+            observed.entryIdentity === invalid.entryIdentity) {
+            return discardCandidate(job, staged, diagnostics);
+        }
+        return { release: false, diagnostics: [...diagnostics, privateCopyPending(staged)] };
+    } catch (error) {
+        if (!(error instanceof OperationError) || isUserCanceled(error)) { throw error; }
+        return { release: false, diagnostics: [...diagnostics, ...issuesOf(error, "recovery"), privateCopyPending(staged)] };
+    }
 }
 
 function isConfirmedHardLink(observed, { original, publicCopy }) {
@@ -200,13 +216,16 @@ async function recoverRecorded(job, workspace, journal) {
     const diagnostics = cleanup.length > 0 ? [{ kind: "interrupted-staging-retained", path: workspace, issues: cleanup }] : [];
     const staged = `${workspace}/${journal.file}`;
     if (journal.published) { return cleanupPublishedOriginal(job, staged, journal.published, diagnostics); }
-    if (journal.discarded) { return discardCandidate(job, staged, diagnostics); }
-    const { kind, diagnostic: deferred, verified } = await inspectInterrupted(job, staged, journal.pages);
+    if (journal.discarded) { return discardInvalidCandidate(job, staged, journal.discarded, diagnostics); }
+    const { kind, diagnostic: deferred, verified, invalid } = await inspectInterrupted(job, staged, journal.pages);
     if (kind === "absent") { return { release: true, diagnostics }; }
     if (kind === "deferred") { return { release: false, diagnostics: [...diagnostics, deferred] }; }
     if (kind === "invalid") {
-        job.storage.rememberDiscarded();
-        return discardCandidate(job, staged, diagnostics);
+        job.storage.rememberDiscarded(invalid);
+        return discardInvalidCandidate(job, staged, invalid, diagnostics);
+    }
+    if (journal.validationPending) {
+        return { release: false, diagnostics: [...diagnostics, { kind: "interrupted-validation-pending", path: staged }] };
     }
     return recoverVerified(job, staged, journal, { verified, diagnostics, cleanup, workspace });
 }

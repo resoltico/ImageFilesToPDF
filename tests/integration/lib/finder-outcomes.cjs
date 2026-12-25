@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
+const { interruptBeforePublication } = require("./interrupted-pdf.cjs");
 const { outcomePackets } = require("../../../src/finder-wire/outcome.js");
 const { previewContext } = require("../../unit/ports/preview-context.cjs");
 
@@ -77,22 +78,26 @@ function verifyExactPreview(invoke, probe, fixture) {
 }
 
 function verifyExplicitConsent(invoke, probe, fixture) {
-    for (const reselect of ["choose", "automatic"]) {
+    for (const reselect of ["choose", "automatic", "margin"]) {
         for (const stop of [true, false]) {
             const directory = fs.mkdtempSync(path.join(fixture.home, "consent-"));
             const source = path.join(directory, "photo.png");
             fs.copyFileSync(path.join(fixture.photos, "visible.png"), source);
-            const intended = path.join(directory, reselect === "choose" ? "annex.pdf" : "photo.pdf");
-            const destination = reselect === "choose" ? intended : null;
+            const automatic = reselect === "automatic";
+            const intended = path.join(directory, automatic ? "photo.pdf" : "annex.pdf");
+            const destination = automatic ? null : intended;
             const { consentEvents, engineReceipt } = invoke(probe, fixture,
                 { consent: { path: destination, source, intended, reselect, stop } });
             assert.deepEqual(consentEvents.slice(1), [
-                { action: reselect, primary: "Create", exists: false },
+                { action: reselect, primary: reselect === "margin" ? "Preview" : "Create", exists: false },
                 { action: "submit", primary: "Create", exists: false }
             ]);
             assert.equal(engineReceipt.state, stop ? "canceled" : "complete");
             assert.equal(fs.existsSync(intended), !stop);
-            if (!stop) { assert.equal(engineReceipt.documents[0].output, intended); }
+            if (!stop) {
+                assert.equal(engineReceipt.documents[0].output, intended);
+                assert.equal(engineReceipt.settings.marginPercent, reselect === "margin" ? "5" : "0");
+            }
         }
     }
 }
@@ -105,4 +110,21 @@ function verifyMissingApproval(invoke, probe, fixture) {
     assert.ok(!fs.existsSync(target));
 }
 
-module.exports = { verifySessionFaults, verifyExactPreview, verifyExplicitConsent, verifyMissingApproval };
+function recoverInterrupted(fixture, tools, invoke) {
+    const downloads = path.join(fixture.home, "Downloads");
+    fs.mkdirSync(downloads);
+    const cli = process.env.IFTP_TEST_CLI ?? path.resolve(__dirname, "../../../dist/Image-Files-to-PDF.cjs");
+    const run = (args, options) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", timeout: 45000, ...options });
+    const staged = interruptBeforePublication(run, path.join(fixture.photos, "visible.png"),
+        path.join(fixture.home, "interrupted.pdf"), { ...process.env, HOME: fixture.home, PATH: tools });
+    const result = invoke();
+    assert.ok(result.receipt.diagnostics.some(({ kind }) => kind === "interrupted-recovery"), JSON.stringify(result.receipt));
+    assert.deepEqual(fs.readdirSync(downloads), ["interrupted.pdf"]);
+    assert.equal(fs.existsSync(staged), false);
+    const recovered = path.join(downloads, "interrupted.pdf");
+    execFileSync("pdfcpu", ["validate", "--conf", "disable", "--mode=strict", recovered]);
+    execFileSync("qpdf", ["--check", recovered]);
+    return result;
+}
+
+module.exports = { verifySessionFaults, verifyExactPreview, verifyExplicitConsent, verifyMissingApproval, recoverInterrupted };

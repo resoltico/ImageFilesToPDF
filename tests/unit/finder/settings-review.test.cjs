@@ -44,6 +44,7 @@ test("fallback confirmation states the actual settings and count", () => {
         "Create 1 PDF with 2 pages?",
         "Each image gets its own page, centered without cropping. " +
             "The original files ar\ne not changed.",
+        "Minimum margin: 0% (None).",
         "A4, Portrait, 300 ppi. JPEG quality 82.",
         "Page background: #FFFFFF.",
         "Save to: /a/"

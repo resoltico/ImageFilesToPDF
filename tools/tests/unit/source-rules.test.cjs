@@ -98,17 +98,38 @@ test("an ESLint directive must name its rules and give a reason", async () => {
     const of = (...texts) => directiveProblems(texts.map((text) => ({ text })));
     assert.deepEqual(of(" eslint-disable-next-line no-bitwise -- Flags are bitmasks."), []);
     assert.deepEqual(of(" eslint-disable no-magic-numbers, no-bitwise -- Format constants."), []);
+    assert.deepEqual(of(" eslint-disable no-bitwise --- Format constants -- including bitmasks."), []);
     assert.deepEqual(of(" eslint-enable no-magic-numbers"), []);
     assert.deepEqual(of(" ordinary comment about eslint-disable directives"), []);
     assert.deepEqual(of(" eslint-disable-next-line no-bitwise"), ['eslint-disable-next-line no-bitwise gives no "-- reason"']);
     assert.deepEqual(of(" eslint-disable-line no-console --"), ['eslint-disable-line no-console -- gives no "-- reason"']);
-    assert.deepEqual(of(" eslint-disable -- Everything, because."), ["eslint-disable names no rule"]);
-    assert.deepEqual(of(" eslint-disable"), ["eslint-disable names no rule"]);
+    for (const text of [" -- Everything, because.", "", " , -- Explained.", " --- Description -- Text.", " no-console, -- Explained."]) {
+        assert.deepEqual(of(` eslint-disable${text}`), ["eslint-disable must name specific rules"]);
+    }
 });
 
 test("a source file with a reasonless directive is refused", async () => {
     const { checkContent } = await import("../../../tools/lint/source-rules.mjs");
     assert.throws(() => checkContent("src/x.js", "// eslint-disable-next-line no-bitwise\nconst a = 1 | 2;\n"), /src\/x\.js: .*gives no "-- reason"/u);
-    assert.throws(() => checkContent("tools/x.mjs", "import a from \"a\";\n/* eslint-disable */\n"), /tools\/x\.mjs: eslint-disable names no rule/u);
+    assert.throws(() => checkContent("tools/x.mjs", "import a from \"a\";\n/* eslint-disable */\n"), /tools\/x\.mjs: eslint-disable must name specific rules/u);
     assert.doesNotThrow(() => checkContent("README.md", "<!-- eslint-disable -->\n"));
+});
+
+test("inline rule tuning must keep one rule at error severity and give a reason", async () => {
+    const { checkContent } = await loadRules();
+    const tuning = 'eslint max-classes-per-file: ["error", 3]';
+    for (const directive of [tuning, 'eslint no-console: "off"', 'eslint no-console: "off" -- Diagnostic.', 'eslint max-classes-per-file: ["warn", 3] -- Example.',
+        `${tuning}, no-console: ["off"] -- Multiple settings.`]) {
+        assert.throws(() => checkContent("src/x.js", `/* ${directive} */\n`), /must tune one named rule at error severity/u);
+    }
+    assert.doesNotThrow(() => checkContent("src/x.js", `/* ${tuning} -- Related errors share a file. */\n`));
+});
+
+test("inline scope declarations cannot replace configuration", async () => {
+    const { checkContent } = await loadRules();
+    for (const directive of ["global phantom:readonly", "globals phantom", "exported phantom"]) {
+        assert.throws(() => checkContent("src/x.js", `/* ${directive} */\n`), /must be declared in the ESLint configuration/u);
+    }
+    assert.doesNotThrow(() => checkContent("src/x.js", "// global state belongs elsewhere\n"));
+    assert.doesNotThrow(() => checkContent("src/x.js", 'const text = "/* global example */";\n'));
 });

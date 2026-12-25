@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -16,8 +17,24 @@ SOURCE = ROOT / "tests/integration/fixtures/source-structure/baseline.jpg"
 NOTICE = "Files from an interrupted run remain at "
 
 
-def hdi(*args):
-    subprocess.run(["hdiutil", *args], check=True, timeout=100)
+def hdi(*args, stdout=None):
+    subprocess.run(["hdiutil", *args], check=True, timeout=100, stdout=stdout)
+
+
+def create_image(disk, *, size, filesystem, label):
+    try:
+        # Preserve hdiutil's error output without printing the created path on success.
+        hdi("create", "-size", size, "-fs", filesystem, "-volname", label, disk, stdout=subprocess.DEVNULL)
+    except (subprocess.SubprocessError, OSError) as failure:
+        context = f"Creating the {filesystem} test image {disk.name} ({size}) failed."
+        try:
+            usage = shutil.disk_usage(disk.parent)
+        except OSError:
+            failure.add_note(f"{context} Space on the test image's destination filesystem could not be measured.")
+        else:
+            failure.add_note(f"{context} Space on the test image's destination filesystem: "
+                             f"{usage.free} bytes free of {usage.total} bytes.")
+        raise
 
 
 @contextmanager
@@ -51,7 +68,7 @@ def run(root, filesystem):
     env = dict(os.environ, HOME=str(home), TMPDIR=str(root), TMP=str(root), TEMP=str(root))
     original, different = (root / f"{name}.dmg" for name in ("original", "different"))
     for disk in (original, different):
-        hdi("create", "-quiet", "-size", "64m", "-fs", filesystem, "-volname", "IFTPCARD", disk)
+        create_image(disk, size="64m", filesystem=filesystem, label="IFTPCARD")
 
     def convert(output, interrupt=False):
         fault = ["--require", FAULT] if interrupt else []
@@ -145,14 +162,13 @@ def run(root, filesystem):
 def run_public_remount(root):
     original, different = (root / f"{name}.dmg" for name in ("public", "different"))
     for disk in (original, different):
-        hdi("create", "-quiet", "-size", "40m", "-fs", "HFS+", "-volname", "IFTPrestore", disk)
+        create_image(disk, size="40m", filesystem="HFS+", label="IFTPrestore")
     mount, slot = root / "mount", root / "occupied-device-slot"
     mount.mkdir()
     slot.mkdir()
     notice = "An interrupted PDF remains at "
 
-    for name in ("same-device", "changed-device", "crash-after-confirmation"):
-        changed_device = name != "same-device"
+    for name in ("same-mount", "changed-device", "crash-after-confirmation"):
         crash = name == "crash-after-confirmation"
         base = root / name
         home, temp = base / "home", base / "temp"
@@ -205,6 +221,16 @@ def run_public_remount(root):
                 assert Path(witness.read_text()) == marker
                 stage, = stage_records
                 assert stage["volume"]["uuid"] == previous_uuid
+            if name == "same-mount":
+                # macOS can assign a different device number even if no other
+                # image is deliberately attached between mounts.
+                assert notice not in convert("same-device")
+                assert public.stat().st_dev == before.st_dev
+                assert volume_uuid(mount) == previous_uuid
+                assert public.read_bytes() == expected
+                assert not list(workspace.iterdir()) and not list(downloads.iterdir())
+                print("Published PDF cleanup: same mount retired its journal without another publication.", flush=True)
+                continue
 
         assert notice in convert("offline")
         assert pending()[0].read_bytes() == expected
@@ -216,27 +242,19 @@ def run_public_remount(root):
             assert pending()[0].read_bytes() == expected
             assert public.read_bytes() == expected
 
-        if changed_device:
-            with mounted(different, slot), mounted(original, mount):
-                after = public.stat()
-                assert after.st_dev != before.st_dev
-                assert volume_uuid(mount) == previous_uuid
-                assert (after.st_ino, after.st_birthtime) == (before.st_ino, before.st_birthtime)
-                assert public.read_bytes() == expected
-                public.write_bytes(bytes(len(expected)))
-                assert notice in convert("damaged-return")
-                assert pending()[0].read_bytes() == expected
-                assert public.read_bytes() == bytes(len(expected))
-                public.write_bytes(expected)
-                assert notice not in convert("repaired")
-                assert public.read_bytes() == expected
-        else:
-            with mounted(original, mount):
-                after = public.stat()
-                assert after.st_dev == before.st_dev
-                assert volume_uuid(mount) == previous_uuid
-                assert notice not in convert("same-device")
-                assert public.read_bytes() == expected
+        with mounted(different, slot), mounted(original, mount):
+            after = public.stat()
+            assert after.st_dev != before.st_dev
+            assert volume_uuid(mount) == previous_uuid
+            assert (after.st_ino, after.st_birthtime) == (before.st_ino, before.st_birthtime)
+            assert public.read_bytes() == expected
+            public.write_bytes(bytes(len(expected)))
+            assert notice in convert("damaged-return")
+            assert pending()[0].read_bytes() == expected
+            assert public.read_bytes() == bytes(len(expected))
+            public.write_bytes(expected)
+            assert notice not in convert("repaired")
+            assert public.read_bytes() == expected
 
         assert not list(workspace.iterdir()) and not list(downloads.iterdir())
         print(f"Published PDF cleanup: {base.name}, device {before.st_dev} -> {after.st_dev}. "

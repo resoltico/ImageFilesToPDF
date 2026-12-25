@@ -51,16 +51,19 @@ function nextHeaderMarker(read, start, limit) {
 }
 
 /** Start at the first scan. libvips separately validates the pixels. */
-async function jpegStreamEnd({ read, scan }, start, limit) {
-    let offset = start;
-    let marker = START_OF_SCAN;
-    for (let segments = 0; segments < MAX_SEGMENTS && offset + MARKER_SIZE <= limit; segments += 1) {
-        if (marker === END_OF_IMAGE) { return offset + MARKER_SIZE; }
-        const bytes = read(offset + MARKER_SIZE, MARKER_SIZE);
+async function jpegStreamEnd({ read, scan }, start, limit, observeMarker) {
+    let marker = START_OF_SCAN, offset = start;
+    for (let segments = 0; segments < MAX_SEGMENTS; segments += 1) {
+        const lengthOffset = offset + MARKER_SIZE;
+        if (marker === END_OF_IMAGE) { return lengthOffset; }
+        const remaining = limit - lengthOffset;
+        if (remaining < MARKER_SIZE) { return null; }
+        const bytes = read(lengthOffset, MARKER_SIZE);
         if (bytes.length !== MARKER_SIZE) { return null; }
         const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(0);
-        if (length < MARKER_SIZE) { return null; }
-        offset += MARKER_SIZE + length;
+        if (length < MARKER_SIZE || length > remaining ||
+            observeMarker?.(marker, offset, length) === false) { return null; }
+        offset = lengthOffset + length;
         if (marker === START_OF_SCAN || marker === DEFINE_LINES) {
             const next = await nextScanMarker(scan, offset, limit);
             if (!next) { return null; }
@@ -71,7 +74,7 @@ async function jpegStreamEnd({ read, scan }, start, limit) {
             ({ marker, offset } = next);
         }
     }
-    return offset + MARKER_SIZE <= limit ? { kind: "budget", code: "jpeg-scan-budget" } : null;
+    return { kind: "budget", code: "jpeg-scan-budget" };
 }
 
 module.exports = { jpegStreamEnd };

@@ -8,6 +8,12 @@ const test = require("node:test");
 const { fixture, image } = require("../../integration/lib/workspace-fixture.cjs");
 const isolatedDownloads = process.platform === "win32" ? "exclusive-rename-unsupported" : undefined;
 
+function damageHeader(file) {
+    const original = fs.readFileSync(file, "latin1");
+    assert.ok(original.includes("%ImageFilesToPDF:2"));
+    fs.writeFileSync(file, original.replace("%PDF-1.7", "%NOT-PDF"), "latin1");
+}
+
 for (const valid of [true, false]) {
     test(`a dead workspace with an unreadable journal ${valid ? "recovers" : "discards"} its PDF once`, (context) => {
         const { root, downloads, workspaces, run } = fixture(context);
@@ -20,8 +26,8 @@ for (const valid of [true, false]) {
         const candidate = path.join(workspace, "staged-0.pdf");
         assert.equal(fs.existsSync(candidate), true);
         if (valid) { execFileSync("qpdf", ["--check", candidate], { stdio: "pipe" }); }
-        else { fs.writeFileSync(candidate, "damaged PDF"); }
-        fs.writeFileSync(marker, '{"version":0}');
+        else { damageHeader(candidate); }
+        fs.writeFileSync(marker, "{");
         const next = run(["--output", path.join(root, "next.pdf"), image], { fault: isolatedDownloads });
         assert.equal(next.status, 0, next.stdout + next.stderr);
         assert.deepEqual(fs.readdirSync(workspaces), []);
@@ -47,7 +53,7 @@ test("unrecorded staged PDFs are each recovered with numbered names", (context) 
     const workspace = path.join(workspaces, workspaceName);
     const original = path.join(workspace, "staged-0.pdf");
     fs.copyFileSync(original, path.join(workspace, "staged-1.pdf"));
-    fs.writeFileSync(path.join(workspace, "retain"), '{"version":0}');
+    fs.writeFileSync(path.join(workspace, "retain"), "{");
     const next = run(["--output", path.join(root, "next.pdf"), image], { fault: isolatedDownloads });
     assert.equal(next.status, 0, next.stdout + next.stderr);
     assert.deepEqual(fs.readdirSync(downloads).sort(), ["Recovered PDF 2.pdf", "Recovered PDF.pdf"]);

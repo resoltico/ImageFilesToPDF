@@ -34,7 +34,7 @@ test("every selection refusal code reads as a full sentence",()=>{
 });
 
 for(const format of ["JPEG","PNG","TIFF","HEIF","WebP"]) {
-    test(`recognized raster family ${format} is accepted as one still`,()=>assert.deepEqual(sourceIssues({format,loader:"known",width:400,height:200,bands:3,orientation:1,pages:1}),[]));
+    test(`recognized raster family ${format} is accepted as one still`,()=>assert.deepEqual(sourceIssues({format,loader:"known",width:400,height:200,bands:3,orientation:1,pages:1,interpretation:"srgb",sampleFormat:"uchar"}),[]));
 }
 
 test("source inspection issues retain their domain code, stage and explanation",()=>{
@@ -48,7 +48,22 @@ test("proven absent and inaccessible paths are classified before extensions", ()
     assert.equal(selectionReason("missing", "/missing.jpg", false), "not-a-path");
     assert.equal(selectionReason("unreadable", "/blocked.txt", false), "unreadable");
     assert.equal(selectionReason("unexaminable", "/unknown", false), "unexaminable");
+    assert.equal(selectionReason("in-use", "/locked.gif", false), "in-use");
     assert.equal(selectionRefusal("/missing", "not-a-path").reason, "No file or folder exists at this path.");
+});
+
+test("path-specific refusals identify the offending component or fall back to the selected path", () => {
+    for (const [code, messageId, sentence] of [
+        ["wildcard-no-match", "wildcardNoMatch", "No visible entries matched /x/*.png."],
+        ["not-a-folder", "selectionNotDirectory", "This path component is not a folder: /x/*.png."]
+    ]) {
+        const withoutComponent = selectionRefusal("/x/*.png", code);
+        assert.equal(withoutComponent.messageId, messageId);
+        assert.equal(withoutComponent.messageParams.path, "/x/*.png");
+        assert.equal(withoutComponent.reason, sentence);
+        assert.equal(selectionRefusal("/x/*.png", code, undefined, "/x").messageParams.path, "/x");
+    }
+    assert.equal(selectionRefusal("/x/con/photo.jpg", "reserved-device-name", undefined, "con").messageParams.path, "con");
 });
 
 

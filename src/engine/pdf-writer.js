@@ -2,35 +2,14 @@
 
 const { Buffer } = require("node:buffer");
 const { withPdfRaster } = require("./pdf-raster.js");
+const { HEADER, CATALOG, PAGE_TREE, PROFILE, GRAY_PROFILE, FIRST_PAGE, OBJECTS_PER_PAGE, XREF_ENTRY_BYTES, XREF_GENERATION_OFFSET,
+    XREF_FREE_GENERATION, XREF_ENTRIES_PER_BLOCK, SRGB, ICC_DICTIONARY, GRAY_SRGB, GRAY_DICTIONARY,
+    ref, paperOf, pageContent, imageDictionary } = require("./pdf-profile.js");
 
-const CATALOG = 1;
-const PAGE_TREE = 2;
-const FIRST_PAGE = 3;
-const OBJECTS_PER_PAGE = 4;
-const RGB_MAX = 255;
-const DECIMAL_PLACES = 10;
-const XREF_ENTRY_BYTES = 11;
-const XREF_GENERATION_OFFSET = 9;
-const XREF_FREE_GENERATION = 65535;
-const XREF_ENTRIES_PER_WRITE = 512;
-
-function point(value) { return value.toFixed(DECIMAL_PLACES).replace(/\.?0+$/u, ""); }
-function ref(id) { return `${id} 0 R`; }
-
-function content(geometry, placement) {
-    const { red, green, blue } = geometry.background;
-    const rgb = [red, green, blue].map((channel) => point(channel / RGB_MAX)).join(" ");
-    const paper = [geometry.widthPoints, geometry.heightPoints].map(point).join(" ");
-    const image = [placement.widthPoints, 0, 0, placement.heightPoints, placement.leftPoints, placement.bottomPoints].map(point).join(" ");
-    return `q\n${rgb} rg\n0 0 ${paper} re f\nQ\nq\n${image} cm\n/Image Do\nQ\n`;
-}
-
-function dictionary(raster, length) {
-    const { width, height, depth, channels, filter } = raster;
-    const colorSpace = channels === 1 ? "DeviceGray" : "DeviceRGB";
-    const decode = filter === "FlateDecode"
-        ? ` /DecodeParms << /Predictor 15 /Colors ${channels} /BitsPerComponent ${depth} /Columns ${width} >>` : "";
-    return `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /${colorSpace} /BitsPerComponent ${depth} /Filter /${filter}${decode} /Length ${ref(length)} >>`;
+async function writeProfile(id, dictionary, bytes, { object, write }) {
+    await object(id, `${dictionary}\nstream\n`, false);
+    await write(bytes);
+    await write("\nendstream\nendobj\n");
 }
 
 // Only the cross-reference offsets grow with page count. Stream bodies are
@@ -59,12 +38,14 @@ function pdfWriter(sink, geometry, expected, checkpoint) {
     }
 
     async function start() {
-        await write("%PDF-1.7\n%\xE2\xE3\xCF\xD3\n");
+        await write(HEADER);
         await object(CATALOG, `<< /Type /Catalog /Pages ${ref(PAGE_TREE)} >>`);
+        await writeProfile(PROFILE, ICC_DICTIONARY, SRGB, { object, write });
+        await writeProfile(GRAY_PROFILE, GRAY_DICTIONARY, GRAY_SRGB, { object, write });
     }
 
     async function image(id, raster, length) {
-        await object(id, `${dictionary(raster, length)}\nstream\n`, false);
+        await object(id, `${imageDictionary(raster, length)}\nstream\n`, false);
         const payloadStart = position;
         for await (const chunk of raster.chunks) { await write(chunk); }
         const size = position - payloadStart;
@@ -79,23 +60,24 @@ function pdfWriter(sink, geometry, expected, checkpoint) {
         const drawing = pageId + 1;
         const rasterId = drawing + 1;
         const length = rasterId + 1;
-        const { widthPoints, heightPoints } = geometry;
-        await object(pageId, `<< /Type /Page /Parent ${ref(PAGE_TREE)} /MediaBox [0 0 ${point(widthPoints)} ${point(heightPoints)}] /Resources << /XObject << /Image ${ref(rasterId)} >> >> /Contents ${ref(drawing)} >>`);
-        const operators = content(geometry, page.placement);
+        const paper = page.geometry ?? geometry;
+        await object(pageId, `<< /Type /Page /Parent ${ref(PAGE_TREE)} /MediaBox [0 0 ${paperOf(paper)}] /Resources << /XObject << /Image ${ref(rasterId)} >> /ColorSpace << /PageRGB [/ICCBased ${ref(PROFILE)}] >> >> /Contents ${ref(drawing)} >>`);
+        const operators = pageContent(paper, page.placement);
         await object(drawing, `<< /Length ${operators.length} >>\nstream\n${operators}endstream`);
-        await withPdfRaster(page, checkpoint, (raster) => image(rasterId, raster, length));
+        await withPdfRaster(page, checkpoint, (raster) => image(rasterId,
+            { ...raster, srgb: page.colorSpace === "srgb", graySrgb: page.colorSpace === "gray-srgb" }, length));
         pages += 1;
     }
 
     async function finish() {
         if (pages !== expected) { throw new Error("Prepared page count does not match the document plan."); }
-        await object(PAGE_TREE, `<< /Type /Pages /Count ${pages} /Kids [`, false);
+        await object(PAGE_TREE, `<< /Type /Pages /Count ${pages} /Kids [\n`, false);
         for (let id = FIRST_PAGE; id < xref; id += OBJECTS_PER_PAGE) { await write(`${ref(id)}\n`); }
         await write("] >>\nendobj\n");
         const entries = offsets.length;
         await object(xref, `<< /Type /XRef /Size ${entries} /Root ${ref(CATALOG)} /W [1 8 2] /Length ${entries * XREF_ENTRY_BYTES} >>\nstream\n`, false);
-        for (let base = 0; base < entries; base += XREF_ENTRIES_PER_WRITE) {
-            const count = Math.min(XREF_ENTRIES_PER_WRITE, entries - base);
+        for (let base = 0; base < entries; base += XREF_ENTRIES_PER_BLOCK) {
+            const count = Math.min(XREF_ENTRIES_PER_BLOCK, entries - base);
             const block = Buffer.alloc(count * XREF_ENTRY_BYTES);
             for (let index = 0; index < count; index += 1) {
                 const entry = index * XREF_ENTRY_BYTES;

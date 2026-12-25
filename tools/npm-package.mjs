@@ -22,7 +22,8 @@ const USER_ARGUMENT_START = 2;
 
 // Files the package carries besides its manifest; npm adds README and LICENSE itself.
 const GUIDES = ["HEADLESS.md", "SECURITY.md", "README.md", "QA.md", "INSTALL.txt"];
-const EXAMPLES = ["combined", "separate", "beside-sources"].map((name) => `examples/${name}.request.json`);
+const EXAMPLES = ["combined.request.json", "separate.request.json", "beside-sources.request.json", "custom-paper.settings.json"]
+    .map((name) => `examples/${name}`);
 const DOC_FILES = [...GUIDES, ...EXAMPLES];
 
 export const PACKAGE_FILES = Object.freeze([nodeArtifactName, "LICENSE", "README.md", ...DOC_FILES.map((file) => `docs/${file}`)]);
@@ -43,7 +44,7 @@ export function renderPackageManifest(development) {
     };
 }
 
-async function stageGuides(directory, homepage) {
+async function stageGuides(directory, { homepage, version }) {
     await mkdir(path.join(directory, "docs", "examples"), { recursive: true });
     await Promise.all(DOC_FILES.map(async (file) => {
         const original = await readFile(path.join(root, file), "utf8");
@@ -51,7 +52,7 @@ async function stageGuides(directory, homepage) {
             const [filePath] = target.split("#");
             if (filePath === "LICENSE") { return `](../${target})`; }
             if (!filePath || /^[a-z]+:/iu.test(target) || DOC_FILES.includes(filePath)) { return link; }
-            return `](${homepage}/blob/main/${target})`;
+            return `](${homepage}/blob/v${version}/${target})`;
         });
         await writeFile(path.join(directory, "docs", file), contents, "utf8");
     }));
@@ -63,11 +64,11 @@ async function stagePackage(directory, bundle) {
     await writeFile(path.join(directory, "package.json"), `${JSON.stringify(manifest, null, JSON_INDENT)}\n`, "utf8");
     await writeFile(path.join(directory, nodeArtifactName), bundle, "utf8");
     await copyFile(path.join(root, "LICENSE"), path.join(directory, "LICENSE"));
-    await stageGuides(directory, manifest.homepage);
+    await stageGuides(directory, manifest);
     const guide = `# Image Files to PDF
 
 Convert images to PDF on macOS, Linux, and Windows. Conversion requires Node.js
-${manifest.engines.node}, libvips with ICC color management, and pdfcpu. Put the
+${manifest.engines.node} and libvips with ICC color management. Put the
 native tools on PATH. The command-line guide lists the required versions and
 the tools needed for advisory planning.
 

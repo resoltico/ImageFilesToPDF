@@ -129,10 +129,10 @@ test("completion formats saved and refused basenames without altering structured
 
 test("human setup reporting uses the catalog parameters while preserving machine data", () => {
     const { setupFailure, setupToolProblem } = require("../../../src/core/setup.js");
-    const error = setupFailure([setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" }), setupToolProblem("tool-missing", "pdfcpu", undefined, { cause: "missing" })], "darwin");
+    const error = setupFailure([setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" }), setupToolProblem("tool-missing", "vipsheader", undefined, { cause: "missing" })], "darwin");
     const text = loaded.reportText({ ...runOutcome([], [], error.issues), duplicates: [], skipped: [] }, true, undefined, "en-ZA");
-    assert.match(text, /Install libvips and pdfcpu\./u);
-    assert.deepEqual(error.issues.at(-1).params, { platform: "darwin", packages: ["libvips", "pdfcpu"] });
+    assert.match(text, /Install libvips\./u);
+    assert.deepEqual(error.issues.at(-1).params, { platform: "darwin", packages: ["libvips"] });
 });
 
 test("the result sections share the reviewed exclusion count and keep diagnostic text separate", () => {
@@ -155,13 +155,16 @@ test("plans publish settings and copyable paths separately from their refusals",
         target: { kind: "exact-file", path: "/result.pdf", occupancy: "available" } }] };
     assert.deepEqual(loaded.reportSections({ plan, issues: [], rejected: refused }, view), [
         { channel: "result", text: ["Plan includes 1 PDF.", "Effective page settings",
-            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait", "  Maximum resolution — 1,017 ppi",
+            "  Image metadata — strip", "  Paper size — A4", "  Orientation — Portrait",
+        "  Minimum margin — 0% (Percent of the shorter page side, applied to each edge)", "  Maximum resolution — 1,017 ppi",
             "  JPEG quality — 82 (JPEG re-encoding only)", "  Page background — #FFFFFF", "Destination", "  PDF files — combined", "Exact PDF destination: /result.pdf",
             "  /photo.jpg"].join("\n") },
         { channel: "diagnostic", text: "Not included from your selection:\n/broken.jpg: Damaged." }
     ]);
     assert.deepEqual(loaded.reportSections({ plan: null, issues: [{ message: "Invalid request." }, { message: "A setting needs correction." }], rejected: [] }, view),
         [{ channel: "diagnostic", text: "Invalid request.\nA setting needs correction." }]);
+    const limited = loaded.reportSections({ plan: { ...plan, rasterBudgetLimitedPages: 2 }, issues: [], rejected: [] }, view);
+    assert.match(limited[0].text, /100 megapixel raster budget for 2 pages/u);
 });
 
 test("the shared result names saved and recovered PDFs with source metadata", () => {
@@ -193,7 +196,7 @@ test("a destination refusal before any PDF work gives the reason in the result h
 
 test("operational destination refusals become the headline and leave independent problems in details", () => {
     const other = { code: "fault", stage: "cleanup", message: "An independent cleanup failed." };
-    for (const code of ["destination-changed", "destination-unreadable", "destination-read-only", "destination-denied", "destination-unavailable"]) {
+    for (const code of ["destination-changed", "destination-unreadable", "destination-read-only", "destination-denied", "destination-unavailable", "destination-in-use"]) {
         const result = runOutcome([], [], [{ code, stage: "planning", message: "The destination cannot be used." }, other]);
         assert.deepEqual(loaded.reportSections(result), [
             { channel: "result", text: "No PDF was created. The destination cannot be used." },
@@ -247,4 +250,11 @@ test("human reports show a stable notice for an unreadable recovery record", () 
         { kind: "workspace-journal-unreadable", path: "/state/adopted", message: "Private diagnostic detail." }
     ]));
     assert.equal(sections.at(-1).text, "Files from an earlier run at /state/adopted could not be checked. Preserve any PDFs you need, then contact support.");
+});
+
+test("an interrupted validation notice identifies the retained PDF", () => {
+    const sections = loaded.reportSections(runOutcome([], [], [], [
+        { kind: "interrupted-validation-pending", path: "/archive/recovered.pdf" }
+    ]));
+    assert.match(sections.at(-1).text, /\/archive\/recovered\.pdf/u);
 });

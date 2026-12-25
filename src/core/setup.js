@@ -1,5 +1,4 @@
 "use strict";
-const { formatList } = require("./formatting.js");
 const { OperationError } = require("./errors.js");
 const { message, issueMessage, issueMessages } = require("./messages.js");
 const { FINDER_EXECUTABLES } = require("./executable-search.js");
@@ -7,7 +6,6 @@ const { RUN_OUTCOME } = require("./outcomes.js");
 const { installGuide } = require("./installation-guide.js");
 const { displayPath } = require("./display-path.js");
 
-const MINIMUM_PDFCPU_VERSION = "0.16.4";
 const MINIMUM_VIPS_VERSION = "8.19.0";
 const ICC_COLOR_MANAGEMENT = "icc-color-management";
 
@@ -67,17 +65,16 @@ function setupToolProblem(code, name, override, { selectedPath, ...failure }) {
     return setupIssue(code, id, params);
 }
 
-function installHint(automatic, platform) {
-    const packages = [...new Set(automatic.map(({ params }) => params.name === "pdfcpu" ? "pdfcpu" : "libvips"))];
-    const params = { platform, packages };
-    return setupIssue("install-hint", "toolInstall", params, { packages: formatList(packages), guide: installGuide(platform) });
+function installHint(platform) {
+    return setupIssue("install-hint", "toolInstall", { platform, packages: ["libvips"] },
+        { packages: "libvips", guide: installGuide(platform) });
 }
 
 function setupFailure(problems, platform) {
-    const automatic = problems.filter(({ code, params }) =>
+    const needsHint = problems.some(({ code, params }) =>
         params.cause === "not-started" ||
         (code !== "chosen-executable-invalid" && !Object.hasOwn(params, "variable") && ["missing", "too-old"].includes(params.cause)));
-    const issues = automatic.length > 0 ? [...problems, installHint(automatic, platform)] : problems;
+    const issues = needsHint ? [...problems, installHint(platform)] : problems;
     return new OperationError(issueMessages(issues), { issues });
 }
 
@@ -99,6 +96,6 @@ function executableChoices({ state, issues }) {
     return FINDER_EXECUTABLES.filter((name) => offered.has(name));
 }
 
-module.exports = { MINIMUM_PDFCPU_VERSION, MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES,
+module.exports = { MINIMUM_VIPS_VERSION, ICC_COLOR_MANAGEMENT, TOOL_CHECK_CAUSES,
     SETUP_DIRECTORY_FAILURES, setupToolProblem, setupDirectoryProblem, setupFailure, windowsPlatformProblem,
     chosenExecutableIssue, executableChoices };

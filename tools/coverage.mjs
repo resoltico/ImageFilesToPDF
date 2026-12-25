@@ -30,29 +30,83 @@ function gapsOf(shortfalls, files) {
     return [...files].sort().flatMap((file) => recordGaps(file, shortfalls.get(file)));
 }
 
-// lcov from Node's test runner: what ran no times, by line, per file.
-export function parseLcov(text, root) {
+function lcovNumber(value, minimum = 0) {
+    return /^\d+$/u.test(value) && Number.isSafeInteger(Number(value)) && Number(value) >= minimum;
+}
+
+function lcovRecord(file, fields) {
+    const invalid = () => new Error(`Incomplete or inconsistent unit coverage record: ${file}.`);
+    const values = (tag) => fields.get(tag) ?? [];
+    const missed = [];
+    function tally(found, hit, entries, uncovered) {
+        const summaryMatches = (tag, expected) => {
+            const [number] = values(tag);
+            return values(tag).length === 1 && lcovNumber(number) && Number(number) === expected;
+        };
+        if (!summaryMatches(found, entries.length) || !summaryMatches(hit, entries.length - uncovered.length)) { throw invalid(); }
+        missed.push(...uncovered);
+    }
+
+    // Node emits definitions and counts in the same order. A function name can occur more than once.
+    const definitions = values("FN");
+    const calls = values("FNDA");
+    if (definitions.length !== calls.length) { throw invalid(); }
+    const uncalled = calls.flatMap((value, index) => {
+        const { line, name } = /^(?<line>\d+),(?<name>.+)$/u.exec(definitions[index])?.groups ?? {};
+        const { count, called } = /^(?<count>\d+),(?<called>.+)$/u.exec(value)?.groups ?? {};
+        if (!lcovNumber(line, 1) || !lcovNumber(count) || name !== called) { throw invalid(); }
+        return Number(count) === 0 ? [[Number(line), `function ${name} never called`]] : [];
+    });
+    tally("FNF", "FNH", calls, uncalled);
+
+    const branches = values("BRDA");
+    const branchIds = new Set();
+    const untaken = branches.flatMap((value) => {
+        const { line, block, branch, hits } = /^(?<line>\d+),(?<block>\d+),(?<branch>\d+),(?<hits>\d+|-)$/u.exec(value)?.groups ?? {};
+        const id = `${line},${block},${branch}`;
+        if (!lcovNumber(line, 1) || !(hits === "-" || lcovNumber(hits)) || branchIds.has(id)) { throw invalid(); }
+        branchIds.add(id);
+        return hits === "-" || Number(hits) === 0 ? [[Number(line), "branch not taken"]] : [];
+    });
+    tally("BRF", "BRH", branches, untaken);
+
+    const lines = values("DA");
+    const lineIds = new Set();
+    const unrun = lines.flatMap((value) => {
+        const { line, hits } = /^(?<line>\d+),(?<hits>\d+)$/u.exec(value)?.groups ?? {};
+        const id = Number(line);
+        if (!lcovNumber(line, 1) || !lcovNumber(hits) || lineIds.has(id)) { throw invalid(); }
+        lineIds.add(id);
+        return Number(hits) === 0 ? [[id, "line not run"]] : [];
+    });
+    if (lines.length === 0) { throw invalid(); }
+    tally("LF", "LH", lines, unrun);
+    return missed;
+}
+
+// lcov from Node's test runner: one complete record per loaded file.
+function parseLcov(text, root) {
     const files = new Map();
-    let missed = null;
-    let names = new Map();
-    for (const line of text.split(/\r?\n/u)) {
-        const separator = line.indexOf(":");
-        const [tag, value] = separator === -1 ? [line, ""] : [line.slice(0, separator), line.slice(separator + 1)];
-        const [first, ...rest] = value.split(",");
-        if (tag === "SF") {
-            missed = [];
-            files.set(relativeTo(root, value), missed);
-            names = new Map();
-        } else if (tag === "FN") {
-            names.set(rest.join(","), Number(first));
-        } else if (tag === "FNDA" && first === "0") {
-            missed.push([names.get(rest.join(",")), `function ${rest.join(",")} never called`]);
-        } else if (tag === "DA" && rest[0] === "0") {
-            missed.push([Number(first), "line not run"]);
-        } else if (tag === "BRDA" && ["0", "-"].includes(rest[2])) {
-            missed.push([Number(first), "branch not taken"]);
+    let file = "";
+    let fields = null;
+    const lines = text.trimEnd().split(/\r?\n/u).filter(Boolean);
+    if (lines[0] === "TN:") { lines.shift(); }
+    for (const line of lines) {
+        if (line.startsWith("SF:") && line.length > "SF:".length && !fields) {
+            file = relativeTo(root, path.resolve(root, line.slice("SF:".length)));
+            if (files.has(file)) { throw new Error(`Duplicate unit coverage record: ${file}.`); }
+            fields = new Map();
+        } else if (line === "end_of_record" && fields) {
+            files.set(file, lcovRecord(file, fields));
+            fields = null;
+        } else {
+            const { tag, value } = /^(?<tag>FN|FNDA|FNF|FNH|BRDA|BRF|BRH|DA|LF|LH):(?<value>.*)$/u.exec(line)?.groups ?? {};
+            if (!fields || !tag) { throw new Error("Malformed unit coverage record."); }
+            if (!fields.has(tag)) { fields.set(tag, []); }
+            fields.get(tag).push(value);
         }
     }
+    if (fields) { throw new Error(`Incomplete unit coverage record: ${file}.`); }
     return files;
 }
 

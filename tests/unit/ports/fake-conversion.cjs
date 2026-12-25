@@ -24,12 +24,6 @@ function fixtureFiles(options) {
     return { files, put };
 }
 
-function pdfOutput({ files }, argv) {
-    const file = files.get(argv.at(-1));
-    if (!file) { throw new Error("The PDF is absent."); }
-    return argv[1] === "info" ? `Page count: ${file.pages ?? 0}` : "";
-}
-
 function toolOutput(fixture, put, argv) {
     const [tool, operation] = argv;
     if (tool.endsWith("/vipsheader")) {
@@ -47,7 +41,6 @@ function toolOutput(fixture, put, argv) {
         return paths.length === 1 ? text : paths.map((path) =>
             `${path}: ${fixture.width ?? 600}x${fixture.height ?? 400} uchar, 3 bands, srgb, ${fixture.loader ?? "pngload"}\n${text.split("\n").filter(Boolean).map((line) => `${path}: ${line}`).join("\n")}`).join("\n");
     }
-    if (tool.endsWith("/pdfcpu")) { return pdfOutput(fixture, argv); }
     if (operation === "avg") { return "0"; }
     if (!fixture.files.has(argv[2])) { throw new Error(`The raster input is absent: ${argv[2]}`); }
     put(argv[3].replace(/\[.*$/u, ""));
@@ -91,6 +84,7 @@ function destinationStaging({ files, directories, occupied, fault, copy, events 
 function workspaceStorage(files, put) {
     return {
         rememberClaim: () => undefined, rememberPublished: () => undefined, rememberStaging: () => undefined, rememberDiscarded: () => undefined,
+        rememberValidated: () => undefined,
         hasPendingStaging: () => false,
         downloads: () => "/Downloads/",
         entries(directory) {
@@ -102,8 +96,8 @@ function workspaceStorage(files, put) {
     };
 }
 
-function pdfFixtureWriter(files, put, events, fault) {
-    return async (path, geometry, expected, produce) => {
+function pdfFixtureOperations(files, put, events, fault) {
+    async function writePdf(path, geometry, expected, produce) {
         let pages = 0;
         await produce({ append(page) {
             fault("appendPage", [path, page]);
@@ -112,7 +106,12 @@ function pdfFixtureWriter(files, put, events, fault) {
             events.push(["appendPage", page.path, path]);
         } });
         put(path, { pages });
-    };
+    }
+    function readPdf(path) {
+        events.push(["readPdf", path]);
+        return fault("readPdf", [path]) ?? files.get(path)?.pages ?? 0;
+    }
+    return { writePdf, readPdf };
 }
 
 const PREFIXES = Object.freeze({
@@ -126,7 +125,8 @@ function fixturePrefix(fixture) {
 }
 
 function pictureFixture(fixture, facts) {
-    return { kind: "still", count: 1, ...(facts.format === "JPEG" ? { frame: { width: fixture.width, height: fixture.height, channels: fixture.bands ?? 3 } } : {}) };
+    return { kind: "still", count: 1, ...(facts.format === "JPEG" ? { jpegYcbcr: true,
+        frame: { width: fixture.width, height: fixture.height, channels: fixture.bands ?? 3 } } : {}) };
 }
 
 function createConversionFixture(options = {}) {
@@ -160,7 +160,7 @@ function createConversionFixture(options = {}) {
         toolPath: (path) => path,
         checkpoint: () => undefined,
         preparationConcurrency: 1,
-        writePdf: pdfFixtureWriter(files, put, fixture.events, fault),
+        ...pdfFixtureOperations(files, put, fixture.events, fault),
         fits: (argv) => commandBytes(argv) <= PORT_BUDGET,
         run(argv, label) {
             fixture.commands.push(argv);

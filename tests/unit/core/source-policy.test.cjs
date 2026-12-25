@@ -1,8 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { sourceIssue, sourceFileIssue, sourceIssues, orientedSize, sourceRefusal, matchesAdmission, captureIssue, changedSourceIssue } = require("../../../src/core/source-policy.js");
-const image = { loader: "jpegload", format: "JPEG", gainMap: false, width: 400, height: 200, bands: 3, orientation: 1, pages: 1, icc: false, interpretation: "srgb" };
+const { sourceIssue, sourceFileIssue, sourceIssues, sourceColor, orientedSize, sourceRefusal, matchesAdmission, captureIssue, changedSourceIssue } = require("../../../src/core/source-policy.js");
+const image = { loader: "jpegload", format: "JPEG", gainMap: false, width: 400, height: 200, bands: 3, orientation: 1, pages: 1, icc: false, interpretation: "srgb", sampleFormat: "uchar" };
 
 test("file access and empty-file refusals are distinct and precede content inspection", () => {
     assert.equal(sourceFileIssue({ readable: false, size: "0" }).code, "unreadable");
@@ -47,8 +47,33 @@ test("capture must match the admitted identity, version and all image facts", ()
     assert.equal(matchesAdmission(undefined, captured), false);
     assert.equal(matchesAdmission({ identity: "1:2", version: "v1", image: {} }, captured), false);
     for (const patch of [{ identity: "1:3" }, { version: "v2" }, { width: 401 }, { height: 201 }, { bands: 4 }, { orientation: 2 }, { pages: 2 }, { loader: "pngload" }, { format: "PNG" }, { icc: true }, { gainMap: true }, { interpretation: "b-w" }]) {
-        assert.equal(matchesAdmission(admitted, { ...captured, ...patch }), false);
+    assert.equal(matchesAdmission(admitted, { ...captured, ...patch }), false);
     }
+    assert.equal(matchesAdmission(admitted, { ...captured, pdfJpeg: true, primaryEnd: 256 }), false);
+    assert.equal(matchesAdmission({ ...admitted, image: { ...image, primaryEnd: 256 } }, captured), false);
+    const native = { "cicp-colour-primaries": "1", "heif-primary": "0" };
+    const heif = { ...image, format: "HEIF", heifDecoder: native };
+    const selection = { ...admitted, image: heif };
+    assert.equal(matchesAdmission(selection, { ...captured, ...heif, heifDecoder: { ...native } }), true);
+    assert.equal(matchesAdmission(selection, { ...captured, ...heif, heifDecoder: { "heif-primary": "0" } }), false);
+    assert.equal(matchesAdmission(selection, { ...captured, ...heif, heifDecoder: { ...native, "cicp-full-range-flag": "1" } }), false);
+    assert.equal(matchesAdmission(selection, { ...captured, ...heif, heifDecoder: { "heif-primary": "0", "cicp-full-range-flag": "1" } }), false);
+});
+
+test("capture compares nested inspection fact types as well as their values", () => {
+    const compare = (observed, captured) => matchesAdmission(
+        { identity: "1:2", version: "v1", image: { ...image, heifColor: { signals: observed } } },
+        { ...image, identity: "1:2", version: "v1", heifColor: { signals: captured } }
+    );
+    assert.equal(compare([], []), true);
+    for (const wrong of [null, undefined, false, 1, "", { length: 0 }, Array(1)]) {
+        assert.equal(compare([], wrong), false);
+        assert.equal(compare(wrong, []), false);
+    }
+    assert.equal(compare({}, 1), false);
+    assert.equal(compare(1, {}), false);
+    assert.equal(compare({}, null), false);
+    assert.equal(compare(null, {}), false);
 });
 
 test("EXIF orientation ownership is shared by source validation and backend parsing", () => {
@@ -73,31 +98,104 @@ test("a sequence without an exact multi-image count has its own diagnostic", () 
 });
 
 test("source budget uses the decoded sample size before normalization", () => {
-    const source = { format: "TIFF", width: 16384, height: 16384, bands: 4, pages: 1, orientation: 1, sampleFormat: "uchar" };
+    const source = { format: "TIFF", width: 16384, height: 16384, bands: 4, pages: 1, orientation: 1, sampleFormat: "uchar", interpretation: "srgb", tiffAlpha: 2 };
     assert.deepEqual(sourceIssues(source), []);
-    for (const sampleFormat of ["ushort", "unrecognized"]) {
-        assert.equal(sourceIssues({ ...source, sampleFormat })[0].code, "source-budget");
+    assert.equal(sourceIssues({ ...source, sampleFormat: "ushort", interpretation: "rgb16" })[0].code, "source-budget");
+    assert.equal(sourceIssues({ ...source, sampleFormat: "ushort" })[0].code, "unsupported-content");
+    assert.equal(sourceIssues({ ...source, sampleFormat: undefined })[0].code, "unexaminable");
+});
+
+test("TIFF admission distinguishes genuine opacity, CMYK, alpha and unqualified extra samples", () => {
+    const tiff = { ...image, format: "TIFF" };
+    for (const layout of [
+        { bands: 4, interpretation: "cmyk" }, { bands: 4, tiffAlpha: 1 }, { bands: 4, tiffAlpha: 2 },
+        { bands: 1, interpretation: "b-w" }, { bands: 2, interpretation: "grey16", sampleFormat: "ushort", tiffAlpha: 2 },
+        { interpretation: "scrgb", sampleFormat: "float" }
+    ]) { assert.deepEqual(sourceIssues({ ...tiff, ...layout }), [], JSON.stringify(layout)); }
+    for (const layout of [{ bands: 5, tiffAlpha: 2 }, { bands: 4 }, { bands: 5, interpretation: "cmyk" }]) {
+        assert.equal(sourceIssues({ ...tiff, ...layout })[0]?.code, "unsupported-content");
+    }
+});
+
+test("source layouts distinguish JPEG opacity, HEIF precision and TIFF floating-point samples", () => {
+    const unsupported = { code: "unsupported-content", stage: "inspection", messageId: "sourceUnsupportedLayout" };
+    for (const layout of [
+        { format: "JPEG", interpretation: "cmyk", bands: 4 },
+        { format: "HEIF", interpretation: "rgb16", sampleFormat: "ushort" },
+        { format: "TIFF", interpretation: "lab", sampleFormat: "float" }
+    ]) {
+        assert.deepEqual(sourceIssues({ ...image, ...layout }), []);
+    }
+    for (const layout of [
+        { format: "JPEG", bands: 4 },
+        { format: "JPEG", interpretation: "cmyk", bands: 5 },
+        { format: "TIFF", interpretation: "cmyk", bands: 5, tiffAlpha: 2 },
+        { format: "TIFF", interpretation: "lab", sampleFormat: "float", bands: 4, tiffAlpha: 2 },
+        { format: "TIFF", interpretation: "scrgb", sampleFormat: "float", bands: 4, tiffAlpha: 2 }
+    ]) {
+        const [{ code, stage, messageId }] = sourceIssues({ ...image, ...layout });
+        assert.deepEqual({ code, stage, messageId }, unsupported);
     }
 });
 
 test("HDR PNG admission budgets the float RGB channels and the original alpha channel", () => {
     const hdr = { format: "PNG", width: 16384, height: 4096, bands: 2, pages: 1, orientation: 1,
-        sampleFormat: "ushort", hdrPng: 0x09100001 };
+        interpretation: "grey16", sampleFormat: "ushort", pngCicp: 0x09100001 };
     assert.deepEqual(sourceIssues(hdr), []);
     assert.equal(sourceIssues({ ...hdr, width: hdr.width + 1 })[0].code, "source-budget");
     assert.deepEqual(sourceIssues({ ...hdr, width: hdr.width + 1, bands: 1 }), []);
-    assert.deepEqual(sourceIssues({ ...hdr, width: hdr.width + 1, hdrPng: undefined }), []);
+    assert.deepEqual(sourceIssues({ ...hdr, width: hdr.width + 1, pngCicp: undefined }), []);
 });
 
 test("known unsupported HDR color is refused during shared source admission", () => {
-    const png = { ...image, format: "PNG", sampleFormat: "ushort" };
-    for (const hdrPng of [0x09100000, 0xff100001]) {
-        const [issue] = sourceIssues({ ...png, hdrPng });
+    const png = { ...image, format: "PNG", interpretation: "rgb16", sampleFormat: "ushort" };
+    for (const pngCicp of [0x09100000, 0xff100001, 0x09120000]) {
+        const [issue] = sourceIssues({ ...png, pngCicp });
         assert.equal(issue.code, "unsupported-content");
         assert.equal(issue.stage, "inspection");
         assert.equal(issue.messageId, "hdrPngEncodingUnsupported");
         assert.match(issue.message, /Export it as a full-range BT\.2020 HDR PNG or an sRGB PNG/u);
     }
+});
+
+test("PNG admission distinguishes standard sRGB, ICC, supported cICP and unknown cICP", () => {
+    const png = { ...image, format: "PNG" };
+    assert.equal(sourceColor({ ...png, pngSrgb: true }), "srgb");
+    assert.equal(sourceColor({ ...png, pngSrgb: true, icc: true }), "icc");
+    assert.equal(sourceColor({ ...png, pngCicp: 0x0c0d0001, icc: true }), "cicp");
+    assert.deepEqual(sourceIssues({ ...png, pngCicp: 0x0c0d0001, pngIcc: true }), [],
+        "Missing optional ICC data does not override qualified Display P3 cICP.");
+    assert.equal(sourceIssues({ ...png, pngIcc: true })[0].code, "unexaminable");
+    for (const pngCicp of [0x0c0d0000, 0x090d0001, 0x0cff0001]) {
+        const [issue] = sourceIssues({ ...png, pngCicp, icc: true });
+        assert.deepEqual([issue.code, issue.stage, issue.messageId], ["unsupported-content", "inspection", "sourceUnsupportedPngColor"]);
+    }
+});
+
+test("HEIF color is native; either HDR signal refuses admission and duplicate SDR signals agree", () => {
+    const heif = { ...image, format: "HEIF", icc: true };
+    const sdr = { kind: "nclx", primaries: 1, transfer: 13, matrix: 1, fullRange: true };
+    const pq = { kind: "nclx", primaries: 9, transfer: 16, matrix: 9, fullRange: false };
+    const decoder = { "cicp-transfer-characteristics": "18" };
+    assert.equal(sourceColor(heif), "native");
+    assert.deepEqual(sourceIssues({ ...heif, heifColor: { signals: [sdr, { ...sdr }] } }), []);
+    for (const [facts, expected] of [
+        [{ heifColor: { signals: [pq] } }, "unsupportedHeifHdr"],
+        [{ heifColor: { signals: [sdr, pq] } }, "unsupportedHeifHdr"],
+        [{ heifColor: { signals: [sdr] }, heifDecoder: decoder }, "unsupportedHeifHdr"],
+        [{ heifColor: { signals: [sdr, { ...sdr, fullRange: false }] } }, "conflictingHeifColor"]
+    ]) {
+        const [{ code, stage, messageId }] = sourceIssues({ ...heif, ...facts });
+        assert.deepEqual({ code, stage, messageId }, { code: "unsupported-content", stage: "inspection", messageId: expected });
+    }
+    assert.deepEqual(sourceIssues({ ...image, heifDecoder: decoder }), []);
+});
+
+test("missing decoder guidance identifies the codec and platform", () => {
+    const issue = sourceIssue("decoder-missing", { codec: "AV1", platform: "win32" });
+    assert.equal(issue.messageId, "sourceDecoderMissing");
+    assert.deepEqual(issue.params, { codec: "AV1", guide: "https://github.com/resoltico/ImageFilesToPDF#windows" });
+    assert.match(issue.message, /decoder for AV1/u);
 });
 
 test("admission refusal words distinguish coding, changes, disappearance and unknown tool errors", () => {

@@ -22,7 +22,7 @@ const { createFakeApp } = require("../ports/fake-app.cjs");
 
 const LAST_RUN = normalizeSettings({
     paperSize: "Letter",
-    orientation: "Landscape",
+    orientation: "Landscape", marginPercent: "0",
     mode: "separate", imageMetadata: "preserve",
     background: "#C7DAE8",
     resolutionLimit: 600,
@@ -272,12 +272,14 @@ test("acceptance appends new preference diagnostics once", () => {
     assert.deepEqual(context.diagnostics, [old, late]);
 });
 
-test("the v1 key offers Cancel or Use Defaults and requires a fresh metadata choice", () => {
-    const old = encode(LAST_RUN);
-    const records = new Map([["lastSettings.v1", old]]);
+test("the v3 key offers Cancel or Use Defaults and saves only fresh settings", () => {
+    const { marginPercent, ...previous } = LAST_RUN;
+    assert.equal(marginPercent, "0");
+    const old = encode(previous);
+    const records = new Map([["lastSettings.v3", old]]);
     const memory = {
-        recall: (key = "lastSettings.v3") => records.get(key),
-        remember: (text) => records.set("lastSettings.v3", text)
+        recall: (key = "lastSettings.v5") => records.get(key),
+        remember: (text) => records.set("lastSettings.v5", text)
     };
     const options = { bridge: null, openMemory: () => memory };
     const cancelled = acceptingHost();
@@ -286,9 +288,9 @@ test("the v1 key offers Cancel or Use Defaults and requires a fresh metadata cho
         return { buttonReturned: "Cancel" };
     };
     assert.throws(() => chooseSettings(cancelled, previewContext(1), options), /Stopped\./u);
-    assert.deepEqual([...records], [["lastSettings.v1", old]]);
+    assert.deepEqual([...records], [["lastSettings.v3", old]]);
     const accepted = chooseAndAccept(acceptingHost(), previewContext(1), options);
-    assert.equal(accepted.imageMetadata, "strip");
-    assert.equal(JSON.parse(records.get("lastSettings.v3")).settings.imageMetadata, "strip");
-    assert.equal(records.get("lastSettings.v1"), old);
+    assert.equal(accepted.marginPercent, "0");
+    assert.equal(JSON.parse(records.get("lastSettings.v5")).settings.marginPercent, "0");
+    assert.equal(records.get("lastSettings.v3"), old);
 });

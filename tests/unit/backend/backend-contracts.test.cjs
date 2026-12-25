@@ -4,12 +4,12 @@ const assert = require("node:assert/strict");
 const { versionProblem } = require("../../../src/backend/preflight.js");
 const { failedRun, issuesOf } = require("../../../src/core/outcomes.js");
 
-test("supported stable backend versions accept multi-digit components and refuse older releases", () => {
-    for (const version of ["10.0.0", "0.16.20", "0.17.0"]) {
-        assert.equal(versionProblem("pdfcpu", `version: v${version}`) === null, true);
+test("libvips versions compare by component", () => {
+    for (const version of ["10.0.0", "8.19.20", "8.20.0"]) {
+        assert.equal(versionProblem(`vips-${version}`), null);
     }
-    for (const text of ["version: v0.15.99", "prefixversion: v1.0.0", "version: v0.16.3"]) {
-        assert.equal(versionProblem("pdfcpu", text) === null, false);
+    for (const version of ["7.99.99", "8.9.99", "8.18.99"]) {
+        assert.deepEqual(versionProblem(`vips-${version}`), { cause: "too-old", found: version, minimum: "8.19.0" });
     }
 });
 

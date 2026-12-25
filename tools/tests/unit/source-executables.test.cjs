@@ -56,9 +56,19 @@ test("every executable named in a file is reported, not just the first", async (
         ["/bin/mv", "/usr/bin/stat"],
         "deduplicated, and in a fixed order rather than the order found"
     );
-    assert.deepEqual(executablePathsIn("no paths here"), []);
+    assert.deepEqual(executablePathsIn('// This comment mentions "/bin/mv".'), []);
     // A path that is not an executable location is not one of these.
     assert.deepEqual(executablePathsIn('"/Users/someone/photo.png"'), []);
+});
+
+test("other spellings of the same executable path are refused", async () => {
+    const { checkContent } = await loadRules();
+    for (const literal of ["'/usr/bin/printf'", "`/usr/bin/printf`", '"\\x2fusr/bin/printf"']) {
+        assert.throws(
+            () => checkContent("src/engine/tools.js", `const command = ${literal};\n`),
+            /names \/usr\/bin\/printf directly/u
+        );
+    }
 });
 
 test("a production module with no executable in it passes", async () => {

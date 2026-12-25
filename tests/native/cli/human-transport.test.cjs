@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { shellLiteral } = require("../../integration/lib/shell-literal.cjs");
 const { once } = require("node:events");
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { pngFixtures } = require("../../integration/lib/png-fixtures.cjs");
@@ -51,18 +52,18 @@ test("human plan lists effective settings, directory targets, duplicates and ski
     const second = image(album, "photo10.png");
     const missing = path.join(root, "missing.png");
     const remote = "https://invalid.invalid/photo\u202e.png";
-    fs.writeFileSync(config, JSON.stringify({ paperSize: "A4", orientation: "Landscape",
-        quality: 92, resolutionLimit: 144, imageMetadata: "strip", background: "#102030" }));
+    fs.writeFileSync(config, JSON.stringify({ schemaVersion: 1, settings: { paperSize: "A4", orientation: "Landscape",
+        quality: 92, resolutionLimit: 144, imageMetadata: "strip", background: "#102030" } }));
     const run = cli(env, "plan", "--output-dir", output, "--settings", config, "--paper-size", "Letter", "--quality", "17",
         album, first, remote, missing);
     const escaped = `${path.join(album, "photo2")}\\u{202e}.png`;
-    const firstTarget = path.join(output, "photo2.pdf");
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.equal(run.stdout, [
         "Plan includes 2 PDFs.", "Effective page settings", "  Image metadata — strip",
-        "  Paper size — Letter", "  Orientation — Landscape", "  Maximum resolution — 144 ppi",
+        "  Paper size — Letter", "  Orientation — Landscape",
+        "  Minimum margin — 0% (Percent of the shorter page side, applied to each edge)", "  Maximum resolution — 144 ppi",
         "  JPEG quality — 17 (JPEG re-encoding only)", "  Page background — #102030", "Destination", "  PDF files — separate",
-        `Estimated PDF in the selected folder: ${firstTarget}`, `  ${escaped}`,
+        `Estimated PDF in the selected folder: ${path.join(output, "photo2.pdf")}`, `  ${escaped}`,
         `Estimated PDF in the selected folder: ${path.join(output, "photo10.pdf")}`, `  ${second}`,
         `In ${output}${path.sep}, existing names get a number. If saving fails, the PDF goes to Downloads.`,
         `Duplicate ${escaped} (using ${escaped}).`, `Skipped ${nested} — Subfolder scanning is disabled.`, ""
@@ -84,7 +85,7 @@ test("invalid human requests report on standard error with empty standard output
         const run = cli(env, verb, ...args);
         assert.equal(run.status, 2);
         assert.equal(run.stdout, "");
-        assert.equal(run.stderr, "--orientation must be one of: Portrait, Landscape.\n");
+        assert.equal(run.stderr, "--orientation must be one of: Portrait, Landscape, Auto.\n");
     }
     const usage = cli(env, "convert", "--bogus");
     assert.equal(usage.status, 2);
@@ -108,7 +109,7 @@ test("human planning distinguishes a control from literal escape spelling while 
     assert.equal(occupied.status, 1);
     assert.equal(occupied.stderr, `The requested PDF destination is occupied: ${root}/result\\u{a}.pdf.\n`);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [control, literal, mixed],
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [control, literal, mixed],
         order: "given", destination: { kind: "file", path: target } }));
     const machine = cli(env, "machine", "plan", "--request", request);
     assert.equal(machine.status, 1);
@@ -123,7 +124,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     const output = path.join(root, "out");
     fs.mkdirSync(output);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs,
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs,
         destination: { kind: "directory", path: output } }));
     assert.equal(cli(env, "machine", "plan", "--request", request).status, 0);
     const target = path.join(output, "front.pdf");
@@ -149,7 +150,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     assert.deepEqual(fs.readdirSync(output).sort(), ["front 2.pdf", "front.pdf", "rear.pdf"]);
 });
 
-test("a human plan that cannot write to standard output exits with failure", { timeout: TIMEOUT }, async (context) => {
+test("a human plan that cannot write to standard output exits with failure", async (context) => {
     const { root, env } = area(context);
     const source = image(root, "image.png");
     const target = path.join(root, "planned.pdf");
@@ -160,7 +161,7 @@ test("a human plan that cannot write to standard output exits with failure", { t
     assert.equal(control.stderr, "");
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     context.after(() => { if (child.exitCode === null && child.signalCode === null) { child.kill(); } });
-    const closed = once(child, "close");
+    const closed = once(child, "close", { signal: AbortSignal.timeout(TIMEOUT) });
     child.stdout.destroy();
     child.stderr.resume();
     assert.deepEqual(await closed, [1, null]);
@@ -208,15 +209,14 @@ test("a native preparation refusal names the source and produces no PDF", { skip
     fs.writeFileSync(wrapper, `#!/bin/sh
 case "$1:$2" in
     thumbnail:*/input-0*)
-        printf '%s\\n' 'Preparation was attempted' > "$IFTP_DECODER_MARKER"
+        printf '%s\\n' 'Preparation was attempted' > ${shellLiteral(marker)}
         printf '%s\\n' 'Synthetic decoder refusal' >&2
         exit 42
         ;;
 esac
-exec "$IFTP_NATIVE_VIPS" "$@"
+exec ${shellLiteral(nativeVips)} "$@"
 `, { mode: 0o700 });
-    const run = cli({ ...env, IMAGE_FILES_TO_PDF_VIPS: wrapper, IFTP_NATIVE_VIPS: nativeVips, IFTP_DECODER_MARKER: marker },
-        "convert", "--output", target, source);
+    const run = cli({ ...env, IMAGE_FILES_TO_PDF_VIPS: wrapper }, "convert", "--output", target, source);
     const escaped = `${path.join(root, "image")}\\u{202e}.png`;
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, /^Finished with issues\.\nNo PDF was created\.\n1 PDF failed\.\nElapsed: \d/u);
@@ -345,7 +345,7 @@ test("repeated empty folders account for every operand without claiming an admit
     assert.equal(human.stdout.split("Only the first selection was considered.").length, 3);
     assert.doesNotMatch(human.stdout, /\(using /u);
     const request = path.join(root, "request.json");
-    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 2, contract: "image-files-to-pdf/request/destination", inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
+    fs.writeFileSync(request, JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [empty, empty, empty], destination: { kind: "file", path: output } }));
     for (const operation of ["plan", "convert"]) {
         const machine = cli(env, "machine", operation, "--request", request);
         assert.equal(machine.status, 1);

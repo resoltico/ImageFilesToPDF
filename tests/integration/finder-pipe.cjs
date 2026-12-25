@@ -7,6 +7,7 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const { setTimeout: wait } = require("node:timers/promises");
 const root = path.resolve(__dirname, "../..");
 const { build } = require("esbuild");
+const { shellLiteral } = require("./lib/shell-literal.cjs");
 function makeFixture(folder) {
     const home = path.join(folder, "home");
     const entry = path.join(folder, "probe.jxa");
@@ -23,8 +24,8 @@ function makeFixture(folder) {
     fs.writeFileSync(vips, `#!/bin/sh
 case "$2" in
     */input-0)
-        /usr/bin/touch "$IFTP_RUNNING"
-        engine=$(/bin/cat "$IFTP_PID_FILE")
+        /usr/bin/touch ${shellLiteral(running)}
+        engine=$(/bin/cat ${shellLiteral(pidFile)})
         attempt=0
         while [ "$attempt" -lt 200 ]; do
             case "$(/bin/ps -o stat= -p "$engine" 2>/dev/null)" in
@@ -36,7 +37,7 @@ case "$2" in
         exit 1
         ;;
 esac
-exec "$IFTP_VIPS" "$@"
+exec ${shellLiteral(realVips)} "$@"
 `, { mode: 0o700 });
     const image = path.join(folder, "image.png");
     const refused = path.join(folder, "refused.txt");
@@ -52,7 +53,7 @@ setInterval(() => {
 }, 10).unref();
 `);
     fs.writeFileSync(node, '#!/bin/sh\nif [ "$#" = 2 ] && [ "$2" = --serve ]; then exec "$IFTP_ACTUAL_NODE" --require "$IFTP_CRASH_PRELOAD" "$@"; fi\nexec "$IFTP_ACTUAL_NODE" "$@"\n', { mode: 0o700 });
-    return { home, entry, node, pidFile, childrenFile, marker, crash, vips, running, realVips, image, refused };
+    return { home, entry, node, pidFile, childrenFile, marker, crash, vips, running, image, refused };
 }
 
 async function buildHarness(entry, bundle) {
@@ -115,11 +116,11 @@ async function verifyChildren(pidFile, childrenFile) {
 }
 
 async function runScenario(fixture, mode, expected) {
-    const { entry, node, home, image, refused, pidFile, childrenFile, marker, crash, running, vips, realVips } = fixture;
+    const { entry, node, home, image, refused, pidFile, childrenFile, marker, crash, running, vips } = fixture;
     for (const file of [pidFile, childrenFile]) { fs.rmSync(file, { force: true }); }
     const result = spawnSync("/usr/bin/osascript", ["-l", "JavaScript", entry, mode, node, home, image, refused, pidFile, childrenFile, marker, running, String(expected), vips], {
         encoding: "utf8", timeout: 30000,
-        env: { ...process.env, HOME: home, IFTP_PID_FILE: pidFile, IFTP_ACTUAL_NODE: process.execPath, IFTP_VIPS: realVips, IFTP_RUNNING: running,
+        env: { ...process.env, HOME: home, IFTP_PID_FILE: pidFile, IFTP_ACTUAL_NODE: process.execPath,
             IFTP_CRASH_PRELOAD: crash, IFTP_CRASH_REQUEST: marker }
     });
     assert.ok(fs.existsSync(marker), `kill was not reached for ${mode}: ${JSON.stringify(result)}`);
