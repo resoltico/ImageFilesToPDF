@@ -63,6 +63,7 @@ jobs:
 
   macos-integration:
     # Run both suites on one hosted Mac so coverage never needs a second runner allocation.
+    needs: source-quality
     runs-on: macos-26
     timeout-minutes: 75
     permissions:

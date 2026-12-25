@@ -22,9 +22,8 @@ const INSTALL = /brew install (?<value>[^\n`]+)/gu;
 const REQUIRED_TOOLS = /for tool in (?<value>[^;]+); do/u;
 
 /*
- * Which formula provides each command. A command is not a formula: poppler
- * provides two of these under different names, vips provides two, and libtiff
- * provides the one that went missing.
+ * Which formula provides each command. Poppler and libvips each provide
+ * several commands under different names.
  */
 const PROVIDED_BY = {
     vips: "vips",
@@ -32,6 +31,7 @@ const PROVIDED_BY = {
     pdfcpu: "pdfcpu",
     qpdf: "qpdf",
     pdfinfo: "poppler",
+    pdfimages: "poppler",
     pdftoppm: "poppler",
     tiffcp: "libtiff",
     exiftool: "exiftool"

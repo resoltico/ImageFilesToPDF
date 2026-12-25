@@ -62,15 +62,21 @@ append_summary "### macOS native suites ($mode)"
 append_summary ""
 for suite in macos background selection publication volumes cards damaged form cli hdr naming; do
     if [ "$suite" = form ]; then
-        HOME="$original_home" run_suite "$suite" bash "$ROOT/tests/integration/$suite.sh"
+        if [ "$mode" = artifact ]; then
+            HOME="$original_home" run_suite "$suite" bash "$ROOT/tests/integration/$suite.sh"
+        fi
     else
         run_suite "$suite" bash "$ROOT/tests/integration/$suite.sh"
     fi
 done
 run_suite staging-recovery python3 "$ROOT/tests/integration/staging-recovery.py"
-run_suite finder-launch node "$ROOT/tests/integration/finder-launch.cjs"
-run_suite finder-engine node "$ROOT/tests/integration/finder-engine.cjs"
-run_suite finder-pipe node "$ROOT/tests/integration/finder-pipe.cjs"
+if [ "$mode" = artifact ]; then
+    run_suite finder-launch node "$ROOT/tests/integration/finder-launch.cjs"
+    run_suite finder-engine node "$ROOT/tests/integration/finder-engine.cjs"
+    run_suite finder-pipe node "$ROOT/tests/integration/finder-pipe.cjs"
+else
+    run_suite finder-pipe node "$ROOT/tests/integration/finder-pipe.cjs" --source-pairing-only
+fi
 run_suite native-cli node "$ROOT/tests/integration/native-cli.cjs" --case-set full
 run_suite redesign node "$ROOT/tests/integration/redesign.cjs"
 run_suite foundations node --test --test-reporter=spec "$ROOT/tests/integration/foundations.cjs"
@@ -85,6 +91,6 @@ verify_npm_route() {
     fi
     node "$ROOT/tests/integration/npm-route.cjs" "$tarball"
 }
-if [ "$#" -eq 0 ]; then
+if [ "$mode" = artifact ]; then
     run_suite npm-route verify_npm_route
 fi

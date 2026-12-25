@@ -156,9 +156,13 @@ function verifySourcePairing(identity) {
 }
 
 async function main() {
+    const args = process.argv.slice(2);
+    assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--source-pairing-only"),
+        "Usage: finder-pipe.cjs [--source-pairing-only]");
     const { embeddedEngineIn } = await import("../../tools/embedded-engine.mjs");
     const bundle = embeddedEngineIn(fs.readFileSync(process.env.IFTP_TEST_FINDER ?? path.join(root, "dist/Image-Files-to-PDF.jxa"), "utf8"), 2022);
     verifySourcePairing(bundle.identity);
+    if (args.length !== 0) { return; }
     using probe = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-finder-pipe-"));
     const fixture = makeFixture(probe.path);
     await buildHarness(fixture.entry, bundle);

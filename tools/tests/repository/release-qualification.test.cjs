@@ -91,6 +91,7 @@ function verifyMacosCoverageGuard(script) {
         [{}, ""],
         [{ MACOS_RESULT: "abandoned", COVERAGE_ARTIFACT_ID: "" }, "producer state: abandoned"],
         [{ MACOS_RESULT: "cancelled" }, "producer state: cancelled"],
+        [{ MACOS_RESULT: "skipped", COVERAGE_ARTIFACT_ID: "" }, "producer state: skipped"],
         [{ COVERAGE_ARTIFACT_ID: "" }, "did not report an artifact ID"]
     ]) {
         const run = spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, ...valid, ...changes } });
@@ -104,6 +105,8 @@ function verifyMacosCoverageGuard(script) {
 }
 
 function checkQualityMacStages(mac) {
+    assert.equal(mac.needs, "source-quality");
+    assert.equal(mac.if, undefined, "macOS integration must wait for successful source quality.");
     const lookup = mac.steps.findIndex((step) => /macos-artifact-evidence\.mjs prepare/u.test(step.run));
     const integration = mac.steps.findIndex((step) => /npm run test:integration:macos/u.test(step.run));
     const checkpoint = mac.steps.findIndex((step) => step.with?.name === `macos-artifact-checkpoint-attempt-\${{ github.run_attempt }}`);
@@ -131,6 +134,8 @@ test("Quality requires coverage from one macOS runner and verifies retained evid
         ["macos-integration"]);
     assert.equal(mac.strategy, undefined);
     checkQualityMacStages(mac);
+    assert.throws(() => checkQualityMacStages({ ...mac, needs: undefined }));
+    assert.throws(() => checkQualityMacStages({ ...mac, if: "always()" }), /must wait for successful source quality/u);
     const bypass = { ...mac, steps: mac.steps.map((step) =>
         step.name === "Qualify native coverage on macOS" ? { ...step, if: "false" } : step) };
     assert.throws(() => checkQualityMacStages(bypass));

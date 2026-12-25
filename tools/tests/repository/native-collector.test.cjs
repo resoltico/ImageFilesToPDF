@@ -96,27 +96,51 @@ function macosShellFixture(folder, script, commands) {
     };
 }
 
-test("macOS artifact qualification runs the npm route with ambient V8 coverage; source qualification omits it", {
+const suiteNames = (result) =>
+    [...result.stderr.matchAll(/^macOS \S+: (?<name>\S+) started$/gmu)].map(({ groups: { name } }) => name);
+
+test("macOS qualification runs native Finder probes in artifact mode and retains the source handshake", {
     skip: process.platform === "win32"
 }, () => {
     using fixture = fs.mkdtempDisposableSync(path.join(tmpdir(), "iftp-macos-mode-"));
     const { run } = macosShellFixture(fixture.path, "macos-suite.sh", {
-        bash: "exit 0",
+        bash: `case "$1" in */form.sh) exit "\${TEST_FORM_STATUS:-0}" ;; esac`,
         python3: "exit 0",
         node: `case "$1" in
-    -p) printf '%s\\n' "$0" ;;
-    */npm-route.cjs) printf '%s\\n' "$2" ;;
-esac`
+     -p) printf '%s\\n' "$0" ;;
+     */finder-pipe.cjs) printf 'finder-pipe %s\\n' "\${2:-full}" ;;
+     */npm-route.cjs) printf '%s\\n' "$2" ;;
+ esac`
     });
     const tarball = path.join(fixture.path, "checked.tgz");
     const artifact = run([], { IFTP_TEST_TARBALL: tarball, NODE_V8_COVERAGE: path.join(fixture.path, "ambient") });
     assert.equal(artifact.status, 0, artifact.stderr);
-    assert.equal(artifact.stdout.trim(), tarball);
+    assert.equal(artifact.stdout, `finder-pipe full\n${tarball}\n`);
+    const artifactSuites = ["macos", "background", "selection", "publication", "volumes", "cards", "damaged", "form", "cli",
+        "hdr", "naming", "staging-recovery", "finder-launch", "finder-engine", "finder-pipe", "native-cli", "redesign",
+        "foundations", "posix-process", "native-adapters", "npm-route"];
+    assert.deepEqual(suiteNames(artifact), artifactSuites);
 
-    const source = run(["--source-coverage"], { IFTP_TEST_TARBALL: tarball, NODE_V8_COVERAGE: undefined });
+    const source = run(["--source-coverage"], { IFTP_TEST_TARBALL: tarball, TEST_FORM_STATUS: "42" });
     assert.equal(source.status, 0, source.stderr);
-    assert.equal(source.stdout, "");
+    assert.equal(source.stdout, "finder-pipe --source-pairing-only\n");
+    const artifactOnly = ["form", "finder-launch", "finder-engine", "npm-route"];
+    assert.deepEqual(suiteNames(source), artifactSuites.filter((suite) => !artifactOnly.includes(suite)));
+    const failed = run([], { IFTP_TEST_TARBALL: tarball, TEST_FORM_STATUS: "42" });
+    assert.equal(failed.status, 42, failed.stderr);
+    assert.match(failed.stderr, /macOS artifact: form — failed \(exit 42\)/u);
+    assert.equal(suiteNames(failed).at(-1), "form");
     expectNativeGateRefusal(run(["--source-coverag"], {}), /Usage: macos-suite\.sh/u);
+});
+
+test("macOS preflight names an unavailable pdfimages executable", { skip: process.platform === "win32" }, () => {
+    using fixture = fs.mkdtempDisposableSync(path.join(tmpdir(), "iftp-macos-tools-"));
+    for (const tool of ["osascript", "vips", "vipsheader", "pdfcpu", "pdfinfo", "pdftoppm", "qpdf", "tiffcp", "exiftool"]) {
+        fs.writeFileSync(path.join(fixture.path, tool), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    }
+    const result = spawnSync("/bin/bash", ["-c", 'source "$1"; require_tools', "preflight", path.join(integration, "lib", "fixtures.sh")],
+        { encoding: "utf8", env: { ...process.env, PATH: fixture.path } });
+    expectNativeGateRefusal(result, /^Required macOS test tool is missing: pdfimages\n$/u);
 });
 
 test("cross-volume qualification refuses an unavailable APFS volume", {
