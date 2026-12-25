@@ -27,8 +27,7 @@ test("Windows doctor distinguishes a helper startup failure from missing scratch
         assert.equal(result.status, 1, result.stderr + result.stdout);
         assert.equal(result.stderr, "");
         assert.ok(validate(JSON.parse(result.stdout)), JSON.stringify(validate.errors));
-        assert.ok(!result.stdout.includes("witness"));
-        assert.ok(!result.stdout.includes("Injected helper startup"));
+        assert.doesNotMatch(result.stdout, /witness|Injected helper startup/u);
     }
     const checksOf = (result) => Object.fromEntries(JSON.parse(result.stdout).checks.map(({ id, status }) => [id, status]));
     assert.deepEqual(checksOf(failed), {
