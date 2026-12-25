@@ -42,6 +42,16 @@ test("unprofiled linear float TIFF explicitly converts to the sRGB transfer befo
     assert.deepEqual(result, { colorSpace: "srgb", colorOperation: "linear-rgb-to-srgb" });
 });
 
+test("a profiled linear TIFF uses the thumbnail's ICC transform without an explicit sRGB declaration", async () => {
+    const job = pageJob();
+    const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+    const result = await prepare({ captured: { path: "/w/linear" }, page: PAGE, settings: job.settings, remove: job.operations.removeFile,
+        source: { format: "TIFF", width: 10, height: 10, interpretation: "scrgb", sampleFormat: "float", bands: 3, icc: true } });
+    assert.deepEqual(result, {});
+    assert.deepEqual(job.ran.map((argv) => argv[1]), ["thumbnail"]);
+    assert.ok(job.ran[0].includes("--output-profile=srgb"));
+});
+
 test("fill selects upright pixels before either thumbnail or high-depth normalization and releases owned files", async () => {
     for (const depth of ["uchar", "ushort"]) {
         const job = pageJob();
@@ -50,10 +60,15 @@ test("fill selects upright pixels before either thumbnail or high-depth normaliz
         const page = { ...PAGE, placement: { ...PAGE.placement, crop } };
         const source = { ...png, width: 20, height: 10, bands: 3, interpretation: depth === "uchar" ? "srgb" : "rgb16", sampleFormat: depth };
         await prepare({ captured: { path: "/w/input" }, source, page, settings: job.settings, remove: job.operations.removeFile });
+        const upright = depth === "uchar" ? "/w/page-0.png-upright.v" : "/w/page-0.png-autorot.v";
+        const cropped = depth === "uchar" ? "/w/page-0.png-crop.v" : "/w/page-0.png-extract_area.v";
         assert.deepEqual(job.ran.map((argv) => argv[1]), ["autorot", "extract_area", depth === "uchar" ? "thumbnail" : "copy"]);
-        assert.deepEqual(job.ran[1].slice(-4), ["5", "0", "10", "10"]);
-        assert.equal(job.removed.length, 2);
-        assert.ok(!job.removed.includes("/w/input"));
+        assert.deepEqual(job.ran[0].slice(2), ["/w/input[fail-on=warning]", upright]);
+        assert.deepEqual(job.ran[1].slice(2), [upright, cropped, "5", "0", "10", "10"]);
+        assert.equal(job.ran[2][2], cropped);
+        assert.deepEqual(job.removed.toSorted(), [upright, cropped].sort());
+        assert.deepEqual(job.traits.map(({ env, timeoutMs }) => [env.VIPS_BLOCK_UNTRUSTED, timeoutMs]),
+            [["1", 30250], [undefined, 30250], [undefined, 30250]]);
     }
 });
 
@@ -181,6 +196,23 @@ test("thumbnail output reports qualified sRGB as RGB or gray according to the so
     }
 });
 
+test("gray-alpha output declares sRGB only when the input supplies sRGB signaling", async () => {
+    for (const [interpretation, sampleFormat] of [["b-w", "uchar"], ["grey16", "ushort"]]) {
+        for (const [background, pngSrgb, expected] of [
+            ["#808080", true, { colorSpace: "gray-srgb" }],
+            ["#4080C0", true, { colorSpace: "srgb" }],
+            ["#808080", undefined, {}],
+            ["#4080C0", undefined, {}]
+        ]) {
+            const job = pageJob();
+            const prepare = conversionOperations(job.operations, job.tools).prepareImage;
+            assert.deepEqual(await prepare({ captured: { path: "/w/input" }, page: PAGE, settings: { ...job.settings, background },
+                remove: job.operations.removeFile,
+                source: { format: "PNG", width: 10, height: 10, interpretation, sampleFormat, bands: 2, pngSrgb } }), expected);
+        }
+    }
+});
+
 test("only an image with alpha leaves an intermediate file to remove", async () => {
     const opaque = pageJob();
     await conversionOperations(opaque.operations, opaque.tools).prepareImage({ captured: { path: "/w/input-0" }, source: { ...png, bands: 3, interpretation: "srgb" },
@@ -202,6 +234,30 @@ test("the decode operation checks the captured input", async () => {
     assert.ok(checked.ran[0].some((arg) => arg.startsWith("/w/input-0")));
 });
 
+test("decoder refusal retains the native evidence and names the platform's installation guide", async () => {
+    const job = pageJob();
+    const message = "vips.exe: Support for this compression format has not been built in: HEVC";
+    const diagnostic = { status: 1, message };
+    const native = new OperationError("Decode failed.", { diagnostic });
+    const run = (error) => {
+        job.operations.platform = "win32";
+        job.operations.run = () => { throw error; };
+        return conversionOperations(job.operations, job.tools).checkDecode("/w/selected.heic");
+    };
+    await assert.rejects(() => run(native), (reported) => {
+        const guide = "https://github.com/resoltico/ImageFilesToPDF#windows";
+        const [issue] = reported.issues;
+        assert.equal(reported.cause, native);
+        assert.deepEqual(reported.diagnostic, diagnostic);
+        assert.equal(reported.message, issue.message);
+        assert.deepEqual(issue, { code: "decoder-missing", stage: "preparation",
+            params: { codec: "HEVC", guide }, messageId: "sourceDecoderMissing", message: reported.message, diagnostic });
+        assert.match(reported.message, /does not include the decoder for HEVC/u);
+        return true;
+    });
+    const fault = new Error(message);
+    await assert.rejects(() => run(fault), (reported) => reported === fault);
+});
 
 test("decode scales its budget with source pixels and uses the workspace settlement guard", async () => {
     const observed = [];
@@ -219,7 +275,7 @@ test("decode scales its budget with source pixels and uses the workspace settlem
     ]);
 });
 
-test("16-bit preparation preserves native depth, scales the matte and releases each intermediate", async () => {
+test("16-bit preparation preserves native depth, scales the matte and releases intermediates as it advances", async () => {
     const source = { ...png, width: 20, height: 20, bands: 2, interpretation: "grey16", sampleFormat: "ushort", icc: false };
     const gray = pageJob();
     await conversionOperations(gray.operations, gray.tools).prepareImage({ captured: { path: "/w/input" },
@@ -235,15 +291,21 @@ test("16-bit preparation preserves native depth, scales the matte and releases e
     assert.deepEqual(gray.traits.map(({ timeoutMs }) => timeoutMs), [30250, 30250, 30250, 30250]);
 
     const rgb = pageJob();
+    const { run } = rgb.operations;
+    const removalsAtStart = [];
+    rgb.operations.run = (argv, label, options) => {
+        removalsAtStart.push([...rgb.removed]);
+        return run(argv, label, options);
+    };
     await conversionOperations(rgb.operations, rgb.tools).prepareImage({ captured: { path: "/w/input" },
         source: { ...source, width: 10, height: 10, bands: 3, interpretation: "rgb16", icc: true },
         page: PAGE, settings: rgb.settings, remove: rgb.operations.removeFile });
     assert.deepEqual(rgb.ran.map((argv) => argv[1]), ["autorot", "icc_transform", "copy"]);
     assert.deepEqual(rgb.ran[1].slice(-3), ["srgb", "--embedded", "--depth=16"]);
     assert.equal(rgb.ran[2][2], "/w/page-0.png-icc_transform.v");
+    assert.deepEqual(removalsAtStart, [[], [], ["/w/page-0.png-autorot.v"]]);
     assert.deepEqual(rgb.removed, ["/w/page-0.png-autorot.v", "/w/page-0.png-icc_transform.v"]);
 });
-
 
 test("16-bit opaque gray stays gray and only the axis requiring reduction is scaled", async () => {
     const job = pageJob();

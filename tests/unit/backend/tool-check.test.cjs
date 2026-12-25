@@ -1,11 +1,13 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { setImmediate } = require("node:timers/promises");
 const { checkRequiredTools } = require("../../../src/backend/tool-check.js");
 const { UserCanceled } = require("../../../src/core/errors.js");
 const { failedRun } = require("../../../src/core/outcomes.js");
 const { windowsPlatformProblem } = require("../../../src/core/setup.js");
 const { displayPath } = require("../../../src/core/display-path.js");
+const ICC_MISSING = 'VipsOperation: class "icc_transform" not found';
 
 function standardProbe([, action]) {
     return { status: 0, stdout: action === "--version" ? "vips-8.19.0" : "1" };
@@ -29,7 +31,10 @@ function fixture({ platform = "darwin", locate, run, sample, checkpoint } = {}) 
 
 test("setup probes every required tool with the real input and flags before passing it to conversion", async () => {
     const { argv, opened, checked, budgets, result } = fixture();
+    const observed = [];
+    result.observe = ({ name, origin, status }) => observed.push([name, origin, status]);
     assert.deepEqual(await checkRequiredTools(result), { vips: "/tools/vips", vipsheader: "/tools/vipsheader" });
+    assert.deepEqual(observed.toSorted(), [["vips", "discovery", "passed"], ["vipsheader", "discovery", "passed"]]);
     assert.deepEqual(checked, ["vips", "vipsheader"]);
     assert.equal(opened.length, 2);
     assert.deepEqual(budgets, [15000, 15000, 15000, 15000]);
@@ -86,20 +91,28 @@ test("explicit overrides do not fall back and native stderr stays diagnostic", a
     });
 });
 
-test("a tool that cannot start identifies its executable and gives the installation guide", async () => {
-    const { result } = fixture({ platform: "win32",
-        run: (args) => args[0].endsWith("vips")
-            ? { status: null, started: false, error: "spawn UNKNOWN", launchDiagnostic: { code: "UNKNOWN", errno: -4094 } }
-            : standardProbe(args) });
-    await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
-        assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
-        assert.equal(issues[0].params.cause, "not-started");
-        assert.match(issues[0].message, /could not be started/u);
-        assert.match(issues[0].message, /\/tools\/vips/u);
-        assert.match(issues[0].message, /native error code was UNKNOWN/u);
-        assert.match(issues[1].message, /ImageFilesToPDF#windows/u);
-        return true;
-    });
+test("startup failures keep their classification and report native evidence before any DLL fallback", async () => {
+    const dll = { status: 0xC0000135, launchProblem: "missing-dll", settlement: "settled" };
+    for (const [native, diagnostic, wording] of [
+        [{ status: null }, "", /could not be started/u],
+        [{ status: null, error: "spawn UNKNOWN", launchDiagnostic: { code: "UNKNOWN", errno: -4094 } }, "spawn UNKNOWN", /launch error code was UNKNOWN/u],
+        [dll, "vips could not be started because a required Windows DLL could not be found.", /required Windows DLL/u],
+        [{ ...dll, stderr: ICC_MISSING }, ICC_MISSING, /required Windows DLL/u]
+    ]) {
+        const { result } = fixture({ platform: "win32", run: (args) => args[1] === "thumbnail"
+            ? { ...native, started: false } : standardProbe(args) });
+        await assert.rejects(() => checkRequiredTools(result), ({ issues: [issue, hint], issues }) => {
+            assert.deepEqual(issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
+            const { status, launchDiagnostic } = native;
+            assert.equal(issue.params.cause, "not-started");
+            assert.ok(!Object.hasOwn(issue.params, "capability"));
+            assert.match(issue.message, wording);
+            assert.match(issue.message, /\/tools\/vips/u);
+            assert.match(hint.message, /ImageFilesToPDF#windows/u);
+            assert.deepEqual(issue.diagnostic, { tool: "vips", path: "/tools/vips", status, ...launchDiagnostic, message: diagnostic });
+            return true;
+        });
+    }
 });
 
 test("an unavailable Windows helper produces one setup issue while retaining native evidence", () => {
@@ -110,17 +123,6 @@ test("an unavailable Windows helper produces one setup issue while retaining nat
     assert.deepEqual(outcome.issues[0].params, {});
     assert.equal(outcome.issues[0].diagnostic, diagnostic);
     assert.match(outcome.issues[0].message, /Windows PowerShell.*TEMP/u);
-});
-
-test("the loader explains a missing DLL and retains its numeric status", async () => {
-    const { result } = fixture({ platform: "win32", run: (args) => args[0].endsWith("vips")
-        ? { status: 0xC0000135, started: false, launchProblem: "missing-dll" } : standardProbe(args) });
-    await assert.rejects(() => checkRequiredTools(result), ({ issues }) => {
-        assert.match(issues[0].message, /required Windows DLL could not be found/u);
-        assert.match(issues[0].diagnostic.message, /required Windows DLL could not be found/u);
-        assert.equal(issues[0].diagnostic.status, 0xC0000135);
-        return true;
-    });
 });
 
 test("zero status without the required capability gives a setup problem for each backend", async () => {
@@ -210,26 +212,26 @@ test("vips is judged by its output file and vipsheader by its answer", async () 
 });
 
 test("setup starts all probes before observing Stop or reporting diagnostics", async () => {
-    const events = [], launched = [], probes = new Map();
-    const { result } = fixture({
-        run([program]) {
-            const name = program.split("/").pop();
+    const events = [], probes = new Map();
+    const { result, argv, opened } = fixture({
+        run([program, action]) {
+            if (action !== "--version") { return { status: 0, stdout: "1" }; }
             const pending = Promise.withResolvers();
-            probes.set(name, pending);
-            launched.push(name);
+            probes.set(program, pending);
             return pending.promise;
         },
         checkpoint() { events.push("checkpoint"); }
     });
     let done = false;
-    const pending = checkRequiredTools(result).catch((error) => { done = true; return error; });
+    const pending = checkRequiredTools(result).catch((error) => error).finally(() => { done = true; });
     await Promise.resolve();
-    assert.deepEqual(launched, ["vips", "vipsheader"]);
-    probes.get("vipsheader").resolve({ status: 1 });
-    await Promise.resolve();
+    assert.deepEqual(argv, [["/tools/vips", "--version"], ["/tools/vipsheader", "--version"]]);
+    probes.get("/tools/vipsheader").resolve({ status: 1 });
+    await setImmediate();
     assert.equal(done, false);
-    probes.get("vips").resolve({ status: 1 });
+    probes.get("/tools/vips").resolve({ status: 1 });
     const error = await pending;
+    assert.deepEqual(opened, [], "failed version probes must not open setup samples");
     assert.deepEqual(error.issues.map((issue) => issue.params.name), ["vips", "vipsheader"]);
     assert.deepEqual(events, ["checkpoint", "checkpoint"]);
 });
@@ -303,8 +305,6 @@ test("advisory header inspection requires a version banner and a successful comm
         assert.deepEqual(opened, []);
     }
 });
-
-const ICC_MISSING = 'VipsOperation: class "icc_transform" not found';
 
 test("a confirmed ICC refusal preserves the setup contract and renders the selected path safely", async () => {
     const path = "/tools/é-\u202e-\u05d0-\n/vips";

@@ -100,6 +100,7 @@ test("a failed append releases its prepared page and keeps both writer and clean
     assert.equal(record.issues[0].diagnostic.message, "Writer disk full.");
     assert.deepEqual(removed, ["/work/0.jpg", "/work/0.pdf"]);
     assert.equal(record.issues.filter(({ stage }) => stage === "cleanup").length, 2);
+    assert.equal(sample.artifacts.get("/work/0.pdf").state, "retained");
 });
 
 test("cleanup faults after an earlier commit retain saved and failed document records",async ()=>{

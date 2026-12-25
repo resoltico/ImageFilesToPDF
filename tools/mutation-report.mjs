@@ -11,7 +11,7 @@ export const strykerDependencies = createRequire(require.resolve("@stryker-mutat
 const { calculateMetrics } = await import(pathToFileURL(strykerDependencies.resolve("mutation-testing-metrics")).href);
 
 const thresholds = Object.freeze({ high: 100, low: 100, break: 100 });
-export const mutatorOptions = Object.freeze({ plugins: null, excludedMutations: [] });
+export const mutatorOptions = Object.freeze({ plugins: null, excludedMutations: [], legacyDecorators: true });
 const expectedOptions = Object.freeze({
     incremental: false, ignoreStatic: false, testRunner: "tap", coverageAnalysis: "perTest",
     timeoutMS: config.timeoutMS, timeoutFactor: 1.5, disableTypeChecks: true, disableBail: false,

@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Buffer } = require("node:buffer");
 const { crc32 } = require("node:zlib");
-const { inspectPng } = require("../../../src/core/png-count.js");
+const { inspectPng, pngCicpKind } = require("../../../src/core/png-count.js");
 const { pngFixtures, pngWithHeaderFields } = require("../../integration/lib/png-fixtures.cjs");
 
 const signature = Buffer.from("89504e470d0a1a0a", "hex");
@@ -74,6 +74,11 @@ test("HDR, SDR and unknown color signaling survive the structurally verified PNG
     }
 });
 
+test("color classification rejects signaled non-RGB matrices even for known HDR transfer curves", () => {
+    assert.equal(pngCicpKind(0x09100001), "hdr");
+    assert.equal(pngCicpKind(0x09100101), "unsupported-hdr");
+    assert.equal(pngCicpKind(0x0c0d0101), "unknown");
+});
 test("ICC presence and the sRGB rendering intent are independently observed from PNG chunks", () => {
     // The chunk inventory records presence; the image loader validates profile bytes.
     const icc = chunk("iCCP", Buffer.from("opaque profile payload"));

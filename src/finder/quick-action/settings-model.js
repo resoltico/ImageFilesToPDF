@@ -1,5 +1,6 @@
 "use strict";
-const { EFFECTIVE_SETTINGS, SETTINGS_FIELDS, PDF_MODE, validateSettings, settingIssue, numberSettingFromText } = require("../../core/settings.js");
+const { EFFECTIVE_SETTINGS, SETTINGS_FIELDS, PDF_MODE, CONDITIONAL_SETTINGS, validateSettings, settingIssue,
+    numberSettingFromText } = require("../../core/settings.js");
 const { normalizeColor } = require("../../core/color.js");
 const { APP_NAME } = require("../../core/product.js");
 const { formSummary } = require("../../core/output-description.js");
@@ -11,9 +12,12 @@ function controlFor(field, locale) {
     const scale = rule.inputScale ?? 1;
     const rendered = { ...rule, minimum: rule.minimum / scale, maximum: rule.maximum / scale, unit: rule.inputUnit ?? rule.unit };
     const range = rule.kind === "integer" ? message(rendered.unit ? "settingsRangeWithUnit" : "settingsRange", rendered, undefined, locale) : "";
-    const hint = rule.formHint ?? (rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : range);
+    const hint = rule.inputScale ? message("settingsDecimalHint", { range })
+        : rule.formHint ?? (rule.description ? message("settingsRangeWithDescription", rule, undefined, locale) : range);
+    const standardPrompt = range ? `${rule.name} (${range}):` : `${rule.name}:`;
+    const prompt = rule.inputScale ? message("settingsDecimalPrompt", { subject: rule.name, hint }) : standardPrompt;
     const defaultValue = rule.default ?? rule.fallback;
-    return { field, label: `${rule.name}:`, prompt: range ? `${rule.name} (${range}):` : `${rule.name}:`, defaultValue,
+    return { field, label: `${rule.name}:`, prompt, defaultValue,
         defaultAnswer: String(defaultValue ?? ""), minimum: rendered.minimum, maximum: rendered.maximum, hint,
         get choices() {
             return (rule.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label ?? `${choice.name} (${choice.value})` }));
@@ -103,10 +107,11 @@ function formRows(answers, invalid, locale) {
 
 
 function guiIssue(issue) {
+    if (issue.code !== "integer") { return issue; }
     const rule = EFFECTIVE_SETTINGS[issue.field];
-    if (issue.code !== "integer" || !rule?.inputScale) { return issue; }
-    const messageParams = { subject: rule.name, minimum: rule.minimum / rule.inputScale,
-        maximum: rule.maximum / rule.inputScale, unit: rule.inputUnit };
+    if (!rule.inputScale) { return issue; }
+    const { minimum, maximum } = CONTROLS[issue.field];
+    const messageParams = { subject: rule.name, minimum, maximum, unit: rule.inputUnit };
     return { ...issue, messageId: "settingsDecimal", messageParams, message: message("settingsDecimal", messageParams) };
 }
 
@@ -119,11 +124,25 @@ function readNumber(answer, control) {
 
 function readColor(answer) { const issue = settingIssue("background", answer); if (issue) { throw new Error(issue.message); } return normalizeColor(answer); }
 
+function applySettingAvailability(answers, setAvailable) {
+    for (const { field, value, requires } of CONDITIONAL_SETTINGS) {
+        for (const key of requires) { setAvailable(key, answers[field] === value); }
+    }
+}
+
+function projectAnswers(answers) {
+    const projected = { ...answers };
+    applySettingAvailability(answers, (key, available) => {
+        if (!available) { delete projected[key]; }
+    });
+    return projected;
+}
+
 function readAnswers(answers) {
-    const values = { ...answers };
+    const values = projectAnswers(answers);
     for (const { key } of NUMBER_ROWS) {
-        if (CONTROLS[key].defaultValue === undefined && !String(answers[key] ?? "").trim()) { delete values[key]; }
-        else { values[key] = numberSettingFromText(key, String(answers[key]).trim()); }
+        if (CONTROLS[key].defaultValue === undefined && !String(values[key] ?? "").trim()) { delete values[key]; }
+        else { values[key] = numberSettingFromText(key, String(values[key]).trim()); }
     }
     const result = validateSettings(values);
     return result.settings ? { settings: result.settings } : {
@@ -163,4 +182,4 @@ function formSpec(answers = defaultAnswers(), problems = [], context = {}) {
     };
 }
 
-module.exports = { CONTROLS, PAPER_SIZE, BACKGROUND, controlFor, labelsOf, valueOfLabel, labelOfValue, defaultAnswers, readAnswers, answersFromSettings, readNumber, readColor, CREATE_BUTTON, CANCEL_BUTTON, formSpec };
+module.exports = { CONTROLS, PAPER_SIZE, BACKGROUND, controlFor, labelsOf, valueOfLabel, labelOfValue, defaultAnswers, readAnswers, answersFromSettings, readNumber, readColor, CREATE_BUTTON, CANCEL_BUTTON, formSpec, applySettingAvailability, projectAnswers };

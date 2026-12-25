@@ -138,13 +138,46 @@ test("the npm pin and the npm engine must agree", async () => {
         /npm versions disagree/u);
 });
 
+test("the npm pin and floor each require a stable version in their declared format", async () => {
+    const { checkNpmVersion } = await loadConsistency();
+    for (const [packageManager, npm, invalid] of [
+        [undefined, undefined, /package\.json packageManager/u],
+        ["bogus", "bogus", /package\.json packageManager/u],
+        [["npm@12.2.2"], ">=12.2.2", /package\.json packageManager/u],
+        ["npm@12.02.2", ">=12.2.2", /package\.json packageManager/u],
+        ["npm@12.2.2-beta.1", ">=12.2.2-beta.1", /package\.json packageManager/u],
+        ["npm@12.2.2", undefined, /package\.json engines\.npm/u],
+        ["npm@12.2.2", "12.2.2", /package\.json engines\.npm/u]
+    ]) {
+        const files = fakeRepo({ "package.json": JSON.stringify({ packageManager, engines: { npm } }) });
+        await assert.rejects(() => checkNpmVersion(files), invalid);
+    }
+});
+
 test("Linux and Windows pin the qualified QA pdfcpu release", async () => {
     const { checkPdfcpuVersion } = await loadConsistency();
     assert.equal(await checkPdfcpuVersion(fakeRepo()), "0.16.4");
-    await assert.rejects(() => checkPdfcpuVersion(fakeRepo({ "tests/integration/windows-tools.ps1": "https://github.com/pdfcpu/pdfcpu/releases/download/v0.17.0/x.zip\n" })),
+    const windows = "tests/integration/windows-tools.ps1";
+    const outdated = (await fakeRepo()(windows)).replaceAll("0.16.4", "0.17.0");
+    await assert.rejects(() => checkPdfcpuVersion(fakeRepo({ [windows]: outdated })),
         /pdfcpu versions disagree[\s\S]*windows-tools\.ps1: 0\.17\.0/u);
-    await assert.rejects(() => checkPdfcpuVersion(fakeRepo({ "tests/integration/windows-tools.ps1": "no download here\n" })),
+    await assert.rejects(() => checkPdfcpuVersion(fakeRepo({ [windows]: "no download here\n" })),
         /could not find the declared value in tests\/integration\/windows-tools\.ps1/u);
+});
+
+test("Linux pdfcpu pins cover both architectures and each archive matches its release", async () => {
+    const { checkPdfcpuVersion } = await loadConsistency();
+    const dockerfile = "tests/integration/linux-native.Dockerfile";
+    const image = await fakeRepo()(dockerfile);
+    for (const arch of ["arm64", "x86_64"]) {
+        const archive = `pdfcpu_0.16.4_Linux_${arch}.tar.xz`;
+        const missing = image.replace(archive, "another-asset.tar.xz");
+        const mismatched = image.replace(archive, `pdfcpu_0.17.0_Linux_${arch}.tar.xz`);
+        for (const changed of [missing, mismatched]) {
+            await assert.rejects(() => checkPdfcpuVersion(fakeRepo({ [dockerfile]: changed })),
+                new RegExp(`could not find the declared value in .*Dockerfile \\(${arch}\\)`, "u"));
+        }
+    }
 });
 
 test("Linux CI installs the accepted libvips floor and each install guide states it", async () => {

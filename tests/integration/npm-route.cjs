@@ -206,7 +206,8 @@ function verifyMissingTools(run, folder, request) {
 function verifyRejectedNode(run, folder) {
     const diagnosticSchema = JSON.parse(run(["machine", "schema", "doctor"]).stdout);
     const validate = new Ajv().compile(diagnosticSchema);
-    for (const node of (process.env.IFTP_REJECTED_NODE ?? "").split(path.delimiter).filter(Boolean)) {
+    const olderNodes = (process.env.IFTP_REJECTED_NODE ?? "").split(path.delimiter).filter(Boolean);
+    for (const node of olderNodes) {
         const nodeOnly = fs.mkdtempSync(path.join(folder, "older-node-"));
         fs.symlinkSync(node, path.join(nodeOnly, "node"));
         const refused = run(["machine", "plan", "--request", "-"], {
@@ -225,6 +226,7 @@ function verifyRejectedNode(run, folder) {
         assert.deepEqual([nodeCheck.id, nodeCheck.status, nodeCheck.version],
             ["node", "failed", execFileSync(node, ["-p", "process.versions.node"], { encoding: "utf8" }).trim()]);
     }
+    return olderNodes.length;
 }
 
 function main(tarball) {
@@ -240,12 +242,13 @@ function main(tarball) {
     assert.doesNotMatch(packed.toString("utf8"), /pdfcpu/iu);
     const run = runner(command, work.path);
     verifyCommand(run, version);
-    verifyRejectedNode(run, work.path);
+    const rejectedNodes = verifyRejectedNode(run, work.path);
     const examples = path.join(path.dirname(installed), "docs", "examples");
     verifyMissingTools(run, work.path, verifyExamples(run, work.path, examples));
     execFileSync("npm", ["uninstall", "--global", "--prefix", prefix, "image-files-to-pdf"], { env: quiet, stdio: "pipe" });
     assert.equal(fs.existsSync(command), false, "uninstall removes the command");
-    process.stdout.write(`npm route passed on ${process.platform} ${process.arch}: install, runtime guard, help, examples, recovery, missing tools and uninstall for ${version}.\n`);
+    const olderNodeProbes = rejectedNodes ? `, older Node refusal probes (${rejectedNodes})` : "";
+    process.stdout.write(`npm route passed on ${process.platform} ${process.arch}: install, help, examples, recovery, missing tools${olderNodeProbes} and uninstall for ${version}.\n`);
 }
 
 main(path.resolve(process.argv[2] ?? ""));

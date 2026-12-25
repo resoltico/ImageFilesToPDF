@@ -142,7 +142,8 @@ jobs:
           docker run --rm -v "$PWD:$PWD:ro" -v "$RUNNER_TEMP/native-coverage:/qualification" -w "$PWD" iftp-native \
             node tools/native-coverage.mjs collect "$PRODUCER" /qualification/native-run
           git diff --exit-code HEAD -- dist/
-      - if: inputs.coverage
+      - name: Upload native coverage record
+        if: inputs.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-coverage-${{ matrix.name }}-attempt-${{ github.run_attempt }}
@@ -261,7 +262,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native coverage collection failed.' }
           git diff --exit-code HEAD -- dist/
           if ($LASTEXITCODE -ne 0) { throw 'Coverage changed dist/.' }
-      - if: inputs.coverage
+      - name: Upload native coverage record
+        if: inputs.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-coverage-windows-${{ matrix.check }}-attempt-${{ github.run_attempt }}
@@ -303,6 +305,8 @@ jobs:
           CANDIDATE_DIGEST: ${{ inputs.candidate-digest }}
         run: node tools/release-candidate.mjs verify release $env:CANDIDATE_DIGEST
       - run: ./tests/integration/windows-tools.ps1
+      - name: Qualify the independent pdfcpu validator
+        run: node tools/check-pdfcpu.mjs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.candidate-digest == ''
         with:

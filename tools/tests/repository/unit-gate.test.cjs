@@ -17,7 +17,7 @@ const propertyFile = "tests/unit/probe-properties.test.cjs";
 function setup(directory) {
     for (const file of [gate, "tools/unit-test-reporter.mjs", "tools/qa-environment.mjs", "tools/pure-modules.mjs",
         "tools/javascript.mjs", "tools/repository.mjs", "tools/selected-npm.mjs", "tools/mutation-local.mjs", "tools/mutation-run.mjs",
-        "tools/mutation-report.mjs", "tests/unit/fast-check-seed.cjs", "tests/unit/fast-check-mutation.cjs",
+        "tools/mutation-report.mjs", "tools/mutation-test-reporter.mjs", "tests/unit/fast-check-seed.cjs", "tests/unit/fast-check-mutation.cjs",
         ".gitignore", ".node-version", "package.json", "stryker.config.mjs"]) {
         const output = path.join(directory, file);
         fs.mkdirSync(path.dirname(output), { recursive: true });
@@ -102,6 +102,26 @@ test("selectors and alternate mutation campaigns are refused before creating scr
         noProbeScratch(fixture.path);
         assert.ok(!fs.existsSync(path.join(fixture.path, ".stryker-tmp")));
     }
+});
+
+test("coverage matches native filesystem paths with Node's LCOV records", () => {
+    using fixture = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-unit-coverage-paths-"));
+    setup(fixture.path);
+    for (const file of ["tools/coverage.mjs", "tools/native-compiled-proof.mjs", "tools/native-instrumentation.mjs", "tools/native-inventory.mjs"]) {
+        fs.copyFileSync(path.join(root, file), path.join(fixture.path, file));
+    }
+    const core = path.join(fixture.path, "src", "core");
+    fs.mkdirSync(core, { recursive: true });
+    fs.writeFileSync(path.join(core, "probe.js"), "module.exports = true;\n");
+    fs.writeFileSync(path.join(fixture.path, propertyFile), `
+        const assert = require("node:assert/strict");
+        const test = require("node:test");
+        test("loads the covered module", () => assert.equal(require("../../src/core/probe.js"), true));
+    `);
+    const result = invoke(fixture.path, ["coverage"]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(result.stdout, /loads the covered module/u);
+    noProbeScratch(fixture.path);
 });
 
 test("interrupting an active test removes only that invocation's scratch", {
@@ -202,6 +222,27 @@ test("a runner that emits no new report cannot present stale evidence as its res
     assert.doesNotMatch(result.stdout, /Mutation result:/u);
     assert.equal(fs.readFileSync(stale, "utf8"), '{"stale":"unrelated run"}\n');
     assert.deepEqual(fs.readdirSync(path.join(fixture.path, ".stryker-tmp")), []);
+});
+
+test("a real TAP campaign refuses an empty file or a partly skipped or todo baseline", () => {
+    using fixture = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-mutation-baseline-"));
+    const stale = setupMutation(fixture.path);
+    const other = path.join(fixture.path, "tools/tests/unit/probe.test.cjs");
+    fs.writeFileSync(path.join(fixture.path, propertyFile), `
+        const assert = require("node:assert/strict");
+        const test = require("node:test");
+        test("kills the only mutant", () => assert.equal(require("../../src/core/probe.js"), true));
+    `);
+    for (const source of ["// Empty test file",
+        'const test = require("node:test"); test("passes", () => {}); test.skip("skipped", () => {});',
+        'const test = require("node:test"); test("passes", () => {}); test.todo("todo");']) {
+        fs.writeFileSync(other, source);
+        const result = invoke(fixture.path, ["mutation", "--concurrency", "1"]);
+        assert.equal(result.status, 1, result.stderr + result.stdout);
+        assert.match(result.stdout + result.stderr, /The mutation baseline did not execute every test in .*probe\.test\.cjs/u);
+        assert.doesNotMatch(result.stdout, /Mutation result:/u);
+        assert.deepEqual(fs.readdirSync(path.dirname(stale)), ["report.json"]);
+    }
 });
 
 test("the unit gate refuses the selected older npm before creating scratch space or running tests", () => {

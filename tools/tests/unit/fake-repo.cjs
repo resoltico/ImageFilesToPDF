@@ -27,7 +27,8 @@ function fakeRepo(overrides = {}) {
         "mise.toml": '[tools]\nnode = "26.8.1"\n',
         "tests/integration/linux-native.Dockerfile": "FROM node:26.8.1-trixie-slim AS base\n" +
             "ADD https://github.com/libvips/libvips/releases/download/v8.16.1/vips-8.16.1.tar.xz /tmp/vips.tar.xz\n" +
-            "ADD https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Linux_arm64.tar.xz /tmp/p\n",
+            "ADD https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Linux_arm64.tar.xz /tmp/p\n" +
+            "ADD https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Linux_x86_64.tar.xz /tmp/p\n",
         "tests/integration/windows-tools.ps1": "Add-Tool 'https://github.com/pdfcpu/pdfcpu/releases/download/v0.16.4/pdfcpu_0.16.4_Windows_x86_64.zip'\n",
         "tools/check-pdfcpu.mjs": 'const MINIMUM_PDFCPU_VERSION = "0.16.4";\n',
         "src/core/setup.js": 'const MINIMUM_VIPS_VERSION = "8.16.1";\n',

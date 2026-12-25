@@ -29,11 +29,18 @@ function requireWeeklyMutation({ mutation, quality }) {
             ["./.github/actions/qa-dependencies"]);
     }
     assert.ok(shard.steps.some(({ run }) => run?.includes("tools/mutation-shards.mjs run")));
-    assert.ok(verify.steps.some(({ run }) => run?.includes('test "$SHARD_RESULT" = success')));
     assert.ok(verify.steps.some(({ with: inputs }) => /mutation-shard-\*-attempt-\$\{\{ github\.run_attempt \}\}/u.test(inputs?.pattern ?? "")));
-    assert.ok(verify.steps.some(({ run }) => run?.includes("tools/attempt-artifacts.mjs mutation-shard") &&
-        run.includes("tools/mutation-shards.mjs verify")));
-    assert.ok(verify.steps.some(({ with: inputs }) => /mutation-report-attempt-\$\{\{ github\.run_attempt \}\}/u.test(inputs?.name ?? "")));
+    const verifyReport = verify.steps.find(({ id }) => id === "evidence");
+    assert.deepEqual(verifyReport?.run.trim().split("\n").map((line) => line.trim()), [
+        'node tools/attempt-artifacts.mjs mutation-shard "$RUNNER_TEMP/mutation-shard-downloads" "$RUNNER_TEMP/mutation-shards"',
+        'node tools/mutation-shards.mjs verify "$RUNNER_TEMP/mutation-shards"',
+        'test "$SHARD_RESULT" = success',
+        'echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"'
+    ]);
+    assert.match(verifyReport.env.SHARD_RESULT, /^\$\{\{ needs\.shard\.result \}\}$/u);
+    assert.equal(verify.steps.filter(({ run }) => run?.includes("$SHARD_RESULT")).length, 1);
+    const upload = verify.steps.find(({ with: inputs }) => /mutation-report-attempt-\$\{\{ github\.run_attempt \}\}/u.test(inputs?.name ?? ""));
+    assert.match(upload?.if, /!cancelled\(\).+hashFiles\('reports\/mutation\/report\.json'\).+hashFiles\('reports\/mutation\/evidence\.json'\)/u);
 }
 
 function requireFastQuality({ quality, sourceAction, packageScripts }) {
@@ -71,6 +78,12 @@ test("weekly mutation owns its report while PR quality stays source-only and rel
         (copy) => { copy.mutation.jobs.shard.steps.push({ uses: "./.github/actions/source-quality" }); },
         (copy) => { copy.mutation.jobs.verify.steps = copy.mutation.jobs.verify.steps.filter(({ run }) =>
             !run?.includes("tools/mutation-shards.mjs verify")); },
+        (copy) => { copy.mutation.jobs.verify.steps.unshift({ run: 'test "$SHARD_RESULT" = success' }); },
+        (copy) => { delete copy.mutation.jobs.verify.steps.find(({ with: inputs }) => inputs?.name?.startsWith("mutation-report-")).if; },
+        (copy) => {
+            const step = copy.mutation.jobs.verify.steps.find(({ id }) => id === "evidence");
+            step.run = step.run.replace('test "$SHARD_RESULT" = success\n', "");
+        },
         (copy) => { copy.quality.jobs.mutation = { uses: "./.github/workflows/mutation.yml" }; },
         (copy) => { copy.packageScripts.quality = "npm run quality:source && npm run test:mutation"; },
         (copy) => { copy.sourceAction.runs.steps = copy.sourceAction.runs.steps.filter(({ uses }) =>

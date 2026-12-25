@@ -22,6 +22,24 @@ test("the margin accepts only the two exact preset tokens", () => {
     }
 });
 
+test("custom dimensions declare millimetre input and micrometre storage", () => {
+    for (const field of ["customWidthMicrometres", "customHeightMicrometres"]) {
+        const { unit, inputUnit, inputScale } = SETTINGS_SCHEMA[field];
+        assert.deepEqual({ unit, inputUnit, inputScale }, { unit: "µm", inputUnit: "mm", inputScale: 1000 });
+    }
+    assert.equal(SETTINGS_SCHEMA.physicalPpi.unit, "ppi");
+});
+
+test("decimal millimetre input is converted exactly and rejects extra text or precision", () => {
+    const { numberSettingFromText } = require("../../../src/core/settings.js");
+    for (const [text, micrometres] of [["210", 210000], ["210.1", 210100], ["210.01", 210010], ["210.001", 210001]]) {
+        assert.equal(numberSettingFromText("customWidthMicrometres", text), micrometres, text);
+    }
+    for (const text of ["-210", "width210.1", "210mm", "210.0001", "210."]) {
+        assert.ok(Number.isNaN(numberSettingFromText("customWidthMicrometres", text)), text);
+    }
+});
+
 test("dimensions are supplied as an indivisible layer and mode-specific fields are validated after precedence", () => {
     const { DEFAULT_SETTINGS, validatePageSettings, validateSettings } = require("../../../src/core/settings.js");
     assert.equal(validatePageSettings({ customWidthMicrometres: 100000 }, true).issues[0].code, "combination");
@@ -33,6 +51,27 @@ test("dimensions are supplied as an indivisible layer and mode-specific fields a
     assert.equal(validateSettings({ ...DEFAULT_SETTINGS, fitMode: "actual-size" }).issues[0].field, "physicalPpi");
     assert.equal(validateSettings({ ...DEFAULT_SETTINGS, fitMode: "fit", physicalPpi: 300 }).issues[0].field, "physicalPpi");
     assert.ok(validateSettings({ ...DEFAULT_SETTINGS, fitMode: "actual-size", physicalPpi: 300 }).settings);
+});
+
+test("conditional validation explains the selected choice and names every required field", () => {
+    const { DEFAULT_SETTINGS, validateSettings } = require("../../../src/core/settings.js");
+    const cases = [
+        [{ paperSize: "Custom" }, [
+            ["customWidthMicrometres", "settingsRequiredForChoice", "Custom", "Custom paper width is required for Custom."],
+            ["customHeightMicrometres", "settingsRequiredForChoice", "Custom", "Custom paper height is required for Custom."]
+        ]],
+        [{ fitMode: "actual-size" }, [
+            ["physicalPpi", "settingsRequiredForChoice", "Actual size", "Actual size density is required for Actual size."]
+        ]],
+        [{ physicalPpi: 300 }, [
+            ["physicalPpi", "settingsOnlyForChoice", "Actual size", "Actual size density is only available for Actual size."]
+        ]]
+    ];
+    for (const [values, expected] of cases) {
+        const { issues } = validateSettings({ ...DEFAULT_SETTINGS, ...values });
+        assert.deepEqual(issues.map(({ field, messageId, params, message }) => [field, messageId, params.choice, message]), expected);
+        assert.ok(issues.every(({ code }) => code === "combination"));
+    }
 });
 
 test("setting issues preserve GUI wording and carry authoritative missing/type facts", () => {

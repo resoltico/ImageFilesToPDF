@@ -27,10 +27,16 @@ export { artifactName, nodeArtifactName, nodeArtifactPath, artifactPath, manifes
 
 export async function sourceFiles(directory = "src", base = root) {
     const entries = await readdir(path.join(base, directory), { withFileTypes: true });
-    const found = await Promise.all(entries.map((entry) => entry.isDirectory()
-        ? sourceFiles(`${directory}/${entry.name}`, base)
-        : [`${directory}/${entry.name}`]));
-    return found.flat().filter((file) => file.endsWith(".js")).sort();
+    const found = await Promise.all(entries.map((entry) => {
+        const file = `${directory}/${entry.name}`;
+        if (entry.isDirectory()) { return sourceFiles(file, base); }
+        if (file.endsWith(".js")) { return [file]; }
+        if (/\.(?:[cm][jt]s|[jt]sx?)$/iu.test(file)) {
+            throw new Error(`${file}: production source files must use the .js extension`);
+        }
+        return [];
+    }));
+    return found.flat().sort();
 }
 
 export function assertSourceDiscovery(files, inputs) {

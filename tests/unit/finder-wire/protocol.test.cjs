@@ -185,6 +185,8 @@ test("Finder preview validates exact destination drafts and ordered engine inten
         documents: [{ sources: ["/in/b.png", "/in/a.png"], target: { kind: "exact-file", path: "/out/annex.pdf", occupancy: "available", claimHint: "exclusive-create-expected" } }] };
     const preview = { type: "preview", previewId: 1, plan, issues: [] };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", preview)), preview);
+    const limited = { ...preview, plan: { ...plan, rasterBudgetLimitedPages: 1 } };
+    assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", limited)), limited);
     const warning = { ...preview, diagnostics: [{ code: "provisional-output-occupied", stage: "planning", params: { path: "/out/annex.pdf" }, message: "Occupied." }] };
     assert.deepEqual(loaded.decodeMessage("engine", loaded.encodeMessage("engine", warning)), warning);
     const failure = { code: "publication", stage: "publication", params: { filesystem: "read-only" }, message: "Read-only volume." };

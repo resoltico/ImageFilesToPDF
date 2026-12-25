@@ -67,15 +67,14 @@ Machine requests and results use the schemas emitted by the installed
 command. Validate real results, early refusals, diagnostics and nested stack
 omission. Keep private Finder pairing and message validation independent.
 
-The [pure module declaration](tools/pure-modules.mjs) supplies the unit scope,
-the pure modules plus the Finder action and its Shortcuts entry, and the one
-unit test set the coverage and mutation gates run; repository tests run in
-`npm test` but do not count toward either. The Finder code runs only inside
-JavaScript for Automation, so it is measured through the fakes in
-`tests/unit/ports`. The gate requires 100% line, branch and function coverage
-of every file in the scope, judged by [the coverage rule](tools/coverage.mjs)
-on Node's lcov record so a file no test loads fails it, and a Stryker mutation
-score of 100. Review survivors, uncovered mutants, timeouts and runtime
+The [coverage scope declaration](tools/pure-modules.mjs) defines the shared
+unit coverage and mutation scope: pure modules, the Finder action and its
+Shortcuts entry. Both gates run the declared unit test set. Repository tests
+run in `npm test` and do not count toward either gate. Unit tests measure Finder
+code through the fakes in `tests/unit/ports`. The [unit coverage gate](tools/coverage.mjs)
+requires 100% line, branch and function coverage for every file in the scope,
+including files missing from Node's lcov report. The mutation gate requires a
+Stryker score of 100. Review survivors, uncovered mutants, timeouts and runtime
 errors separately. Stryker can report a timeout when its instrumentation hits
 an execution limit. Check the report before attributing a timeout to the
 runner's wall-clock deadline. A module-load exception before TAP output is a
@@ -90,10 +89,13 @@ a report keeps its available outputs and an evidence record in a fresh
 `reports/mutation/local-*` directory. Use the directory printed by that run.
 Successful runs remove their owned scratch files. An interrupted or
 incomplete run supplies no passing verdict.
+The baseline verifies that every selected test file executes its tests on the
+pinned Node without skips. Hosted verification retains a complete merged report
+after a score failure without publishing passing evidence.
 
 The fuzz gate (`npm run test:fuzz`) runs the property tests at 2,000 cases each.
-They cover every parser that reads another process's or the user's input: the
-serve protocol, the platform helper's replies, settings values, `/etc/paths`
+They cover trust-boundary inputs including the serve protocol, the platform
+helper's replies, settings values, `/etc/paths`
 files, file signatures, `vipsheader` output, timestamps, colours and Windows
 path syntax. Any input must yield the declared result or a catalog refusal.
 Every test process takes one seed, from `IFTP_FC_SEED` or the commit, which the
@@ -108,6 +110,8 @@ destinations. An inherited filter, preload or coverage destination cannot
 shorten these checks or redirect their evidence. They verify completion for
 each discovered file and reject empty runs. Run Node's test runner directly
 for a deliberate filtered diagnostic.
+Unit coverage also rejects duplicate, truncated, or internally inconsistent
+LCOV records.
 
 The native coverage gate requires every in-scope file, executable line, function,
 decision outcome and V8-observed branch range. The testing hook records both
@@ -127,8 +131,14 @@ method receivers, assignment targets, initializer names and argument counts.
 The inventory refuses optional chain forms or destructuring defaults that
 cannot be instrumented with those guarantees.
 
-A second pass runs the macOS, Linux and Windows suites with the source runner
-and the native coverage preload. The preload records the V8 inspector's hash
+A separate pass measures the engine, CLI and serve modules that use native I/O,
+excluding their pure modules in the unit scope. The
+[coverage matrix](tools/native-matrix.mjs) uses macOS arm64, Linux arm64 and
+x86-64, and the Windows arm64 artifact, arguments, cards and console suites.
+Windows x86-64 and the packed npm routes provide artifact evidence. The
+collector explicitly selects `--source-coverage` for the macOS suite, which
+omits the packed npm route.
+The preload records the V8 inspector's hash
 of each compiled script and binds those hashes to the exact coverage dump.
 The gate compares the compiled hash with the candidate's original or
 instrumented source before merging ranges. A same-length fixture replacement
@@ -140,8 +150,10 @@ Each producer runs `node tools/native-coverage.mjs collect PRODUCER RUN_DIR`.
 The collector requires the exact Node version in `.node-version`, creates a
 fresh run directory, fixes the suite commands for
 that producer, and records successful completion, Node test counts, and the
-completed native CLI cases. The collector supplies the CLI case set explicitly
-and clears inherited project and Node test selectors. The
+completed native CLI cases. Review reported Node skips against the host's
+platform conditions before claiming those cases were exercised. The collector
+supplies the CLI case set explicitly and clears inherited project and Node
+test selectors. The
 preload binds each raw V8 proof to the run and qualification snapshot. The
 collector verifies those bindings before it writes `coverage.json` in the
 run directory.
@@ -194,10 +206,18 @@ of the recurring matrix. To recover from a macOS cancellation, rerun
 `macos-integration` by job ID in the same Quality run. Its downstream checks
 reuse retained Linux and Windows coverage from their original successful
 executions. The gate checks GitHub job history, archive IDs and digests, and
-the coverage report's source binding. Rerun the producer if its artifact is
-missing or expired. Package and release candidate consumers download the
-producer's exact artifact ID. Mutation and Release native coverage require
-evidence from one workflow attempt.
+the coverage report's source binding. If the Mac already passed its artifact
+suite and uploaded the checkpoint, a retry can reuse it for the same checkout,
+bundle and npm tarball bytes, macOS build and toolchain. A later failed artifact
+suite, missing or expired checkpoint, or changed inputs requires the full suite.
+Source coverage still runs on the new Mac. Start a new Quality run to test all
+stages afresh.
+
+Rerun a coverage producer if its artifact is missing or expired. The Release
+coverage gate also supports same-run recovery from verified successful producer
+executions; see [release recovery](CONTRIBUTING.md#documentation-and-releases).
+Package and release candidate consumers download the producer's exact artifact
+ID. Mutation reports must still come from one workflow attempt.
 
 The [Mutation workflow](.github/workflows/mutation.yml) runs weekly on the
 default branch and can be dispatched for a candidate branch. Hosted release qualification also calls
@@ -209,8 +229,7 @@ workflow attempt. The gate requires a score of 100 with zero wall-clock or
 unclassified timeouts. Instrumentation hit-limit detections are counted
 separately. The workflow retains one merged report. An interrupted or incomplete shard
 fails the campaign; rerun the whole workflow to keep reports in one attempt.
-Pull requests and default local `npm run quality` do not run mutation, so a
-merged change may wait until the weekly campaign for mutation feedback.
+Pull requests and default local `npm run quality` do not run mutation.
 
 [Branch protection](https://github.com/resoltico/ImageFilesToPDF/settings/branches)
 tracks the required Quality workflow checks on `main`. The top-level
@@ -285,29 +304,30 @@ relative to `tests/integration/`.
 | `background.sh` | Alpha flattening, page background and color-profile behavior |
 | `selection.sh` | Folder traversal, overlap, identity, links, packages, explicit selections and refusal codes |
 | `publication.sh` | Occupied entries, permissions, ownership and recoverable failures |
-| `volumes.sh` | CLI across APFS and HFS+ in both modes |
+| `volumes.sh` | CLI across required APFS and HFS+ test volumes in both modes |
 | `cards.sh` | Required FAT32 and exFAT publication in both modes with occupied-name protection and valid PDFs |
 | `damaged.sh` | Damaged-source refusal, JPEG entropy warnings in pass-through/re-encode, and combined/separate behavior |
-| `form.sh` | Native AppKit layout and accessibility, live draft edits and Return, exact Unicode path copying, modal scrolling, Stop feedback, invalid-control rendering in both appearances |
+| `form.sh` | Native AppKit layout and accessibility, conditional controls and draft retention, live edits and Return, Unicode path copying, modal scrolling, Stop feedback and invalid-control rendering in both appearances |
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
+| `staging-recovery.py` | Recovery and staging ownership across detach, remount with a changed device number, and replacement volumes |
 | `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, invocation file ownership, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
 | `finder-launch.cjs` | Installed-script launcher with a controlled worker, selection handoff, startup acknowledgment, and private descriptor cleanup |
 | `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
 | `redesign.cjs` | Synthetic exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
+| `foundations.cjs` | Native path, destination, permission and publication controls |
 | `posix-process.py` | Native Stop, crash, writer guard, helper exit, source replacement and argv batching |
 | `tests/native/` | Serve and the CLI as real processes, and the engine's adapters on the real filesystem with injected faults; also run on Linux and Windows |
-| `npm-route.cjs` | The packed npm tarball installed into a private prefix: the command's `--version` and help, a conversion, a missing-tool refusal and uninstall; not run in the coverage pass, which has no packed artifact |
+| `npm-route.cjs` | Packed npm tarball in a private prefix: version, help, machine examples, settings, doctor, recovery, missing-tool refusal and uninstall; omitted in source coverage |
 
 ExifTool edits only synthetic HDR fixture metadata; the action does not use it.
 
-Install the native tools listed in [CONTRIBUTING.md](CONTRIBUTING.md). Volume tests
-need permission to create and attach disk images. `cards.sh` and `volumes.sh`
-report unavailable volume checks as skipped; `naming.sh` requires every listed
-volume and fails if one cannot attach. A skip is an unperformed environment check,
-never a passing filesystem result. `cards.sh` and
+Install the native tools and run the pdfcpu preflight listed in
+[CONTRIBUTING.md](CONTRIBUTING.md#setup-and-commands). Volume tests
+need permission to create and attach disk images. `volumes.sh`, `cards.sh` and
+`naming.sh` fail if a required volume cannot attach. `cards.sh` and
 `naming.sh` compare card publication with the native rename probes for free and occupied
 destinations. Supported drivers must pass publication and collision checks;
 unsupported drivers must leave final names untouched and produce validated
@@ -347,6 +367,9 @@ Required lifecycle cases:
 - Strict settings types, unknown fields, timestamp presence, canonical defaults
   and equal results from the form and the command line. Finder retry probes
   verify field highlighting, draft retention, and persistence after acceptance.
+- Custom paper dimensions, image placement, actual-size refusal before
+  writing, center cropping, and the sampling budget. Check PDF point geometry,
+  extracted samples and fresh page evidence against independent expectations.
 - Source changes before, during and after capture; inspection and rendering must
   use identical private bytes.
 - The writer consumes one prepared raster at a time with at most one 256 KiB
@@ -529,12 +552,14 @@ failing pdfcpu sentinel available and checks that it was never called.
 The installed POSIX CLI and the Finder engine harness also recover a real
 interrupted publication using only the runtime tools, then validate the
 recovered file independently.
-Node.js 26.15.0 is the adjacent refusal probe; Node.js 24.21.0, 25.9.0 and
-26.1.0 cover older runtime lines. The CLI must give exit 3, the detected version and a
-schema-valid receipt. Finder checks both discovery adapters against registered
-and conventional directories, remembered paths, failed capability probes, and
-reselection. The Finder probe checks below-minimum runtimes when their paths are supplied
-through `IFTP_REJECTED_NODE`.
+The installed POSIX CLI and Finder engine harness exercise older runtimes only
+when `IFTP_REJECTED_NODE` lists their executable paths, separated by colons.
+Hosted jobs do not supply this list. Use Node.js 26.15.0 for the adjacent
+refusal, and supply older lines to extend coverage. For each supplied version,
+the CLI must give exit 3 and a schema-valid machine refusal; `doctor --json`
+must give exit 1 and the detected version. Finder checks both discovery
+adapters against registered and conventional directories, remembered paths,
+failed capability probes and reselection.
 
 Plans qualify `vipsheader` against a private PNG before reading user images.
 Native tests check a version-only header reader, unavailable temporary
@@ -649,9 +674,9 @@ Use synthetic inputs and keep personal shortcuts and settings out of the
 test. Back up and restore preferences if a local probe uses the product
 preference domain.
 
-If reusing an older test shortcut, remove a trailing **Stop and output**
-action that expects a script result. That action can report a Shortcuts error
-after a successful handoff to the conversion window.
+If testing an upgrade, follow the
+[shortcut update instructions](README.md#install-in-shortcuts) and verify that
+Shortcuts finishes without a result or an error when the conversion window starts.
 
 In both modes, select **Save to…** and choose an existing folder. Verify the
 folder's full absolute path in the form, including its parent directories.
@@ -679,6 +704,18 @@ selecting **Create**. On a small supported screen, test keyboard access and
 VoiceOver for the margin control, explanation and preview. In the stepwise
 fallback, check that the margin choice and effective preview percentage are
 also accessible.
+
+On a small supported screen, use the keyboard and VoiceOver to select
+**Custom** and verify both dimension fields are reachable and announced with
+their units. Select **Actual size** and check **Actual size density** the same
+way. Enter invalid values while the controls are active and verify the
+explanations are accessible and **Preview** is disabled. Switch to a preset
+paper size and **Fit (allow enlargement)**: inactive controls must leave
+keyboard navigation, no longer block **Preview**, and keep their draft values
+when reactivated. Edit an active field after an accepted preview, confirm that
+**Preview** replaces **Create**, and verify the revised dimensions and
+placement in the saved PDF. In the stepwise fallback, verify that it prompts
+for dimensions and density only when their choices require them.
 
 Switch modes after choosing a destination and verify the explicit destination
 is cleared and the preview reflects **Beside Sources**. Cancel the chooser

@@ -125,7 +125,8 @@ async function runTests(gate, directory, env) {
     readReceipts(receipts, tests, gate === "test" && env.IFTP_REQUIRE_STATIC_TOOLS !== "1");
     if (gate === "coverage") {
         const { lcovGaps } = await import("./coverage.mjs");
-        const gaps = lcovGaps(fs.readFileSync(lcov, "utf8"), root, fs.globSync(unitScope, { cwd: root }));
+        const files = fs.globSync(unitScope, { cwd: root }).map((file) => file.split(path.sep).join("/"));
+        const gaps = lcovGaps(fs.readFileSync(lcov, "utf8"), root, files);
         if (gaps.length > 0) { throw new Error(`Unit coverage is not complete:\n${gaps.map((gap) => `  ${gap}`).join("\n")}`); }
     }
     return 0;

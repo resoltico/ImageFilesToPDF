@@ -47,9 +47,10 @@ const completeSettings = CONDITIONAL_SETTINGS.map(({ field, value: selection, re
     else: { not: { anyOf: requires.map((key) => has(key)) } }
 }));
 const requiredSettings = Object.keys(SETTINGS_SCHEMA).filter((key) => Object.hasOwn(SETTINGS_SCHEMA[key], "default"));
+const [customWidth, customHeight] = CUSTOM_DIMENSIONS;
 const settingsLayer = {
     ...record(settings("^\\s*#?[a-fA-F0-9]{6}\\s*$"), []),
-    dependentRequired: Object.fromEntries(CUSTOM_DIMENSIONS.map((key) => [key, CUSTOM_DIMENSIONS.filter((other) => other !== key)]))
+    dependentRequired: { [customWidth]: [customHeight], [customHeight]: [customWidth] }
 };
 const timestamp = { type: "string", pattern: "^[0-9]{8}_[0-9]{6}$" };
 
@@ -188,7 +189,9 @@ const doctor = {
     $schema: DIALECT, title: `Image Files to PDF doctor v${DOCTOR_VERSION}`,
     ...record({ schemaVersion: value(DOCTOR_VERSION), scope: { enum: ["inspection", "conversion"] }, healthy: boolean,
         checks: nonempty(record({ id: text, status: { enum: ["passed", "failed", "unconfirmed"] }, remedy: text,
-            cause: text, origin: text, version: nullable(text), path, scratchRetained: boolean }, ["id", "status", "remedy"])) })
+            cause: text, origin: text, version: nullable(text), path, scratchRetained: boolean }, ["id", "status", "remedy"])) }),
+    ...when(properties({ checks: array(properties({ status: value("passed") })) }), properties({ healthy: value(true) })),
+    else: properties({ healthy: value(false) })
 };
 
 function schemaText(name) {

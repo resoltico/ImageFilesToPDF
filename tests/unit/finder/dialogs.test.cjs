@@ -42,7 +42,27 @@ test("collectDialogSettings asks for every setting", () => {
     assert.deepEqual(Object.keys(settings).sort(), ["background", "imageMetadata", "marginPercent", "mode", "orientation", "paperSize", "quality", "resolutionLimit"]);
     const margin = app.listPrompts.find(({ settings: prompt }) => /Minimum margin/u.test(prompt.withPrompt));
     assert.deepEqual(margin.options, ["0% (None)", "5%"]);
-    assert.match(margin.settings.withPrompt, /shorter side/u);
+    const [hint, question] = margin.settings.withPrompt.split("\n");
+    assert.match(hint, /shorter side/u);
+    assert.equal(question, "Minimum margin:");
+});
+
+test("collectDialogSettings asks for dimensions and physical resolution when the chosen options require them", () => {
+    const app = createFakeApp();
+    const { chooseFromList } = app;
+    app.chooseFromList = (options, settings) => {
+        const choice = options.find((option) => option === "Custom" || option === "Actual size") ?? options[0];
+        app.nextChoice = [choice];
+        return chooseFromList(options, settings);
+    };
+    app.nextAnswer = ["300", "82", "127.125", "200", "600"];
+
+    const settings = collectDialogSettings(app, undefined, { destinationReview: true });
+    assert.equal(settings.paperSize, "Custom");
+    assert.equal(settings.fitMode, "actual-size");
+    assert.equal(settings.customWidthMicrometres, 127125);
+    assert.equal(settings.customHeightMicrometres, 200000);
+    assert.equal(settings.physicalPpi, 600);
 });
 
 test("every prompt actually asks something", () => {

@@ -12,8 +12,7 @@ const CICP_FIELDS = ["cicp-colour-primaries", "cicp-transfer-characteristics", "
 const HEIF_FIELDS = [...CICP_FIELDS, "heif-primary"];
 const BASE_OPTIONAL_FIELDS = ["orientation", "n-pages", "icc-profile-data", "format"];
 const OPTIONAL_FIELDS = [...BASE_OPTIONAL_FIELDS, ...HEIF_FIELDS];
-// Lines are already split, so the value runs to the end of its line.
-const FIELD = new RegExp(`^(?<field>${[...REQUIRED_FIELDS, ...OPTIONAL_FIELDS].join("|")}):[ \\t]*(?<value>.*)`, "u");
+const FIELD_NAMES = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 const PATH_SEPARATOR = ": ";
 // `.+` starts at the line start whenever the line matches, so no anchor is needed.
 const HEADER = /(?<path>.+):[ \t]+\d+x\d+[ \t]/u;
@@ -28,12 +27,14 @@ function metadataError(id, params) {
 }
 
 function addField(fields, line) {
-    const match = FIELD.exec(line);
-    if (match) {
-        const { field, value } = match.groups;
-        if (Object.hasOwn(fields, field)) { throw metadataError("metadataDuplicateField", { field }); }
-        fields[field] = value.trim();
-    }
+    const separator = line.indexOf(":");
+    if (separator === -1) { return; }
+    const field = line.slice(0, separator);
+    if (!FIELD_NAMES.has(field)) { return; }
+    if (Object.hasOwn(fields, field)) { throw metadataError("metadataDuplicateField", { field }); }
+    // Normalization already separated CR and LF. End the value at Unicode line breaks too.
+    const [value] = line.slice(separator + 1).split(/[\u2028\u2029]/u, 1);
+    fields[field] = value.trim();
 }
 
 function interpretationFrom(value) {

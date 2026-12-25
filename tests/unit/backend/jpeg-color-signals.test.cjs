@@ -11,10 +11,13 @@ function application(marker, bytes) {
     return Buffer.concat([header, bytes]);
 }
 
-function qualify({ before = [], after = [], frame = "ffc00011080002000303011100021100031100" }) {
+function qualify({ before = [], after = [], frame = "ffc00011080002000303011100021100031100", checkRead }) {
     const jpeg = Buffer.concat([Buffer.from("ffd8", "hex"), ...before, Buffer.from(frame, "hex"),
         Buffer.from("ffda000c03010002110311003f0055", "hex"), ...after, Buffer.from("ffd9", "hex")]);
-    const read = (offset, length) => jpeg.subarray(offset, offset + length);
+    const read = (offset, length) => {
+        checkRead?.(offset, length);
+        return jpeg.subarray(offset, offset + length);
+    };
     return pictureFacts({ read, scan: read }, jpeg.length, { format: "JPEG" });
 }
 
@@ -24,7 +27,10 @@ test("qualified RGB JPEG color depends on the declared marker kind, complete hea
     const misplacedJfif = application(0xe1, Buffer.from("JFIF\0"));
     const adobe = application(0xee, Buffer.from("41646f626500640000000001", "hex"));
     const shortAdobe = application(0xee, Buffer.from("Adobe"));
-    for (const before of [[], [jfif], [misplacedJfif], [adobe]]) {
+    const misplacedAdobe = application(0xe1, Buffer.from("Adobe"));
+    const unrelatedApp0 = application(0xe0, Buffer.from("JFXX\0"));
+    const unrelatedApp14 = application(0xee, Buffer.from("Other"));
+    for (const before of [[], [jfif], [misplacedJfif], [misplacedAdobe], [adobe], [unrelatedApp0], [unrelatedApp14]]) {
         assert.equal((await qualify({ before })).jpegYcbcr, true);
     }
     assert.deepEqual([(await qualify({ before: [shortAdobe] })).adobeTransform, (await qualify({ before: [adobe] })).adobeTransform], [null, 1]);
@@ -34,6 +40,18 @@ test("qualified RGB JPEG color depends on the declared marker kind, complete hea
     assert.equal((await qualify({ frame: "ffc00011080002000303011100021100041100" })).jpegYcbcr, undefined);
     assert.equal((await qualify({ frame: "ffc0000b080002000301011100" })).jpegYcbcr, undefined);
     assert.equal((await qualify({ frame: "ffc0001208000200030301110002110003110000" })).jpegYcbcr, undefined);
+    assert.equal((await qualify({ frame: "ffc00011080002000301011100021100031100" })).jpegYcbcr, undefined);
+});
+
+test("a short APP marker is never read as a color signature spanning the next marker", async () => {
+    for (const [marker, prefix] of [[0xe0, "JFIF"], [0xee, "Adob"]]) {
+        const before = [application(marker, Buffer.from(prefix))];
+        const proof = await qualify({ before, checkRead(offset, length) {
+            // The four-byte APP payload occupies file offsets 6–9.
+            if (offset === 6) { assert.ok(length <= 4); }
+        } });
+        assert.equal(proof.jpegYcbcr, true);
+    }
 });
 
 test("post-scan color declarations disqualify byte preservation", async () => {

@@ -31,7 +31,7 @@ The capture checks detect ordinary replacement and concurrent edits. They do not
 lock other applications out of a source or provide an atomic snapshot. Writers
 able to race ancestor replacement, same-account attackers, and filesystems
 without trustworthy identities and version facts are outside the trust boundary.
-Convert stable sources in directories you trust.
+Use stable sources and trusted directories for the inputs, outputs and workspace.
 
 Keep the native image decoders patched, including those bundled with libvips.
 See [codec requirements](HEADLESS.md#codec-requirements) for HEIF and AVIF
@@ -82,26 +82,38 @@ can retain the private copy and its recovery record. The engine closes executabl
 work before sending its receipt and reports confirmed paths through reporting faults.
 
 Workspace metadata records process identity and retention before use. The
-engine's durable workspace root is private to the current user, using POSIX
-ownership and permissions or a verified Windows access-control list. Its owner
-record binds the directory's identity to a process ID and start discriminator.
+engine requires a user-owned durable workspace root. On POSIX it verifies that
+the root grants no group or other permissions. On Windows it requires a local,
+non-reparse directory with a protected ACL granting inheritable full control
+only to the current user. The engine refuses an existing root that fails these
+checks. A workspace's owner record binds the directory's identity to a
+process ID and start discriminator.
 The engine creates a guard before starting a workspace-writing command and
 removes it after the writer and its streams close with known settlement.
 A deadline or damaged writer transport can leave settlement uncertain and
-the guard in place. Startup checks the recorded owner before considering
-retention. It reclaims recognized work after the owner has ended if nothing
-needs recovery. Workspaces of uncertain ownership remain in place. Recovery
-of confirmed interrupted work follows the rules below.
+the guard in place. Startup checks the workspace identity and recorded owner
+before reclaiming it. Recognized workspaces whose recorded owner is no longer
+active can be adopted exclusively. Workspaces of uncertain ownership remain
+in place. Recovery of confirmed interrupted work follows the rules below.
 
 ## Embedded image metadata
 
-Finder and the CLI default to `strip`, which re-encodes eligible JPEGs at the selected
-quality without copying source EXIF, GPS, XMP, IPTC or comments. With
-`preserve`, an upright standard-range RGB JPEG without
-an embedded color profile and within the resolution limit is embedded byte
-for byte through its primary end-of-image marker, including its metadata. Images requiring normalization are
-re-encoded without source metadata. Ultra HDR JPEGs are normalized to
-their SDR base image. Qualifying container data and decoder metadata on the captured bytes rules out multiple primary images before rendering or pass-through.
+Finder and the CLI default to `strip`, which re-encodes eligible JPEGs at the
+selected quality without copying source EXIF, GPS, XMP, IPTC or comments.
+`preserve` can embed an upright standard-range, three-channel JPEG with
+PDF-compatible YCbCr coding, an sRGB decoder interpretation, no embedded
+profile or gain map, and no crop or downsampling. It embeds the primary JPEG
+stream byte for byte through its end-of-image marker, including metadata within
+that stream. No trailing data is embedded, including auxiliary images in a
+verified MPF index.
+The engine checks container structure and decoder metadata on the captured
+bytes to establish that the input has one primary image. Images requiring
+normalization are re-encoded without source metadata; Ultra HDR JPEGs use
+their SDR base image without its gain map.
+
+Page evidence in the machine receipt reports comparisons of recognized EXIF,
+XMP and comment markers in the primary JPEG streams. It treats individual GPS
+and IPTC contents as unknown and includes no metadata values.
 
 Finder preferences under `com.resoltico.ImageFilesToPDF` hold page settings and
 the executable locations chosen by the user. Explicit destinations stay in the current run. Invalid or unreadable settings
@@ -112,7 +124,7 @@ require an explicit choice to use defaults. Cancel leaves the record in place.
 The engine matches a supported raster signature before a native tool reads a
 source. Structural inspection detects unsupported JPEG coding and sequences
 where the bytes establish them before a header-tool result is used. It refuses
-HEIF files with competing ordinary metadata and mini-box layouts.
+HEIF files with a mini box, including those without ordinary image metadata.
 Source-reading libvips commands block untrusted loaders and leave the libvips
 decoder limits enabled, regardless of an inherited `VIPS_UNLIMITED` setting. The engine
 allows its own private libvips intermediates to be read by the native loader.
@@ -124,10 +136,11 @@ It builds separate environments for the internal command host, platform helpers
 and image tools. Image tools receive the configured temporary directories and
 the engine's libvips settings. On Windows they also receive the caller's `PATH`
 for DLL resolution. The engine does not pass its Node options to these commands.
-Commands run in POSIX process groups or Windows Job Objects that bound their
-lifetime to the engine. Stop and command deadlines end the group or job. On POSIX,
-Stop gives the command host time to reap its writer and acknowledge drained pipes
-before the engine releases the group. A lost acknowledgement keeps the writer guard.
+Native image commands run under POSIX process-group supervision or in Windows
+Job Objects. Stop and command deadlines end the group or job. On POSIX, Stop
+gives the command host time to reap its writer and acknowledge drained pipes
+before the engine releases the group. After an abrupt engine exit, a guarded
+writer can still be running. A lost acknowledgement keeps the writer guard.
 On Windows, job registration has a separate helper deadline. The tool's
 execution deadline starts when the protected launcher receives its arguments.
 The engine retains private files when it cannot confirm that a writer settled.

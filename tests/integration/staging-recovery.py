@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -16,8 +17,24 @@ SOURCE = ROOT / "tests/integration/fixtures/source-structure/baseline.jpg"
 NOTICE = "Files from an interrupted run remain at "
 
 
-def hdi(*args):
-    subprocess.run(["hdiutil", *args], check=True, timeout=100)
+def hdi(*args, stdout=None):
+    subprocess.run(["hdiutil", *args], check=True, timeout=100, stdout=stdout)
+
+
+def create_image(disk, *, size, filesystem, label):
+    try:
+        # Preserve hdiutil's error output without printing the created path on success.
+        hdi("create", "-size", size, "-fs", filesystem, "-volname", label, disk, stdout=subprocess.DEVNULL)
+    except (subprocess.SubprocessError, OSError) as failure:
+        context = f"Creating the {filesystem} test image {disk.name} ({size}) failed."
+        try:
+            usage = shutil.disk_usage(disk.parent)
+        except OSError:
+            failure.add_note(f"{context} Space on the test image's destination filesystem could not be measured.")
+        else:
+            failure.add_note(f"{context} Space on the test image's destination filesystem: "
+                             f"{usage.free} bytes free of {usage.total} bytes.")
+        raise
 
 
 @contextmanager
@@ -51,7 +68,7 @@ def run(root, filesystem):
     env = dict(os.environ, HOME=str(home), TMPDIR=str(root), TMP=str(root), TEMP=str(root))
     original, different = (root / f"{name}.dmg" for name in ("original", "different"))
     for disk in (original, different):
-        hdi("create", "-quiet", "-size", "64m", "-fs", filesystem, "-volname", "IFTPCARD", disk)
+        create_image(disk, size="64m", filesystem=filesystem, label="IFTPCARD")
 
     def convert(output, interrupt=False):
         fault = ["--require", FAULT] if interrupt else []
@@ -145,7 +162,7 @@ def run(root, filesystem):
 def run_public_remount(root):
     original, different = (root / f"{name}.dmg" for name in ("public", "different"))
     for disk in (original, different):
-        hdi("create", "-quiet", "-size", "40m", "-fs", "HFS+", "-volname", "IFTPrestore", disk)
+        create_image(disk, size="40m", filesystem="HFS+", label="IFTPrestore")
     mount, slot = root / "mount", root / "occupied-device-slot"
     mount.mkdir()
     slot.mkdir()

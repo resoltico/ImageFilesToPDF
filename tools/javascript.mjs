@@ -40,3 +40,19 @@ export function* syntaxNodes(value) {
         for (const child of Object.values(value)) { yield* syntaxNodes(child); }
     }
 }
+
+const MODULE_DECLARATIONS = new Set(["ImportExpression", "ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration"]);
+
+export function moduleSpecifier(node) {
+    if (MODULE_DECLARATIONS.has(node.type)) { return node.source ?? null; }
+    if (node.type !== "CallExpression") { return null; }
+    const { callee } = node;
+    if (callee.type === "Identifier" && callee.name === "require") { return node.arguments[0] ?? {}; }
+    if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier") { return null; }
+    const property = callee.computed ? callee.property.value : callee.property.name;
+    if (callee.object.name === "require" && property === "resolve" ||
+        callee.object.name === "module" && property === "require") {
+        return node.arguments[0] ?? {};
+    }
+    return null;
+}

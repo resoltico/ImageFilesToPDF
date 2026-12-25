@@ -135,6 +135,30 @@ test("actual size refuses an oversized placement before writing and does not sil
     }
 });
 
+test("exact Actual Size fit reaches the closed PDF with a zero inset", (context) => {
+    const dir = area(context);
+    const input = path.join(dir, "exact.png");
+    rasterFixture(input, 3, Array(369 * 3).fill(96), { width: 369, height: 1 });
+    const pdf = path.join(dir, "exact.pdf");
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [input],
+        destination: { kind: "file", path: pdf },
+        settings: { paperSize: "Custom", customWidthMicrometres: 26035, customHeightMicrometres: 30000,
+            fitMode: "actual-size", physicalPpi: 360, resolutionLimit: 360 } };
+    for (const operation of ["plan", "convert"]) {
+        const result = spawnSync(process.execPath, [cli, "machine", operation, "--request", "-"],
+            { input: JSON.stringify(request), encoding: "utf8", timeout: 30000 });
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.equal(fs.existsSync(pdf), operation === "convert");
+        if (operation === "convert") {
+            const [page] = JSON.parse(result.stdout).documents[0].pageFacts;
+            assert.deepEqual([page.placement.pageWidth, page.placement.width, page.placement.left, page.width], [73.8, 73.8, 0, 369]);
+        }
+    }
+    qpdf("--check", pdf);
+    const [content] = pdfObjects(pdf).content;
+    assert.match(objectStream(pdf, content).toString(), /\n73\.8 0 0 0\.2 0 [\d.]+ cm\n/u);
+});
+
 function checkGrayProfile(pdf) {
     assert.doesNotMatch(qpdf("--show-object=1", pdf).toString(), /\/OutputIntents/u);
     assert.match(qpdf("--show-object=4", pdf).toString(), /\/Alternate \/DeviceGray .*\/N 1/u);

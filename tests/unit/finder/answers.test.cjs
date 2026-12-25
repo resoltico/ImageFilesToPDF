@@ -11,8 +11,38 @@ test("Finder custom dimensions round-trip exact micrometres through millimetre a
     const answers = answersFromSettings(saved);
     assert.equal(answers.customWidthMicrometres, "25.001");
     assert.deepEqual(readAnswers(answers).settings, saved);
-    const invalid = readAnswers({ ...answers, customWidthMicrometres: "25.0001" });
-    assert.equal(invalid.problems[0].messageId, "settingsDecimal");
+
+    const { rows } = formSpec(answers);
+    for (const field of ["customWidthMicrometres", "customHeightMicrometres"]) {
+        const row = rows.find(({ key }) => key === field);
+        assert.equal(row.minimum, 25);
+        assert.equal(row.maximum, 1000);
+        assert.match(row.hint, /^25–1,000 mm\./u);
+    }
+
+    const [problem] = readAnswers({ ...answers, customWidthMicrometres: "25.0001" }).problems;
+    assert.equal(problem.messageId, "settingsDecimal");
+    assert.match(problem.message, /^Custom paper width must be from 25 to 1,000 mm with at most three decimal places\./u);
+});
+
+test("blank custom dimensions are reported as missing when Custom is selected", () => {
+    const answers = { ...defaultAnswers(), paperSize: "Custom", customWidthMicrometres: "  ", customHeightMicrometres: " \t " };
+    assert.deepEqual(readAnswers(answers).problems.map(({ key, code, messageId }) => [key, code, messageId]), [
+        ["customWidthMicrometres", "combination", "settingsRequiredForChoice"],
+        ["customHeightMicrometres", "combination", "settingsRequiredForChoice"]
+    ]);
+});
+
+test("inactive Finder fields are omitted without losing the open draft values", () => {
+    const draft = { ...defaultAnswers(), paperSize: "Custom", fitMode: "actual-size",
+        customWidthMicrometres: "127.125", customHeightMicrometres: "200", physicalPpi: "300" };
+    assert.equal(readAnswers(draft).settings.customWidthMicrometres, 127125);
+    const inactive = readAnswers({ ...draft, paperSize: "Letter", fitMode: "fit" }).settings;
+    for (const field of ["customWidthMicrometres", "customHeightMicrometres", "physicalPpi"]) { assert.ok(!Object.hasOwn(inactive, field)); }
+    assert.equal(readAnswers(draft).settings.physicalPpi, 300);
+    const [problem] = readAnswers({ ...draft, customWidthMicrometres: "127,125" }).problems;
+    assert.match(problem.message, /dot \(\.\).*127\.125/u);
+    assert.match(CONTROLS.customWidthMicrometres.prompt, /dot \(\.\).*127\.125/u);
 });
 
 test("GUI and canonical JSON share values and issue codes", () => {
@@ -26,7 +56,8 @@ test("GUI and canonical JSON share values and issue codes", () => {
 
 for (const resolutionLimit of ["", " ", "abc", "300abc", "abc300", "1e3", "300.5", "-5", "0x10", "1,017", "1\u00a0017"]) {
     test(`GUI numeric lexical refusal ${JSON.stringify(resolutionLimit)}`, () => {
-        assert.equal(readAnswers({...defaultAnswers(),resolutionLimit}).problems[0].code,"integer");
+        const [issue] = validateSettings({ ...DEFAULT_SETTINGS, resolutionLimit: NaN }).issues;
+        assert.deepEqual(readAnswers({ ...defaultAnswers(), resolutionLimit }).problems, [{ ...issue, key: "resolutionLimit" }]);
         assert.throws(()=>readNumber(resolutionLimit,CONTROLS.resolutionLimit),/Maximum resolution/u);
     });
 }

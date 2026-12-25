@@ -5,6 +5,9 @@ const { formSpec } = require("../../../src/finder/quick-action/settings-model.js
 const { appkitBridge } = require("../../../src/finder/quick-action/objc-bridge.js");
 const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
 
+const CUSTOM_FORM = { ...DEFAULT_SETTINGS, paperSize: "Custom", fitMode: "actual-size",
+    customWidthMicrometres: "127.125", customHeightMicrometres: "200.5", physicalPpi: "300" };
+
 function nativeControl(view, name, property = "accessibilityLabel") {
     if (ObjC.unwrap(view[property]) === name) { return view; }
     const children = view.subviews;
@@ -26,6 +29,35 @@ function editQuality(window, value, requireNative) {
 }
 
 function button(window, title) { return nativeControl(window.contentView, title, "title"); }
+
+function choose(window, label, value) {
+    const control = nativeControl(window.contentView, label);
+    control.selectItemWithTitle(value);
+    control.sendActionTo(control.action, control.target);
+}
+
+function checkActiveRows(window, requireNative, appearance, maximumHeight) {
+    window.appearance = $.NSAppearance.appearanceNamed(appearance);
+    const destination = nativeControl(window.contentView, "Destination:");
+    choose(window, "PDF files:", "Separate PDFs — one page per image");
+    requireNative(ObjC.unwrap(destination.accessibilityHelp).includes("separate PDFs"), "Destination help did not follow grouping.");
+    choose(window, "PDF files:", "One PDF — one image per page");
+    requireNative(ObjC.unwrap(destination.accessibilityHelp).includes("combined PDF"), "Combined destination help did not return.");
+    choose(window, "Paper size:", "US Letter");
+    choose(window, "Image placement:", "Fit (allow enlargement)");
+    const width = nativeControl(window.contentView, "Custom paper width:");
+    const density = nativeControl(window.contentView, "Actual size density:");
+    requireNative(width.hidden && density.hidden, "Inactive settings still appear in the integrated form.");
+    requireNative(button(window, "Preview").enabled, "Inactive settings still block Preview.");
+    choose(window, "Paper size:", "Custom");
+    choose(window, "Image placement:", "Actual size");
+    requireNative(!width.hidden && !density.hidden, "Reactivated settings did not return.");
+    requireNative(ObjC.unwrap(width.stringValue) === "127.125" && ObjC.unwrap(density.stringValue) === "300", "An inactive setting lost its draft value.");
+    const height = Number(window.frame.size.height);
+    requireNative(height <= maximumHeight, `Integrated conversion form exceeds ${maximumHeight} points: ${height}.`);
+    choose(window, "Paper size:", "A4");
+    choose(window, "Image placement:", "Fit (allow enlargement)");
+}
 
 function details(window) {
     return ObjC.unwrap(nativeControl(window.contentView, "Full details (selectable and scrollable)").string);
@@ -51,7 +83,7 @@ function sendReturn(window) {
     window.sendEvent(event);
 }
 
-function checkLiveDraft(requireNative, modalDelay) {
+function checkLiveDraft(requireNative, modalDelay, appearance, maximumHeight) {
     const application = $.NSApplication.sharedApplication;
     const bridge = appkitBridge(ObjC, $);
     const editor = conversionForm(null);
@@ -88,9 +120,9 @@ function checkLiveDraft(requireNative, modalDelay) {
     };
     try {
         withAction((window) => {
-            checkMarginExplanation(window, requireNative);
+            checkActiveRows(window, requireNative, appearance, maximumHeight);
             application.stopModalWithCode(1000);
-        }, () => editor.present(bridge, formSpec()));
+        }, () => editor.present(bridge, formSpec(CUSTOM_FORM)));
         const accepted = withAction((window) => {
             editMargin(window, requireNative);
             editQuality(window, "999", requireNative);

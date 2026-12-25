@@ -12,7 +12,7 @@ const unknown = Object.assign(new Error("Unexpected native fault."), { code: "UN
 
 test("known read and write failures are ordinary and cancellation remains separate", () => {
     assert.equal(isFileIOError(busy), true);
-    assert.equal(isFileIOError({ code: "ENOSPC" }), true);
+    for (const code of ["EEXIST", "EROFS", "ENOSPC", "EFBIG"]) { assert.equal(isFileIOError({ code }), true, code); }
     assert.equal(isFileIOError(unknown), false);
     assert.equal(isFileIOError(Object.assign(new UserCanceled(), { code: "EBUSY" })), false);
 });
@@ -40,9 +40,20 @@ test("a failed close retains its own issue alongside any primary failure", async
             const { issues } = error;
             assert.deepEqual(issues.map(({ code }) => code), [...expected, "cleanup"]);
             assert.equal(issues.at(-1).message, failure.message);
+            assert.equal(issues.at(-1).stage, "cleanup");
             assert.equal(issues.at(-1).diagnostic.path, file);
             assert.equal(error.cause, primary ?? undefined);
             return true;
         });
     }
+});
+
+test("a null primary failure remains visible when closing the handle also fails", async () => {
+    const handle = { close() { throw new Error("Close failed."); } };
+    // eslint-disable-next-line prefer-promise-reject-errors -- A foreign operation can reject with a non-Error value.
+    await assert.rejects(() => useFileHandle(handle, file, stage, () => Promise.reject(null)), (error) => {
+        assert.equal(error.cause, null);
+        assert.deepEqual(error.issues.map(({ code, stage: issueStage }) => [code, issueStage]), [["fault", "capture"], ["cleanup", "cleanup"]]);
+        return true;
+    });
 });

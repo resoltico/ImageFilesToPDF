@@ -75,3 +75,16 @@ test("the root itself is a directory the walk can be asked for", async () => {
         ["README.md", "docs/guide.md"]
     );
 });
+
+test("production source discovery rejects alternate JavaScript extensions", async () => {
+    const { sourceFiles } = await import("../../release.mjs");
+    const ordinary = fixtureTree(["src/core/caller.js", "src/core/notes.md"]);
+    assert.deepEqual(await sourceFiles("src", ordinary), ["src/core/caller.js"]);
+
+    for (const name of ["helper.cjs", "helper.mjs", "helper.jsx", "helper.ts"]) {
+        const base = fixtureTree(["src/core/caller.js", `src/core/${name}`]);
+        await assert.rejects(() => sourceFiles("src", base), {
+            message: `src/core/${name}: production source files must use the .js extension`
+        });
+    }
+});

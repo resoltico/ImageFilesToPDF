@@ -113,9 +113,10 @@ function jpegColorSegment(reader, offset, marker, length) {
 }
 
 function jpegSegment(reader, offset, marker, size) {
-    if ([0, 0xd8, 0xd9].includes(marker)) { return null; }
-    const length = view(read(reader, offset + WORD, WORD)).getUint16(0);
-    const end = offset + WORD + length;
+    const lengthOffset = offset + WORD;
+    if (size - lengthOffset < WORD || [0, 0xd8, 0xd9].includes(marker)) { return null; }
+    const length = view(read(reader, lengthOffset, WORD)).getUint16(0);
+    const end = lengthOffset + length;
     if (length < WORD || end >= size) { return null; }
     const mpf = marker === 0xe2 && length >= 6 && tag(read(reader, offset + 4, 4)) === "MPF\0";
     return { end, length, mpf, frame: isJpegFrame(marker) ? jpegFrame(reader, offset, marker, length) : null,
@@ -169,7 +170,7 @@ function jpegPictures(reader, size, { gainMap, beforeHeader }) {
     let offset = WORD;
     for (let marker = 0; marker < JPEG_HEADER_RECORD_LIMIT; marker += 1) {
         const pair = read(reader, offset, Math.min(size - offset, WORD));
-        if (pair[0] !== 0xff || pair.length !== WORD) { return { kind: "malformed" }; }
+        if (pair[0] !== 0xff) { return { kind: "malformed" }; }
         if (pair[1] === 0xff) { offset += 1; }
         else {
             const segment = jpegSegment(reader, offset, pair[1], size);

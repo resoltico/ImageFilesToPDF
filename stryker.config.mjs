@@ -43,7 +43,7 @@ export default {
          * campaign only, so every mutant meets the same inputs. See
          * tests/unit/fast-check-mutation.cjs.
          */
-        nodeArgs: ["-r", "./tests/unit/fast-check-mutation.cjs", "--test-reporter=tap"],
+        nodeArgs: ["-r", "./tests/unit/fast-check-mutation.cjs", "--test-reporter=./tools/mutation-test-reporter.mjs"],
         testFiles: unitTestFiles
     }
 };

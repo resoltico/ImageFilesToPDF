@@ -12,13 +12,17 @@ test("doctor grammar scopes capabilities and accepts only declared controls", ()
         ["--show-paths", true], ["--cicp", true]]);
     assert.equal(parseArgs(["doctor", "--plan", "--cicp"]).problem, "cicp-requires-conversion");
     assert.equal(parseArgs(["doctor", "--plan", "--plan"]).problem, "duplicate-option");
-    for (const options of [["--settings"], ["--destination", "--plan"], ["file"]]) {
+    assert.equal(parseArgs(["doctor", "--plan"]).problem, undefined);
+    for (const options of [["--settings"], ["--json", "--settings"], ["--destination", "--plan"], ["file"]]) {
         assert.equal(parseArgs(["doctor", ...options]).problem, "invalid-option");
     }
 });
 
 test("machine has the same standalone help aliases as the CLI", () => {
-    for (const option of ["--help", "-h", "help"]) { assert.deepEqual(parseArgs(["machine", option]), { kind: "help" }); }
+    for (const option of ["--help", "-h", "help"]) {
+        assert.deepEqual(parseArgs(["machine", option]), { kind: "help" });
+        assert.match(parseArgs(["machine", option, "extra"]).problem, /--request FILE\|-/u);
+    }
 });
 
 test("human options can follow ordinary operands and double dash preserves literals", () => {
@@ -42,7 +46,9 @@ test("human CLI requires one destination and refuses invalid syntax", () => {
 
 test("machine subcommands identify operations and schema discovery explicitly", () => {
     assert.deepEqual(parseArgs(["machine", "plan", "--request", "-"]), { kind: "run", operation: "plan", machine: true, file: "-" });
-    assert.deepEqual(parseArgs(["machine", "schema", "result"]), { kind: "schema", machine: true, schema: "result" });
+    for (const schema of ["request", "result", "settings", "doctor"]) {
+        assert.deepEqual(parseArgs(["machine", "schema", schema]), { kind: "schema", machine: true, schema });
+    }
     for (const args of [["plan"], ["convert", "--request", "x", "extra"], ["schema", "x"], ["schema", "result", "extra"]]) {
         const result = parseArgs(["machine", ...args]);
         assert.equal(result.machine, true);

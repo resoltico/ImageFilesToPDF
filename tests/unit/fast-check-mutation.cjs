@@ -3,11 +3,7 @@
 /*
  * fast-check's settings while a mutation campaign runs, and only then.
  *
- * Everywhere else the properties run on fast-check's own defaults: a fresh
- * seed each run and a hundred cases, so the inputs they try keep changing from
- * one run to the next. A failure is reproducible without a fixed seed, because
- * fast-check reports the seed it used and the smallest counterexample it could
- * shrink to.
+ * The ordinary unit and fuzz gates configure their own seed and case counts.
  *
  * A campaign is different. It runs the suite once per mutant, thousands of
  * times, and a mutant that one seed kills and another does not would make the
@@ -16,6 +12,16 @@
  * them. Stryker's tap runner loads this with `-r`; see stryker.config.mjs.
  */
 
+const { strictEqual } = require("node:assert");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const { after } = require("node:test");
 const fc = require("fast-check");
 
+strictEqual(process.versions.node, readFileSync(path.join(__dirname, "../../.node-version"), "utf8").trim(),
+    "The mutation test worker Node version differs from the repository pin.");
+
 fc.configureGlobal({ seed: 20260916, numRuns: 25 });
+
+// Initialize Node's test harness even when a baseline file declares no tests.
+if (process.env.STRYKER_DRY_RUN === "true") { after(() => undefined); }

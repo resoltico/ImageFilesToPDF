@@ -37,8 +37,9 @@ function command(script) {
     return execFileSync(powershell(), ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" }).trim();
 }
 
+// Allow the compiler to start in a slow guest; native.close() still enforces the production shutdown timeout.
 test("Windows accepts a PowerShell helper that answers and takes more than one second to exit after EOF",
-    { skip: !onWindows, timeout: 15000 }, async (context) => {
+    { skip: !onWindows, timeout: 60000 }, async (context) => {
         const { WINDOWS_HELPER } = inspectModule(require.resolve("../../../src/engine/platform/windows-helper.js"), ["WINDOWS_HELPER"]);
         const marker = path.join(temporary(context), "after-eof");
         const slowExit = windowsHelperArgs(`${WINDOWS_HELPER}\n[Threading.Thread]::Sleep(1500)\n[IO.File]::WriteAllText(${literal(marker)}, 'finished')\n`);

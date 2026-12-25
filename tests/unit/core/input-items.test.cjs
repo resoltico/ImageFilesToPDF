@@ -59,7 +59,7 @@ test("Windows treats dotted stream spellings as paths and keeps explicit URLs", 
         "DATA:image/png;base64,eA==", "file://elsewhere/photo.png"]) {
         assert.deepEqual(classifyInput(value, true), { kind: "remote-url" });
     }
-    for (const value of ["photo:thumb.png", "photo:stream*", "report:stream", "custom:payload"]) {
+    for (const value of ["photo:thumb.png", "photo:stream*", "report:stream", "custom:payload", "photo:thumb.png:$DATA-suffix"]) {
         assert.deepEqual(classifyInput(value, true), { kind: "ambiguous-colon-path" });
         assert.deepEqual(classifyInput(value), { kind: "remote-url" });
     }

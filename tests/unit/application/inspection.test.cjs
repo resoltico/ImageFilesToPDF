@@ -91,8 +91,8 @@ test("unavailable source facts are refusals with a separate diagnostic", async (
 
 const failedClose = new IssueError("Read failed", { issues: [{ code: "operation" }, { code: "cleanup" }] });
 for (const operation of ["fileFacts", "inspect"]) {
-    for (const error of [new UserCanceled(), new TypeError("adapter fault"), failedClose, new OperationError("wrapped fault", { cause: new TypeError("bridge fault") })]) {
-        test(`${operation} does not relabel ${error.name} as a source refusal`, async () => {
+    for (const error of [null, new UserCanceled(), new TypeError("adapter fault"), failedClose, new OperationError("wrapped fault", { cause: new TypeError("bridge fault") })]) {
+        test(`${operation} does not relabel ${error?.name ?? "a thrown null"} as a source refusal`, async () => {
             const sample = fixture(1, { [operation]() { throw error; } });
             await assert.rejects(() => inspectSelection(sample.ports, sample.selection), (caught) => caught === error);
         });

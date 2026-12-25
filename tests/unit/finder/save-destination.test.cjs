@@ -93,7 +93,7 @@ test("Finder preview uses engine-provided intent and gates Create on issues", ()
         [{ code: "output-exists", message: "That destination is occupied." }]), false);
     assert.deepEqual(edit.dialogs[0].options.buttons, ["Cancel", "Change Settings or Destination"]);
     assert.equal(edit.dialogs[0].text.replace("check\ns", "checks").replace("Downlo\nads", "Downloads"),
-        "Eligible JPEGs will keep their image metadata.\n\nMinimum margin: 5%.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\n/in/one.png\n/in/two.png\n\nIn /out/, existing names get a number. If saving fails, the PDF goes to Downloads.\n\nThat destination is occupied.\nChoose a different PDF filename or folder.");
+        "That destination is occupied.\nChoose a different PDF filename or folder.\n\nEligible JPEGs will keep their image metadata.\n\nMinimum margin: 5%.\n\nEstimated PDF in the selected folder: /out/Fresh.pdf\n/in/one.png\n/in/two.png\n\nIn /out/, existing names get a number. If saving fails, the PDF goes to Downloads.");
     assert.throws(() => confirmPreview(app("Cancel"), plan, []), /Stopped\./u);
 });
 
@@ -105,7 +105,11 @@ test("a known exact collision appears once and names the next action", () => {
     assert.equal(confirmPreview(edit, plan, [refusal]), false);
     assert.equal(edit.dialogs[0].text.split(occupied.path).length, 2);
     assert.match(edit.dialogs[0].text, /Choose a different PDF filename or folder/u);
-    assert.equal(edit.dialogs[0].text.trim().split("\n\n")[2], "/in/a.png");
+    assert.ok(edit.dialogs[0].text.startsWith(refusal.message));
+    assert.equal(edit.dialogs[0].text.trim().split("\n\n").at(-1), "/in/a.png");
+    const review = app("Change Settings or Destination");
+    assert.equal(confirmPreview(review, plan, [{ code: "invalid-destination", message: "Choose a local folder." }]), false);
+    assert.match(review.dialogs[0].text, /^Choose a local folder\./u);
 });
 
 test("the native confirmation reports the exact document count before offering Create", () => {

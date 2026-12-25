@@ -13,10 +13,14 @@ const { makeJob, imageOf, preparePage } = require("../ports/fake-job.cjs");
 test("preparation evidence belongs to the selected captured page and its actual treatment", async () => {
     const { DEFAULT_SETTINGS } = require("../../../src/core/settings.js");
     const cases = [
-        [{ format: "PNG", pngCicp: 0x09100001 }, { colorOperation: "hdr-to-sdr-hard-clipping" }],
-        [{ format: "HEIF", icc: undefined, heifColor: { state: "absent", primary: 1, signals: [] } }, { heifDecoder: null, iccReportedByDecoder: null }],
+        [{ format: "PNG", pngCicp: 0x09100001 }, { pngSignal: "hdr", colorOperation: "hdr-to-sdr-hard-clipping" }],
+        [{ format: "PNG", pngCicp: 0x010d0001 }, { pngSignal: "sdr", colorOperation: "cicp-to-srgb" }],
+        [{ format: "TIFF", interpretation: "scrgb", sampleFormat: "float" },
+            { pngSignal: null, colorOperation: "linear-rgb-to-srgb" }],
+        [{ format: "HEIF", icc: undefined, heifColor: { state: "absent", primary: 1, signals: [] } },
+            { heifDecoder: null, iccReportedByDecoder: null, heifCodecSignal: "unexamined", pngSignal: null, colorOperation: null }],
         [{ format: "HEIF", heifDecoder: { "heif-primary": "1" } }, { heifDecoder: { "heif-primary": "1" } }],
-        [{ format: "JPEG" }, { quality: 82, crop: { left: 100, top: 0, width: 400, height: 400 } }]
+        [{ format: "JPEG" }, { quality: 82, crop: { left: 100, top: 0, width: 400, height: 400 }, pngSignal: null }]
     ];
     for (const [facts, expected] of cases) {
         const image = imageOf("/source.png");
@@ -27,13 +31,16 @@ test("preparation evidence belongs to the selected captured page and its actual 
             Object.assign(job.settings, { paperSize: "Custom", customWidthMicrometres: 100000,
                 customHeightMicrometres: 100000, fitMode: "fill-crop" });
         }
-        job.conversion.prepareImage = () => ({});
+        job.conversion.prepareImage = () => facts.format === "TIFF" ? { colorOperation: "linear-rgb-to-srgb" } : {};
         const work = beginPagePreparation(job, image, 0);
         try {
             const capture = await work.ready;
             const verified = work.verify({ capture, facts: image.admission.image });
             const page = await work.finish(verified);
             for (const [key, value] of Object.entries(expected)) { assert.deepEqual(page.treatment[key], value); }
+            assert.equal(page.treatment.embedding, "re-encoded");
+            assert.equal(Object.hasOwn(page.treatment, "heifContainer"), facts.format === "HEIF");
+            assert.equal(Object.hasOwn(page.treatment, "quality"), page.encoding === "jpeg");
             assert.ok(page.geometry.widthPoints >= page.geometry.heightPoints);
         } finally { work.close(); }
     }
@@ -127,6 +134,10 @@ test("successful pass-through owns a verified private JPEG copy after full decod
     assert.equal(page.path, `${job.workspace}/input-0.jpg`);
     assert.equal(page.encoding, "jpeg");
     assert.equal(page.hasSourceMetadata, true);
+    assert.deepEqual(page.treatment, {
+        embedding: "unchanged-primary-jpeg", interpretation: "unspecified", colorOperation: null, format: "JPEG",
+        decoderLayout: "srgb", decoderSampleFormat: "uchar", iccReportedByDecoder: false, pngSignal: null, jpegMetadata: undefined
+    });
     assert.ok(host.files.has(page.path));
     assert.deepEqual(calls.filter(([operation]) => ["avg", "thumbnail", "flatten"].includes(operation)), [
         ["avg", "checking image data"]
@@ -165,6 +176,26 @@ test("decoder failure abandons the incomplete page and reports source and stage"
     assert.ok(host.files.has(source.path));
 });
 
+test("a preparation refusal preserves other operation evidence and identifies the source", async () => {
+    const source = imageOf("/source.png");
+    const job = makeJob(createConversionFixture({ files: [source.path] }));
+    const failure = new OperationError("The decoder exceeded its time limit.", {
+        command: "thumbnail", diagnostic: { message: "Process timed out.", budget: "rendering" }, stack: "native runner",
+        evidence: "native-timeout"
+    });
+    job.conversion.prepareImage = () => { throw failure; };
+    await assert.rejects(() => preparePage(job, source, 0), (error) => {
+        assert.equal(error.cause, failure);
+        assert.equal(error.message, "/source.png: The decoder exceeded its time limit.");
+        assert.deepEqual(error.issues, [{
+            code: "native-timeout", stage: "preparation", params: {}, source: "/source.png",
+            message: "The decoder exceeded its time limit.",
+            diagnostic: { message: "Process timed out.", command: "thumbnail", budget: "rendering", stack: "native runner" }
+        }]);
+        return true;
+    });
+});
+
 test("encoded output type and alpha determine whether a lossless intermediate is needed", async () => {
     const opaque = createConversionFixture({ files: ["/plain.png"] });
     const plain = await preparePage(makeJob(opaque), imageOf("/plain.png"), 0);
@@ -179,6 +210,26 @@ test("encoded output type and alpha determine whether a lossless intermediate is
     assert.ok(page.path.endsWith(".jpg"));
     assert.equal(page.encoding, "jpeg");
     assert.ok(!transparent.commands.some((command) => command.some((argument) => argument.includes("-page.jpg.v")) || command.includes("flatten")));
+});
+
+test("metadata policy can independently require re-encoding an otherwise eligible JPEG", async () => {
+    const source = imageOf("/source.jpg");
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48 });
+    delete source.admission.image.icc;
+    for (const imageMetadata of ["preserve", "strip"]) {
+        const job = makeJob(createConversionFixture({ files: [source.path] }));
+        job.settings.imageMetadata = imageMetadata;
+        job.conversion.checkDecode = () => undefined;
+        job.conversion.prepareImage = () => ({});
+        const work = beginPagePreparation(job, source, 0);
+        try {
+            const capture = await work.ready;
+            const page = await work.finish(work.verify({ capture, facts: source.admission.image }));
+            assert.deepEqual([page.treatment.embedding, page.treatment.iccReportedByDecoder, page.hasSourceMetadata],
+                [imageMetadata === "preserve" ? "unchanged-primary-jpeg" : "re-encoded", null,
+                    imageMetadata === "preserve" ? true : undefined]);
+        } finally { work.close(); }
+    }
 });
 
 test("capture refusal names the original file and records the compared facts", async () => {
@@ -228,6 +279,20 @@ test("successful full decode does not establish that the JPEG capture stayed own
         assert.equal(changed, false);
         await assert.rejects(() => work.finish(verified), (error) => error === mismatch);
     } finally { work.close(); }
+});
+
+test("stopping after the JPEG decode prevents the private capture from being handed to the page queue", async () => {
+    const host = createConversionFixture({ files: ["/source.jpg"] });
+    Object.assign(host, { loader: "jpegload", width: 64, height: 48 });
+    const job = makeJob(host);
+    const source = imageOf("/source.jpg");
+    Object.assign(source.admission.image, { loader: "jpegload", format: "JPEG", pdfJpeg: true, width: 64, height: 48 });
+    const stopped = new UserCanceled();
+    let decoded = false;
+    job.conversion.checkDecode = () => { decoded = true; };
+    job.operations.checkpoint = () => { if (decoded) { throw stopped; } };
+    await assert.rejects(() => preparePage(job, source, 0), (error) => error === stopped);
+    assert.ok(!host.files.has(`${job.workspace}/input-0.jpg`));
 });
 
 test("capture ownership can change between inspection and the ordered handoff", async () => {

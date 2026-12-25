@@ -79,6 +79,21 @@ test("an observed unusable Windows name is refused while its valid sibling is ke
     assert.deepEqual(outcome.problems, [{ path: "/t/CON.png", code: "reserved-device-name" }]);
 });
 
+test("an unusable entry in a folder with trailing separators gets a single joining separator", async () => {
+    const tree = {
+        entries: () => ({ names: [], refusedNames: [{ name: "CON.png", problem: "reserved-device-name" }], validate: () => null })
+    };
+    assert.deepEqual((await imagesInFolder(tree, "C://", false)).problems,
+        [{ path: "C:/CON.png", code: "reserved-device-name" }]);
+});
+
+test("a folder held by another operation is refused as in use", async () => {
+    const tree = { entries: () => ({ kind: "in-use" }) };
+    assert.deepEqual(await imagesInFolder(tree, "/t", true), {
+        found: [], skipped: [], problems: [{ path: "/t", code: "in-use" }]
+    });
+});
+
 test("the folder that was selected is reported as itself, once", async () => {
     // Unreadable at the root is the folder the user chose, not something
     // unreadable inside it.

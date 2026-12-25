@@ -8,6 +8,40 @@ const path = require("node:path");
 const Ajv = require("ajv/dist/2020");
 const { area, cli } = require("../../integration/lib/pdf-fixtures.cjs");
 const { interruptBeforePublication } = require("../../integration/lib/interrupted-pdf.cjs");
+const { fixture } = require("../../integration/lib/workspace-fixture.cjs");
+
+test("Windows doctor distinguishes a helper startup failure from missing scratch", { skip: process.platform !== "win32" }, (context) => {
+    const { root, run, witness } = fixture(context);
+    const operation = "doctor";
+    const schema = run(["schema", "doctor"], { operation: "machine" });
+    const validate = new Ajv().compile(JSON.parse(schema.stdout));
+    const args = ["--plan", "--destination", root];
+    const hook = path.resolve(__dirname, "../faults/windows-helper-not-started.cjs").replaceAll("\\", "/");
+    const failing = { TEMP: root, TMP: root, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require="${hook}"` };
+    const failed = run(["--json", ...args], { operation, variables: failing });
+    const absent = path.join(root, "missing");
+    // Keep compiler scratch available without letting the helper create Node's probe scratch directory.
+    const scratch = run(["--json", ...args], { operation, variables: { TEMP: absent, TMP: root } });
+    assert.equal(fs.existsSync(absent), false);
+    for (const result of [failed, scratch]) {
+        assert.equal(result.status, 1, result.stderr + result.stdout);
+        assert.equal(result.stderr, "");
+        assert.ok(validate(JSON.parse(result.stdout)), JSON.stringify(validate.errors));
+        assert.ok(!result.stdout.includes("witness"));
+        assert.ok(!result.stdout.includes("Injected helper startup"));
+    }
+    const checksOf = (result) => Object.fromEntries(JSON.parse(result.stdout).checks.map(({ id, status }) => [id, status]));
+    assert.deepEqual(checksOf(failed), {
+        node: "passed", destination: "passed", "windows-platform": "failed", "probe-scratch": "unconfirmed", vipsheader: "unconfirmed"
+    });
+    assert.deepEqual(checksOf(scratch), { node: "passed", destination: "passed", "probe-scratch": "failed", vipsheader: "unconfirmed" });
+    const paths = run(["--json", "--show-paths", ...args], { operation, variables: failing });
+    assert.equal(JSON.parse(paths.stdout).checks.find(({ id }) => id === "destination").path, root);
+    assert.ok(!paths.stdout.includes("witness"));
+    const human = run(args, { operation, variables: failing });
+    assert.match(human.stdout, /windows-platform: failed.*PowerShell helper/u);
+    assert.ok(!human.stdout.includes(witness));
+});
 
 test("doctor shares setup evidence, redacts paths and leaves abandoned work untouched", { skip: process.platform === "win32" }, (context) => {
     const root = fs.realpathSync(area(context));

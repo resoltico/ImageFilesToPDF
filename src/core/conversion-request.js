@@ -71,7 +71,7 @@ function requiredDestinationFields(value, draft) {
 }
 
 function destinationIssue(value, draft) {
-    if (!value || !Object.hasOwn(DESTINATIONS, value.kind)) {
+    if (typeof value?.kind !== "string" || !Object.hasOwn(DESTINATIONS, value.kind)) {
         return requestIssue("request-destination", "destination", "destinationIntentRequired");
     }
     const { modes, timestampMode } = DESTINATIONS[value.kind];

@@ -44,7 +44,7 @@ export function renderPackageManifest(development) {
     };
 }
 
-async function stageGuides(directory, homepage) {
+async function stageGuides(directory, { homepage, version }) {
     await mkdir(path.join(directory, "docs", "examples"), { recursive: true });
     await Promise.all(DOC_FILES.map(async (file) => {
         const original = await readFile(path.join(root, file), "utf8");
@@ -52,7 +52,7 @@ async function stageGuides(directory, homepage) {
             const [filePath] = target.split("#");
             if (filePath === "LICENSE") { return `](../${target})`; }
             if (!filePath || /^[a-z]+:/iu.test(target) || DOC_FILES.includes(filePath)) { return link; }
-            return `](${homepage}/blob/main/${target})`;
+            return `](${homepage}/blob/v${version}/${target})`;
         });
         await writeFile(path.join(directory, "docs", file), contents, "utf8");
     }));
@@ -64,7 +64,7 @@ async function stagePackage(directory, bundle) {
     await writeFile(path.join(directory, "package.json"), `${JSON.stringify(manifest, null, JSON_INDENT)}\n`, "utf8");
     await writeFile(path.join(directory, nodeArtifactName), bundle, "utf8");
     await copyFile(path.join(root, "LICENSE"), path.join(directory, "LICENSE"));
-    await stageGuides(directory, manifest.homepage);
+    await stageGuides(directory, manifest);
     const guide = `# Image Files to PDF
 
 Convert images to PDF on macOS, Linux, and Windows. Conversion requires Node.js

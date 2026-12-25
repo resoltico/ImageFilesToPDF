@@ -6,6 +6,7 @@
 
 export const nodeGlobals = {
     AbortController: "readonly",
+    AbortSignal: "readonly",
     console: "readonly",
     process: "readonly",
     URL: "readonly",

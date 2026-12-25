@@ -6,7 +6,6 @@ const { executeDocuments } = require("../../../src/application/documents.js");
 const { OperationError, UserCanceled, IssueError } = require("../../../src/core/errors.js");
 const { documentPlan } = require("../../../src/core/document-plan.js");
 const { runOutcome } = require("../../../src/core/outcomes.js");
-
 const {fixture}=require("./fixture-documents.cjs");
 
 test("plan groups ordered sources and chooses per-source destinations", () => {
@@ -76,9 +75,11 @@ test("separate source failures continue other documents", async () => {
 test("a failed publication cannot turn an unconfirmed candidate into an output", async () => {
     const sample = fixture(1, { ports: { publish: () => ({ state: "failed", path: "/out/candidate.pdf",
         issues: [{ code: "output-exists", stage: "publication" }] }) } });
+    sample.ports.validate = () => ({ pageFacts: [{ sourceIndex: 0, width: 64, height: 48 }] });
     const [result] = await executeDocuments(sample.ports, sample.plans);
     assert.equal(result.state, "failed");
     assert.equal(Object.hasOwn(result, "output"), false);
+    assert.equal(Object.hasOwn(result, "pageFacts"), false);
 });
 
 for (const operation of ["beginning", "prepare", "append", "validate"]) {

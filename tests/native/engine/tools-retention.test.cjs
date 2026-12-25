@@ -181,6 +181,21 @@ test("setup diagnostics use component evidence without replacing the initial fai
     check(missing, absent, "missing", absent);
 });
 
+test("Windows distinguishes an overlong tool scratch path from a missing directory", { skip: process.platform !== "win32" }, () => {
+    using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
+    const area = fs.realpathSync.native(scratch.path);
+    const folder = path.join(area, "t".repeat(243 - area.length - 1));
+    fs.mkdirSync(folder);
+    for (const [directory, expected] of [[folder, "name-too-long"], [`${folder}x`, "missing"]]) {
+        const error = Object.assign(new Error("Native directory not found."), {
+            code: "ENOENT", syscall: "mkdtemp", path: path.join(directory, "iftp-check-XXXXXX")
+        });
+        const [issue] = setupEnvironmentError(error, "TEMP", directory).issues;
+        assert.deepEqual(issue.params, { variable: "TEMP", path: directory, filesystem: expected });
+        assert.deepEqual(issue.diagnostic, { code: error.code, message: error.message });
+    }
+});
+
 test("Finder discovers tools through path fragments without using shell overrides", { skip: process.platform === "win32" }, async (context) => {
     using scratch = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "iftp-setup-"));
     const area = fs.realpathSync.native(scratch.path);

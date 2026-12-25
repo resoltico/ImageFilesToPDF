@@ -49,10 +49,6 @@ jobs:
     outputs:
       attempt: ${{ steps.evidence.outputs.attempt }}
     steps:
-      - name: Require all mutation shards to finish successfully
-        env:
-          SHARD_RESULT: ${{ needs.shard.result }}
-        run: test "$SHARD_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -67,13 +63,19 @@ jobs:
           path: ${{ runner.temp }}/mutation-shard-downloads
       - name: Verify the full mutation report
         id: evidence
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
         run: |
           node tools/attempt-artifacts.mjs mutation-shard "$RUNNER_TEMP/mutation-shard-downloads" "$RUNNER_TEMP/mutation-shards"
           node tools/mutation-shards.mjs verify "$RUNNER_TEMP/mutation-shards"
+          test "$SHARD_RESULT" = success
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ !cancelled() && hashFiles('reports/mutation/report.json') != '' && hashFiles('reports/mutation/evidence.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report-attempt-${{ github.run_attempt }}
           if-no-files-found: error
-          path: reports/mutation/
+          path: |
+            reports/mutation/report.json
+            reports/mutation/evidence.json
           retention-days: 14

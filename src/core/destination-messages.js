@@ -15,6 +15,7 @@ const DESTINATION_MESSAGES = Object.freeze({
     destinationUnavailable: "The destination directory could not be verified: {path}.",
     destinationChanged: "The destination directory changed after planning: {path}.",
     exactOutputNextStep: "Choose a different PDF filename or folder.",
+    exactOutputBlocked: "The requested PDF already exists. Choose a different PDF filename or folder.",
     destinationFilenameLabel: "PDF filename",
     destinationFilenameHint: "Include .pdf.",
     outputExists: "The requested PDF destination is occupied: {path}.",

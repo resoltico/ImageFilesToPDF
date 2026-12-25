@@ -2,7 +2,7 @@
 const { modeController, readControls, runWithEdits } = require("./form-events.js");
 const { message } = require("../../core/messages.js");
 
-const ROW_HEIGHT = 32;
+const ROW_HEIGHT = 28;
 const LABEL_WIDTH = 140;
 const CONTROL_WIDTH = 320;
 const NUMBER_WIDTH = 70;

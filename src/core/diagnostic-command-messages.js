@@ -10,6 +10,7 @@ const DIAGNOSTIC_COMMAND_MESSAGES = {
     cliOptionalSettingHelp: "  {flag} {values}{hint}",
     doctorCheck: "{id}: {status}. {remedy}",
     doctorToolRemedy: "Check the selected tool and the installation guide.",
+    doctorWindowsPlatformRemedy: "Check that the Windows PowerShell helper can start and protect tool processes. See the Windows installation guide.",
     doctorScratchRemedy: "Check permissions and free space in the system temporary directory.",
     doctorScratchRetainedRemedy: "A probe may still be writing. Leave its private temporary directory in place until the process settles.",
     doctorSettingsRemedy: "Check the settings file against the settings schema.",

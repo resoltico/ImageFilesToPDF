@@ -6,12 +6,33 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { executeDocuments } = require("../../../src/application/documents.js");
 const { OperationError, UserCanceled } = require("../../../src/core/errors.js");
+const { fixture } = require("./fixture-documents.cjs");
 const { inspectModule } = require("../ports/inspect-module.cjs");
 
 const { closePreparations, prepareGroup, prepareDocument, resolveValidationFailure, discardDisposable, handleDocumentFailure } =
     inspectModule(require.resolve("../../../src/application/documents.js"),
         ["closePreparations", "prepareGroup", "prepareDocument", "resolveValidationFailure", "discardDisposable", "handleDocumentFailure"]);
+
+test("validation receives the semantic expectation produced when the writer closes", async () => {
+    const sample = fixture();
+    const { write } = sample.ports;
+    const expectation = { pages: [{ width: 64, height: 48 }] };
+    sample.ports.write = async (...args) => {
+        await write(...args);
+        return expectation;
+    };
+    sample.ports.validate = (staged, pages, observed) => {
+        assert.equal(staged, "/work/0.pdf");
+        assert.equal(pages, 1);
+        assert.equal(observed, expectation);
+        return { pageFacts: expectation.pages };
+    };
+    const [record] = await executeDocuments(sample.ports, sample.plans);
+    assert.equal(record.state, "saved");
+    assert.deepEqual(record.pageFacts, expectation.pages);
+});
 
 test("closing preparations reports failures as cleanup and skips slots never made", () => {
     assert.deepEqual(closePreparations([undefined]), []);

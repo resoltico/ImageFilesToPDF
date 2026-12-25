@@ -53,10 +53,25 @@ test("an out-of-file or over-budget directory does not lead to an ExtraSamples t
     for (const [hex, size, reads] of [
         ["49492a0008100000000000000000", undefined, [[0, 4], [0, 8]]],
         [`${classicHeader}0300${classicExtraSample}${classicEnd}`, undefined, [[0, 4], [0, 8], [8, 2]]],
+        [`${classicHeader}0100${classicExtraSample.slice(0, -2)}`, undefined, [[0, 4], [0, 8], [8, 2]]],
         [`${bigHeader}0000000000010000${bigExtraSample}${bigEnd}`, 2_000_000, [[0, 4], [0, 16], [16, 8]]]
     ]) {
         assert.deepEqual(inspect(hex, size), { proof: { kind: "still", count: 1, tiffAlpha: null }, reads });
     }
+});
+
+test("BigTIFF may describe ExtraSamples at the directory entry budget", () => {
+    const count = 65535;
+    const entryBytes = 20;
+    const entries = Buffer.alloc(count * entryBytes);
+    for (let tag = 0; tag < count; tag += 1) {
+        entries.writeUInt16BE(tag, tag * entryBytes);
+    }
+    Buffer.from(bigExtraSample, "hex").copy(entries, 338 * entryBytes);
+    const { proof } = inspect(Buffer.concat([
+        Buffer.from(`${bigHeader}000000000000ffff`, "hex"), entries, Buffer.from(bigEnd, "hex")
+    ]));
+    assert.deepEqual(proof, { kind: "still", count: 1, tiffAlpha: 1 });
 });
 
 test("TIFFs with no qualified alpha layout skip the ExtraSamples probe", () => {

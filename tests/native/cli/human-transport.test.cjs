@@ -150,7 +150,7 @@ test("observed directory occupation is advisory and conversion numbers the occup
     assert.deepEqual(fs.readdirSync(output).sort(), ["front 2.pdf", "front.pdf", "rear.pdf"]);
 });
 
-test("a human plan that cannot write to standard output exits with failure", { timeout: TIMEOUT }, async (context) => {
+test("a human plan that cannot write to standard output exits with failure", async (context) => {
     const { root, env } = area(context);
     const source = image(root, "image.png");
     const target = path.join(root, "planned.pdf");
@@ -161,7 +161,7 @@ test("a human plan that cannot write to standard output exits with failure", { t
     assert.equal(control.stderr, "");
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     context.after(() => { if (child.exitCode === null && child.signalCode === null) { child.kill(); } });
-    const closed = once(child, "close");
+    const closed = once(child, "close", { signal: AbortSignal.timeout(TIMEOUT) });
     child.stdout.destroy();
     child.stderr.resume();
     assert.deepEqual(await closed, [1, null]);

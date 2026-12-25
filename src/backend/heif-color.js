@@ -15,18 +15,28 @@ function fields(reader, start, length) {
 
 function ascii(reader, start, length) { return String.fromCharCode(...reader.read(start, length)); }
 
+function boxAt(reader, offset, available) {
+    if (available < 8) { return null; }
+    const length = fields(reader, offset, 4).getUint32(0);
+    let header = 8;
+    let span = length || available;
+    if (length === 1) {
+        header = 16;
+        if (available < header) { return null; }
+        span = Number(fields(reader, offset + 8, 8).getBigUint64(0));
+    }
+    return span < header || span > available ? null
+        : { type: ascii(reader, offset + 4, 4), start: offset + header, end: offset + span };
+}
+
 function boxes(reader, start, end, remaining) {
     const entries = [];
-    for (let offset = start; offset < end;) {
+    for (let entry, offset = start; offset < end; offset = entry.end) {
+        if (remaining.count === 0) { return null; }
         remaining.count -= 1;
-        if (remaining.count < 0 || end - offset < 8) { return null; }
-        const length = fields(reader, offset, 4).getUint32(0);
-        const header = length === 1 ? 16 : 8;
-        if (end - offset < header) { return null; }
-        const span = length === 1 ? Number(fields(reader, offset + 8, 8).getBigUint64(0)) : length || end - offset;
-        if (span < header || span > end - offset) { return null; }
-        entries.push({ type: ascii(reader, offset + 4, 4), start: offset + header, end: offset + span });
-        offset += span;
+        entry = boxAt(reader, offset, end - offset);
+        if (!entry) { return null; }
+        entries.push(entry);
     }
     return entries;
 }
@@ -47,13 +57,12 @@ function selectedProperties(table, { offset, width, count }, selected) {
 
 function associations(reader, { start, end }, primary) {
     const length = end - start;
-    if (length < 8 || length > MAX_ASSOCIATION_BYTES) { return null; }
+    if (length < 8) { return null; }
     const table = fields(reader, start, length);
     const version = table.getUint8(0);
     if (version > 1) { return null; }
     const idBytes = version === 0 ? 2 : 4;
-    const wide = (table.getUint8(3) & 1) !== 0;
-    const width = wide ? 2 : 1;
+    const width = (table.getUint8(3) & 1) === 0 ? 1 : 2;
     const entries = table.getUint32(4);
     const selected = new Set();
     let offset = 8;
@@ -62,9 +71,10 @@ function associations(reader, { start, end }, primary) {
         const item = idBytes === 2 ? table.getUint16(offset) : table.getUint32(offset);
         const count = table.getUint8(offset + idBytes);
         offset += idBytes + 1;
-        if (offset + count * width > length) { return null; }
+        const next = offset + count * width;
+        if (next > length) { return null; }
         if (item === primary) { selectedProperties(table, { offset, width, count }, selected); }
-        offset += count * width;
+        offset = next;
     }
     return offset === length ? selected : null;
 }
@@ -101,8 +111,9 @@ function primaryProperties(reader, children, primary, remaining) {
 function heifPrimaryColor(reader, start, end) {
     const remaining = { count: INSPECTION_BUDGETS["heif-box-budget"] };
     const children = boxes(reader, start + 4, end, remaining);
-    const primaryBox = children?.find(({ type }) => type === "pitm");
-    const properties = children?.find(({ type }) => type === "iprp");
+    if (!children) { return { state: "unexamined" }; }
+    const primaryBox = children.find(({ type }) => type === "pitm");
+    const properties = children.find(({ type }) => type === "iprp");
     const primary = primaryBox ? primaryItem(reader, primaryBox) : null;
     if (primary === null || !properties) { return { state: "unexamined" }; }
     const nested = boxes(reader, properties.start, properties.end, remaining);

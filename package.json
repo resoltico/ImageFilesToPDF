@@ -1,6 +1,6 @@
 {
   "name": "image-files-to-pdf",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "private": true,
   "description": "Image conversion to PDF through a Node CLI and macOS Finder Quick Action",
   "license": "AGPL-3.0-only",
@@ -17,7 +17,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "lint": "node tools/lint.mjs",
-    "lint:js": "eslint . --max-warnings 0",
+    "lint:js": "eslint --config eslint.config.mjs . --max-warnings 0",
     "test": "node tools/unit-gate.mjs test",
     "test:coverage": "node tools/unit-gate.mjs coverage",
     "check-dist": "node tools/check-dist.mjs",
@@ -32,8 +32,8 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/tap-runner": "10.1.1",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/tap-runner": "10.2.0",
     "acorn": "8.19.2",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
@@ -43,8 +43,8 @@
   },
   "overrides": {
     "qs": "6.17.2",
-    "minimatch": "11.0.18",
-    "glob": "15.0.8"
+    "minimatch": "11.0.22",
+    "glob": "15.0.10"
   },
   "copyright": "2026 Ervins Strauhmanis",
   "packageManager": "npm@12.2.3"

@@ -196,7 +196,7 @@ test("a destination refusal before any PDF work gives the reason in the result h
 
 test("operational destination refusals become the headline and leave independent problems in details", () => {
     const other = { code: "fault", stage: "cleanup", message: "An independent cleanup failed." };
-    for (const code of ["destination-changed", "destination-unreadable", "destination-read-only", "destination-denied", "destination-unavailable"]) {
+    for (const code of ["destination-changed", "destination-unreadable", "destination-read-only", "destination-denied", "destination-unavailable", "destination-in-use"]) {
         const result = runOutcome([], [], [{ code, stage: "planning", message: "The destination cannot be used." }, other]);
         assert.deepEqual(loaded.reportSections(result), [
             { channel: "result", text: "No PDF was created. The destination cannot be used." },
@@ -250,4 +250,11 @@ test("human reports show a stable notice for an unreadable recovery record", () 
         { kind: "workspace-journal-unreadable", path: "/state/adopted", message: "Private diagnostic detail." }
     ]));
     assert.equal(sections.at(-1).text, "Files from an earlier run at /state/adopted could not be checked. Preserve any PDFs you need, then contact support.");
+});
+
+test("an interrupted validation notice identifies the retained PDF", () => {
+    const sections = loaded.reportSections(runOutcome([], [], [], [
+        { kind: "interrupted-validation-pending", path: "/archive/recovered.pdf" }
+    ]));
+    assert.match(sections.at(-1).text, /\/archive\/recovered\.pdf/u);
 });

@@ -36,7 +36,7 @@ export function assertAll(label, found) {
 }
 
 export function extract(text, pattern, where) {
-    const match = pattern.exec(text);
+    const match = typeof text === "string" ? pattern.exec(text) : null;
 
     if (!match) {
         throw new Error(`could not find the declared value in ${where}`);
@@ -94,9 +94,10 @@ export async function checkNodeVersion(read = readFromDisk) {
 // The npm contributors use: packageManager pins it, and engines holds installs to it.
 export async function checkNpmVersion(read = readFromDisk) {
     const packageJson = JSON.parse(await read("package.json"));
+    const version = String.raw`(?<value>(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})`;
     return assertAll("npm versions", [
-        ["package.json packageManager", String(packageJson.packageManager).replace(/^npm@/u, "")],
-        ["package.json engines.npm", String(packageJson.engines?.npm).replace(/^>=/u, "")]
+        extract(packageJson.packageManager, new RegExp(`^npm@${version}$`, "u"), "package.json packageManager"),
+        extract(packageJson.engines?.npm, new RegExp(`^>=${version}$`, "u"), "package.json engines.npm")
     ]);
 }
 
@@ -108,12 +109,14 @@ function allMatches(text, pattern, where) {
 
 // Linux and Windows CI pin the independent PDF validator; macOS QA takes Homebrew's.
 export async function checkPdfcpuVersion(read = readFromDisk) {
-    const download = /pdfcpu\/releases\/download\/v(?<value>[\d.]+)\//gu;
     const checker = "tools/check-pdfcpu.mjs";
+    const linux = await read(LINUX_IMAGE);
+    const download = String.raw`https://github\.com/pdfcpu/pdfcpu/releases/download/v(?<value>\d+\.\d+\.\d+)/pdfcpu_\k<value>_`;
     return assertAll("QA pdfcpu versions", [
         extract(await read(checker), /const MINIMUM_PDFCPU_VERSION = "(?<value>[\d.]+)"/u, checker),
-        ...allMatches(await read(LINUX_IMAGE), download, LINUX_IMAGE),
-        ...allMatches(await read(WINDOWS_TOOLS), download, WINDOWS_TOOLS)
+        ...["arm64", "x86_64"].flatMap((arch) => allMatches(linux,
+            new RegExp(`${download}Linux_${arch}\\.tar\\.xz(?=\\s)`, "gu"), `${LINUX_IMAGE} (${arch})`)),
+        ...allMatches(await read(WINDOWS_TOOLS), new RegExp(`${download}Windows_x86_64\\.zip(?=')`, "gu"), WINDOWS_TOOLS)
     ]);
 }
 

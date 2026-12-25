@@ -5,8 +5,10 @@ const { UserCanceled, isUserCanceled } = require("../../core/errors.js");
 const { ACTIONS, message } = require("../../core/messages.js");
 const { settingsModal } = require("./appkit.js");
 const { MODAL_UNAVAILABLE } = require("./objc-bridge.js");
-const { chooseDestination, confirmPreview, formDetails, previewText, previewIssues } = require("./save-destination.js");
-const { readAnswers } = require("./settings-model.js");
+const { chooseDestination, confirmPreview, formDetails, previewText, previewIssues,
+    occupiedDestinationInstruction } = require("./save-destination.js");
+const { readAnswers, applySettingAvailability, projectAnswers } = require("./settings-model.js");
+const { isSeparateMode } = require("../../core/settings.js");
 const { displayPath } = require("../../core/display-path.js");
 const { hostError } = require("../cancellation.js");
 
@@ -15,6 +17,7 @@ const DESTINATION_RESPONSE = 1002;
 const DESTINATION_FIELD = "destination";
 const FORM_ACTIONS = ["submit", "cancel", "choose"];
 const [FOLDER_FIELD, FILENAME_FIELD] = DESTINATIONS.file.form;
+const DEFAULT_FILENAME = "Images.pdf";
 const STALE_PREVIEW = message("finderStalePreview");
 
 function sameDraft(left, right) {
@@ -46,7 +49,7 @@ function openDraft(bridge, spec, app, createModal = settingsModal) {
         rows: [...spec.rows,
             { key: DESTINATION_FIELD, kind: "action", label: `${message("planDestination")}:`, value: destinationTitle(AUTOMATIC_DESTINATION.kind),
                 response: DESTINATION_RESPONSE, hint: message("finderChooseCombinedDestination") },
-            { key: FILENAME_FIELD, kind: "text", label: `${message("destinationFilenameLabel")}:`, value: "Images.pdf", hint: message("destinationFilenameHint") }],
+            { key: FILENAME_FIELD, kind: "text", label: `${message("destinationFilenameLabel")}:`, value: DEFAULT_FILENAME, hint: message("destinationFilenameHint") }],
         buttons: [ACTIONS.preview, ACTIONS.cancel]
     });
     const details = modal.built.details.documentView;
@@ -54,38 +57,49 @@ function openDraft(bridge, spec, app, createModal = settingsModal) {
     const destinationButton = modal.built.controls[DESTINATION_FIELD];
     const { objc } = bridge;
 
-    function renderDraft({ note, label, problems, destinationKind }, mode) {
+    function renderDraft({ note, label, problems, destinationKind }, answers) {
         const ready = label === ACTIONS.create;
-        const selection = destinationKind === AUTOMATIC_DESTINATION.kind ? spec.selectionDetails[mode] : undefined;
+        const selection = destinationKind === AUTOMATIC_DESTINATION.kind ? spec.selectionDetails[answers.mode] : undefined;
         const text = formDetails(note, selection, spec.settingsHelp, ready);
-        const instruction = message(ready ? "finderReviewCreate" : "finderChoosePreview");
+        const instruction = occupiedDestinationInstruction(problems) ?? message(ready ? "finderReviewCreate" : "finderChoosePreview");
         const destination = destinationTitle(destinationKind);
+        applySettingAvailability(answers, modal.setRowVisible);
+        modal.setRowVisible(FILENAME_FIELD, destinationKind === "file");
         if (objc.unwrap(details.string) !== text) { details.string = text; }
         if (objc.unwrap(modal.alert.informativeText) !== instruction) { modal.alert.informativeText = instruction; }
         if (objc.unwrap(primary.title) !== label) { primary.title = label; }
         if (objc.unwrap(destinationButton.title) !== destination) { destinationButton.title = destination; }
+        const help = message(isSeparateMode(answers) ? "finderChooseSeparateDestination" : "finderChooseCombinedDestination");
+        if (objc.unwrap(destinationButton.accessibilityHelp) !== help) { destinationButton.setAccessibilityHelp(help); }
         primary.enabled = !blockPrimary(problems);
     }
 
     return {
-        show(note, label, onEdit, { problems, focusInvalid, filenameVisible, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
-            modal.setRowVisible(FILENAME_FIELD, filenameVisible);
+        show(note, label, onEdit, { problems, focusInvalid, destinationKind = AUTOMATIC_DESTINATION.kind } = {}) {
             const opening = modal.answers(false);
-            renderDraft({ note, label, problems, destinationKind }, opening.mode);
+            renderDraft({ note, label, problems, destinationKind }, opening);
             modal.showProblems(problems, focusInvalid);
             let modeChanged = false;
             let edited = false;
             const response = modal.run((answers) => {
+                if (!modeChanged && answers.mode !== opening.mode) {
+                    modal.built.controls[FILENAME_FIELD].stringValue = DEFAULT_FILENAME;
+                }
                 modeChanged ||= answers.mode !== opening.mode;
                 edited ||= !sameDraft(answers, opening);
                 const current = onEdit(answers, modeChanged, edited);
-                renderDraft(current, answers.mode);
+                renderDraft(current, answers);
                 modal.showProblems(current.problems);
             });
             if (response === MODAL_UNAVAILABLE) { return null; }
             const action = FORM_ACTIONS[response - FIRST_BUTTON] ?? "cancel";
             if (action === "cancel") { throw new UserCanceled(); }
             const answers = modal.answers();
+            if (!modeChanged && answers.mode !== opening.mode) {
+                modal.built.controls[FILENAME_FIELD].stringValue = DEFAULT_FILENAME;
+                answers[FILENAME_FIELD] = DEFAULT_FILENAME;
+                modeChanged = true;
+            }
             return { action, primary: bridge.objc.unwrap(primary.title), answers, modeChanged,
                 edited: edited || !sameDraft(answers, opening) };
         },
@@ -96,7 +110,11 @@ function openDraft(bridge, spec, app, createModal = settingsModal) {
 function displayDraft(destination, review, issues, locale) {
     const folder = destination[FOLDER_FIELD] ?? destination.path;
     const path = folder ? displayPath(folder) : ACTIONS.besideSources;
-    return [message("finderCurrentDestination", { destination: path }), review, previewIssues(issues, locale)].filter(Boolean).join("\n\n");
+    const body = [message("finderCurrentDestination", { destination: path }), review];
+    const detail = previewIssues(issues, locale);
+    if (occupiedDestinationInstruction(issues)) { body.unshift(detail); }
+    else { body.push(detail); }
+    return body.filter(Boolean).join("\n\n");
 }
 
 function namedDestination(destination, answers) {
@@ -134,20 +152,19 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
 
     function readDraft(next) {
         const answers = formAnswers(next.answers);
-        const { settings, problems } = readAnswers(answers);
-        if (!settings) { return { problems }; }
-
         const earlier = destination;
-        const changedMode = next.modeChanged || settings.mode !== mode;
-        if (changedMode) { destination = besideSources(settings.mode); }
-        ({ mode } = settings);
+        const changedMode = next.modeChanged || answers.mode !== mode;
+        if (changedMode) { destination = besideSources(answers.mode); }
+        ({ mode } = answers);
 
-        const chosen = next.action === "choose" ? modal.choose(settings, destination) : undefined;
+        const chosen = next.action === "choose" ? modal.choose({ mode }, destination) : undefined;
         if (chosen) { destination = chosen; }
         destination = namedDestination(destination, next.answers);
 
+        const { settings, problems } = readAnswers(answers);
+        if (!settings) { return { problems }; }
         return { changedMode, refresh: chosen && !sameDraft(earlier, destination),
-            draft: { answers, settings, destination, action: next.action } };
+            draft: { answers: projectAnswers(answers), settings, destination, action: next.action } };
     }
 
     function edit({ review = "", issues, submitted }) {
@@ -159,7 +176,7 @@ function conversionForm(app, open = openDraft, locale = new Intl.NumberFormat().
             const primary = ready ? ACTIONS.create : ACTIONS.preview;
             const feedback = draftFeedback({ submitted, destination, note, problems, primary, locale });
             const next = modal.show(displayDraft(destination, note, problems, locale), primary, feedback, { problems, focusInvalid,
-                filenameVisible: destination.kind === "file", destinationKind: destination.kind });
+                destinationKind: destination.kind });
             if (!next) { return null; }
 
             const { draft, changedMode, refresh, problems: localProblems } = readDraft(next);

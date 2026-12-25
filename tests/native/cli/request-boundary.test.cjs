@@ -160,6 +160,55 @@ test("machine plan refuses mistyped fields before opening a plan", (context) => 
     }
 });
 
+function destinationBoundary(cwd) {
+    const home = path.join(cwd, "home");
+    const downloads = path.join(home, "Downloads");
+    const scratch = path.join(cwd, "tmp");
+    const state = path.join(cwd, "state");
+    const out = path.join(cwd, "out");
+    for (const folder of [downloads, scratch, out]) { fs.mkdirSync(folder, { recursive: true }); }
+    const variables = { HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: home, LOCALAPPDATA: state, TMPDIR: scratch, TEMP: scratch, TMP: scratch };
+    if (process.platform === "win32") {
+        const hook = path.resolve(__dirname, "../faults/preload.cjs").replaceAll("\\", "/");
+        variables.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --require="${hook}"`;
+        variables.IFTP_TEST_FAULT = "windows-fixture-downloads";
+    }
+    return { downloads, scratch, out, variables };
+}
+
+function checkDestinationRefusal(result, operation) {
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    const receipt = parseReceipt(result.stdout);
+    assert.equal(receipt.state, "invalid-request");
+    assert.deepEqual(receipt.issues.map(({ code, stage, field }) => [code, stage, field]), [["request-destination", "request", "destination"]]);
+    if (operation === "plan") { assert.equal(receipt.plan, null); }
+    else { assert.deepEqual([receipt.destination, receipt.settings, receipt.documents], [null, null, []]); }
+}
+
+test("machine plan and convert reject array destination kinds before accessing output", (context) => {
+    const { cwd, run } = fixture(context);
+    const { downloads, scratch, out, variables } = destinationBoundary(cwd);
+    const source = path.join(cwd, "source.png");
+    const bytes = fs.readFileSync(source);
+    const request = { schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: ["source.png"] };
+    const destinations = [{ kind: "directory", path: out }, { kind: "beside-sources", mode: "combined", timestamp: "20000229_000000" }];
+    for (const operation of ["plan", "convert"]) {
+        for (const destination of destinations) {
+            const result = run(["machine", operation, "--request", "-"],
+                JSON.stringify({ ...request, destination: { ...destination, kind: [destination.kind] } }), variables);
+            checkDestinationRefusal(result, operation);
+        }
+    }
+    assert.deepEqual(fs.readFileSync(source), bytes);
+    assert.deepEqual(fs.readdirSync(cwd).sort(), ["home", "out", "source.png", "tmp"]);
+    for (const folder of [downloads, scratch, out]) { assert.deepEqual(fs.readdirSync(folder), []); }
+    for (const destination of destinations) {
+        const result = run(["machine", "plan", "--request", "-"], JSON.stringify({ ...request, destination }), variables);
+        assert.equal(result.status, 0, result.stderr + result.stdout);
+        assert.equal(parseReceipt(result.stdout).plan.destination.kind, destination.kind);
+    }
+});
+
 test("the CLI refuses nonlocal request and settings URLs in their respective transports", (context) => {
     const { run } = fixture(context);
     const url = "https://example.invalid/configuration.json";

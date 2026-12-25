@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { root } from "../repository.mjs";
-import { commentsIn } from "../javascript.mjs";
+import { commentsIn, parseScript, syntaxNodes } from "../javascript.mjs";
 
 // eslint-disable-next-line no-control-regex -- This rule exists to find literal control characters, so it must contain them.
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
@@ -61,13 +61,21 @@ function checkWhitespace(relativePath, content) {
 const EXECUTABLES_MODULE = "src/core/system-executables.js";
 
 const ABSOLUTE_EXECUTABLE =
-    /"(?<path>\/(?:s?bin|usr\/s?bin|usr\/local\/bin|opt\/(?:homebrew|local)\/bin)\/[\w.-]+)"/gu;
+    /^\/(?:s?bin|usr\/s?bin|usr\/local\/bin|opt\/(?:homebrew|local)\/bin)\/[\w.-]+$/u;
+
+function staticString(node) {
+    if (node.type === "Literal" && typeof node.value === "string") { return node.value; }
+    if (node.type === "TemplateLiteral" && node.expressions.length === 0) { return node.quasis[0].value.cooked; }
+    return null;
+}
 
 export function executablePathsIn(content) {
-    return [...new Set(
-        [...String(content).matchAll(ABSOLUTE_EXECUTABLE)]
-            .map((match) => match.groups.path)
-    )].sort();
+    const found = new Set();
+    for (const node of syntaxNodes(parseScript(content, "latest"))) {
+        const value = staticString(node);
+        if (value !== null && ABSOLUTE_EXECUTABLE.test(value)) { found.add(value); }
+    }
+    return [...found].sort();
 }
 
 function checkExecutables(relativePath, content) {
@@ -89,21 +97,49 @@ function checkExecutables(relativePath, content) {
 }
 
 /*
- * An ESLint exception must say which rules it suspends and why, in ESLint's
- * own `-- reason` form, so the reason travels with the directive and a bare
- * or blanket suspension cannot pass review unnoticed. Unused directives are
- * the other half: ESLint reports them as errors (eslint.config.mjs).
+ * An inline exception names its rules and gives a reason. Rule tuning may
+ * change a named rule's options while keeping it an error. Scope declarations
+ * belong in the configuration. ESLint reports unused directives as errors.
  */
-const DIRECTIVE = /^\s*eslint-(?:disable|enable)(?:-next-line|-line)?(?:\s|$)/u;
-const DIRECTIVE_PARTS = /^\s*(?<kind>eslint-(?:disable|enable)(?:-next-line|-line)?)(?<rules>[^]*?)(?:\s--\s+(?<reason>\S[^]*))?$/u;
+const INLINE_CONFIG = /^(?<kind>eslint(?:-env)?|globals?|exported)(?:\s|$)/u;
+const DISABLE = /^(?<kind>eslint-disable(?:-next-line|-line)?)(?:\s|$)/u;
+const RULE_LIST = /^[a-z][\da-z-]*(?:\s*,\s*[a-z][\da-z-]*)*$/u;
+const INLINE_TUNING = /^eslint\s+[a-z][\da-z-]*\s*:\s*(?<settings>\[[^]+\])$/u;
+// ESLint recognizes the first whitespace-separated run of at least two hyphens.
+const JUSTIFICATION = /\s-{2,}(?=\s|$)/u;
+
+function isErrorTuning(directive, reason) {
+    const settings = reason && INLINE_TUNING.exec(directive)?.groups.settings;
+    if (!settings) { return false; }
+    try {
+        const [severity, ...options] = JSON.parse(settings);
+        return severity === "error" && options.length > 0;
+    } catch {
+        return false;
+    }
+}
+
+function directiveProblem({ text, block }) {
+    const comment = text.trim();
+    const separator = JUSTIFICATION.exec(comment);
+    const directive = comment.slice(0, separator?.index).trimEnd();
+    const reason = separator && comment.slice(separator.index + separator[0].length).trim();
+    const inline = block && INLINE_CONFIG.exec(directive);
+    if (inline) {
+        if (inline.groups.kind !== "eslint") { return `${inline.groups.kind} must be declared in the ESLint configuration`; }
+        return isErrorTuning(directive, reason) ? null : 'eslint must tune one named rule at error severity with a "-- reason"';
+    }
+
+    const disable = DISABLE.exec(directive);
+    if (!disable) { return null; }
+    const { kind } = disable.groups;
+    const rules = directive.slice(kind.length).trim();
+    if (!RULE_LIST.test(rules)) { return `${kind} must name specific rules`; }
+    return reason ? null : `${comment} gives no "-- reason"`;
+}
 
 export function directiveProblems(comments) {
-    return comments.filter(({ text }) => DIRECTIVE.test(text)).flatMap(({ text }) => {
-        const { kind, rules, reason } = DIRECTIVE_PARTS.exec(text).groups;
-        if (kind === "eslint-enable") { return []; }
-        if (!rules.trim()) { return [`${kind} names no rule`]; }
-        return reason ? [] : [`${kind} ${rules.trim()} gives no "-- reason"`];
-    });
+    return comments.map(directiveProblem).filter(Boolean);
 }
 
 function sourceComments(relativePath, content, sourceType) {
@@ -114,10 +150,12 @@ function sourceComments(relativePath, content, sourceType) {
     }
 }
 
-function checkDisableDirectives(relativePath, content) {
+function checkDirectives(relativePath, content) {
     if (!/\.(?:js|mjs|cjs)$/u.test(relativePath)) { return; }
     const sourceType = relativePath.endsWith(".mjs") ? "module" : "script";
-    const problems = directiveProblems(sourceComments(relativePath, content, sourceType));
+    const comments = sourceComments(relativePath, content, sourceType)
+        .map(({ text, start }) => ({ text, block: content.startsWith("/*", start) }));
+    const problems = directiveProblems(comments);
     if (problems.length > 0) {
         throw new Error(`${relativePath}: ${problems.join("; ")}`);
     }
@@ -126,8 +164,8 @@ function checkDisableDirectives(relativePath, content) {
 export function checkContent(relativePath, content) {
     checkWhitespace(relativePath, content);
     checkControlCharacters(relativePath, content);
+    checkDirectives(relativePath, content);
     checkExecutables(relativePath, content);
-    checkDisableDirectives(relativePath, content);
 }
 
 export async function checkSourceFile(relativePath, read = readFile) {

@@ -55,7 +55,12 @@ function verifyGuides(bytes, validateRequest) {
     assert.match(contract, /request schema v3/u);
     assert.doesNotMatch(contract, /--mode separate --output-dir/u);
     assert.match(contract, /image-files-to-pdf\/result\/page-evidence/u);
+    assert.match(contract, /\]\(README\.md#verify-a-download\)/u);
+    assert.match(contract, /\]\(examples\/separate\.request\.json\)/u);
     for (const link of links) { assert.ok(bytes(link).length > 0); }
+    const repositoryGuide = bytes("docs/README.md").toString("utf8");
+    assert.equal(repositoryGuide.match(/\[CONTRIBUTING\.md\]\((?<url>[^)]+)\)/u)?.groups.url,
+        `${development.homepage}/blob/v${development.version}/CONTRIBUTING.md`);
     const example = JSON.parse(bytes("docs/examples/separate.request.json"));
     assert.deepEqual([example.schemaVersion, example.destination.kind], [3, "directory"]);
     assert.equal(example.settings?.mode, undefined);

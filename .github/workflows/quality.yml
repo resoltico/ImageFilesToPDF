@@ -65,6 +65,9 @@ jobs:
     # Run both suites on one hosted Mac so coverage never needs a second runner allocation.
     runs-on: macos-26
     timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
     outputs:
       coverage-artifact-id: ${{ steps.coverage-artifact.outputs.artifact-id }}
     env:
@@ -85,15 +88,39 @@ jobs:
       - run: brew install vips pdfcpu qpdf poppler libtiff exiftool
       - run: node tools/check-pdfcpu.mjs
       - uses: ./.github/actions/qa-dependencies
+      - name: Pack the npm artifact for macOS
+        run: |
+          mkdir "$RUNNER_TEMP/macos-artifact"
+          tarball=$(node tools/npm-package.mjs "$RUNNER_TEMP/macos-artifact")
+          printf 'IFTP_TEST_TARBALL=%s\n' "$tarball" >> "$GITHUB_ENV"
+      - name: Check for a passed macOS artifact suite in this run
+        id: artifact-checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/macos-artifact-evidence.mjs prepare "$RUNNER_TEMP/macos-artifact" "$IFTP_TEST_TARBALL"
       - name: Verify the Finder client and CLI on macOS
-        run: npm run test:integration:macos
+        if: steps.artifact-checkpoint.outputs.reuse != 'true'
+        run: |
+          npm run test:integration:macos
+          node tools/macos-artifact-evidence.mjs record "$RUNNER_TEMP/macos-artifact" "$IFTP_TEST_TARBALL"
         env:
           IFTP_FORM_PREVIEWS: ${{ runner.temp }}/iftp-form-previews
+      - name: Upload macOS artifact checkpoint
+        if: steps.artifact-checkpoint.outputs.reuse != 'true'
+        # A failed checkpoint upload prevents reuse, not fresh source coverage.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-artifact-checkpoint-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-artifact/checkpoint.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Qualify native coverage on macOS
         run: |
           node tools/native-coverage.mjs collect macos-coverage "$RUNNER_TEMP/native-run"
           git diff --exit-code HEAD -- dist/
-      - id: coverage-artifact
+      - name: Upload native coverage record
+        id: coverage-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-coverage-macos-coverage-attempt-${{ github.run_attempt }}
@@ -131,12 +158,20 @@ jobs:
   # in the native suites on some platform.
   native-coverage-gate:
     needs: [native-coverage, macos-coverage]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     steps:
+      - name: Require successful native coverage producers
+        env:
+          MACOS_RESULT: ${{ needs.macos-coverage.result }}
+          NATIVE_RESULT: ${{ needs.native-coverage.result }}
+        run: |
+          test "$MACOS_RESULT" = success
+          test "$NATIVE_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -149,5 +184,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node tools/quality-coverage-artifacts.mjs "$RUNNER_TEMP/native-coverage"
+          node tools/native-coverage-artifacts.mjs quality "$RUNNER_TEMP/native-coverage"
           node tools/native-coverage.mjs gate "$RUNNER_TEMP/native-coverage"

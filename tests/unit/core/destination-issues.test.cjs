@@ -44,3 +44,18 @@ test("a qualified file URL has its own destination path diagnosis", async () => 
         return true;
     });
 });
+
+test("PDF filenames report the right field and accept the exact directory-entry limit", async () => {
+    const { destinationIssues, resolvedDestination } = require("../../../src/core/conversion-request.js");
+    const [extension] = destinationIssues({ kind: "file", path: "/out/report.txt" });
+    assert.deepEqual([extension.code, extension.field], ["destination-filename", "destination.path"]);
+    const limit = `${"x".repeat(251)}.pdf`;
+    const draft = { kind: "file", folder: "/out", filename: limit };
+    assert.deepEqual(await resolvedDestination(draft, (path) => path, true), { kind: "file", path: `/out/${limit}` });
+    const tooLong = `y${limit}`;
+    await assert.rejects(() => resolvedDestination({ ...draft, filename: tooLong }, () => assert.fail("Destination must not be resolved."), true),
+        ({ issues: [issue] }) => {
+            assert.deepEqual([issue.code, issue.field, issue.params], ["name-too-long", "filename", { path: tooLong }]);
+            return true;
+        });
+});

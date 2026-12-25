@@ -61,7 +61,7 @@ async function requestPlan(invocation, selection, ports, advisory) {
     const { timestamp } = destination;
     const planned = await planDocuments(settings, selection, { destination, timestamp: timestamp || makeTimestamp(ports.time), advisory, previewParent }, ports);
     let rasterBudgetLimitedPages = 0;
-    for (const source of selection.images.filter((entry) => entry.admission?.image)) {
+    for (const source of selection.images) {
         const { image } = source.admission;
         try {
             const placement = calculatePlacement(calculatePageGeometry(settings, image), image, settings);

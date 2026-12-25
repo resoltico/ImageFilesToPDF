@@ -5,6 +5,9 @@ const path = require("node:path");
 const { PathRefusal, PATH_PROBLEM } = require("../core/path-refusal.js");
 const { filesystemFailure, nativePathProblem, setupDirectoryError } = require("./filesystem-failure.js");
 
+// UTF-16 units, including the terminating NUL.
+const WIN32_MAX_PATH = 260;
+
 function directoryProblem(prefix) {
     try {
         return fs.statSync(prefix).isDirectory() ? null : new PathRefusal(PATH_PROBLEM.notDirectory, undefined, prefix);
@@ -38,8 +41,19 @@ function observeSetupDirectory(value) {
     }
 }
 
+function windowsTempPathTooLong(error, directory) {
+    // Windows can report a missing directory for mkdtemp beyond MAX_PATH.
+    if (path.sep !== "\\" || error.syscall !== "mkdtemp" || typeof error.path !== "string" ||
+        path.resolve(error.path).length < WIN32_MAX_PATH) { return false; }
+    try { return fs.statSync(directory).isDirectory(); }
+    catch { return false; }
+}
+
 function setupEnvironmentError(error, variable, value) {
     const kind = filesystemFailure(error);
+    if (kind === "missing" && windowsTempPathTooLong(error, value)) {
+        return setupDirectoryError(error, variable, value, "name-too-long");
+    }
     if (kind === "missing" || kind === "not-a-folder") {
         const observed = observeSetupDirectory(value);
         if (observed?.problem === PATH_PROBLEM.notDirectory) {

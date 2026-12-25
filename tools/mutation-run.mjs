@@ -31,9 +31,14 @@ export async function runMutation(assignment, options) {
     assert.ok(options.tempDirName, "A mutation campaign needs an owned sandbox.");
     const sandbox = path.resolve(root, options.tempDirName);
     const temporary = fs.mkdtempSync(path.join(path.dirname(sandbox), "iftp-mutation-tests-"));
-    const variables = ["TMPDIR", "TMP", "TEMP", "IFTP_TEST_TMPDIR"];
-    const previous = new Map(variables.map((name) => [name, process.env[name]]));
-    for (const name of variables) { process.env[name] = temporary; }
+    // The TAP runner spawns `node` by name. Prefer the executable that runs this gate.
+    const searchPath = process.platform === "win32"
+        ? Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "Path" : "PATH";
+    const entries = [path.dirname(process.execPath), process.env[searchPath]].filter(Boolean);
+    const environment = { TMPDIR: temporary, TMP: temporary, TEMP: temporary, IFTP_TEST_TMPDIR: temporary,
+        [searchPath]: entries.join(path.delimiter) };
+    const previous = new Map(Object.keys(environment).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, environment);
     try {
         await new Stryker({ ...options, configFile: "stryker.config.mjs", mutate: [...assignment.keys()].sort() }).runMutationTest();
     } finally {

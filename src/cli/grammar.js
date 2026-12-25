@@ -11,7 +11,7 @@ const MACHINE_LINE = `${COMMAND} machine <convert|plan> --request FILE|-`;
 const OPERATIONS = new Set(["plan", "convert"]);
 const HELP = new Set(["--help", "-h", "help"]);
 const SETTING_FLAGS = Object.fromEntries(Object.keys(SETTINGS_SCHEMA)
-    .map((key) => [`--${key.replace(/Micrometres$/u, "Mm").replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`, key]));
+    .map((key) => [`--${key.replace("Micrometres", "Mm").replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`, key]));
 const DESTINATION_FLAGS = Object.fromEntries(Object.entries(DESTINATIONS).map(([kind, { flag }]) => [flag, kind]));
 const SWITCHES = new Set(["--beside-sources", "--recursive", "--allow-partial"]);
 const VALUES = new Set(["--output", "--output-dir", "--order", "--settings", "--timestamp", "--mode", ...Object.keys(SETTING_FLAGS)]);

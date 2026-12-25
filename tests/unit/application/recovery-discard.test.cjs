@@ -21,14 +21,16 @@ test("an operational recheck failure cannot authorize discard even when the pars
     assert.deepEqual([files.has(staged), discarded, claims], [true, [], []]);
 });
 
-test("a recorded discard cannot remove a different file at the staged path", async () => {
-    const { job, files } = fixture();
-    const replacement = { ...facts, version: "changed" };
-    files.set(staged, replacement);
-    const outcome = await recoverInterrupted(job, workspace, { ...journal, discarded: facts });
-    assert.equal(outcome.release, false);
-    assert.equal(files.get(staged), replacement);
-});
+for (const patch of [{ identity: "different" }, { size: 15 }, { version: "changed" }, { entryIdentity: "1:2:4" }]) {
+    test(`a recorded discard cannot remove a staged file with different ${Object.keys(patch)[0]}`, async () => {
+        const { job, files } = fixture();
+        const replacement = { ...facts, ...patch };
+        files.set(staged, replacement);
+        const outcome = await recoverInterrupted(job, workspace, { ...journal, discarded: facts });
+        assert.deepEqual(outcome, { release: false, diagnostics: [{ kind: "interrupted-private-copy-retained", path: staged }] });
+        assert.equal(files.get(staged), replacement);
+    });
+}
 
 test("a recorded discard retains work when identity cannot be observed again", async () => {
     const { job } = fixture();
@@ -38,7 +40,10 @@ test("a recorded discard retains work when identity cannot be observed again", a
     job.publication.recoveryFacts = () => { throw unavailable; };
     const outcome = await recoverInterrupted(job, workspace, discarded);
     assert.equal(outcome.release, false);
-    assert.equal(outcome.diagnostics[0].message, unavailable.message);
+    assert.deepEqual(outcome.diagnostics.map(({ kind, stage, message, path }) => ({ kind, stage, message, path })), [
+        { kind: undefined, stage: "recovery", message: unavailable.message, path: undefined },
+        { kind: "interrupted-private-copy-retained", stage: undefined, message: undefined, path: staged }
+    ]);
     const canceled = new UserCanceled();
     const unexpected = new Error("unexpected fault");
     for (const failure of [canceled, unexpected]) {

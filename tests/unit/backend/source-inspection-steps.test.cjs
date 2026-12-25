@@ -88,6 +88,21 @@ test("a header failure that is the run's, not the image's, is not swallowed", as
     assert.equal(await parsedHeader({ run: () => Promise.reject(imageFailure) }, "/v/vipsheader", "/w/input-0"), null);
 });
 
+test("an unsettled native header or unexpected thrown value stops inspection", async () => {
+    const unsettled = new OperationError("The native reader did not settle.", { diagnostic: { settlement: "uncertain" } });
+    for (const failure of [unsettled, null]) {
+        const decoder = imageInspection({
+            toolPath: (path) => path,
+            run: ([, flag]) => {
+                assert.equal(flag, "-a", "Scalar fallback must not start another reader.");
+                return Promise.reject(failure);
+            }
+        }, { vipsheader: "vipsheader" });
+        await assert.rejects(() => decoder.inspectOne({ pictures: () => ({ kind: "still", count: 1 }) },
+            { path: "/photo.jpg", prefix: () => [0xff, 0xd8, 0xff] }), (error) => error === failure);
+    }
+});
+
 test("private batch metadata and field confirmation hold the workspace settlement guard", async () => {
     const paths = ["/private/first.jpg", "/private/second.jpg"];
     const fields = ["width: 30", "height: 20", "bands: 3", "vips-loader: jpegload", "interpretation: srgb", "orientation: 6"];
@@ -178,6 +193,19 @@ test("PNG structure takes precedence over the header's picture count", async () 
     assert.deepEqual([image.format, image.pages, image.problem], ["PNG", 1, undefined]);
 });
 
+test("JPEG structural color and metadata facts survive qualifying an oriented header", async () => {
+    const path = "/image.jpg";
+    const dump = [`${path}: 30x20 uchar, 3 bands, srgb, jpegload`,
+        "width: 30", "height: 20", "bands: 3", "vips-loader: jpegload", "interpretation: srgb", "orientation: 6", ""].join("\n");
+    const decoder = imageInspection({ toolPath: (value) => value, run: ([, flag]) => flag === "-a" ? dump : "6" }, { vipsheader: "/v/vipsheader" });
+    const proof = { kind: "still", count: 1, jpegYcbcr: true, frame: { width: 30, height: 20, channels: 3 },
+        primaryEnd: 100, adobeTransform: 1, jpegMetadata: ["exif", "comment"] };
+    const image = await decoder.inspectOne({ pictures: () => proof }, { path, prefix: () => [0xff, 0xd8, 0xff] });
+    assert.deepEqual(image, { loader: "jpegload", format: "JPEG", gainMap: false, width: 20, height: 30,
+        bands: 3, orientation: 6, pages: 1, icc: false, interpretation: "srgb",
+        pdfJpeg: true, primaryEnd: 100, adobeTransform: 1, jpegMetadata: ["exif", "comment"] });
+});
+
 test("a missing source observed after a header failure retains its refusal code and diagnostic", async () => {
     const { sourceIssue } = require("../../../src/core/source-policy.js");
     const path = "/photo.jpg";
@@ -204,7 +232,7 @@ test("a missing source observed after a header failure retains its refusal code 
 test("source observation refusals survive inspection without becoming unknown tool errors", async () => {
     const { sourceIssue } = require("../../../src/core/source-policy.js");
     const decoder = imageInspection({}, { vipsheader: "vipsheader" });
-    for (const code of ["unreadable", "unexaminable"]) {
+    for (const code of ["unreadable", "unexaminable", "in-use"]) {
         const refused = sourceIssue(code);
         const result = await decoder.inspectOne({}, { path: "/photo.jpg", prefix() {
             throw new OperationError(refused.message, { issues: [refused] });

@@ -171,11 +171,11 @@ async function normalizeThumbnail(operations, tools, { captured, source, page, s
 
 function declaredColorSpace({ source, color, layout, alpha, grayscale, losslessNormalization }) {
     if (!losslessNormalization && source.format !== "PNG") { return {}; }
-    if (layout.gray && (!alpha || grayscale) && color === "srgb") { return { colorSpace: "gray-srgb" }; }
-    if (!grayscale && (color === "cicp" || color === "icc" || color === "srgb" && !layout.gray)) {
-        return { colorSpace: "srgb" };
+    if (color === "srgb") {
+        // A colored matte turns tagged grayscale into RGB in the page's sRGB space.
+        return { colorSpace: layout.gray && (!alpha || grayscale) ? "gray-srgb" : "srgb" };
     }
-    return {};
+    return !grayscale && (color === "cicp" || color === "icc") ? { colorSpace: "srgb" } : {};
 }
 
 async function normalizeImage(operations, tools, input) {

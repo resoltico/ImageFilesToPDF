@@ -1,21 +1,9 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { isBuiltin } from "node:module";
 import path from "node:path";
-import { parseScript, syntaxNodes } from "../javascript.mjs";
+import { moduleSpecifier, parseScript, syntaxNodes } from "../javascript.mjs";
 import { root } from "../repository.mjs";
 import { walk } from "./discovery.mjs";
-
-function importTarget(node) {
-    if (["ImportExpression", "ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration"].includes(node.type)) {
-        return node.source;
-    }
-    if (node.type !== "CallExpression") { return null; }
-    const { callee } = node;
-    if (callee.name === "require" || (callee.object?.name === "require" && callee.property?.name === "resolve")) {
-        return node.arguments[0] ?? {};
-    }
-    return null;
-}
 
 // Native harnesses read and exercise the embedded UI and engine in the shipped artifact.
 const NATIVE_BUILD_ENTRIES = new Set(["tools/embedded-engine.mjs"]);
@@ -29,6 +17,7 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/dependency-rules.mjs",
     "tools/embedded-engine.mjs",
     "tools/javascript.mjs",
+    "tools/github-qualification-artifacts.mjs",
     "tools/lint/boundaries.mjs",
     "tools/lint/composite-actions.mjs",
     "tools/lint/consistency.mjs",
@@ -46,13 +35,15 @@ const REPOSITORY_TEST_INPUTS = new Set([
     "tools/lint/test-imports.mjs",
     "tools/lint/toolchain.mjs",
     "tools/lint/workflow-rules.mjs",
+    "tools/macos-artifact-evidence.mjs",
+    "tools/macos-checkpoint-selection.mjs",
     "tools/mutation-report.mjs",
     "tools/native-matrix.mjs",
     "tools/native-suites.mjs",
     "tools/node-boot.mjs",
     "tools/npm-package.mjs",
     "tools/pure-modules.mjs",
-    "tools/quality-coverage-artifacts.mjs",
+    "tools/native-coverage-artifacts.mjs",
     "tools/release.mjs",
     "tools/release-candidate.mjs",
     "tools/prepare-candidate.mjs",
@@ -98,7 +89,7 @@ export async function checkTestImports(base = root) {
         const source = await readFile(path.join(base, test), "utf8");
         const syntax = parseScript(source, "latest", test.endsWith(".mjs") ? "module" : "script");
         for (const node of syntaxNodes(syntax)) {
-            const target = importTarget(node);
+            const target = moduleSpecifier(node);
             if (target) { await checkModule(test, target, canonicalBase, packages); }
         }
     }

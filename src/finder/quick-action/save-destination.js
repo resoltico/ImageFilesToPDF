@@ -76,14 +76,20 @@ function previewIssues(issues, locale) {
         ...(issue.code === ISSUE.outputExists ? [message("exactOutputNextStep")] : [])]).join("\n");
 }
 
+function occupiedDestinationInstruction(issues) {
+    return issues?.some((issue) => issue.code === ISSUE.outputExists) ? message("exactOutputBlocked") : undefined;
+}
+
 function confirmPreview(app, plan, issues, { selection, diagnostics, locale } = {}) {
     const count = plan.documents.length;
-    const detail = [previewText(plan, selection, diagnostics, locale), previewIssues(issues, locale)].filter(Boolean).join("\n\n");
+    const detail = [previewIssues(issues, locale), previewText(plan, selection, diagnostics, locale)].filter(Boolean).join("\n\n");
     const buttons = [...(issues.length ? [] : [ACTIONS.create]), ACTIONS.changeSettingsOrDestination, ACTIONS.cancel];
-    const answer = buttons[showDetails(app, { title: APP_NAME, summary: issues.length ? message("finishedWithIssues") : message("reviewPdfs", { count }, displayPath, locale), detail, buttons })];
+    const summary = occupiedDestinationInstruction(issues)
+        ?? (issues.length ? message("finishedWithIssues") : message("reviewPdfs", { count }, displayPath, locale));
+    const answer = buttons[showDetails(app, { title: APP_NAME, summary, detail, buttons })];
     if (answer === ACTIONS.create) { return true; }
     if (answer === ACTIONS.changeSettingsOrDestination) { return false; }
     throw new UserCanceled();
 }
 
-module.exports = { chooseDestination, confirmPreview, formDetails, previewText, previewIssues };
+module.exports = { chooseDestination, confirmPreview, formDetails, previewText, previewIssues, occupiedDestinationInstruction };

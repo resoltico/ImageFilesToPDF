@@ -72,6 +72,10 @@ function Test-OversizedDirectory($engine, $workspace, $image, $requestFile) {
 $work = [IO.Directory]::CreateTempSubdirectory('iftp-probe-').FullName
 $previousLocalAppData = $env:LOCALAPPDATA
 try {
+    # Compare exact receipt paths with the on-disk spelling of the fixture root.
+    $canonicalWork = & node --print "require('node:fs').realpathSync.native(process.argv[1])" $work
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the fixture directory.' }
+    $work = $canonicalWork
     $env:LOCALAPPDATA = Join-Path $work 'state'
     [IO.Directory]::CreateDirectory($env:LOCALAPPDATA) | Out-Null
     $tool = (Resolve-Path ($env:IFTP_TEST_CLI ?? (Join-Path $PSScriptRoot '../../dist/Image-Files-to-PDF.cjs'))).Path

@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { chosenExecutableIssue, executableChoices, setupToolProblem, setupFailure } = require("../../../src/core/setup.js");
+const { chosenExecutableIssue, executableChoices, setupDirectoryProblem, setupToolProblem, setupFailure } = require("../../../src/core/setup.js");
 
 test("only eligible setup problems offer each known executable once", () => {
     const problems = [
@@ -54,11 +54,53 @@ test("setup wording distinguishes each cause and names the version only when a r
     assert.equal(explicit.message, 'IMAGE_FILES_TO_PDF_VIPS="rel/vips" did not select a usable executable for vips. vips cannot be run as an executable.');
 });
 
-test("installation guidance applies only to a missing or below-floor tool found automatically", () => {
+test("native launch codes explain only a failure to start the tool", () => {
+    const selectedPath = "C:/Tools/vips.exe";
+    for (const [failure, detail] of [
+        [{ cause: "not-started" }, "vips could not be started. No specific launch error was reported."],
+        [{ cause: "not-started", nativeCode: "ENOENT" }, "vips could not be started. The launch error code was ENOENT."],
+        [{ cause: "not-started", nativeCode: 126, launchProblem: "missing-dll" },
+            "vips could not be started because a required Windows DLL could not be found."]
+    ]) {
+        const issue = setupToolProblem("tool-unusable", "vips", undefined, { ...failure, selectedPath });
+        assert.equal(issue.messageId, "selectedExecutableProblem");
+        assert.deepEqual(issue.params, { name: "vips", ...failure, path: selectedPath });
+        assert.equal(issue.messageParams.detail, detail);
+    }
+    const failed = setupToolProblem("tool-unusable", "vips", undefined, { cause: "failed", nativeCode: "EIO", selectedPath });
+    assert.equal(failed.message, "vips could not complete its capability check.");
+});
+
+test("installation guidance can follow one eligible problem among several", () => {
     const old = { cause: "too-old", found: "8.18.8", minimum: "8.19.0" };
     const automatic = setupToolProblem("tool-unusable", "vips", undefined, old);
     assert.deepEqual(setupFailure([automatic], "darwin").issues.map(({ code }) => code), ["tool-unusable", "install-hint"]);
     const explicit = setupToolProblem("tool-unusable", "vips", { variable: "IMAGE_FILES_TO_PDF_VIPS", value: "/old/vips" }, old);
     const chosen = setupToolProblem("tool-missing", "vips", { path: "/missing/vips" }, { cause: "missing" });
     assert.deepEqual(setupFailure([explicit, chosen], "darwin").issues, [explicit, chosen]);
+    const missing = setupToolProblem("tool-missing", "vips", undefined, { cause: "missing" });
+    const notStarted = setupToolProblem("tool-unusable", "vips", { path: "/chosen/vips" }, { cause: "not-started" });
+    for (const eligible of [missing, notStarted]) {
+        const mixed = setupFailure([explicit, eligible], "win32").issues;
+        assert.deepEqual(mixed.slice(0, -1), [explicit, eligible]);
+        assert.equal(mixed.at(-1).code, "install-hint");
+        assert.deepEqual(mixed.at(-1).params, { platform: "win32", packages: ["libvips"] });
+    }
+});
+
+test("directory setup distinguishes the Windows path forms it refuses", () => {
+    for (const [filesystem, path, messageId, wording] of [
+        ["empty-path", "", "setupDirectoryEmptyPath", /TEMP is empty/u],
+        ["malformed-path", 'C:/bad"name', "setupDirectoryMalformedPath", /without forbidden Windows characters/u],
+        ["device-namespace", "//?/C:/temp", "setupDirectoryNamespace", /uses a Windows namespace prefix/u],
+        ["alternate-stream", "C:/temp:stream", "setupDirectoryStream", /names an alternate data stream/u],
+        ["trailing-dot-or-space", "C:/temp.", "setupDirectoryTrailingDotSpace", /ending in a dot or space/u]
+    ]) {
+        const issue = setupDirectoryProblem("TEMP", path, filesystem);
+        assert.equal(issue.code, "setup-directory");
+        assert.equal(issue.stage, "setup");
+        assert.equal(issue.messageId, messageId);
+        assert.deepEqual(issue.params, { variable: "TEMP", path, filesystem });
+        assert.match(issue.message, wording);
+    }
 });

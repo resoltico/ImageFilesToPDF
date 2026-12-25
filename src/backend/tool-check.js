@@ -18,7 +18,7 @@ function failedProbe(result) {
 }
 
 function missingIcc(result) {
-    return result.settlement === "settled" && Number.isInteger(result.status) && result.status !== 0 &&
+    return result.started !== false && result.settlement === "settled" && Number.isInteger(result.status) && result.status !== 0 &&
         !result.error && !result.cause &&
         String(result.stderr).split(/\r?\n/u).includes('VipsOperation: class "icc_transform" not found');
 }

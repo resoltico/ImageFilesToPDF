@@ -19,7 +19,7 @@ address GHSA-g3hv-75wg-m249, GHSA-3g3m-2fjr-6pw4, and GHSA-3924-r96c-gp9w. Updat
 them together and remove them when upstream ESLint and Stryker ranges exclude
 the affected versions.
 The `qs` override addresses GHSA-6pq8-jhm2-2vcw in `typed-rest-client`; remove it
-when the upstream range excludes affected versions.
+when the version selected by Stryker no longer requests an affected `qs` version.
 
 | Command | Purpose |
 | --- | --- |
@@ -31,11 +31,14 @@ when the upstream range excludes affected versions.
 | `npm run test:integration:macos` | Real macOS/backend/filesystem/renderer suites |
 | `npm run release` | Local build followed by source quality. Hosted release qualification also requires mutation |
 
-For native integration, install the same tools required by CI:
+For macOS native integration, put Python 3 (`python3`) on `PATH`, install the
+Homebrew tools used by CI, and run the pdfcpu preflight. It checks the minimum
+stable version and the stateless PDF validator's image pixel limit.
 
 ```sh
 brew update
 brew install vips pdfcpu qpdf poppler libtiff exiftool
+node tools/check-pdfcpu.mjs
 ```
 
 See [QA.md](QA.md) for verification requirements and live-host checks.
@@ -168,12 +171,13 @@ layer values may serve as fixtures. A repository test enforces placement for
 `require()`, `require.resolve()` and dynamic `import()`. Mutation testing runs unit files. All
 production sources and applicable build rules must remain discoverable by their
 gates. Unit coverage and the hosted mutation campaigns both require 100% for the unit scope in the
-[pure module declaration](tools/pure-modules.mjs): the pure modules and the
-Finder action, which is tested through the fakes in `tests/unit/ports`. The
-engine, command line and serve adapters require line and function coverage,
-both outcomes of instrumented decisions, and coverage of V8-observed branch
-ranges across the declared producers. [QA.md](QA.md#automated-gates) describes
-the scope and the controls for missing evidence. Their tests in `tests/native/` (`npm run test:native`) run the real processes
+[coverage scope declaration](tools/pure-modules.mjs): pure modules, the Finder
+action and its Shortcuts entry. Finder tests use the fakes in `tests/unit/ports`. The
+engine, command line and serve modules that use native I/O require line and
+function coverage, both outcomes of instrumented decisions, and coverage of
+V8-observed branch ranges across the declared producers. [QA.md](QA.md#automated-gates)
+describes the scope and the controls for missing evidence. Tests in
+`tests/native/` (`npm run test:native`) run the real processes
 and filesystem on each platform; a mock may inject only a fault the platform
 cannot produce on cue, such as a race or a device error, and the macOS and
 Windows helpers may be stand-ins where a test is about what they answer. Keep
@@ -187,7 +191,8 @@ module and four parameters. Split by responsibility, not implementation order.
 Normalization writes private `.v` intermediates for operations that need a
 separate raster, such as flattening transparency and converting HDR PNG colors.
 The final PNG preserves the normalized sample depth. JPEG re-encoding uses the
-quality setting. Eligible pass-through JPEGs retain their original image bytes.
+quality setting. Eligible pass-through JPEGs retain the primary stream through
+its end-of-image marker. See [embedded image metadata](SECURITY.md#embedded-image-metadata).
 
 `tools/scoped-bundle.mjs` uses the pinned esbuild to build both distributions.
 The Finder JXA bundle exports `run(input, parameters)` to Shortcuts. It embeds
@@ -255,10 +260,22 @@ the candidate before it creates the tag.
 
 Release qualification includes mutation, source quality, native artifact
 tests, and merged native coverage. The jobs qualify one prepared candidate and
-verify its digest at each handoff. Keep the planned version when correcting a
-failed qualification and dispatch the workflow for the corrected commit on
-`main`. For a transient qualification failure on the same commit, rerun the
-entire workflow so all qualification evidence comes from one attempt.
+verify its digest at each handoff.
+
+If GitHub cannot assign the macOS runner, or a native coverage producer is
+interrupted, rerun the affected job in the same Release run with
+`gh run rerun --job JOB_ID`. The macOS job is **Qualify the release candidate
+on macOS**; rerunning it repeats both artifact tests and coverage. The coverage
+gate verifies the retained records from the original successful producer
+executions. Rerun a producer if its coverage artifact is missing or expired.
+This recovery uses the original prepared candidate by artifact ID and digest,
+and the completed mutation campaign from its own single attempt.
+
+If the candidate artifact is unavailable, the mutation campaign was incomplete,
+or another qualification job failed transiently, rerun the entire workflow.
+When fixing a qualification failure, keep the planned version and dispatch the
+workflow for the corrected commit on `main`.
+
 After qualification succeeds, the workflow attests the candidate,
 creates the immutable tag, and publishes its artifacts. If publication fails
 after qualification, rerun the failed publication jobs. They reuse the

@@ -49,6 +49,9 @@ async function inspectInstall(command, scope, checks) {
             checks.push(check("probe-scratch", "passed", "doctorScratchRemedy"));
         } catch (error) {
             const scratch = error.issues?.some(({ code }) => code === "setup-directory");
+            if (error.issues?.some(({ code }) => code === "windows-platform")) {
+                checks.push(check("windows-platform", "failed", "doctorWindowsPlatformRemedy"));
+            }
             checks.push(check("probe-scratch", scratch ? "failed" : "unconfirmed",
                 scratchRetained ? "doctorScratchRetainedRemedy" : "doctorScratchRemedy", { scratchRetained }));
         }

@@ -4,13 +4,15 @@ const assert = require("node:assert/strict");
 test("Windows path grammar distinguishes ordinary names from ambiguous namespaces", () => {
     const { ordinaryWindowsPath } = require("../../../src/engine/path-syntax.js");
     for (const name of ["C:\\Photos\\été.png", "D:/Folder/photo.jpg", "photos\\café.png", "..\\photo.png",
-        "C:/./sub/photo.png", "name with spaces.jpg", "myCON.jpg"]) {
+        "C:/./sub/photo.png", "C:/folder//photo.png", "name with spaces.jpg", "myCON.jpg"]) {
         assert.equal(ordinaryWindowsPath(name), null, name);
     }
     for (const [name, problem, component] of [
         ["C:photo.jpg", "drive-relative", "C:"], ["\\rooted\\photo.jpg", "root-relative", "\\"],
         ["\\\\server\\folder\\photo.jpg", "network-path", "\\\\server\\folder\\photo.jpg"],
         ["\\\\?\\C:\\photo.png", "device-namespace", "\\\\?\\"],
+        ["C:\\folder\\\\?\\photo.png", "forbidden-character", "?"],
+        ["C:\\folder\\??\\photo.png", "forbidden-character", "??"],
         ["C:/folder/photo.png:stream", "alternate-stream", "photo.png:stream"],
         ["C:/NUL.png", "reserved-device-name", "NUL.png"], ["C:/COM¹.jpg", "reserved-device-name", "COM¹.jpg"],
         ["trailing space .png ", "trailing-dot-or-space", "trailing space .png "],
@@ -58,6 +60,7 @@ test("Windows scratch paths refuse ambiguous names without adopting source path 
     for (const [value, reason] of [
         ["part|name", "forbidden-character"], ["part<name", "forbidden-character"], ["part\tname", "forbidden-character"],
         ["part?name", "forbidden-character"], ["part*name", "forbidden-character"], ['"C:\\temp"', "forbidden-character"],
+        ["C:\\folder:stream\\part*name", "forbidden-character"],
         ["\\\\?\\C:\\temp", "device-namespace"], ["\\??\\C:\\temp", "device-namespace"],
         ["\\\\.\\C:\\temp", "device-namespace"], ["C:\\temp:stream", "alternate-stream"],
         ["C:\\foo.\\temp", "trailing-dot-or-space"], ["relative ", "trailing-dot-or-space"]

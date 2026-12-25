@@ -61,3 +61,18 @@ test("unsupported JPEG structure preempts any header command", async () => {
     }, { path: "/sample.jpg", prefix: () => [0xff, 0xd8, 0xff] });
     assert.deepEqual(descriptor, { problem: "unsupported-jpeg-coding" });
 });
+
+test("a JPEG segment length missing from the observed file is damage, not a read failure", async () => {
+    const decoder = imageInspection({ run: () => assert.fail("A truncated JPEG reached a header tool.") }, { vipsheader: "vipsheader" });
+    for (const hex of ["ffd8ffe0", "ffd8ffe000"]) {
+        const bytes = Buffer.from(hex, "hex");
+        const read = (offset, length) => bytes.subarray(offset, offset + length);
+        const inspectSize = (size) => decoder.inspectOne({
+            pictures(unused, facts) { return pictureFacts({ read, scan: read }, size, facts); }
+        }, { path: "/truncated.jpg", prefix: () => bytes });
+        assert.equal((await inspectSize(bytes.length)).problem, "damaged", hex);
+        // The same short response is inconclusive when the whole length field
+        // should fit in the file size observed by the reader.
+        assert.equal((await inspectSize(6)).problem, "unexaminable", hex);
+    }
+});

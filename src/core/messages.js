@@ -275,7 +275,7 @@ const MESSAGES = Object.freeze({
     sourceCaptureFailed: "This file could not be copied for conversion.",
     sourceDecoderMissing: "This libvips build does not include the decoder for {codec}. Use a build with that decoder or export the image in another format. See the installation guide ({guide}).",
     toolNotStarted: "{name} could not be started. No specific launch error was reported.",
-    toolNativeStartError: "{name} could not be started. The native error code was {nativeCode}.",
+    toolNativeStartError: "{name} could not be started. The launch error code was {nativeCode}.",
     toolMissingDll: "{name} could not be started because a required Windows DLL could not be found.",
     windowsPlatformSetupFailed: "The Windows PowerShell helper could not initialize or protect a tool process. If compilation failed, set TEMP and TMP to a shorter, writable local folder. The compiler needs room for its scratch filenames.",
     fileInUse: "The file is in use by another program. Close it there and try again.",

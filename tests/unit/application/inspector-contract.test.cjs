@@ -125,3 +125,30 @@ test("capture inspection cannot start fallback commands while native settlement 
     const sources = { verifyCaptured: () => undefined };
     await assert.rejects(() => inspectCaptures({ conversion, sources }, [capture]), (error) => error === overdue);
 });
+
+test("capture inspection rechecks the private input around a per-file fallback", async () => {
+    const capture = { path: "/owned/first.jpg", prefix: JPEG_PREFIX };
+    const events = [];
+    const facts = { format: "JPEG" };
+    const sources = { verifyCaptured(source) { assert.equal(source, capture); events.push("verify"); } };
+    const conversion = {
+        batches: (entries) => [entries],
+        inspectBatch(port, batch, captured) {
+            assert.equal(port, sources);
+            assert.deepEqual(batch, [{ source: capture }]);
+            assert.equal(captured, true);
+            events.push("batch");
+            throw new OperationError("Batch metadata unavailable.");
+        },
+        inspectOne(port, source, captured) {
+            assert.equal(port, sources);
+            assert.equal(source.path, capture.path);
+            assert.equal(source.prefix(), capture.prefix);
+            assert.equal(captured, true);
+            events.push("one");
+            return facts;
+        }
+    };
+    assert.deepEqual(await inspectCaptures({ conversion, sources }, [capture]), [facts]);
+    assert.deepEqual(events, ["verify", "batch", "verify", "one", "verify", "verify"]);
+});

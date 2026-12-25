@@ -37,7 +37,7 @@ const SAMPLE_BYTES = Object.freeze({ uchar: 1, ushort: 2, float: 4 });
 const RGB_BANDS = 3;
 const GREY_ALPHA_BANDS = 2;
 
-function decodedSourceBytes({ width, height, bands, sampleFormat }, linearColor = false) {
+function decodedSourceBytes({ width, height, bands, sampleFormat }, linearColor) {
     const source = bands * SAMPLE_BYTES[sampleFormat];
     // cICP transforms promote grayscale to RGB and keep alpha at float precision.
     const working = linearColor ? Math.max(bands, RGB_BANDS + Number(bands === GREY_ALPHA_BANDS)) * SAMPLE_BYTES.float : source;

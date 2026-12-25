@@ -9,6 +9,10 @@ const { previewContext } = require("../ports/preview-context.cjs");
 
 const { openDraft } = inspectModule(require.resolve("../../../src/finder/quick-action/conversion-form.js"), ["openDraft"]);
 
+function controls() {
+    return { destination: { title: "", setAccessibilityHelp(help) { this.accessibilityHelp = help; } }, filename: {} };
+}
+
 test("the form shows selection context before preview and the review step afterward", () => {
     assert.equal(formDetails("Destination: Beside Sources", "One selected image will become a PDF.", undefined, false),
         "Destination: Beside Sources\n\nOne selected image will become a PDF.");
@@ -17,22 +21,28 @@ test("the form shows selection context before preview and the review step afterw
     const details = { string: "" };
     const primary = { title: "", enabled: true };
     const header = { buttons: { objectAtIndex: () => primary } };
+    let committedMode = "combined";
     const modal = () => ({
-        built: { details: { documentView: details }, controls: { destination: { title: "" } } },
+        built: { details: { documentView: details }, controls: controls() },
         alert: header,
         setRowVisible() { return undefined; },
         showProblems() { return undefined; },
-        answers() { return { quality: "82", mode: "combined" }; },
+        answers(commit = true) { return { quality: "82", mode: commit ? committedMode : "combined", filename: "Abandoned.pdf" }; },
         run() { return 1000; }
     });
     const bridge = { ns: {}, objc: { unwrap: (value) => value } };
     const form = openDraft(bridge, { rows: [], selectionDetails: { combined: "One selected image will become a PDF." } }, {}, modal);
-    form.show("Destination: Beside Sources", "Preview", undefined, { filenameVisible: false });
+    form.show("Destination: Beside Sources", "Preview");
     assert.equal(header.informativeText, "Choose the settings and destination, then preview.");
     assert.equal(details.string, "Destination: Beside Sources\n\nOne selected image will become a PDF.");
-    form.show("Destination: Beside Sources\n\nPDF preview", "Create", undefined, { filenameVisible: false });
+    form.show("Destination: Beside Sources\n\nPDF preview", "Create");
     assert.equal(header.informativeText, "Review, then Create.");
     assert.equal(details.string, "Destination: Beside Sources\n\nPDF preview");
+    form.show("Exact destination details", "Preview", undefined, { destinationKind: "file", problems: [{ code: "output-exists" }] });
+    assert.equal(header.informativeText, "The requested PDF already exists. Choose a different PDF filename or folder.");
+    committedMode = "separate";
+    const changed = form.show("", "Create", undefined, { destinationKind: "file" });
+    assert.deepEqual([changed.modeChanged, changed.answers.filename], [true, "Images.pdf"]);
 });
 
 test("live Finder edits keep the margin explanation and replace stale review instructions", () => {
@@ -48,7 +58,7 @@ test("live Finder edits keep the margin explanation and replace stale review ins
     const spec = formSpec(defaultAnswers(), [], previewContext(2, ["/Sources/"]));
     let edits = { marginPercent: "5" };
     const modal = () => ({
-        built: { details: { documentView: details }, controls: { destination: { title: "" } } },
+        built: { details: { documentView: details }, controls: controls() },
         alert: header,
         setRowVisible() { return undefined; },
         showProblems() { return undefined; },

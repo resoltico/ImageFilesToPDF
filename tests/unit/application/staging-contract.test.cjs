@@ -52,8 +52,12 @@ test("nonempty candidate bytes cannot start validation without a native identity
     const staged = "/stage.pdf";
     const host = createConversionFixture({ files: [staged] });
     host.files.set(staged, { identity: "", size: 33, pages: 1 });
-    await assert.rejects(() => validatePdf(makeJob(host), staged, 1), /private PDF changed/u);
-    assert.deepEqual(host.commands, []);
+    const job = makeJob(host);
+    const phases = [];
+    job.progress.phase = (phase) => phases.push(phase);
+    await assert.rejects(() => validatePdf(job, staged, 1), /private PDF changed/u);
+    assert.deepEqual(phases, []);
+    assert.deepEqual(host.events, []);
 });
 
 test("a failed PDF check retains both the inspection error and the changed candidate issue", async () => {

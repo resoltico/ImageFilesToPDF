@@ -80,8 +80,9 @@ function sourceLayout({ format, interpretation, sampleFormat, bands }) {
 function equalFacts(left, right) {
     if (left === right) { return true; }
     if (!left || !right || typeof left !== "object" || typeof right !== "object") { return false; }
-    const keys = Object.keys(left);
-    return keys.length === Object.keys(right).length &&
+    if (Array.isArray(left) !== Array.isArray(right)) { return false; }
+    const keys = Object.getOwnPropertyNames(left);
+    return keys.length === Object.getOwnPropertyNames(right).length &&
         keys.every((field) => Object.hasOwn(right, field) && equalFacts(left[field], right[field]));
 }
 
@@ -90,13 +91,14 @@ const HLG_TRANSFER = 18;
 const HDR_TRANSFER_CODES = new Set([PQ_TRANSFER, HLG_TRANSFER]);
 
 function heifColorIssue(descriptor) {
-    const signals = descriptor.heifColor?.signals ?? [];
+    const signals = descriptor.heifColor?.signals;
     const decoder = descriptor.heifDecoder ?? {};
-    if (signals.some(({ kind, transfer }) => kind === "nclx" && HDR_TRANSFER_CODES.has(transfer)) ||
+    // Only nclx properties supply a transfer characteristic.
+    if (signals?.some(({ transfer }) => HDR_TRANSFER_CODES.has(transfer)) ||
         HDR_TRANSFER_CODES.has(Number(decoder["cicp-transfer-characteristics"]))) {
         return issueMessage("unsupported-content", "inspection", "unsupportedHeifHdr");
     }
-    if (signals.length > 1 && signals.some((signal) => !equalFacts(signal, signals[0]))) {
+    if (signals?.some((signal) => !equalFacts(signal, signals[0]))) {
         return issueMessage("unsupported-content", "inspection", "conflictingHeifColor");
     }
     return null;

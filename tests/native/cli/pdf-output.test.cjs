@@ -74,6 +74,56 @@ function pngChunk(file, type) {
     return null;
 }
 
+function alternateRgbProfile(dir) {
+    const plain = path.join(dir, "plain.png");
+    const tagged = path.join(dir, "p3.png");
+    const profile = path.join(dir, "p3.icc");
+    rasterFixture(plain, 3, [128, 128, 128]);
+    execFileSync("vips", ["copy", plain, `${tagged}[profile=p3]`]);
+    const icc = pngChunk(tagged, "iCCP");
+    const separator = icc.indexOf(0, 8);
+    assert.equal(icc[separator + 1], 0);
+    fs.writeFileSync(profile, inflateSync(icc.subarray(separator + 2, -4)));
+    return profile;
+}
+
+function checkMatteRender(dir, pdf) {
+    const rendered = `${pdf}-p3`;
+    execFileSync("pdftoppm", ["-r", "72", "-singlefile", "-defaultrgbprofile", alternateRgbProfile(dir), pdf, rendered]);
+    const raster = point(`${rendered}.ppm`, 372, 420);
+    const paper = point(`${rendered}.ppm`, 372, 100);
+    assert.ok(raster.every((value, index) => Math.abs(value - paper[index]) <= 2), `${raster} vs ${paper}`);
+}
+
+for (const depth of [8, 16]) {
+    test(`${depth}-bit tagged gray-alpha RGB agrees with the page matte under alternate device RGB`, (context) => {
+        const dir = area(context);
+        const max = 2 ** depth - 1;
+        const source = path.join(dir, `gray-${depth}.png`);
+        const pdf = path.join(dir, `gray-${depth}.pdf`);
+        const gray = Math.floor(max / 4);
+        const half = Math.floor(max / 2);
+        rasterFixture(source, 2, [gray, max, half, half, Math.floor(max / 3), 0, max, max],
+            { width: 4, depth, colorChunks: [chunk("sRGB", Buffer.from([0]))] });
+        const result = spawnSync(process.execPath, [cli, "machine", "convert", "--request", "-"], {
+            input: JSON.stringify({ schemaVersion: 3, contract: "image-files-to-pdf/request/page-layout", inputs: [source],
+                destination: { kind: "file", path: pdf }, settings: { background: "#21A5E7" } }),
+            encoding: "utf8", timeout: 60000
+        });
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        const [page] = JSON.parse(result.stdout).documents[0].pageFacts;
+        assert.deepEqual([page.colorSpace, page.depth], ["ICCBased-sRGB", depth]);
+        const [id] = pdfObjects(pdf).images;
+        assert.match(qpdf(`--show-object=${id}`, pdf).toString(), /\/ColorSpace \[ \/ICCBased \d+ 0 R \]/u);
+        const bytes = objectStream(pdf, id);
+        const observed = depth === 16 ? ushortSamples(bytes) : [...bytes];
+        const matte = [33, 165, 231].map((sample) => sample * (max / 255));
+        const blended = matte.map((sample) => Math.floor((half * half + sample * (max - half)) / max));
+        assert.deepEqual(observed, [gray, gray, gray, ...blended, ...matte, max, max, max]);
+        if (process.platform !== "win32") { checkMatteRender(dir, pdf); }
+    });
+}
+
 function cicpRgbWithIcc(dir, cicp, values) {
     const input = path.join(dir, "plain.png");
     const profile = path.join(dir, "profile.png");
