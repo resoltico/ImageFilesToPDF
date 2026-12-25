@@ -135,11 +135,16 @@ test("macOS qualification runs native Finder probes in artifact mode and retains
 
 test("macOS preflight names an unavailable pdfimages executable", { skip: process.platform === "win32" }, () => {
     using fixture = fs.mkdtempDisposableSync(path.join(tmpdir(), "iftp-macos-tools-"));
+    const bin = path.join(fixture.path, "bin");
+    fs.mkdirSync(bin);
     for (const tool of ["osascript", "vips", "vipsheader", "pdfcpu", "pdfinfo", "pdftoppm", "qpdf", "tiffcp", "exiftool"]) {
-        fs.writeFileSync(path.join(fixture.path, tool), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+        fs.writeFileSync(path.join(bin, tool), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
     }
-    const result = spawnSync("/bin/bash", ["-c", 'source "$1"; require_tools', "preflight", path.join(integration, "lib", "fixtures.sh")],
-        { encoding: "utf8", env: { ...process.env, PATH: fixture.path } });
+    const fixtures = fs.readFileSync(path.join(integration, "lib", "fixtures.sh"), "utf8");
+    fs.writeFileSync(path.join(fixture.path, "preflight.sh"), `${fixtures}\nrequire_tools\n`);
+    const result = spawnSync("/bin/bash", ["./preflight.sh"],
+        { cwd: fixture.path, encoding: "utf8", env: { PATH: "./bin" } });
+    assert.ifError(result.error);
     expectNativeGateRefusal(result, /^Required macOS test tool is missing: pdfimages\n$/u);
 });
 
