@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Contributors
+
+- macOS Quality waits for source checks, and macOS qualification runs Finder-only probes once while retaining instrumented source coverage.
+
 ## [9.0.0] - 2026-12-25
 
 ### Action required

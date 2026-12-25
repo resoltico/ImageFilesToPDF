@@ -317,8 +317,14 @@ test("105 distinct input paths keep their independently read image samples in gi
     convert(pdf, inputs, ["--order", "given"]);
     assert.equal(qpdf("--show-npages", pdf).toString().trim(), "105");
     qpdf("--check", pdf);
-    assert.deepEqual(pdfObjects(pdf).images.map((id) => [...objectStream(pdf, id)]),
-        inputs.map((unused, index) => [index, 121, 224]));
+    const { pages, qpdf: [, objects] } = JSON.parse(qpdf("--json=2", "--json-key=pages", "--json-key=qpdf",
+        "--json-stream-data=inline", "--decode-level=generalized", pdf));
+    const samples = pages.map(({ images }) => {
+        assert.equal(images.length, 1);
+        const { stream: { data } } = objects[`obj:${images[0].object}`];
+        return [...Buffer.from(data, "base64")];
+    });
+    assert.deepEqual(samples, inputs.map((unused, index) => [index, 121, 224]));
 });
 
 test("JPEG plan and conversion distinguish the header budget from unsupported content", (context) => {

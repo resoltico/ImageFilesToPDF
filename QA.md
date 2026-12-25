@@ -199,8 +199,9 @@ pushes to `main`, a weekly schedule, and manual dispatch. Source checks use
 clean dependency restores. Native artifact jobs exercise the generated bundles
 for the run's source tree. Separate native coverage jobs run against the
 corresponding source. Local runs provide preflight and diagnostic evidence.
-On macOS, one hosted runner executes both suites. The `macos-coverage` check
-requires the coverage artifact from the successful macOS job.
+On macOS, one hosted runner executes both suites after `source-quality` passes.
+The `macos-coverage` check requires the coverage artifact from the successful
+macOS job.
 Link to the hosted run and attempt for each candidate when reporting completion
 of the recurring matrix. To recover from a macOS cancellation, rerun
 `macos-integration` by job ID in the same Quality run. Its downstream checks
@@ -295,8 +296,10 @@ truncated HEIF container, and scans of the added extensions.
 
 ## Required native checks
 
-`npm run test:integration:macos` runs the native suites listed below in sequence. Unqualified paths are
-relative to `tests/integration/`.
+`npm run test:integration:macos` runs the native suites listed below in sequence.
+The source-coverage pass omits the artifact-only rows and runs only the direct
+source handshake in `finder-pipe.cjs`. Unqualified paths are relative to
+`tests/integration/`.
 
 | Script | Coverage |
 | --- | --- |
@@ -307,20 +310,20 @@ relative to `tests/integration/`.
 | `volumes.sh` | CLI across required APFS and HFS+ test volumes in both modes |
 | `cards.sh` | Required FAT32 and exFAT publication in both modes with occupied-name protection and valid PDFs |
 | `damaged.sh` | Damaged-source refusal, JPEG entropy warnings in pass-through/re-encode, and combined/separate behavior |
-| `form.sh` | Native AppKit layout and accessibility, conditional controls and draft retention, live edits and Return, Unicode path copying, modal scrolling, Stop feedback and invalid-control rendering in both appearances |
+| `form.sh` | Artifact pass only: native AppKit layout and accessibility, conditional controls and draft retention, live edits and Return, Unicode path copying, modal scrolling, Stop feedback and invalid-control rendering in both appearances |
 | `cli.sh` | CLI grammar/statuses, settings reader, refusal corpus, unusable header overrides, German caller locale, names, JPEG streams, placement, actual INT/TERM/repeats, HEIC/excluded-loader/FIFO refusals and closed/broken stream integrity |
 | `hdr.sh` | Synthetic Ultra HDR in both modes, SDR JPEG streams, ICC conversion, orientations 6/8, damage and unmapped-loader diagnostics |
 | `naming.sh` | Case and normalization namespaces, folder aliases, hard links, raw stored-basename bytes, long-name/collision budgets and occupied-name protection on local, APFS, APFSX, HFS+, HFSX, FAT32 and exFAT volumes |
 | `staging-recovery.py` | Recovery and staging ownership across detach, remount with a changed device number, and replacement volumes |
-| `finder-engine.cjs` | macOS osascript client through the embedded engine, package parity, invocation file ownership, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
-| `finder-launch.cjs` | Installed-script launcher with a controlled worker, selection handoff, startup acknowledgment, and private descriptor cleanup |
-| `finder-pipe.cjs` | Engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state, helper exit |
+| `finder-engine.cjs` | Artifact pass only: macOS osascript client through the embedded engine, package parity, invocation file ownership, tampering, concurrent build identities, executable discovery and persistence, and scripted stepwise settings after an unusable form |
+| `finder-launch.cjs` | Artifact pass only: installed-script launcher with a controlled worker, selection handoff, startup acknowledgment, and private descriptor cleanup |
+| `finder-pipe.cjs` | Source engine identity handshake in both passes; artifact pass also checks engine SIGKILL during review and progress, exit and stderr diagnostics, restored SIGPIPE state and helper exit |
 | `redesign.cjs` | Synthetic exact destination, protected rerun and race, strict inputs, advisory planning, machine schemas and transport, separate naming and extracted JPEG metadata |
 | `native-cli.cjs` | Native CLI format, strict PDF, collision race, source integrity and receipt checks |
 | `foundations.cjs` | Native path, destination, permission and publication controls |
 | `posix-process.py` | Native Stop, crash, writer guard, helper exit, source replacement and argv batching |
 | `tests/native/` | Serve and the CLI as real processes, and the engine's adapters on the real filesystem with injected faults; also run on Linux and Windows |
-| `npm-route.cjs` | Packed npm tarball in a private prefix: version, help, machine examples, settings, doctor, recovery, missing-tool refusal and uninstall; omitted in source coverage |
+| `npm-route.cjs` | Artifact pass only: packed npm tarball in a private prefix, version, help, machine examples, settings, doctor, recovery, missing-tool refusal and uninstall |
 
 ExifTool edits only synthetic HDR fixture metadata; the action does not use it.
 

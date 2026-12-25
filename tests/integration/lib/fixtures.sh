@@ -37,8 +37,11 @@ gray_alpha_png() {
 
 require_tools() {
     local tool
-    for tool in osascript vips vipsheader pdfcpu pdfinfo pdftoppm qpdf tiffcp exiftool; do
-        command -v "$tool" >/dev/null
+    for tool in osascript vips vipsheader pdfcpu pdfinfo pdfimages pdftoppm qpdf tiffcp exiftool; do
+        if ! command -v "$tool" >/dev/null; then
+            printf 'Required macOS test tool is missing: %s\n' "$tool" >&2
+            return 1
+        fi
     done
     test -f "$P3_PROFILE"
     test -f "$SRGB_PROFILE"

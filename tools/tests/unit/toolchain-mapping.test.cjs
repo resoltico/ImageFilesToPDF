@@ -27,7 +27,7 @@ test("a blank mapping is refused, not read as preinstalled", async () => {
 test("no command in the real table is mapped to nothing", async () => {
     const { formulaFor } = await load();
     const tools = [
-        "vips", "vipsheader", "pdfcpu", "qpdf", "pdfinfo", "pdftoppm", "tiffcp"
+        "vips", "vipsheader", "pdfcpu", "qpdf", "pdfinfo", "pdfimages", "pdftoppm", "tiffcp"
     ];
 
     for (const tool of tools) {
