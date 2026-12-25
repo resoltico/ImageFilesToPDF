@@ -59,7 +59,7 @@ test("a successful native setup command must produce a bounded, complete one-pix
             }
             assert.deepEqual(fs.readdirSync(scratch.path), [], name);
         }
-    } finally { commands.close(); }
+    } finally { await commands.close(); }
 });
 
 test("an uncertain native setup writer retains only its own sample directory", async (context) => {
@@ -82,7 +82,7 @@ test("an uncertain native setup writer retains only its own sample directory", a
         const directory = path.join(scratch.path, retained[0]);
         assert.deepEqual(fs.readdirSync(directory).sort(), ["output.png", "test é.png"]);
         assert.equal(fs.readFileSync(path.join(directory, "output.png"), "utf8"), "partial output");
-    } finally { commands.close(); }
+    } finally { await commands.close(); }
 });
 
 test("doctor checks decoded PNG cICP on request after qualifying the tools", (context) => {
