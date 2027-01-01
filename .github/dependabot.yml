@@ -9,8 +9,6 @@ updates:
       interval: monthly
     commit-message:
       prefix: ci
-    labels:
-      - dependencies
 
   # The artifact has no npm runtime dependencies. It runs the installed libvips
   # tools, so everything here is a build or gate tool: eslint,
@@ -22,5 +20,3 @@ updates:
       interval: monthly
     commit-message:
       prefix: deps
-    labels:
-      - dependencies
