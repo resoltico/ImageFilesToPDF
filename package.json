@@ -43,8 +43,8 @@
   },
   "overrides": {
     "qs": "6.17.2",
-    "minimatch": "11.0.22",
-    "glob": "15.0.10"
+    "minimatch": "11.0.33",
+    "glob": "15.0.21"
   },
   "copyright": "2026 Ervins Strauhmanis",
   "packageManager": "npm@12.2.3"
