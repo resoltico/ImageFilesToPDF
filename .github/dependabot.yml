@@ -20,3 +20,9 @@ updates:
       interval: monthly
     commit-message:
       prefix: deps
+    groups:
+      # tap-runner peer-pins core to the exact same version, so the pair
+      # must bump in one pull request; split bumps cannot install.
+      stryker:
+        patterns:
+          - "@stryker-mutator/*"
